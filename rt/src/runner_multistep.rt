@@ -121,8 +121,10 @@ pub fn ask_of_mode(
 //        ?title_provider ?sleep_ms ?(on_event = fun _ -> ())
 //        ?compaction ?formatter ?tool_output ?tool_hooks
 //        ~permission_mode ()
-// RT-TODO: exact crate::session_runner::create parameter shape
-// (optionals as Option<..>) from that port.
+// session_runner::create(store, agents, cwd, provider,
+// title_provider, sleep_ms, on_event, ask, formatter, tool_output,
+// shell_select, tool_hooks), optionals as Option<..> (settled
+// round 4 against the owner definition).
 pub fn create(
     surface: Surface,
     store: crate::session_store::SessionStore,
@@ -235,7 +237,10 @@ pub fn pending(
 pub fn entries_of(
     session: &crate::session::T,
 ) -> Vec<crate::compaction::Entry> {
-    crate::session::history(session)
+    // session::history takes &mut T for its cache; this caller is
+    // read-only, so clone (owner gap: no &T history accessor).
+    let mut session = session.clone();
+    crate::session::history(&mut session)
         .into_iter()
         .map(crate::compaction::Entry::Message)
         .collect()

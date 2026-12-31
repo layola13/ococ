@@ -395,7 +395,7 @@ pub struct Context {
         Box<
             dyn Fn(
                     &crate::tool_hooks::env_secret::Input,
-                ) -> Result<crate::tool_hooks::env_secret::Result, String>
+                ) -> Result<crate::tool_hooks::env_secret::EnvSecretResult, String>
                 + Drop,
         >,
     >,

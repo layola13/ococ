@@ -261,6 +261,22 @@ fn hostname() -> Option<String> {
     }
 }
 
+// Platform.arch / arch_of_machine (lib/platform.ml) are not
+// landed in crate::platform yet; same mapping over its
+// uname_field(1) here until the owner exports them.
+pub fn arch_of_machine(machine: &str) -> String {
+    match machine.to_ascii_lowercase().as_str() {
+        "x86_64" | "amd64" => "x64".to_string(),
+        "aarch64" | "arm64" => "arm64".to_string(),
+        "i386" | "i686" | "x86" => "ia32".to_string(),
+        other => other.to_string(),
+    }
+}
+
+pub fn arch() -> String {
+    arch_of_machine(&crate::platform::uname_field(1))
+}
+
 // OCaml empty ~now
 pub fn empty(now: f64) -> HostMetrics {
     HostMetrics {
@@ -281,8 +297,8 @@ pub fn empty(now: f64) -> HostMetrics {
         disk_percent: None,
         disk_mount: "/".to_string(),
         hostname: hostname(),
-        platform: crate::platform::node_platform(),
-        arch: crate::platform::arch(),
+        platform: crate::platform::node_platform().to_string(),
+        arch: arch(),
         uptime_sec: None,
         app_cpu_percent: None,
         app_rss: None,

@@ -1,175 +1,259 @@
 pub type RtAny = String; // RT-TODO: placeholder type
 use super::*; // RT-TODO: cross-part names (split module)
-pub fn starts_with(s: RtAny, prefix: String) -> bool /*RT-TODO: return type*/ {
-  crate::codemode_exec::rt_string_length(&s) >= crate::codemode_exec::rt_string_length(&prefix)
-  && crate::codemode_exec::rt_string_sub(&s,0,crate::codemode_exec::rt_string_length(&prefix)) == prefix
+
+pub fn starts_with(s: &str, prefix: &str) -> bool {
+    s.len() >= prefix.len() && &s[..prefix.len()] == prefix
+}
 
 /* makeSearchTool: exact path/expression lookup, namespace scope,
    ranked slice with remaining/next */
-
-}
-pub fn search(entries: Vec<(String, crate::json::Json)>, input: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  pub fn field(name: RtAny) {  };
-    match input { crate::message::Json::Object(fields) => crate::codemode_exec::rt_list_assoc_opt(name,fields), _ => None
-  let query =,__arg0, __arg1, __arg2, offset, {  };
-    match input {
-    crate::message::Json::String((q)) => (q, None, DefaultSearchLimit, 0),
-    _ => 
-        ( (match field("query") { Some((crate::message::Json::String(q))) => q, _ => ""),
-          (match field("namespace") { Some((crate::message::Json::String(n))) => Some((n)), _ => None),
-          (match field("limit") { Some((crate::message::Json::Int(n))) => n, _ => default_search_limit),
-          match field("offset") { Some((crate::message::Json::Int(n))) => n, _ => 0 )
-  let mut namespace = 
-    match namespace {
-    Some((ns))
-      if !(crate::codemode_exec::rt_list_exists(|e| starts_with(e.path,"tools."),entries)) =>
-        if ns = "tools" { None } else { if starts_with(ns,"tools.") {
-          Some((crate::codemode_exec::rt_string_sub(&ns,6,crate::codemode_exec::rt_string_length(&ns,- 6))))
-        } else { Some((ns))
-    other => other
-  let mut index = search_entries(entries);
-  let in_scope = |entry| {  };
-    match namespace {
-    None => true,
-    Some(ns) => entry.path = ns || starts_with(entry.path,ns + ".")
-  let mut scoped = 
-    if namespace = None { index } else { crate::codemode_exec::rt_list_filter(|entry| in_scope(entry.entry),index)
-  let mut trimmed = crate::codemode::trim(query);
-  let mut path_query = 
-    if starts_with(trimmed,"tools.") {
-      crate::codemode_exec::rt_string_sub(&trimmed,6,crate::codemode_exec::rt_string_length(&trimmed,- 6))
-    } else { trimmed
-  let item = |entry| {  };
-    crate::message::Json::Object([
-        ("path", crate::message::Json::String (crate::codemode::tool_expression(entry.path))),
-        ("signature", crate::message::Json::String entry.signature),
-        ("description", crate::message::Json::String entry.description),
-      ])
-  let mut exact = 
-    if path_query = "" { None } else {
-      index(crate::codemode_exec::rt_list_filter,|candidate|
-             in_scope(candidate.entry)
-             && (candidate.entry.path == path_query
-                || crate::codemode::tool_expression(candidate.entry.path) == trimmed),crate::codemode_exec::rt_list_sort,|a, b| crate::codemode_exec::rt_compare(a.position,b.position),|__arg| match __arg { first } , _ -> Some(first).entry | [] -> None)
-  match exact {
-  Some((entry)) => 
-      crate::message::Json::Object([
-          ("items", crate::message::Json::Array [ item(entry) ]),
-          ("remaining", crate::message::Json::Int 0),
-          ("next", crate::message::Json::Null),
-        ]),
-  None => 
-      let mut ranked = rank(index,scoped,path_query);
-      let mut total = crate::codemode_exec::rt_list_length(&ranked);
-      let mut slice = 
-        ranked(crate::codemode_exec::rt_list_filteri,i, _, i >= offset && i < offset + limit)
-      let mut remaining = crate::codemode_exec::rt_max(0,total(- offset,- crate::codemode_exec::rt_list_length,slice));
-      crate::message::Json::Object([
-          ("items", crate::message::Json::Array (crate::codemode_exec::rt_list_map(,e, item(e.entry),slice))),
-          ("remaining", crate::message::Json::Int(remaining)),
-          ( "next",
-            if remaining > 0 {
-              crate::message::Json::Object [ ("offset", crate::message::Json::Int (offset + crate::codemode_exec::rt_list_length(&slice))) ]
-            } else { crate::message::Json::Null );
+pub fn search(entries: &[ToolEntry], input: &crate::message::Json) -> crate::message::Json {
+    let field = |name: &str| -> Option<crate::message::Json> {
+        match input {
+            crate::message::Json::Object(fields) => {
+                fields.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+            }
+            _ => None,
+        }
+    };
+    let (query, namespace, limit, offset) = match input {
+        crate::message::Json::String(q) => (q.clone(), None, default_search_limit(), 0),
+        _ => (
+            match field("query") {
+                Some(crate::message::Json::String(q)) => q,
+                _ => String::new(),
+            },
+            match field("namespace") {
+                Some(crate::message::Json::String(n)) => Some(n),
+                _ => None,
+            },
+            match field("limit") {
+                Some(crate::message::Json::Int(n)) => n,
+                _ => default_search_limit(),
+            },
+            match field("offset") {
+                Some(crate::message::Json::Int(n)) => n,
+                _ => 0,
+            },
+        ),
+    };
+    let namespace = match namespace {
+        Some(ns) if !entries.iter().any(|e| starts_with(&e.path, "tools.")) => {
+            if ns == "tools" {
+                None
+            } else if starts_with(&ns, "tools.") {
+                Some(ns[6..].to_string())
+            } else {
+                Some(ns)
+            }
+        }
+        other => other,
+    };
+    let index = search_entries(entries);
+    let in_scope = |entry: &ToolEntry| -> bool {
+        match &namespace {
+            None => true,
+            Some(ns) => &entry.path == ns || starts_with(&entry.path, &format!("{}.", ns)),
+        }
+    };
+    let scoped: Vec<SearchEntry> = if namespace.is_none() {
+        index.clone()
+    } else {
+        index.iter().filter(|entry| in_scope(&entry.entry)).cloned().collect()
+    };
+    let trimmed = crate::codemode::trim(query);
+    let path_query = if starts_with(&trimmed, "tools.") {
+        trimmed[6..].to_string()
+    } else {
+        trimmed.clone()
+    };
+    let item = |entry: &ToolEntry| -> crate::message::Json {
+        crate::message::Json::Object(vec![
+            ("path".to_string(), crate::message::Json::String(crate::codemode::tool_expression(entry.path.clone()))),
+            ("signature".to_string(), crate::message::Json::String(entry.signature.clone())),
+            ("description".to_string(), crate::message::Json::String(entry.description.clone())),
         ])
+    };
+    let exact: Option<ToolEntry> = if path_query.is_empty() {
+        None
+    } else {
+        let mut candidates: Vec<&SearchEntry> = index
+            .iter()
+            .filter(|candidate| {
+                in_scope(&candidate.entry)
+                    && (candidate.entry.path == path_query
+                        || crate::codemode::tool_expression(candidate.entry.path.clone()) == trimmed)
+            })
+            .collect();
+        candidates.sort_by(|a, b| a.position.cmp(&b.position));
+        candidates.first().map(|first| first.entry.clone())
+    };
+    match exact {
+        Some(entry) => crate::message::Json::Object(vec![
+            ("items".to_string(), crate::message::Json::Array(vec![item(&entry)])),
+            ("remaining".to_string(), crate::message::Json::Int(0)),
+            ("next".to_string(), crate::message::Json::Null),
+        ]),
+        None => {
+            let ranked = rank(&index, &scoped, &path_query);
+            let total = ranked.len() as i64;
+            let slice: Vec<SearchEntry> = ranked
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| (*i as i64) >= offset && (*i as i64) < offset + limit)
+                .map(|(_, e)| e)
+                .collect();
+            let remaining = (total - offset - slice.len() as i64).max(0);
+            crate::message::Json::Object(vec![
+                (
+                    "items".to_string(),
+                    crate::message::Json::Array(slice.iter().map(|e| item(&e.entry)).collect()),
+                ),
+                ("remaining".to_string(), crate::message::Json::Int(remaining)),
+                (
+                    "next".to_string(),
+                    if remaining > 0 {
+                        crate::message::Json::Object(vec![(
+                            "offset".to_string(),
+                            crate::message::Json::Int(offset + slice.len() as i64),
+                        )])
+                    } else {
+                        crate::message::Json::Null
+                    },
+                ),
+            ])
+        }
+    }
+}
 
 /* Intl.ListFormat("en", { type: "disjunction" }) */
-
-
-
-}}}}}}}}}}}}}}}}
-pub fn disjunction(items: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  match items {
-  [] => "",
-  [ only ] => only([ first, second ]) => first + format!("{}{}", " or ", second(_)) => 
-      let mut go = match __arg { // RT-TODO: function
-        [ last ] => format!("{}{}", "or ", last), item /*RT-TODO: cons ::*/ , rest => item + format!("{}{}", ", ", go(rest)),
-        [] => ""
-      go items
+pub fn disjunction(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first, second] => format!("{} or {}", first, second),
+        _ => {
+            fn go(items: &[String]) -> String {
+                match items {
+                    [last] => format!("or {}", last),
+                    [item, rest @ ..] => format!("{}, {}", item, go(rest)),
+                    [] => String::new(),
+                }
+            }
+            go(items)
+        }
+    }
+}
 
 /* missError */
-
-
-}}}
-pub fn unknown_tool(entries: Vec<(String, crate::json::Json)>, name: String) -> RtAny /*RT-TODO: return type*/ {
-  let mut segments = crate::codemode_exec::rt_string_split_on_char(b'.',&name);
-  let mut index = search_entries(entries);
-  let mut is_namespace = 
-    crate::codemode_exec::rt_list_exists(|e| starts_with(e.path,name + "."),entries)
-  if is_namespace {
-    let mut under = 
-      crate::codemode_exec::rt_list_filter(|e| starts_with(e.entry.path,name + "."),index)
-    let mut ranked = 
-      rank(index,under,crate::codemode_exec::rt_list_rev(segments) with last /*RT-TODO: cons ::*/ , _ -> last | [] -> "")
-    let mut shown = 
-      (ranked
-      /*RT-TODO: list append @*/ + crate::codemode_exec::rt_list_filter(|e| !(crate::codemode_exec::rt_list_mem(e,ranked)),under))
-      /*RT-TODO: pipe |>*/ crate::codemode_exec::rt_list_filteri(|i, _| i < 3,crate::codemode_exec::rt_list_map,|e| crate::codemode::tool_expression(e.entry.path))
-    let mut more = crate::codemode_exec::rt_list_length(&under,- crate::codemode_exec::rt_list_length,shown);
-    diagnostic( 
-      [
-        (if more > 0 {
-           format!(
-             "{} more under '{}'. Use search {{{{ namespace = \"{}\" }}}} to list them.",more,name,name)
-         } else { "Use search to find available tools.");
-      ]
-      "UnknownTool"
-      (if shown == [] {
-         format!( "Tool '{}' is not callable.",name)
-       } else {
-         format!(
-           "Tool '{}' is not callable, it is a namespace. Did you mean {}?",name,disjunction(shown)))
-  } else {
-    let mut ns = 
-      match segments {
-      first /*RT-TODO: cons ::*/ , _ /*RT-TODO: cons ::*/ , _
-        crate::codemode_exec::rt_list_exists(|e| starts_with(e.path,first + "."),entries) =>,
-          Some((first))
-      _ => None
-    let mut pool = 
-      match ns {
-      Some((ns)) => 
-          crate::codemode_exec::rt_list_filter(,e, starts_with(e.entry.path,ns + "."),index),
-      None => index
-    let mut query = 
-      match (ns, Segments) { Some((_)), _ /*RT-TODO: cons ::*/ , rest => crate::codemode_exec::rt_string_concat(" ",rest),
-      _ => name
-    match rank(index,pool,query) {
-    closest /*RT-TODO: cons ::*/ , _ =>
-        diagnostic( [ "Use search to find available tools." ]
-          "UnknownTool"
-          (format!( "Unknown tool '{}'. Did you mean {}?",name,crate::codemode::tool_expression(closest.entry.path))),
-    [] => 
-        diagnostic( [ "Use search to find available tools." ]
-          "UnknownTool"
-          (format!( "Unknown tool '{}'.",name))
-
-/* ---------- agents handler (core codemode/agents.ts) ----------
-
-   The script-facing agent()/agent.start()/llm() semantics: option
-   parsing with the original valid-options wording, schema output
-   wrapping/checking, retries, and the usage-limit circuit breaker
-   ("After any usage/rate limit, no more calls start"). The actual
-   turns are injected ops: agent_turn runs one subagent child to
-   completion, llm_turn one model call, start_worker opens a
-   reusable worker. */
-
-
-
-}}}}}}}}
-#[derive(Drop)]
-pub struct CallError { pub message: String, pub limit: bool  }
-    
-pub fn call_error(limit: Option<i64>, message: String) -> CallError /*RT-TODO: return type*/ {
-    // RT-TODO: signature spill: ?(limit = false) message =
-  CallError{ message, limit }
-
-
+pub fn unknown_tool(entries: &[ToolEntry], name: &str) -> Diagnostic {
+    let segments: Vec<String> = name.split('.').map(|x| x.to_string()).collect();
+    let index = search_entries(entries);
+    let is_namespace = entries.iter().any(|e| starts_with(&e.path, &format!("{}.", name)));
+    if is_namespace {
+        let under: Vec<SearchEntry> = index
+            .iter()
+            .filter(|e| starts_with(&e.entry.path, &format!("{}.", name)))
+            .cloned()
+            .collect();
+        let ranked = rank(
+            &index,
+            &under,
+            segments.last().map(|x| x.as_str()).unwrap_or(""),
+        );
+        let mut shown_entries = ranked.clone();
+        shown_entries.extend(
+            under.iter().filter(|e| !ranked.contains(e)).cloned(),
+        );
+        let shown: Vec<String> = shown_entries
+            .iter()
+            .take(3)
+            .map(|e| crate::codemode::tool_expression(e.entry.path.clone()))
+            .collect();
+        let more = under.len() as i64 - shown.len() as i64;
+        diagnostic(
+            None,
+            None,
+            Some(vec![if more > 0 {
+                format!(
+                    "{} more under '{}'. Use search {{ namespace = \"{}\" }} to list them.",
+                    more, name, name
+                )
+            } else {
+                "Use search to find available tools.".to_string()
+            }]),
+            "UnknownTool".to_string(),
+            if shown.is_empty() {
+                format!("Tool '{}' is not callable.", name)
+            } else {
+                format!(
+                    "Tool '{}' is not callable, it is a namespace. Did you mean {}?",
+                    name,
+                    disjunction(&shown)
+                )
+            },
+        )
+    } else {
+        let ns: Option<String> = match segments.as_slice() {
+            [first, _, ..]
+                if entries.iter().any(|e| starts_with(&e.path, &format!("{}.", first))) =>
+            {
+                Some(first.clone())
+            }
+            _ => None,
+        };
+        let pool: Vec<SearchEntry> = match &ns {
+            Some(ns) => index
+                .iter()
+                .filter(|e| starts_with(&e.entry.path, &format!("{}.", ns)))
+                .cloned()
+                .collect(),
+            None => index.clone(),
+        };
+        let query = match (&ns, segments.as_slice()) {
+            (Some(_), [_, rest @ ..]) => rest.join(" "),
+            _ => name.to_string(),
+        };
+        match rank(&index, &pool, &query).first() {
+            Some(closest) => diagnostic(
+                None,
+                None,
+                Some(vec!["Use search to find available tools.".to_string()]),
+                "UnknownTool".to_string(),
+                format!(
+                    "Unknown tool '{}'. Did you mean {}?",
+                    name,
+                    crate::codemode::tool_expression(closest.entry.path.clone())
+                ),
+            ),
+            None => diagnostic(
+                None,
+                None,
+                Some(vec!["Use search to find available tools.".to_string()]),
+                "UnknownTool".to_string(),
+                format!("Unknown tool '{}'.", name),
+            ),
+        }
+    }
 }
-#[derive(Drop)]
-pub struct OutputSchema { pub json: crate::message::Json, pub wrapped: bool  }
-    
-#[derive(Drop)]
+
+#[derive(Drop, Clone)]
+pub struct CallError {
+    pub message: String,
+    pub limit: bool,
+}
+
+pub fn call_error(limit: bool, message: String) -> CallError {
+    CallError { message, limit }
+}
+
+#[derive(Drop, Clone)]
+pub struct OutputSchema {
+    pub json: crate::message::Json,
+    pub wrapped: bool,
+}
+
+#[derive(Drop, Clone)]
 pub struct AgentInput {
     pub prompt: String,
     pub agent: Option<String>,
@@ -177,9 +261,9 @@ pub struct AgentInput {
     pub label: Option<String>,
     pub output: Option<OutputSchema>,
     pub retries: i64,
-
 }
-#[derive(Drop)]
+
+#[derive(Drop, Clone)]
 pub struct LlmInput {
     pub prompt: String,
     pub model: Option<String>,
@@ -187,466 +271,649 @@ pub struct LlmInput {
     pub label: Option<String>,
     pub output: Option<OutputSchema>,
     pub retries: i64,
-
 }
-#[derive(Drop)]
+
+#[derive(Drop, Clone)]
 pub struct StartInput {
     pub agent: Option<String>,
     pub model: Option<String>,
     pub label: Option<String>,
-
 }
-#[derive(Drop)]
+
+#[derive(Drop, Clone)]
 pub struct AskInput {
     pub message: String,
     pub output: Option<OutputSchema>,
     pub retries: i64,
-
 }
+
 #[derive(Drop)]
 pub struct WorkerOps {
-    pub ask: RtAny,
-    pub jobs: RtAny,
-
+    pub ask: Box<dyn Fn(&AskInput) -> Result<crate::message::Json, CallError> + Send + Sync + Drop>,
+    pub jobs: Box<dyn Fn() -> Result<crate::message::Json, CallError> + Send + Sync + Drop>,
+    pub stop: Box<dyn Fn() -> Result<crate::message::Json, CallError> + Send + Sync + Drop>,
+    pub close: Box<dyn Fn() + Send + Sync + Drop>,
 }
+
 #[derive(Drop)]
 pub struct AgentsOps {
-    pub agent_turn: RtAny,
-    pub llm_turn: RtAny,
-    pub start_worker: RtAny,
-
+    pub agent_turn: Box<dyn Fn(&AgentInput) -> Result<crate::message::Json, CallError> + Send + Sync + Drop>,
+    pub llm_turn: Box<dyn Fn(&LlmInput) -> Result<crate::message::Json, CallError> + Send + Sync + Drop>,
+    pub start_worker:
+        Box<dyn Fn(&StartInput) -> Result<(String, WorkerOps), CallError> + Send + Sync + Drop>,
 }
-pub fn json_field(name: String) -> RtAny /*RT-TODO: return type*/ {
-    |__arg| match __arg {
-  crate::message::Json::Object(fields) => crate::codemode_exec::rt_list_assoc_opt(name,fields),
-  _ => None
+
+pub fn json_field(name: &str, value: &crate::message::Json) -> Option<crate::message::Json> {
+    match value {
+        crate::message::Json::Object(fields) => {
+            fields.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+        }
+        _ => None,
+    }
+}
 
 /* output(): wrap a non-object root as { value }, moving root-only
-   keywords and definitions up to the wrapper. */}
-
+   keywords and definitions up to the wrapper. */
+pub fn compile_output(schema: &crate::message::Json) -> Result<OutputSchema, String> {
+    match schema {
+        crate::message::Json::Object(fields) => {
+            if json_field("type", schema)
+                == Some(crate::message::Json::String("object".to_string()))
+            {
+                Ok(OutputSchema { json: schema.clone(), wrapped: false })
+            } else {
+                let root_only = ["$schema", "$id", "$defs", "definitions"];
+                let lifted: Vec<(String, crate::message::Json)> = fields
+                    .iter()
+                    .filter(|(key, _)| root_only.contains(&key.as_str()))
+                    .cloned()
+                    .collect();
+                let value = crate::message::Json::Object(
+                    fields
+                        .iter()
+                        .filter(|(key, _)| !root_only.contains(&key.as_str()))
+                        .cloned()
+                        .collect(),
+                );
+                let mut wrapper = lifted;
+                wrapper.push(("type".to_string(), crate::message::Json::String("object".to_string())));
+                wrapper.push((
+                    "properties".to_string(),
+                    crate::message::Json::Object(vec![("value".to_string(), value)]),
+                ));
+                wrapper.push((
+                    "required".to_string(),
+                    crate::message::Json::Array(vec![crate::message::Json::String("value".to_string())]),
+                ));
+                wrapper.push(("additionalProperties".to_string(), crate::message::Json::Bool(false)));
+                Ok(OutputSchema { json: crate::message::Json::Object(wrapper), wrapped: true })
+            }
+        }
+        _ => Err("schema must be a JSON Schema object.".to_string()),
+    }
 }
-pub fn compile_output(schema: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  match schema {
-  crate::message::Json::Object((fields)) => 
-      if json_field("type",schema) == Some((crate::message::Json::String "object")) {
-        Ok(OutputSchema)OutputSchema{ json: schema, wrapped: false }
-      } else {
-        let mut root_only = [ "$schema", "$id", "$defs", "definitions" ];
-        let mut lifted = 
-          crate::codemode_exec::rt_list_filter(|key, _| crate::codemode_exec::rt_list_mem(key,root_only),fields)
-        let mut value = 
-          crate::message::Json::Object(crate::codemode_exec::rt_list_filter(|key, _| !(crate::codemode_exec::rt_list_mem(key,root_only)),fields),Ok(OutputSchema))OutputSchema{ json:
-              crate::message::Json::Object((lifted + [
-                    ("type", crate::message::Json::String "object"),
-                    ("properties", crate::message::Json::Object [ ("value", Value) ]),
-                    ("required", crate::message::Json::Array [ crate::message::Json::String "value" ]),
-                    ("additionalProperties", crate::message::Json::Bool(false)),
-                  ])), wrapped: true }
-  _ => Error "schema must be a JSON Schema object."
 
 /* check(): validate an answer against the schema; the failure
    lists what to fix, at most 8 issues. Patterns are not enforced,
    matching the original. */
-
-
-}}}
-pub fn validate(schema: RtAny, value: crate::json::Json, path: String, issues: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let add = |message| { issues: (path, Message) , *issues }
-  match (match json_field("const",schema) {
-  Some((expected)) if expected != value => 
-      add((format!("{}{}", "Expected ", crate::codemode::json_compact(expected)))),
-  _ => ());
-  match (match json_field("enum",schema) {
-  Some((crate::message::Json::Array(values))) if !(crate::codemode_exec::rt_list_mem(value,values)) => 
-      add("Expected one of the enumerated values"),
-  _ => ());
-  let alternatives =,name, {  };
-    match json_field(name,schema) {
-    Some((crate::message::Json::Array(items))) => Some((items)),
-    _ => None
-  (match alternatives("anyOf") {
-  Some((items))
-    if !
-           (crate::codemode_exec::rt_list_exists(|item|
-                let mut sub = crate::codemode_exec::rt_ref([]);
-                validate(item,value,path,sub);
-                *sub == [],items)) =>
-      add("Expected a value matching one of the alternatives"),
-  _ => ());
-  match (match alternatives("oneOf") {
-  Some((items)) => 
-      let mut matches = 
-        crate::codemode_exec::rt_list_filter(,item,
-            let mut sub = crate::codemode_exec::rt_ref([]);
-            validate(item,value,path,sub);
-            *sub == [],items,Vec)<If>::length(matches) != 1 {
-        add("Expected a value matching exactly one alternative")
-  _ => ());
-  match (match alternatives("allOf") {
-  Some((items)) => 
-      crate::codemode_exec::rt_list_iter(,item, validate(item,value,path,issues),items),
-  None => ());
-  let type_matches =,type_, {  };
-    match (type_, Value) {
-    "string", crate::message::Json::String((_)) => true
-    "number", (crate::message::Json::Int(_), crate::message::Json::Float((_))) => true
-    "integer", crate::message::Json::Int((_)) => true
-    "integer", crate::message::Json::Float((f)) => f = f64::round(f,"boolean"), crate::message::Json::Bool((_)) => true,
-    "null", crate::message::Json::Null => true
-    "array", crate::message::Json::Array((_)) => true
-    "object", crate::message::Json::Object((_)) => true,
-    _ => false
-  match (match json_field("type",schema) {
-  Some((crate::message::Json::String(type_))) if !(type_matches(type_)) => 
-      add(format!("{}{}", "Expected ", type_),Some(crate::message::Json::Array(types)))
-    if !
-           (crate::codemode_exec::rt_list_exists(match __arg { // RT-TODO: function
-                crate::message::Json::String(type_) => type_matches(type_), _ => false,types)) =>
-      add("Expected one of the listed types"),
-  _ => ());
-  (match value {
-  crate::message::Json::Object((fields)) => 
-      let mut properties = 
-        match json_field("properties",schema) {
-        Some((crate::message::Json::Object(properties))) => properties, _ => []
-      match (match json_field("required",schema) {
-      Some((crate::message::Json::Array(required))) => 
-          crate::codemode_exec::rt_list_iter(match __arg { // RT-TODO: function
-              crate::message::Json::String name if !(crate::codemode_exec::rt_list_mem_assoc(name,fields)) => 
-                  issues = (path, format!("{}{}", "Missing required property ", name)) /*RT-TODO: cons ::*/ , *issues, _ => (),required),
-      _ => ());
-      crate::codemode_exec::rt_list_iter(,name, item,
-          let mut child_path = if path = "" ToolCallRecord{ name } else { path + format!("{}{}", ".", name);
-          match crate::codemode_exec::rt_list_assoc_opt(name,properties) {
-          Some(property) => validate(property,item,child_path,issues),
-          None => (
-              match json_field("additionalProperties",schema) {
-              Some(crate::message::Json::Bool(false)) => 
-                  issues =
-                    (child_path, format!("{}{}", "Unexpected property ", name)) /*RT-TODO: cons ::*/ , *issues(Some) (crate::message::Json::Object _ as additional) => 
-                  validate(additional,item,child_path,issues),
-              _ => ()),fields)
-  crate::message::Json::Array(items) => (
-      match json_field("items",schema) {
-      Some((item_schema)) => 
-          crate::codemode_exec::rt_list_iteri(,i, item,
-              validate(item_schema,item,format!( "{}[{}]",path,i),issues),items),
-      None => ())
-  crate::message::Json::String(text) => 
-      let mut length = crate::codemode_exec::rt_string_length(&text);
-      match (match json_field("minLength",schema) {
-      Some((crate::message::Json::Int(crate::codemode_exec::rt_min))) if length < crate::codemode_exec::rt_min => 
-          add((format!( "Expected at least {} characters",crate::codemode_exec::rt_min))),
-      _ => ());
-      match (match json_field("maxLength",schema) {
-      Some((crate::message::Json::Int(crate::codemode_exec::rt_max))) if length > crate::codemode_exec::rt_max => 
-          add((format!( "Expected at most {} characters",crate::codemode_exec::rt_max))),
-      _ => ())
-  crate::message::Json::Int _, crate::message::Json::Float((_)) => 
-      let mut number = 
-        match value {
-        crate::message::Json::Int((n)) => crate::codemode_exec::rt_float_of_int(n)
-        crate::message::Json::Float(f) => f, _ => 0.
-      let bound =,name, Label, crate::codemode_exec::rt_compare, {  };
-        match json_field(name,schema) {
-        Some((crate::message::Json::Int(bound))) if crate::codemode_exec::rt_compare(number) (crate::codemode_exec::rt_float_of_int(bound)) => 
-            add(label + format!("{}{}", " ", crate::codemode_exec::rt_string_of_int(bound)),Some(crate::message::Json::Float(bound))) if crate::codemode_exec::rt_compare(number) bound => 
-            add((label + format!("{}{}", " ", format(! "%g",bound)))),
-        _ => ()
-      bound "minimum" "Expected a number greater than or equal to" ( < );
-      bound("maximum","Expected a number less than or equal to",>);
-      bound("exclusiveMinimum","Expected a number greater than",<=);
-      bound("exclusiveMaximum","Expected a number less than",>=),
-  _ => ())
-
-
-
-}}}}}}}}}}}}}}}}}}}}}}}
-pub fn check_output(output: RtAny, value: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
-  let mut value = 
+pub fn validate(
+    schema: &crate::message::Json,
+    value: &crate::message::Json,
+    path: &str,
+    issues: &mut Vec<(String, String)>,
+) {
+    let mut add = |issues: &mut Vec<(String, String)>, message: String| {
+        issues.push((path.to_string(), message));
+    };
+    if let Some(expected) = json_field("const", schema) {
+        if &expected != value {
+            add(issues, format!("Expected {}", crate::codemode::json_compact(expected)));
+        }
+    }
+    if let Some(crate::message::Json::Array(values)) = json_field("enum", schema) {
+        if !values.contains(value) {
+            add(issues, "Expected one of the enumerated values".to_string());
+        }
+    }
+    let alternatives = |name: &str| -> Option<Vec<crate::message::Json>> {
+        match json_field(name, schema) {
+            Some(crate::message::Json::Array(items)) => Some(items),
+            _ => None,
+        }
+    };
+    if let Some(items) = alternatives("anyOf") {
+        let any = items.iter().any(|item| {
+            let mut sub = Vec::new();
+            validate(item, value, path, &mut sub);
+            sub.is_empty()
+        });
+        if !any {
+            add(issues, "Expected a value matching one of the alternatives".to_string());
+        }
+    }
+    if let Some(items) = alternatives("oneOf") {
+        let matches = items
+            .iter()
+            .filter(|item| {
+                let mut sub = Vec::new();
+                validate(item, value, path, &mut sub);
+                sub.is_empty()
+            })
+            .count();
+        if matches != 1 {
+            add(issues, "Expected a value matching exactly one alternative".to_string());
+        }
+    }
+    if let Some(items) = alternatives("allOf") {
+        for item in &items {
+            validate(item, value, path, issues);
+        }
+    }
+    let type_matches = |type_: &str| -> bool {
+        match (type_, value) {
+            ("string", crate::message::Json::String(_)) => true,
+            ("number", crate::message::Json::Int(_)) => true,
+            ("number", crate::message::Json::Float(_)) => true,
+            ("integer", crate::message::Json::Int(_)) => true,
+            ("integer", crate::message::Json::Float(f)) => *f == f.round(),
+            ("boolean", crate::message::Json::Bool(_)) => true,
+            ("null", crate::message::Json::Null) => true,
+            ("array", crate::message::Json::Array(_)) => true,
+            ("object", crate::message::Json::Object(_)) => true,
+            _ => false,
+        }
+    };
+    match json_field("type", schema) {
+        Some(crate::message::Json::String(type_)) if !type_matches(&type_) => {
+            add(issues, format!("Expected {}", type_));
+        }
+        Some(crate::message::Json::Array(types))
+            if !types.iter().any(|t| match t {
+                crate::message::Json::String(type_) => type_matches(type_),
+                _ => false,
+            }) =>
+        {
+            add(issues, "Expected one of the listed types".to_string());
+        }
+        _ => {}
+    }
     match value {
-    crate::message::Json::String((text)) => (
-        match crate::json::parse(text) {
-        Ok((parsed)) => 
-            let mut convert = match __arg { // RT-TODO: function
-              crate::json::Json::Null => crate::message::Json::Null(crate::json::Json::Bool(b)) => crate::message::Json::Bool(b)
-              crate::json::Json::Number(raw) => (
-                  match crate::codemode_exec::rt_int_of_string_opt(&raw) {
-                  Some((n)) => crate::message::Json::Int(n),
-                  None => crate::message::Json::Float((crate::codemode_exec::rt_float_of_string(&raw))))
-              crate::json::Json::String(s) => crate::message::Json::String(s)
-              crate::json::Json::Array(items) => crate::message::Json::Array((crate::codemode_exec::rt_list_map(convert,items)))
-              crate::json::Json::Object(fields) => 
-                  crate::message::Json::Object(crate::codemode_exec::rt_list_map(,k, v, (k, convert(v)),fields),convert,parsed,Error) _ => value)
-    other => other
-  let mut issues = crate::codemode_exec::rt_ref([]);
-  validate(output.json,value,"",issues);
-  crate::codemode_exec::rt_list_rev *issues({
-  [] => 
-      Ok(if output.wrapped {
-           crate::codemode_exec::rt_option_value(json_field("value",value),crate::message::Json::Null)
-         } else { value)
-  issues => 
-      let mut shown = crate::codemode_exec::rt_list_filteri(|i, _| i < 8,issues);
-      let mut lines = 
-        crate::codemode_exec::rt_list_map(|path, message|
-            format!("{}{}", "- ", (if path == "" { "root" } else { path)) + format!("{}{}", ": ", message),shown)
-        /*RT-TODO: list append @*/ +
-        crate::codemode_exec::rt_list_length(&issues) > 8 {
-          [ format!( "- ...and {} more",crate::codemode_exec::rt_list_length(&issues,- 8)) ]
-        } else { []
-      Error (crate::codemode_exec::rt_string_concat("\n",lines))
+        crate::message::Json::Object(fields) => {
+            let properties = match json_field("properties", schema) {
+                Some(crate::message::Json::Object(properties)) => properties,
+                _ => Vec::new(),
+            };
+            if let Some(crate::message::Json::Array(required)) = json_field("required", schema) {
+                for item in &required {
+                    if let crate::message::Json::String(name) = item {
+                        if !fields.iter().any(|(k, _)| k == name) {
+                            issues.push((
+                                path.to_string(),
+                                format!("Missing required property {}", name),
+                            ));
+                        }
+                    }
+                }
+            }
+            for (name, item) in fields {
+                let child_path = if path.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{}.{}", path, name)
+                };
+                match properties.iter().find(|(k, _)| k == name) {
+                    Some((_, property)) => validate(property, item, &child_path, issues),
+                    None => match json_field("additionalProperties", schema) {
+                        Some(crate::message::Json::Bool(false)) => {
+                            issues.push((
+                                child_path,
+                                format!("Unexpected property {}", name),
+                            ));
+                        }
+                        Some(additional @ crate::message::Json::Object(_)) => {
+                            validate(&additional, item, &child_path, issues)
+                        }
+                        _ => {}
+                    },
+                }
+            }
+        }
+        crate::message::Json::Array(items) => {
+            if let Some(item_schema) = json_field("items", schema) {
+                for (i, item) in items.iter().enumerate() {
+                    validate(&item_schema, item, &format!("{}[{}]", path, i), issues);
+                }
+            }
+        }
+        crate::message::Json::String(text) => {
+            let length = text.len() as i64;
+            if let Some(crate::message::Json::Int(min)) = json_field("minLength", schema) {
+                if length < min {
+                    add(issues, format!("Expected at least {} characters", min));
+                }
+            }
+            if let Some(crate::message::Json::Int(max)) = json_field("maxLength", schema) {
+                if length > max {
+                    add(issues, format!("Expected at most {} characters", max));
+                }
+            }
+        }
+        crate::message::Json::Int(_) | crate::message::Json::Float(_) => {
+            let number = match value {
+                crate::message::Json::Int(n) => *n as f64,
+                crate::message::Json::Float(f) => *f,
+                _ => 0.0,
+            };
+            let mut bound = |issues: &mut Vec<(String, String)>,
+                             name: &str,
+                             label: &str,
+                             compare: &dyn Fn(f64, f64) -> bool| {
+                match json_field(name, schema) {
+                    Some(crate::message::Json::Int(bound)) if compare(number, bound as f64) => {
+                        add(issues, format!("{} {}", label, bound));
+                    }
+                    Some(crate::message::Json::Float(bound)) if compare(number, bound) => {
+                        add(issues, format!("{} {}", label, bound));
+                    }
+                    _ => {}
+                }
+            };
+            bound(issues, "minimum", "Expected a number greater than or equal to", &|a, b| a < b);
+            bound(issues, "maximum", "Expected a number less than or equal to", &|a, b| a > b);
+            bound(issues, "exclusiveMinimum", "Expected a number greater than", &|a, b| a <= b);
+            bound(issues, "exclusiveMaximum", "Expected a number less than", &|a, b| a >= b);
+        }
+        _ => {}
+    }
+}
 
-/* Option parsing: excess properties and wrong types fail { // RT-TODO: with the
+pub fn check_output(
+    output: &OutputSchema,
+    value: &crate::message::Json,
+) -> Result<crate::message::Json, String> {
+    let value = match value {
+        crate::message::Json::String(text) => match crate::json::parse(text) {
+            Ok(parsed) => message_of_json(&parsed),
+            Err(_) => value.clone(),
+        },
+        other => other.clone(),
+    };
+    let mut issues = Vec::new();
+    validate(&output.json, &value, "", &mut issues);
+    if issues.is_empty() {
+        Ok(if output.wrapped {
+            json_field("value", &value).unwrap_or(crate::message::Json::Null)
+        } else {
+            value
+        })
+    } else {
+        let shown = &issues[..issues.len().min(8)];
+        let mut lines: Vec<String> = shown
+            .iter()
+            .map(|(path, message)| {
+                format!("- {}: {}", if path.is_empty() { "root" } else { path }, message)
+            })
+            .collect();
+        if issues.len() > 8 {
+            lines.push(format!("- ...and {} more", issues.len() - 8));
+        }
+        Err(lines.join("\n"))
+    }
+}
+
+/* Option parsing: excess properties and wrong types fail with the
    original valid-options wording. */
+pub fn parse_options(
+    name: &str,
+    valid: &[&str],
+    value: Option<&crate::message::Json>,
+) -> Result<Vec<(String, crate::message::Json)>, String> {
+    match value {
+        None | Some(crate::message::Json::Null) => Ok(Vec::new()),
+        Some(crate::message::Json::Object(fields)) => {
+            let invalid = |detail: String| -> String {
+                format!(
+                    "{}() options are invalid (valid options: {}): {}",
+                    name,
+                    valid.join(", "),
+                    detail
+                )
+            };
+            for (key, item) in fields {
+                if !valid.contains(&key.as_str()) {
+                    return Err(invalid(format!("unexpected property {}", key)));
+                } else if key == "retries" {
+                    match item {
+                        crate::message::Json::Int(n) if *n >= 0 && *n <= 3 => {}
+                        _ => {
+                            return Err(
+                                invalid("retries must be an integer between 0 and 3".to_string())
+                            )
+                        }
+                    }
+                } else if key == "schema" {
+                } else {
+                    match item {
+                        crate::message::Json::String(_) => {}
+                        _ => return Err(invalid(format!("{} must be a string", key))),
+                    }
+                }
+            }
+            Ok(fields.clone())
+        }
+        Some(_) => Err(format!(
+            "{}() options are invalid (valid options: {}): {}",
+            name,
+            valid.join(", "),
+            "options must be an object"
+        )),
+    }
+}
 
+pub fn option_string(fields: &[(String, crate::message::Json)], name: &str) -> Option<String> {
+    match fields.iter().find(|(k, _)| k == name) {
+        Some((_, crate::message::Json::String(value))) => Some(value.clone()),
+        _ => None,
+    }
+}
 
-}}}})}}}}}
-pub fn parse_options(name: String, valid: RtAny, value: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
-  match value {
-  None | Some((crate::message::Json::Null)) => Ok([],Some) (crate::message::Json::Object((fields))) => 
-      let invalid =,detail, {  };
-        Error
-          (format!( "{}() options are invalid (valid options: {}): {}",name,crate::codemode_exec::rt_string_concat(", ",valid),detail))
-      let mut go = match __arg { // RT-TODO: function
-        [] => Ok(fields,key, Item) /*RT-TODO: cons ::*/ , rest =>
-            if !(crate::codemode_exec::rt_list_mem(key,valid)) {
-              invalid((format!("{}{}", "unexpected property ", key)))
-            } else { if key = "retries" {
-              match item {
-              crate::message::Json::Int(n) if n >= 0 && n <= 3 => go(rest),
-              _ => invalid("retries must be an integer between 0 and 3")
-            } else { if key = "schema" { go(rest)
-            } else {
-              match item {
-              crate::message::Json::String((_)) => go(rest),
-              _ => invalid(key + " must be a string",go,fields),
-  Some(_) => 
-      Error
-        (format!( "{}() options are invalid (valid options: {}): {}",name,crate::codemode_exec::rt_string_concat(", ",valid),"options must be an object"))
+pub fn option_retries(fields: &[(String, crate::message::Json)]) -> i64 {
+    match fields.iter().find(|(k, _)| k == "retries") {
+        Some((_, crate::message::Json::Int(n))) => *n,
+        _ => 0,
+    }
+}
 
+pub fn option_output(
+    name: &str,
+    fields: &[(String, crate::message::Json)],
+) -> Result<Option<OutputSchema>, String> {
+    match fields.iter().find(|(k, _)| k == "schema") {
+        None => Ok(None),
+        Some((_, schema)) => match compile_output(schema) {
+            Ok(output) => Ok(Some(output)),
+            Err(message) => Err(format!("{}(): {}", name, message)),
+        },
+    }
+}
 
-
-}}}}}}}}
-pub fn option_string(fields: Vec<(String, crate::json::Json)>, name: String) -> String /*RT-TODO: return type*/ {
-  match crate::codemode_exec::rt_list_assoc_opt(name,fields) {
-  Some((crate::message::Json::String(value))) => Some((value)),
-  _ => None
-
-
-
-}}
-pub fn option_retries(fields: Vec<(String, crate::json::Json)>) -> RtAny /*RT-TODO: return type*/ {
-  match crate::codemode_exec::rt_list_assoc_opt("retries",fields) {
-  Some((crate::message::Json::Int(n))) => n, _ => 0
-
-
-
-}}
-pub fn option_output(name: String, fields: Vec<(String, crate::json::Json)>) -> RtAny /*RT-TODO: return type*/ {
-  match crate::codemode_exec::rt_list_assoc_opt("schema",fields) {
-  None => Ok((None)),
-  Some(schema) => (
-      match compile_output(schema) {
-      Ok((output)) => Ok(Some(output),Error) message => Error (format!( "{}(): {}",name,message)))
-
-
-
-}}}
-pub fn parse_prompt(name: String, args: Vec<String>, valid: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  match args { crate::message::Json::String(prompt) /*RT-TODO: cons ::*/ , rest if crate::codemode::trim(prompt) != "" => (
-      let mut options = match rest { options /*RT-TODO: cons ::*/ , _ => Some((options)), [] => None;
-      match parse_options(name,valid,options) {
-      Ok((fields)) => Ok(prompt, Fields,Error) message => Error message),
-  _ => 
-      Error
-        (format!( "{}(prompt, options?) needs a non-empty prompt string.",name))
+pub fn parse_prompt(
+    name: &str,
+    args: &[crate::message::Json],
+    valid: &[&str],
+) -> Result<(String, Vec<(String, crate::message::Json)>), String> {
+    match args {
+        [crate::message::Json::String(prompt), rest @ ..]
+            if !crate::codemode::trim(prompt.clone()).is_empty() =>
+        {
+            let options = rest.first();
+            match parse_options(name, valid, options) {
+                Ok(fields) => Ok((prompt.clone(), fields)),
+                Err(message) => Err(message),
+            }
+        }
+        _ => Err(format!("{}(prompt, options?) needs a non-empty prompt string.", name)),
+    }
+}
 
 /* agent() argument parsing, shared by the plain handler and the
    durable phases (agents.ts parseAgent runs in start and wait). */
+pub fn agent_input_of_args(args: &[crate::message::Json]) -> Result<AgentInput, String> {
+    let (prompt, fields) =
+        parse_prompt("agent", args, &["agent", "model", "label", "schema", "retries"])?;
+    let output = option_output("agent", &fields)?;
+    Ok(AgentInput {
+        prompt,
+        agent: option_string(&fields, "agent"),
+        model: option_string(&fields, "model"),
+        label: option_string(&fields, "label"),
+        output,
+        retries: option_retries(&fields),
+    })
+}
 
+pub fn agents_handler_of_ops(ops: AgentsOps) -> AgentsHandler {
+    let ops = std::sync::Arc::new(ops);
+    let stopped: std::sync::Arc<std::sync::Mutex<Option<String>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let workers: std::sync::Arc<
+        std::sync::Mutex<
+            std::collections::HashMap<
+                String,
+                std::sync::Arc<std::sync::Mutex<(WorkerOps, bool)>>,
+            >,
+        >,
+    > = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
 
-
-}}}}
-pub fn agent_input_of_args(args: Vec<String>) -> RtAny /*RT-TODO: return type*/ {
-  match
-    parse_prompt("agent",args,[ "agent", "model", "label", "schema", "retries" ])
-  { // RT-TODO: with
-  Error message => Error message,
-  Ok(prompt, Fields) => (
-      match option_output("agent",fields) {
-      Error message => Error message,
-      Ok(output) => 
-          Ok(AgentInput){ prompt, agent: option_string(fields,"agent"), model: option_string(fields,"model"), label: option_string(fields,"label"), output, retries: option_retries(fields) })
-
-
-
-}}}
-pub fn agents_handler_of_ops(ops: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let mut stopped = crate::codemode_exec::rt_ref(None);
-  let mut workers = crate::codemode_exec::rt_hashtbl_create(8);
-  let not_started = |kind| {  };
-    match *stopped({
-    Some(message) => 
-        Some(format!(,
-             "{}() was not started: an earlier call hit a limit ({}).",kind,message))
-    None => None
-  /* gateCall + runCall: retries for non-limit failures, a limit
-     stops the run from starting more calls of either kind. */
-  let run =,kind, Retries, call, {  };
-    match not_started(kind) {
-    Some(message) => Error message,
-    None => 
-        let attempt =,remaining, {  };
-          match *stopped({
-          Some(message) =>, 
-              Error,
-                (format!( "an earlier call hit a limit ({})",message))
-          None => (
-              match call() {
-              Ok(value) => Ok(value),
-              Error error => 
-                  if error.limit { (
-                    if *stopped == None { stopped = Some(error).message;
-                    Error error.message)
-                  } else { if remaining > 0 { attempt(remaining - 1)
-                  } else { Error error.message)
-        attempt retries
-  let with_output = |output, result| {  };
-    match (output, result) {
-    Some(output), Ok(value) => check_output(output,value,_), other => other(StartInput){ agent:
-      (|args|
-        match
-          parse_prompt("agent",args,[ "agent", "model", "label", "schema", "retries" ])
-        match {
-        Error message => Error message,
-        Ok(prompt, Fields) => (
-            match option_output("agent",fields) {
-            Error message => Error message,
-            Ok(output) => 
-                let mut input = 
-                  {
-                    prompt;
-                    agent = option_string(fields,"agent");
-                    model = option_string(fields,"model");
-                    label = option_string(fields,"label");
-                    output;
-                    retries = option_retries(fields);
-                  }
-                with_output output
-                  (run("agent",input.retries,|| ops.agent_turn input))));
-    llm =
-      (,args,
-        match
-          parse_prompt("llm",args,[ "model", "system", "label", "schema", "retries" ])
-        match {
-        Error message => Error message,
-        Ok(prompt, Fields) => (
-            match option_output("llm",fields) {
-            Error message => Error message,
-            Ok(output) => 
-                let mut input = 
-                  {
-                    prompt;
-                    model = option_string(fields,"model");
-                    system = option_string(fields,"system");
-                    label = option_string(fields,"label");
-                    output;
-                    retries = option_retries(fields);
-                  }
-                with_output output
-                  (run("llm",input.retries,|| ops.llm_turn input))));
-    agent_start =
-      (,args,
-        let mut options = match args { options , _ => Some(options), [] => None;
-        match parse_options("agent.start",[ "agent", "model", "label" ],options) {
-        Error message => Error message,
-        Ok(fields) => (
-            match not_started("agent") {
-            Some(message) => Error message,
-            None => (
-                let mut input = 
-                  {
-                    agent = option_string(fields,"agent");
-                    model = option_string(fields,"model");
-                    label = option_string(fields,"label");
-                  }
-                match ops.start_worker input {
-                Error error => 
-                    if error.limit && *stopped == None {
-                      stopped = Some(error).message;
-                    Error error.message
-                Ok (id, Worker) => 
-                    crate::codemode_exec::rt_hashtbl_replace(&mut workers,id,worker, crate::codemode_exec::rt_ref(false)),
-                    Ok(crate::message::Json::Object [ ("id", crate::message::Json::String(id)) ]))));
-    worker =
-      (|op, args|
-        let mut id = 
-          match args { crate::message::Json::String id , _ => id, _ => ""
-        match crate::codemode_exec::rt_hashtbl_find_opt(workers,id) {
-        None => Error (format!( "Worker {} is closed.",id)),
-        Some(worker, Closed) => (
-            match op {
-            "ask" => 
-                if *closed({
-                  Error (format!( "Worker {} is closed.",id))
-                }) else {
-                  let mut rest = match args { _ , rest => rest, [] => [];
-                  (match
-                     parse_prompt("handle.ask",rest,[ "schema", "retries" ])
-                   match {
-                  Error message => Error message,
-                  Ok(message, Fields) => (
-                      match option_output("handle.ask",fields) {
-                      Error message => Error message,
-                      Ok(output) => 
-                          let mut input = 
-                            {
-                              message;
-                              output;
-                              retries = option_retries(fields);
+    fn not_started(
+        stopped: &std::sync::Arc<std::sync::Mutex<Option<String>>>,
+        kind: &str,
+    ) -> Option<String> {
+        match &*stopped.lock() {
+            Some(message) => Some(format!(
+                "{}() was not started: an earlier call hit a limit ({}).",
+                kind, message
+            )),
+            None => None,
+        }
+    }
+    /* gateCall + runCall: retries for non-limit failures, a limit
+       stops the run from starting more calls of either kind. */
+    fn run<F: Fn() -> Result<crate::message::Json, CallError> + Send + Sync + Drop>(
+        stopped: &std::sync::Arc<std::sync::Mutex<Option<String>>>,
+        kind: &str,
+        retries: i64,
+        call: F,
+    ) -> Result<crate::message::Json, String> {
+        if let Some(message) = not_started(stopped, kind) {
+            return Err(message);
+        }
+        let mut remaining = retries;
+        loop {
+            let stopped_message = stopped.lock().clone();
+            match stopped_message {
+                Some(message) => {
+                    return Err(format!("an earlier call hit a limit ({})", message));
+                }
+                None => match call() {
+                    Ok(value) => return Ok(value),
+                    Err(error) => {
+                        if error.limit {
+                            let mut guard = stopped.lock();
+                            if guard.is_none() {
+                                *guard = Some(error.message.clone());
                             }
-                          with_output output
-                            (run("agent",input.retries,||
-                                 worker.ask input)))),
-            "jobs" => (
-                match worker.jobs () {
-                Ok(value) => Ok(value),
-                Error error => Error error.message),
-            "stop" => (
-                match worker.stop () {
-                Ok(value) => Ok(value),
-                Error error => Error error.message),
-            "close" => 
-                if !*closed({ (
-                  closed == true;
-                  worker.close ());
-                Ok(crate::message::Json::Null)
-            _ => Error (format!("{}{}", "unknown worker operation ", op))));
-  })
+                            return Err(error.message);
+                        } else if remaining > 0 {
+                            remaining -= 1;
+                        } else {
+                            return Err(error.message);
+                        }
+                    }
+                },
+            }
+        }
+    }
+    fn with_output(
+        output: &Option<OutputSchema>,
+        result: Result<crate::message::Json, String>,
+    ) -> Result<crate::message::Json, String> {
+        match (output, result) {
+            (Some(output), Ok(value)) => check_output(output, &value),
+            (_, other) => other,
+        }
+    }
 
+    AgentsHandler {
+        agent: std::sync::Arc::new({
+            let ops = ops.clone();
+            let stopped = stopped.clone();
+            move |args: Vec<crate::message::Json>| {
+                let (prompt, fields) = parse_prompt(
+                    "agent",
+                    &args,
+                    &["agent", "model", "label", "schema", "retries"],
+                )?;
+                let output = option_output("agent", &fields)?;
+                let input = AgentInput {
+                    prompt,
+                    agent: option_string(&fields, "agent"),
+                    model: option_string(&fields, "model"),
+                    label: option_string(&fields, "label"),
+                    output: output.clone(),
+                    retries: option_retries(&fields),
+                };
+                with_output(
+                    &output,
+                    run(&stopped, "agent", input.retries, || (ops.agent_turn)(&input)),
+                )
+            }
+        }),
+        llm: std::sync::Arc::new({
+            let ops = ops.clone();
+            let stopped = stopped.clone();
+            move |args: Vec<crate::message::Json>| {
+                let (prompt, fields) = parse_prompt(
+                    "llm",
+                    &args,
+                    &["model", "system", "label", "schema", "retries"],
+                )?;
+                let output = option_output("llm", &fields)?;
+                let input = LlmInput {
+                    prompt,
+                    model: option_string(&fields, "model"),
+                    system: option_string(&fields, "system"),
+                    label: option_string(&fields, "label"),
+                    output: output.clone(),
+                    retries: option_retries(&fields),
+                };
+                with_output(
+                    &output,
+                    run(&stopped, "llm", input.retries, || (ops.llm_turn)(&input)),
+                )
+            }
+        }),
+        agent_start: std::sync::Arc::new({
+            let ops = ops.clone();
+            let stopped = stopped.clone();
+            let workers = workers.clone();
+            move |args: Vec<crate::message::Json>| {
+                let options = args.first();
+                let fields =
+                    parse_options("agent.start", &["agent", "model", "label"], options)?;
+                if let Some(message) = not_started(&stopped, "agent") {
+                    return Err(message);
+                }
+                let input = StartInput {
+                    agent: option_string(&fields, "agent"),
+                    model: option_string(&fields, "model"),
+                    label: option_string(&fields, "label"),
+                };
+                match (ops.start_worker)(&input) {
+                    Err(error) => {
+                        if error.limit {
+                            let mut guard = stopped.lock();
+                            if guard.is_none() {
+                                *guard = Some(error.message.clone());
+                            }
+                        }
+                        Err(error.message)
+                    }
+                    Ok((id, worker)) => {
+                        workers.lock().insert(
+                            id.clone(),
+                            std::sync::Arc::new(std::sync::Mutex::new((worker, false))),
+                        );
+                        Ok(crate::message::Json::Object(vec![(
+                            "id".to_string(),
+                            crate::message::Json::String(id),
+                        )]))
+                    }
+                }
+            }
+        }),
+        worker: std::sync::Arc::new({
+            let stopped = stopped.clone();
+            let workers = workers.clone();
+            move |op: String, args: Vec<crate::message::Json>| {
+                let id = match args.first() {
+                    Some(crate::message::Json::String(id)) => id.clone(),
+                    _ => String::new(),
+                };
+                let found = workers.lock().get(&id).cloned();
+                match found {
+                    None => Err(format!("Worker {} is closed.", id)),
+                    Some(worker) => match op.as_str() {
+                        "ask" => {
+                            if worker.lock().1 {
+                                return Err(format!("Worker {} is closed.", id));
+                            }
+                            let rest: &[crate::message::Json] =
+                                if args.len() > 1 { &args[1..] } else { &[] };
+                            let (message, fields) =
+                                parse_prompt("handle.ask", rest, &["schema", "retries"])?;
+                            let output = option_output("handle.ask", &fields)?;
+                            let input = AskInput {
+                                message,
+                                output: output.clone(),
+                                retries: option_retries(&fields),
+                            };
+                            with_output(
+                                &output,
+                                run(&stopped, "agent", input.retries, || {
+                                    let guard = worker.lock();
+                                    (guard.0.ask)(&input)
+                                }),
+                            )
+                        }
+                        "jobs" => {
+                            let guard = worker.lock();
+                            match (guard.0.jobs)() {
+                                Ok(value) => Ok(value),
+                                Err(error) => Err(error.message),
+                            }
+                        }
+                        "stop" => {
+                            let guard = worker.lock();
+                            match (guard.0.stop)() {
+                                Ok(value) => Ok(value),
+                                Err(error) => Err(error.message),
+                            }
+                        }
+                        "close" => {
+                            let mut guard = worker.lock();
+                            if !guard.1 {
+                                guard.1 = true;
+                                (guard.0.close)();
+                            }
+                            Ok(crate::message::Json::Null)
+                        }
+                        _ => Err(format!("unknown worker operation {}", op)),
+                    },
+                }
+            }
+        }),
+    }
+}
 
+/* ---------- JSON conversion ---------- */
 
-
-}}}}}}}}}}}}}}}}}} }}}}}}})}})}
-pub fn message_of_json() -> crate::json::Json /*RT-TODO: return type*/ {
-    |__arg| match __arg {
-  crate::json::Json::Null => crate::message::Json::Null(crate::json::Json::Bool(b)) => crate::message::Json::Bool(b)
-  crate::json::Json::Number(raw) => (
-      match crate::codemode_exec::rt_int_of_string_opt(&raw) {
-      Some((i)) => crate::message::Json::Int(i),
-      None => crate::message::Json::Float((crate::codemode_exec::rt_float_of_string(&raw))))
-  crate::json::Json::String(s) => crate::message::Json::String(s)
-  crate::json::Json::Array(items) => crate::message::Json::Array((crate::codemode_exec::rt_list_map(message_of_json,items)))
-  crate::json::Json::Object(fields) => 
-      crate::message::Json::Object((crate::codemode_exec::rt_list_map(,k, v, (k, message_of_json(v)),fields)))
-
-/* ---------- host + journal ---------- */
-
-/* One admitted host call of a run, journaled so a suspended run can
-   resume by replay: completed calls return their recorded outcome,
-   queued idempotent calls rerun with the same key, started durable
-   calls reconnect through wait(data). */
-
-
-}}}
+pub fn message_of_json(value: &crate::json::Json) -> crate::message::Json {
+    match value {
+        crate::json::Json::Null => crate::message::Json::Null,
+        crate::json::Json::Bool(b) => crate::message::Json::Bool(*b),
+        crate::json::Json::Number(raw) => match raw.parse::<i64>() {
+            Ok(i) => crate::message::Json::Int(i),
+            Err(_) => crate::message::Json::Float(
+                raw.parse::<f64>().unwrap_or_else(|_| panic!("float_of_string")),
+            ),
+        },
+        crate::json::Json::String(s) => crate::message::Json::String(s.clone()),
+        crate::json::Json::Array(items) => {
+            crate::message::Json::Array(items.iter().map(message_of_json).collect())
+        }
+        crate::json::Json::Object(fields) => crate::message::Json::Object(
+            fields.iter().map(|(k, v)| (k.clone(), message_of_json(v))).collect(),
+        ),
+    }
+}

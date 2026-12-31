@@ -14,157 +14,157 @@ use super::PanelKind::*;
 use super::DialogKind::*;
 use super::ConnectView::*;
 pub fn p43_fragment(now: f64, hover: bool, state: super::State, event: crate::tui_app::notty::Event, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key) -> (super::State, super::Action) {
-if plugin_command_for_key(state, event).is_some() { match plugin_command_for_key(state, event) { // stitch: global key chain continued from p42
-                             Some(command) => dispatch_command(state, command.id),
-                             None => (state, Continue),
+if plugin_command_for_key(state.clone(), event).is_some() { match plugin_command_for_key(state.clone(), event) { // stitch: global key chain continued from p42
+                             Some(command) => dispatch_command(state.clone(), command),
+                             None => (state.clone(), Continue),
                              }
-                             } else if bound(state, "session.page.up".to_string(), event) {
-                             dispatch_command(state, "session.page.up".to_string())
-                             } else if bound(state, "session.page.down".to_string(), event) {
-                             dispatch_command(state, "session.page.down".to_string())
-                             } else if bound(state, "session.line.up".to_string(), event) {
-                             dispatch_command(state, "session.line.up".to_string())
-                             } else if bound(state, "session.line.down".to_string(), event) {
-                             dispatch_command(state, "session.line.down".to_string())
-                             } else if bound(state, "session.half.page.up".to_string(), event) {
-                             dispatch_command(state, "session.half.page.up".to_string())
+                             } else if bound(state.clone(), "session.page.up".to_string(), event) {
+                             dispatch_command(state.clone(), "session.page.up".to_string())
+                             } else if bound(state.clone(), "session.page.down".to_string(), event) {
+                             dispatch_command(state.clone(), "session.page.down".to_string())
+                             } else if bound(state.clone(), "session.line.up".to_string(), event) {
+                             dispatch_command(state.clone(), "session.line.up".to_string())
+                             } else if bound(state.clone(), "session.line.down".to_string(), event) {
+                             dispatch_command(state.clone(), "session.line.down".to_string())
+                             } else if bound(state.clone(), "session.half.page.up".to_string(), event) {
+                             dispatch_command(state.clone(), "session.half.page.up".to_string())
                              } else if 
-                             bound(state, "session.half.page.down".to_string(), event)
+                             bound(state.clone(), "session.half.page.down".to_string(), event)
                               {
-                             dispatch_command(state, "session.half.page.down".to_string())
-                             } else if bound(state, "session.first".to_string(), event) {
-                             dispatch_command(state, "session.first".to_string())
-                             } else if bound(state, "session.last".to_string(), event) {
-                             dispatch_command(state, "session.last".to_string())
-                             } else if plugin_command_for_key(state, event).is_some() {
-                             match plugin_command_for_key(state, event) {
-                             Some(command) => dispatch_command(state, command.id),
-                             None => (state, Continue),
+                             dispatch_command(state.clone(), "session.half.page.down".to_string())
+                             } else if bound(state.clone(), "session.first".to_string(), event) {
+                             dispatch_command(state.clone(), "session.first".to_string())
+                             } else if bound(state.clone(), "session.last".to_string(), event) {
+                             dispatch_command(state.clone(), "session.last".to_string())
+                             } else if plugin_command_for_key(state.clone(), event).is_some() {
+                             match plugin_command_for_key(state.clone(), event) {
+                             Some(command) => dispatch_command(state.clone(), command),
+                             None => (state.clone(), Continue),
                              }
                              } else if 
-                             bound(state, "command.palette.show".to_string(), event)
+                             bound(state.clone(), "command.palette.show".to_string(), event)
                              && state.input.autocomplete.is_none()
                               {
-                             (open_dialog(state, Palette), Continue)
+                             (open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ state.clone(), /*kind=*/ Palette), Continue)
                              } else if 
                              match event_key_string(event) {
                              Some(key) => {
                              crate::tui_keybind::is_leader_key(
-                             state.screens.keybinds,
+                             state.screens.keybinds.clone(),
                              key,
                              )
                              }
                              None => false,
                              }
                               {
-                             let app = state.live.app;
+                             let app = state.live.app.clone();
                              (
                              State {
                              live: crate::tui_live::State {
                              app: crate::tui_notty::App {
                              leader: crate::tui_dialog::LeaderState::Leader_pending(
                              now
-                             + (state.screens.leader_timeout_ms) as f64
+                             + (state.screens.leader_timeout_ms.clone()) as f64
                              / 1000.0,
                              ),
                              ..app.clone()
                              },
                              ..state.live.clone()
                              },
-                             ..state
+                             ..state.clone()
                              },
                              Continue,
                              )
                              } else if 
-                             bound(state, "session.child.first".to_string(), event)
-                             && crate::tui_input::expanded_text(state.input)
+                             bound(state.clone(), "session.child.first".to_string(), event)
+                             && crate::tui_input::expanded_text(state.input.clone())
                              == "".to_string()
                               {
-                             open_subagents_composer(state)
+                             open_subagents_composer(/*tab=*/ None, /*state=*/ state.clone())
                              } else if 
-                             bound(state, "session.parent".to_string(), event)
-                             && crate::tui_input::expanded_text(state.input)
+                             bound(state.clone(), "session.parent".to_string(), event)
+                             && crate::tui_input::expanded_text(state.input.clone())
                              == "".to_string()
-                             && match tui(state).session.parentID {
+                             && match tui(state.clone()).session.parentID {
                              Some(p) => p != "".to_string(),
                              None => false,
                              }
                               {
-                             dispatch_command(state, "session.parent".to_string())
-                             } else if bound(state, "agent.cycle".to_string(), event) {
-                             cycle_agent(state)
-                             } else if bound(state, "agent.cycle.reverse".to_string(), event) {
-                             cycle_agent_dir(state, -(1))
-                             } else if bound(state, "variant.cycle".to_string(), event) {
-                             cycle_variant(state)
-                             } else if bound(state, "model.cycle_recent".to_string(), event) {
-                             dispatch_command(state, "model.cycle_recent".to_string())
+                             dispatch_command(state.clone(), "session.parent".to_string())
+                             } else if bound(state.clone(), "agent.cycle".to_string(), event) {
+                             cycle_agent(state.clone())
+                             } else if bound(state.clone(), "agent.cycle.reverse".to_string(), event) {
+                             cycle_agent_dir(state.clone(), -(1))
+                             } else if bound(state.clone(), "variant.cycle".to_string(), event) {
+                             cycle_variant(state.clone())
+                             } else if bound(state.clone(), "model.cycle_recent".to_string(), event) {
+                             dispatch_command(state.clone(), "model.cycle_recent".to_string())
                              } else if 
-                             bound(state, "model.cycle_recent_reverse".to_string(), event)
+                             bound(state.clone(), "model.cycle_recent_reverse".to_string(), event)
                               {
                              dispatch_command(
-                             state,
+                             state.clone(),
                              "model.cycle_recent_reverse".to_string(),
                              )
-                             } else if bound(state, "model.cycle_favorite".to_string(), event) {
-                             dispatch_command(state, "model.cycle_favorite".to_string())
+                             } else if bound(state.clone(), "model.cycle_favorite".to_string(), event) {
+                             dispatch_command(state.clone(), "model.cycle_favorite".to_string())
                              } else if 
                              bound(
-                             state,
+                             state.clone(),
                              "model.cycle_favorite_reverse".to_string(),
                              event,
                              )
                               {
                              dispatch_command(
-                             state,
+                             state.clone(),
                              "model.cycle_favorite_reverse".to_string(),
                              )
                              } else if 
-                             bound(state, "session.messages_last_user".to_string(), event)
+                             bound(state.clone(), "session.messages_last_user".to_string(), event)
                               {
                              dispatch_command(
-                             state,
+                             state.clone(),
                              "session.messages_last_user".to_string(),
                              )
                              } else if 
-                             bound(state, "session.message.user.next".to_string(), event)
+                             bound(state.clone(), "session.message.user.next".to_string(), event)
                               {
                              dispatch_command(
-                             state,
+                             state.clone(),
                              "session.message.user.next".to_string(),
                              )
                              } else if 
                              bound(
-                             state,
+                             state.clone(),
                              "session.message.user.previous".to_string(),
                              event,
                              )
                               {
                              dispatch_command(
-                             state,
+                             state.clone(),
                              "session.message.user.previous".to_string(),
                              )
-                             } else if bound(state, "session.message.next".to_string(), event) {
-                             dispatch_command(state, "session.message.next".to_string())
+                             } else if bound(state.clone(), "session.message.next".to_string(), event) {
+                             dispatch_command(state.clone(), "session.message.next".to_string())
                              } else if 
-                             bound(state, "session.message.previous".to_string(), event)
+                             bound(state.clone(), "session.message.previous".to_string(), event)
                               {
                              dispatch_command(
-                             state,
+                             state.clone(),
                              "session.message.previous".to_string(),
                              )
-                             } else if bound(state, "terminal.suspend".to_string(), event) {
-                             dispatch_command(state, "terminal.suspend".to_string())
-                             } else if bound(state, "open.menu".to_string(), event) {
-                             dispatch_command(state, "open.menu".to_string())
+                             } else if bound(state.clone(), "terminal.suspend".to_string(), event) {
+                             dispatch_command(state.clone(), "terminal.suspend".to_string())
+                             } else if bound(state.clone(), "open.menu".to_string(), event) {
+                             dispatch_command(state.clone(), "open.menu".to_string())
                              } else if 
-                             bound(state, "session.background".to_string(), event)
+                             bound(state.clone(), "session.background".to_string(), event)
                              && state.input.autocomplete.is_none()
-                             && is_running(state)
+                             && is_running(state.clone())
                               {
-                             (state, Background)
+                             (state.clone(), Background)
                              } else if 
-                             bound(state, "session.interrupt".to_string(), event)
+                             bound(state.clone(), "session.interrupt".to_string(), event)
 /* Alt+Escape is unbound by default; while
                     running it is an interrupt press (two
                     coalesced presses in a web container --
@@ -172,7 +172,7 @@ if plugin_command_for_key(state, event).is_some() { match plugin_command_for_key
                     long as plain escape still interrupts */
                              || crate::tui_live::is_meta_escape(event)
                              && crate::tui_keybind::matches(
-                             state.screens.keybinds,
+                             state.screens.keybinds.clone(),
                              "session.interrupt".to_string(),
                              "escape".to_string(),
                              )
@@ -182,23 +182,23 @@ if plugin_command_for_key(state, event).is_some() { match plugin_command_for_key
                     esc/ctrl+c layer is priority 10, above the
                     prompt interrupt bindings -- esc closes an
                     open sidebar overlay before arming */
-                             && !(((event == crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, Vec::new())) || (match event { crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'c' | b'C'), mods)) => crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl), _ => false })) && layout(state).sidebar_overlay))
-                             && is_running(state)
+                             && !(((event == crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, Vec::new())) || (match event { crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'c' | b'C'), mods)) => crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl), _ => false })) && layout(state.clone()).sidebar_overlay))
+                             && is_running(state.clone())
                              || crate::session_claim::foreign_active(
-                             crate::session::id(tui(state).session),
+                             crate::session::id(&tui(state.clone()).session),
                              )
                               {
-                             if is_running(state) {
+                             if is_running(state.clone()) {
 /* Press directly, not via the live step:
                       a rebound session.interrupt key (and
                       Alt+Escape) must arm/fire too, not fall
                       through to the app step. */
                              let (live, fired) = crate::tui_live::interrupt_press_event(
-                             state.live,
+                             state.live.clone(),
                              now,
                              event,
                              );
-                             let state = State { live, ..state };
+                             let state = State { live, ..state.clone() };
                              if fired {
 /* prompt/index.tsx interrupt(): an early
                            stop with an empty composer and no
@@ -211,21 +211,21 @@ if plugin_command_for_key(state, event).is_some() { match plugin_command_for_key
                              let state = if state.interrupt_revert.is_some() {
                              state
                              } else {
-                             let session_id = crate::session::id(tui(state).session);
+                             let session_id = crate::session::id(&tui(state.clone()).session);
                              State {
                              interrupt_revert: Some(
                              (
                              session_id,
-                             (interrupt_takeback_target(state)).unwrap_or("".to_string()),
+                             (interrupt_takeback_target(state.clone())).unwrap_or("".to_string()),
                              true,
                              ),
                              ),
-                             ..state
+                             ..state.clone()
                              }
                              };
-                             (state, Interrupt)
+                             (state.clone(), Interrupt)
                              } else {
-                             (state, Continue)
+                             (state.clone(), Continue)
                              }
 /* Foreign-owned turn (reopened session):
                       local live is Idle, so the live step
@@ -234,11 +234,11 @@ if plugin_command_for_key(state, event).is_some() { match plugin_command_for_key
                       owner (drive_interrupt). */
                              } else {
                              let (live, fired) = crate::tui_live::interrupt_press_event(
-                             state.live,
+                             state.live.clone(),
                              now,
                              event,
                              );
-                             let state = State { live, ..state };
+                             let state = State { live, ..state.clone() };
                              if fired {
 /* Same take-back as a local turn: the
                           original's interrupt() judges only the
@@ -249,16 +249,14 @@ if plugin_command_for_key(state, event).is_some() { match plugin_command_for_key
                           undo already armed keeps its revert. */
                              if 
                              crate::session_claim::foreign_active(
-                             crate::session::id(tui(state).session),
+                             crate::session::id(&tui(state.clone()).session),
                              )
                               {
                              { let _ =
                              match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { /* RT-TODO: OCaml try/with */
-                             (*reload_session_hook.borrow())(
-                             crate::session::id(tui(state).session),
-                             )
+                             (*super::reload_session_hook().lock())(crate::session::id(&tui(state.clone()).session))
                              })) {
-                             crate::fs_util::Outcome::Ok(__v) => __v,
+                             Ok(__v) => __v,
                              Err(_) => { /* OCaml handler: _ */
                              None
                              }
@@ -271,28 +269,25 @@ if plugin_command_for_key(state, event).is_some() { match plugin_command_for_key
                              interrupt_revert: Some(
                              (
                              crate::session::id(
-                             tui(state).session,
+                             tui(state.clone()).session,
                              ),
-                             (interrupt_takeback_target(state)).unwrap_or("".to_string()),
+                             (interrupt_takeback_target(state.clone())).unwrap_or("".to_string()),
                              true,
                              ),
                              ),
-                             ..state
+                             ..state.clone()
                              }
                              };
-                             (state, Interrupt)
+                             (state.clone(), Interrupt)
                              }
                              } else {
                              (
-                             show_toast(
-                             state,
-                             crate::tui_screens::toast_make(
-                             /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
-                             /*duration_ms=*/ 5000,
-                             match
+                             show_toast(/*now=*/ None, 
+                             state.clone(),
+                             crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ match
                              crate::session_claim::owner_pid(
                              crate::session::id(
-                             tui(state).session,
+                             tui(state.clone()).session,
                              ),
                              )
                              {
@@ -302,8 +297,7 @@ if plugin_command_for_key(state, event).is_some() { match plugin_command_for_key
                              None => {
                              "Session is running in another terminal. Press esc again to interrupt it, or /kill-currentsession to stop it and continue here.".to_string()
                              }
-                             },
-                             ),
+                             }),
                              ),
                              Continue,
                              )
@@ -318,8 +312,8 @@ if plugin_command_for_key(state, event).is_some() { match plugin_command_for_key
                              _ => false,
                              }
                              && state.input.autocomplete.is_none()
-                             && !(state.sidebar.locked)
-                             && layout(state).sidebar_overlay
+                             && !(state.sidebar.locked.clone())
+                             && layout(state.clone()).sidebar_overlay
                               {
 /* routes/session/sidebar.rs install_layers:
                     escape/ctrl+c close the sidebar overlay:
@@ -329,21 +323,21 @@ if plugin_command_for_key(state, event).is_some() { match plugin_command_for_key
                     cleared); priority 10, so it also beats
                     exit-shell-mode (priority 1) -- no mode
                     gate here */
-                             if sidebar_floating_shown(state) {
+                             if sidebar_floating_shown(state.clone()) {
                              (
-                             State { sidebar_floating: false, ..state },
+                             State { sidebar_floating: false, ..state.clone() },
                              Continue,
                              )
                              } else {
                              (
                              State {
                              layout_sidebar: Some("hide".to_string()),
-                             sidebar: Sidebar {
+                             sidebar: crate::tui_sidebar::Sidebar {
                              visible: false,
                              open_: false,
                              ..state.sidebar.clone()
                              },
-                             ..state
+                             ..state.clone()
                              },
                              Layout_changed(
                              vec![
@@ -358,21 +352,21 @@ if plugin_command_for_key(state, event).is_some() { match plugin_command_for_key
                              )
                              }
                              } else if 
-                             bound(state, "app.exit".to_string(), event)
+                             bound(state.clone(), "app.exit".to_string(), event)
                              && state.input.text == "".to_string()
                              && state.input.mode == crate::tui_input::Mode::Normal
                               {
-                             (state, Exit)
-                             } else if bound(state, "prompt.stash".to_string(), event) {
-                             dispatch_command(state, "prompt.stash".to_string())
-                             } else if bound(state, "prompt.stash.pop".to_string(), event) {
-                             dispatch_command(state, "prompt.stash.pop".to_string())
-                             } else if bound(state, "prompt.stash.list".to_string(), event) {
-                             dispatch_command(state, "prompt.stash.list".to_string())
-                             } else if bound(state, "prompt.paste".to_string(), event) {
-                             (state, Paste_clipboard)
-                             } else if bound(state, "session.find".to_string(), event) {
-                             dispatch_command(state, "session.find".to_string())
+                             (state.clone(), Exit)
+                             } else if bound(state.clone(), "prompt.stash".to_string(), event) {
+                             dispatch_command(state.clone(), "prompt.stash".to_string())
+                             } else if bound(state.clone(), "prompt.stash.pop".to_string(), event) {
+                             dispatch_command(state.clone(), "prompt.stash.pop".to_string())
+                             } else if bound(state.clone(), "prompt.stash.list".to_string(), event) {
+                             dispatch_command(state.clone(), "prompt.stash.list".to_string())
+                             } else if bound(state.clone(), "prompt.paste".to_string(), event) {
+                             (state.clone(), Paste_clipboard)
+                             } else if bound(state.clone(), "session.find".to_string(), event) {
+                             dispatch_command(state.clone(), "session.find".to_string())
                              } else if 
 /* Global-layer commands (app.tsx appCommands,
                     routes/session baseCommands, prompt layer
@@ -388,18 +382,18 @@ if plugin_command_for_key(state, event).is_some() { match plugin_command_for_key
                     session.background/interrupt/child.first/
                     parent with their guards) stay out. */
                              state.input.autocomplete.is_none()
-                             && (global_bound_commands).iter().any(|__x| ((|name| bound(state, name, event)))(__x.clone()))
+                             && (global_bound_commands).iter().any(|__x| ((|name| bound(state.clone(), name, event)))(__x.clone()))
                               {
                              dispatch_command(
-                             state,
-                             (global_bound_commands).iter().find(|__x| ((|name| bound(state, name, event)))((*__x).clone())).cloned().unwrap(),
+                             state.clone(),
+                             (global_bound_commands).iter().find(|__x| ((|name| bound(state.clone(), name, event)))((*__x).clone())).cloned().unwrap(),
                              )
                              } else {
                              step_input(
-                             state,
+                             state.clone(),
                              input_key_of_event_with(
-                             state.screens.keybinds,
-                             state.input,
+                             state.screens.keybinds.clone(),
+                             state.input.clone(),
                              event,
                              ),
                              )
@@ -412,10 +406,10 @@ land in publish order. Returns the actions the wiring loop
 must execute (submit/interrupt/activate/plugin command...),
 Continue filtered out. */
 pub fn apply_tui_events(state: State) -> (State, Vec<super::Action>) {
- let directory = tui(state).directory;
+ let directory = tui(state.clone()).directory;
  let apply_one = |(state, actions), (event_directory, event)| {
      if event_directory != Some(directory) {
-         (state, actions)
+         (state.clone(), actions)
      } else {
          match event {
              super::TuiEvent::Tui_prompt_append(text) => {
@@ -423,30 +417,25 @@ pub fn apply_tui_events(state: State) -> (State, Vec<super::Action>) {
           cursor (replacing any selection), then
           gotoBufferEnd. The prompt stays mounted under a
           dialog, so the append lands either way. */
-                 let input = crate::tui_input::insert_text(state.input, text);
+                 let input = crate::tui_input::insert_text(state.input.clone(), text);
                  let input = crate::tui_input::State { cursor: (input.text).len() as i64, anchor: None, ..input.clone() };
-                 (sync_input(State { input, ..state }), actions)
+                 (sync_input(State { input, ..state.clone() }), actions)
              }
-             Tui_toast_show { title, message, variant, duration_ms, .. } => {
+             super::TuiEvent::Tui_toast_show { title, message, variant, duration_ms, .. } => {
                  (
-                     show_toast(
-                         state,
-                         crate::tui_screens::toast_make(
-                             /*title=*/ title,
-                             /*variant=*/ variant,
-                             /*duration_ms=*/ duration_ms,
-                             message,
-                         ),
+                     show_toast(/*now=*/ None, 
+                         state.clone(),
+                         crate::tui_screens::toast_make(/*title=*/ Some(title), /*duration_ms=*/ duration_ms, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ variant, /*message=*/ message),
                      ),
                      actions,
                  )
              }
              super::TuiEvent::Tui_session_select(session_id) => {
 /* app.tsx route.navigate to the session route */
-                 if session_id == crate::session::id(tui(state).session) {
-                     (state, actions)
+                 if session_id == crate::session::id(&tui(state.clone()).session) {
+                     (state.clone(), actions)
                  } else {
-                     (state, [actions, vec![Activate_session(session_id)]].concat())
+                     (state.clone(), [actions, vec![Activate_session(session_id)]].concat())
                  }
              }
              super::TuiEvent::Tui_command_execute(command) => {
@@ -454,15 +443,15 @@ pub fn apply_tui_events(state: State) -> (State, Vec<super::Action>) {
           prompt.submit / session.interrupt are prompt-layer
           commands (component/prompt/index.tsx) with no
           dispatch_command arm; the rest dispatch by name. */
-                 match command {
+                 match command.as_str() {
                      "prompt.clear" => {
 /* clearPrompt() then dialog.clear() */
                          (
                              close_dialog(
                              sync_input(
                              State {
-                             input: crate::tui_input::clear_prompt(state.input),
-                             ..state
+                             input: crate::tui_input::clear_prompt(state.input.clone()),
+                             ..state.clone()
                              },
                              ),
                              ),
@@ -479,11 +468,11 @@ pub fn apply_tui_events(state: State) -> (State, Vec<super::Action>) {
                              || state.form_prompt.is_some()
                              || state.permission_owner.is_some()
                           {
-                             (state, actions)
+                             (state.clone(), actions)
                          } else {
-                             let (state, action) = step_term_event(now, false, state, crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Enter, Vec::new())));
+                             let (state, action) = step_term_event(super::rt_now_secs(), false, state.clone(), term_event_of_notty(crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Enter, Vec::new()))));
                              (
-                             state,
+                             state.clone(),
                              if action == Continue {
                              actions
                              } else {
@@ -498,16 +487,16 @@ pub fn apply_tui_events(state: State) -> (State, Vec<super::Action>) {
               focused, and the press arms the same double-esc
               window as the key */
                          if 
-                             !(is_running(state))
+                             !(is_running(state.clone()))
                              || state.input.autocomplete.is_some()
                              || state.dialog.is_some()
                              || state.panel.is_some()
                           {
-                             (state, actions)
+                             (state.clone(), actions)
                          } else {
-                             let (state, action) = step_term_event(now, false, state, crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, Vec::new())));
+                             let (state, action) = step_term_event(super::rt_now_secs(), false, state.clone(), term_event_of_notty(crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, Vec::new()))));
                              (
-                             state,
+                             state.clone(),
                              if action == Continue {
                              actions
                              } else {
@@ -517,9 +506,9 @@ pub fn apply_tui_events(state: State) -> (State, Vec<super::Action>) {
                          }
                      }
                      _ => {
-                         let (state, action) = dispatch_command(state, command);
+                         let (state, action) = dispatch_command(state.clone(), command);
                          (
-                             state,
+                             state.clone(),
                              if action == Continue { actions } else { [actions, vec![action]].concat() },
                          )
                      }
@@ -528,190 +517,72 @@ pub fn apply_tui_events(state: State) -> (State, Vec<super::Action>) {
          }
      }
  };
- (take_tui_events(())).iter().fold((state, Vec::new()), |__acc, __x| (apply_one)(__acc, __x.clone()))
+ (take_tui_events()).iter().fold((state.clone(), Vec::new()), |__acc, __x| (apply_one)(__acc, __x.clone()))
 }
 
 /* --- rendering --- */
 pub fn connect_view_image(state: State, view: super::ConnectView) -> crate::tui_pixel::notty_image::Image {
- let width = width(state);
- let height = height(state);
- let theme = tui(state).theme;
- let new_designs = new_designs(state);
+ let width = width(state.clone());
+ let height = height(state.clone());
+ let theme = tui(state.clone()).theme;
+ let new_designs = new_designs(state.clone());
 /* backdrop rgba(0,0,0,150): pre-dim the base lines */
  let base = crate::tui_notty::dim_image_of_lines(
      /*default_bg=*/ theme.background_base,
      /*width=*/ width,
      /*height=*/ height,
-     render_lines(
-         /*width=*/ width,
-         /*height=*/ height,
-         State {
+     render_lines(/*color=*/ None, /*width=*/ width, /*height=*/ height, /*state=*/ State {
              dialog: None,
              panel: None,
              connect_view: None,
              toast_queue: crate::tui_screens::toast_empty(),
-             ..state
-         },
-     ),
+             ..state.clone()
+         }),
  );
  match view {
      Connect_accounts { dialog, .. } | Connect_methods { dialog, .. } => {
-         crate::tui_pixel::select_image(
-             /*base=*/ base,
-             /*new_designs=*/ new_designs,
-             /*theme=*/ theme,
-             /*width=*/ width,
-             /*height=*/ height,
-             /*footer_hovered=*/ Some(state.footer_hover),
-             dialog,
-         )
+         crate::tui_pixel::select_image(/*base=*/ Some(base), /*new_designs=*/ Some(new_designs), /*frame=*/ None, /*animations=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*footer_hovered=*/ state.footer_hover.clone(), /*state=*/ dialog)
      }
      Connect_key(prompt) => {
-         crate::tui_pixel::connect_key_image(
-             /*base=*/ base,
-             /*new_designs=*/ new_designs,
-             /*theme=*/ theme,
-             /*width=*/ width,
-             /*height=*/ height,
-             /*title=*/ prompt.cp_title,
-             /*error=*/ Some(prompt.cp_error),
-             /*value=*/ prompt.cp_text,
-             /*cursor=*/ prompt.cp_cursor,
-             (),
-         )
+         crate::tui_pixel::connect_key_image(/*base=*/ Some(base), /*new_designs=*/ Some(new_designs), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ prompt.cp_title, /*error=*/ prompt.cp_error, /*value=*/ prompt.cp_text, /*cursor=*/ prompt.cp_cursor)
      }
      Connect_oauth { title, attempt, message, .. } => {
          match attempt {
              None => {
-                 crate::tui_pixel::connect_oauth_view_image(
-                     /*base=*/ base,
-                     /*new_designs=*/ new_designs,
-                     /*theme=*/ theme,
-                     /*width=*/ width,
-                     /*height=*/ height,
-                     /*title=*/ title,
-                     /*message=*/ message,
-                     (),
-                 )
+                 crate::tui_pixel::connect_oauth_view_image(/*base=*/ Some(base), /*new_designs=*/ Some(new_designs), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ title, /*url=*/ None, /*instructions=*/ None, /*notice=*/ None, /*message=*/ message, /*copy_title=*/ None, /*can_copy=*/ None, /*can_open=*/ None, /*footer_hovered=*/ None)
              }
              Some(attempt) => {
-                 crate::tui_pixel::connect_oauth_view_image(
-                     /*base=*/ base,
-                     /*new_designs=*/ new_designs,
-                     /*theme=*/ theme,
-                     /*width=*/ width,
-                     /*height=*/ height,
-                     /*title=*/ title,
-                     /*url=*/ attempt.url,
-                     /*instructions=*/ attempt.instructions,
-                     /*notice=*/ Some(attempt.notice),
-                     /*message=*/ message,
-                     /*copy_title=*/ crate::connect::copy_action_title(attempt),
-                     /*can_copy=*/ true,
-                     /*can_open=*/ true,
-                     /*footer_hovered=*/ Some(state.footer_hover),
-                     (),
-                 )
+                 crate::tui_pixel::connect_oauth_view_image(/*base=*/ Some(base), /*new_designs=*/ Some(new_designs), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ title, /*url=*/ attempt.url, /*instructions=*/ attempt.instructions, /*notice=*/ Some(attempt.notice), /*message=*/ message, /*copy_title=*/ Some(crate::connect::copy_action_title(attempt)), /*can_copy=*/ Some(true), /*can_open=*/ Some(true), /*footer_hovered=*/ state.footer_hover.clone())
              }
          }
      }
      Connect_oauth_code(prompt, attempt) => {
-         crate::tui_pixel::connect_oauth_code_image(
-             /*base=*/ base,
-             /*new_designs=*/ new_designs,
-             /*theme=*/ theme,
-             /*width=*/ width,
-             /*height=*/ height,
-             /*title=*/ prompt.cp_title,
-             /*attempt=*/ attempt,
-             /*error=*/ Some(prompt.cp_error),
-             /*value=*/ prompt.cp_text,
-             /*cursor=*/ prompt.cp_cursor,
-             (),
-         )
+         crate::tui_pixel::connect_oauth_code_image(/*base=*/ Some(base), /*new_designs=*/ Some(new_designs), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ prompt.cp_title, /*attempt=*/ attempt, /*error=*/ prompt.cp_error, /*value=*/ prompt.cp_text, /*cursor=*/ prompt.cp_cursor)
      }
      Connect_oauth_paste(prompt, attempt) => {
-         crate::tui_pixel::connect_oauth_paste_image(
-             /*base=*/ base,
-             /*new_designs=*/ new_designs,
-             /*copy_key=*/ integration_shortcut(state, "dialog.integration.copy".to_string()),
-             /*theme=*/ theme,
-             /*width=*/ width,
-             /*height=*/ height,
-             /*title=*/ prompt.cp_title,
-             /*attempt=*/ attempt,
-             /*error=*/ Some(prompt.cp_error),
-             /*value=*/ prompt.cp_text,
-             /*cursor=*/ prompt.cp_cursor,
-             (),
-         )
+         crate::tui_pixel::connect_oauth_paste_image(/*base=*/ Some(base), /*new_designs=*/ Some(new_designs), /*copy_key=*/ Some(integration_shortcut(state.clone(), "dialog.integration.copy".to_string())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ prompt.cp_title, /*attempt=*/ attempt, /*error=*/ prompt.cp_error, /*value=*/ prompt.cp_text, /*cursor=*/ prompt.cp_cursor)
      }
      Connect_command { title, output, message, .. } => {
-         crate::tui_pixel::connect_command_view_image(
-             /*base=*/ base,
-             /*new_designs=*/ new_designs,
-             /*theme=*/ theme,
-             /*width=*/ width,
-             /*height=*/ height,
-             /*title=*/ title,
-             /*output=*/ output,
-             /*message=*/ message,
-             (),
-         )
+         crate::tui_pixel::connect_command_view_image(/*base=*/ Some(base), /*new_designs=*/ Some(new_designs), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ title, /*output=*/ output, /*message=*/ message)
      }
      Connect_rename_account { text, cursor, .. } => {
-         crate::tui_pixel::connect_rename_image(
-             /*base=*/ base,
-             /*new_designs=*/ new_designs,
-             /*theme=*/ theme,
-             /*width=*/ width,
-             /*height=*/ height,
-             /*value=*/ text,
-             /*cursor=*/ cursor,
-             (),
-         )
+         crate::tui_pixel::connect_rename_image(/*base=*/ Some(base), /*new_designs=*/ Some(new_designs), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*value=*/ text, /*cursor=*/ cursor)
      }
      Connect_form(form) => {
          match connect_form_current(form) {
              None => {
-                 crate::tui_pixel::connect_oauth_view_image(
-                     /*base=*/ base,
-                     /*new_designs=*/ new_designs,
-                     /*theme=*/ theme,
-                     /*width=*/ width,
-                     /*height=*/ height,
-                     /*title=*/ form.cf_title,
-                     /*message=*/ crate::connect::connecting_external,
-                     (),
-                 )
+                 crate::tui_pixel::connect_oauth_view_image(/*base=*/ Some(base), /*new_designs=*/ Some(new_designs), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ form.cf_title, /*url=*/ None, /*instructions=*/ None, /*notice=*/ None, /*message=*/ crate::connect::connecting_external, /*copy_title=*/ None, /*can_copy=*/ None, /*can_open=*/ None, /*footer_hovered=*/ None)
              }
              Some(field) if form.cf_opening => {
 /* externalAnswer: OAuthView Opening link… until
           openUrl settles, then back to the select */
-                 crate::tui_pixel::connect_oauth_view_image(
-                     /*base=*/ base,
-                     /*new_designs=*/ new_designs,
-                     /*theme=*/ theme,
-                     /*width=*/ width,
-                     /*height=*/ height,
-                     /*title=*/ form_dialog_title(form, field),
-                     /*message=*/ crate::connect::opening_link,
-                     (),
-                 )
+                 crate::tui_pixel::connect_oauth_view_image(/*base=*/ Some(base), /*new_designs=*/ Some(new_designs), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ form_dialog_title(form, field), /*url=*/ None, /*instructions=*/ None, /*notice=*/ None, /*message=*/ crate::connect::opening_link, /*copy_title=*/ None, /*can_copy=*/ None, /*can_open=*/ None, /*footer_hovered=*/ None)
              }
              Some(field) => {
                  let title = form_dialog_title(form, field);
-                 match connect_form_dialog(state, form, field) {
+                 match connect_form_dialog(state.clone(), form, field) {
                      Some(dialog) => {
-                         crate::tui_pixel::connect_form_select_image(
-                             /*base=*/ base,
-                             /*new_designs=*/ new_designs,
-                             /*theme=*/ theme,
-                             /*width=*/ width,
-                             /*height=*/ height,
-                             /*footer_hovered=*/ Some(state.footer_hover),
-                             dialog,
-                         )
+                         crate::tui_pixel::connect_form_select_image(/*base=*/ Some(base), /*new_designs=*/ Some(new_designs), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*footer_hovered=*/ state.footer_hover.clone(), /*state=*/ dialog)
                      }
                      None => {
                          if 
@@ -735,37 +606,13 @@ pub fn connect_view_image(state: State, view: super::ConnectView) -> crate::tui_
                              (),
                              )
                          } else if field.field_type == "multiselect".to_string() && form.cf_editing {
-                             crate::tui_pixel::connect_form_text_image(
-                             /*base=*/ base,
-                             /*new_designs=*/ new_designs,
-                             /*theme=*/ theme,
-                             /*width=*/ width,
-                             /*height=*/ height,
-                             /*title=*/ form.cf_title,
-                             /*placeholder=*/ crate::connect::type_your_own_title,
-                             /*value=*/ form.cf_text,
-                             /*cursor=*/ form.cf_cursor,
-                             (),
-                             )
+                             crate::tui_pixel::connect_form_text_image(/*base=*/ Some(base), /*new_designs=*/ Some(new_designs), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ form.cf_title, /*placeholder=*/ crate::connect::type_your_own_title, /*description=*/ None, /*error=*/ None, /*value=*/ form.cf_text, /*cursor=*/ form.cf_cursor)
                          } else {
-                             crate::tui_pixel::connect_form_text_image(
-                             /*base=*/ base,
-                             /*new_designs=*/ new_designs,
-                             /*theme=*/ theme,
-                             /*width=*/ width,
-                             /*height=*/ height,
-                             /*title=*/ title,
-                             /*placeholder=*/ Some(if field.field_type == "string".to_string() {
+                             crate::tui_pixel::connect_form_text_image(/*base=*/ Some(base), /*new_designs=*/ Some(new_designs), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ title, /*placeholder=*/ Some(if field.field_type == "string".to_string() {
                              field.placeholder
                              } else {
                              None
-                             }),
-                             /*description=*/ Some(field.description),
-                             /*error=*/ Some(form.cf_error),
-                             /*value=*/ form.cf_text,
-                             /*cursor=*/ form.cf_cursor,
-                             (),
-                             )
+                             }), /*description=*/ Some(field.description), /*error=*/ form.cf_error, /*value=*/ form.cf_text, /*cursor=*/ form.cf_cursor)
                          }
                      }
                  }
@@ -779,37 +626,37 @@ pub fn connect_view_image(state: State, view: super::ConnectView) -> crate::tui_
 card slot (halfblock cells; the text frame keeps the slot
 rows blank) */
 pub fn diff_image_overlay(state: State, base: crate::tui_pixel::notty_image::Image) -> crate::tui_pixel::notty_image::Image {
- if !(diff_panel_open(state)) || state.diff_help {
+ if !(diff_panel_open(state.clone())) || state.diff_help {
      base
  } else {
-     let w = width(state);
-     let h = height(state);
-     let theme = tui(state).theme;
-     let docked = diff_docked_at(/*width=*/ w, state);
-     let layout = layout_of(/*width=*/ w, state);
+     let w = width(state.clone());
+     let h = height(state.clone());
+     let theme = tui(state.clone()).theme;
+     let docked = diff_docked_at(/*width=*/ w, /*state=*/ state.clone());
+     let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
      let pane_x = if docked { layout.tabs_width + layout.content_width } else { 0 };
-     let pane_w = diff_view_width(state);
+     let pane_w = diff_view_width(state.clone());
      let strip = if docked && layout.tabs_horizontal { 1 } else { 0 };
      let header_rows = if docked { 2 } else { 1 };
-     let compact = diff_is_compact(/*width=*/ pane_w, state);
+     let compact = diff_is_compact(/*width=*/ pane_w, state.clone());
      let footer_rows = if !(compact) { 0 } else { if docked { 2 } else { 1 } };
      let view_height = std::cmp::max(1, (h - strip - header_rows - footer_rows));
      let body_y = strip + header_rows;
-     let files = state.screens.diff_files;
-     let show_tree = !(compact) && crate::tui_feature::show_file_tree(state.diff_tree, (files).len() as i64);
+     let files = state.screens.diff_files.clone();
+     let show_tree = !(compact) && crate::tui_feature::show_file_tree(state.diff_tree.clone(), (files).len() as i64);
      let tree_w = if show_tree { crate::tui_feature::diff_file_tree_width(pane_w) } else { 0 };
-     let (body, file_anchors, _) = diff_body(/*width=*/ pane_w, state);
+     let (body, file_anchors, _) = diff_body(/*width=*/ pane_w, /*state=*/ state.clone());
      let max_scroll = std::cmp::max(0, ((body).len() as i64 - view_height));
-     let scroll = std::cmp::max(0, std::cmp::min(state.diff_scroll, max_scroll));
+     let scroll = std::cmp::max(0, std::cmp::min(state.diff_scroll.clone(), max_scroll));
      let image_h = crate::tui_feature::diff_image_height(/*terminal_height=*/ h);
      super::list_fold_left(
          |base, (index, anchor)| {
              match (files).get((index) as usize).cloned() {
                  Some(file) if 
-                     crate::tui_feature::diff_previewed(/*mode=*/ state.screens.diff_source, file)
-                         && !((state.diff_reviewed).contains(&(file.file)))
+                     crate::tui_feature::diff_previewed(/*mode=*/ state.screens.diff_source.clone(), /*file=*/ file)
+                         && !((state.diff_reviewed.clone()).contains(&(file.file)))
                          && match
-                             (state.diff_previews).iter().find(|(__k, _)| *__k == (file.file)).map(|(_, __v)| __v.clone())
+                             (state.diff_previews.clone()).iter().find(|(__k, _)| *__k == (file.file)).map(|(_, __v)| __v.clone())
                          {
                              Some(crate::tui_feature::DiffPreview::Diff_preview_ready(_)) => true,
                              _ => false,
@@ -820,25 +667,15 @@ pub fn diff_image_overlay(state: State, base: crate::tui_pixel::notty_image::Ima
                          base
                      } else {
                          let path = if !std::path::Path::new(&(file.file)).is_absolute() {
-                             std::path::Path::new(&(tui(state).directory)).join(&(file.file)).to_string_lossy().into_owned()
+                             std::path::Path::new(&(tui(state.clone()).directory)).join(&(file.file)).to_string_lossy().into_owned()
                          } else {
                              file.file
                          };
                          match
-                             crate::tui_pixel::image_of_uri(
-                             /*theme=*/ theme,
-                             /*width=*/ std::cmp::max(1, (pane_w - tree_w - 2)),
-                             /*height=*/ image_h,
-                             path,
-                             )
+                             crate::tui_pixel::image_of_uri(/*theme=*/ theme, /*width=*/ std::cmp::max(1, (pane_w - tree_w - 2)), /*height=*/ image_h, /*uri=*/ path)
                          {
                              Some(image) => {
-                             crate::tui_pixel::overlay(
-                             /*x=*/ (pane_x + tree_w + 1),
-                             /*y=*/ slot_y,
-                             image,
-                             base,
-                             )
+                             crate::tui_pixel::overlay(/*x=*/ (pane_x + tree_w + 1), /*y=*/ slot_y, /*top=*/ image, /*base=*/ base)
                              }
                              None => base,
                          }
@@ -854,13 +691,13 @@ pub fn diff_image_overlay(state: State, base: crate::tui_pixel::notty_image::Ima
 }
 
 pub fn draft_strip_overlay(state: State, base: crate::tui_pixel::notty_image::Image) -> crate::tui_pixel::notty_image::Image {
- match draft_strip_geometry(state) {
+ match draft_strip_geometry(state.clone()) {
      None => base,
      Some((x0, y0, strip)) => {
-         let theme = tui(state).theme;
-         let rich = rich_media(state);
-         let items = if rich { draft_media(state) } else { Vec::new() };
-         let images = if rich { Vec::new() } else { draft_images(state) };
+         let theme = tui(state.clone()).theme;
+         let rich = rich_media(state.clone());
+         let items = if rich { draft_media(state.clone()) } else { Vec::new() };
+         let images = if rich { Vec::new() } else { draft_images(state.clone()) };
          super::list_fold_left(
              |base, tile| {
                  if tile.strip_more.is_some() {
@@ -869,31 +706,21 @@ pub fn draft_strip_overlay(state: State, base: crate::tui_pixel::notty_image::Im
                      let image = if rich {
                          match (items).get((tile.strip_index) as usize).cloned() {
                              Some(item) => {
-                             crate::tui_pixel::image_of_item(
-                             /*theme=*/ theme,
-                             /*width=*/ tile.strip_width,
-                             /*height=*/ strip.strip_height,
-                             item,
-                             )
+                             crate::tui_pixel::image_of_item(/*theme=*/ theme, /*width=*/ tile.strip_width, /*height=*/ strip.strip_height, /*item=*/ item)
                              }
                              None => None,
                          }
                      } else {
                          match (images).get((tile.strip_index) as usize).cloned() {
                              Some(item) => {
-                             crate::tui_pixel::image_of_uri(
-                             /*theme=*/ theme,
-                             /*width=*/ tile.strip_width,
-                             /*height=*/ strip.strip_height,
-                             item.uri,
-                             )
+                             crate::tui_pixel::image_of_uri(/*theme=*/ theme, /*width=*/ tile.strip_width, /*height=*/ strip.strip_height, /*uri=*/ item.uri)
                              }
                              None => None,
                          }
                      };
                      match image {
                          Some(image) => {
-                             crate::tui_pixel::overlay(/*x=*/ (x0 + tile.strip_x), /*y=*/ y0, image, base)
+                             crate::tui_pixel::overlay(/*x=*/ (x0 + tile.strip_x), /*y=*/ y0, /*top=*/ image, /*base=*/ base)
                          }
                          None => base,
                      }
@@ -907,15 +734,15 @@ pub fn draft_strip_overlay(state: State, base: crate::tui_pixel::notty_image::Im
 }
 
 pub fn image_of_state(state: State) -> crate::tui_pixel::notty_image::Image {
- let width = width(state);
- let height = height(state);
- let theme = tui(state).theme;
+ let width = width(state.clone());
+ let height = height(state.clone());
+ let theme = tui(state.clone()).theme;
  let base_lines = |st| {
      crate::tui_notty::image_of_lines(
          /*default_bg=*/ crate::tui_notty::notty_color(theme.background_base),
          /*width=*/ width,
          /*height=*/ height,
-         render_lines(/*width=*/ width, /*height=*/ height, st),
+         render_lines(/*color=*/ None, /*width=*/ width, /*height=*/ height, /*state=*/ st),
      )
  };
 /* dialog/panel backdrop rgba(0,0,0,150): pre-dimmed base */
@@ -924,42 +751,27 @@ pub fn image_of_state(state: State) -> crate::tui_pixel::notty_image::Image {
          /*default_bg=*/ theme.background_base,
          /*width=*/ width,
          /*height=*/ height,
-         render_lines(/*width=*/ width, /*height=*/ height, st),
+         render_lines(/*color=*/ None, /*width=*/ width, /*height=*/ height, /*state=*/ st),
      )
  };
  let base = |()| {
      dim_base_lines(
          State {
-             panel: (if diff_docked_at(/*width=*/ width, state) { state.panel } else { None }),
+             panel: (if diff_docked_at(/*width=*/ width, /*state=*/ state.clone()) { state.panel } else { None }),
              toast_queue: crate::tui_screens::toast_empty(),
-             ..state
+             ..state.clone()
          },
      )
  };
- match state.connect_view {
-     Some(view) => connect_view_image(state, view),
+ match state.connect_view.clone() {
+     Some(view) => connect_view_image(state.clone(), view),
      None => {
-         match state.panel {
+         match state.panel.clone() {
              Some((Pair, _)) => {
-                 crate::tui_pixel::pair_image(
-                     /*base=*/ base(()),
-                     /*new_designs=*/ new_designs(state),
-                     /*theme=*/ theme,
-                     /*width=*/ width,
-                     /*height=*/ height,
-                     /*scroll=*/ state.screen_scroll,
-                     state.screens.pair_load,
-                 )
+                 crate::tui_pixel::pair_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*scroll=*/ Some(state.screen_scroll.clone()), /*load=*/ state.screens.pair_load.clone())
              }
              Some((Update, _)) => {
-                 crate::tui_pixel::update_image(
-                     /*base=*/ base(()),
-                     /*theme=*/ theme,
-                     /*width=*/ width,
-                     /*height=*/ height,
-                     /*active=*/ state.update_active,
-                     state.screens.update_state,
-                 )
+                 crate::tui_pixel::update_image(/*base=*/ Some(base(())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*active=*/ state.update_active.clone(), /*state=*/ state.screens.update_state.clone())
              }
 }
 }

@@ -213,7 +213,7 @@ pub fn exposed_tool_name(registration: &Json) -> String {
     match string_field(registration, "name") {
         None => String::new(),
         Some(name) => match crate::json::find("options", registration) {
-            Some(options) => match string_field(options, "namespace") {
+            Some(options) => match string_field(&options, "namespace") {
                 Some(namespace) => {
                     format!(
                         "{}_{}",
@@ -238,7 +238,7 @@ pub fn validate_tools(tools: &[Json]) -> Result<(), String> {
             _ => return Err("simulated tool names must be provider-safe".to_string()),
         }
         if let Some(options) = crate::json::find("options", tool) {
-            if let Some(namespace) = string_field(options, "namespace") {
+            if let Some(namespace) = string_field(&options, "namespace") {
                 if !namespace.split('.').all(provider_safe) {
                     return Err(
                         "simulated tool namespaces must contain provider-safe segments"
@@ -250,8 +250,8 @@ pub fn validate_tools(tools: &[Json]) -> Result<(), String> {
         if string_field(tool, "name").as_deref() == Some("execute")
             && match crate::json::find("options", tool) {
                 Some(options) => {
-                    string_field(options, "namespace").is_none()
-                        && crate::json::find("codemode", options) == Some(&Json::Bool(false))
+                    string_field(&options, "namespace").is_none()
+                        && crate::json::find("codemode", &options) == Some(Json::Bool(false))
                 }
                 None => false,
             }
@@ -411,10 +411,9 @@ pub fn settle_tool(
         Some(Json::String(kind)) if kind == "success" => {
             match crate::json::find("output", completion) {
                 Some(output) => {
-                    let structured = crate::json::find("structured", output)
-                        .cloned()
+                    let structured = crate::json::find("structured", &output)
                         .unwrap_or(Json::Null);
-                    let content = match crate::json::find("content", output) {
+                    let content = match crate::json::find("content", &output) {
                         Some(Json::Array(parts)) => parts
                             .iter()
                             .map(|part| {

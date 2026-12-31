@@ -71,7 +71,7 @@ pub fn setting_of_json(value: Option<&Json>) -> Setting {
                         model: selection.model,
                         variant: selection.variant,
                         duration: crate::json::find("duration", value)
-                            .and_then(|v| crate::json::as_int(v)),
+                            .and_then(|v| crate::json::as_int(&v)),
                     }),
                     Err(_) => None,
                 },

@@ -44,7 +44,7 @@ pub fn get_message(mut store: SqliteStore, mut message_id: String) -> Result<Opt
 }
 
 pub fn update_message(mut store: SqliteStore, mut session_id: String, mut message: crate::message::Message) -> Result<bool, Error> {
-    let message_id: String = crate::message::id(message.clone());
+    let message_id: String = crate::message::id(&message);
     let present = exists(store.clone(), "session_message".to_string(), message_id.clone())?;
     if !present {
         return Ok(false);
@@ -63,8 +63,8 @@ pub fn update_message(mut store: SqliteStore, mut session_id: String, mut messag
         Some(old_row_json(store.clone(), session_id.clone(), message_id.clone())),
         stored.clone());
     let now = now_ms();
-    let type_name: String = crate::message::type_name(stored.clone());
-    let time_created: i64 = crate::message::time_created(message);
+    let type_name: String = crate::message::type_name(&stored);
+    let time_created: i64 = crate::message::time_created(&message);
     let mut statements = vec![
         format!("BEGIN IMMEDIATE;\nUPDATE session_message SET type = {}, time_updated = {}, data = {} WHERE id = {} AND session_id = {};\nDELETE FROM session_part WHERE message_id = {};",
             sql_text(type_name), sql_int64(now), sql_text(data), sql_text(message_id.clone()), sql_text(session_id.clone()), sql_text(message_id.clone())),
@@ -119,14 +119,14 @@ pub fn save_session(mut store: SqliteStore, mut location: Option<SessionLocation
     };
     let indexed: Vec<(i64, crate::message::Message)> = history.into_iter().enumerate().map(|(seq, message)| (seq as i64, message)).collect::<Vec<_>>();
     let present: Vec<String> = indexed.iter().map(|(_, message)| {
-        let id: String = crate::message::id(message.clone());
+        let id: String = crate::message::id(&message);
         id
     }).collect::<Vec<_>>();
     let deleted: Vec<String> = cache.keys().filter(|id| !present.contains(id)).cloned().collect::<Vec<_>>();
     let mut changed: Vec<(i64, crate::message::Message)> = vec![];
     let mut seq_only: Vec<(i64, crate::message::Message)> = vec![];
     for (seq, message) in indexed.clone() {
-        let message_id: String = crate::message::id(message.clone());
+        let message_id: String = crate::message::id(&message);
         match cache.get(&message_id) {
             Some((saved, saved_seq)) if *saved == message => {
                 if *saved_seq != seq {
@@ -142,13 +142,13 @@ pub fn save_session(mut store: SqliteStore, mut location: Option<SessionLocation
     let mut stored_changed: Vec<(i64, crate::message::Message, Vec<crate::session_blob::Blob>, (Option<crate::message::Json>, Vec<crate::message::Json>))> = vec![];
     for (seq, message) in changed.clone() {
         let (stored, blobs) = externalize_for_store(store.clone(), message.clone())?;
-        let message_id: String = crate::message::id(message);
+        let message_id: String = crate::message::id(&message);
         let old = old_row_json(store.clone(), session_id.clone(), message_id);
         stored_changed.push((seq, stored, blobs, old));
     }
     let mut touched_ids = deleted.clone();
     for (_, message) in changed.clone() {
-        let id: String = crate::message::id(message);
+        let id: String = crate::message::id(&message);
         touched_ids.push(id);
     }
     let old_hashes = if touched_ids.is_empty() {
@@ -173,7 +173,7 @@ pub fn save_session(mut store: SqliteStore, mut location: Option<SessionLocation
         statements.push(asset_rows_sql(store.clone(), session_id.clone(), seq, stored));
     }
     for (seq, message) in seq_only {
-        let message_id: String = crate::message::id(message);
+        let message_id: String = crate::message::id(&message);
         let id = sql_text(message_id);
         statements.push(format!(
             "UPDATE session_message SET seq = {} WHERE session_id = {} AND id = {};\nUPDATE session_asset SET seq = {} WHERE session_id = {} AND message_id = {};\nUPDATE blob_ref_v2 SET seq = {} WHERE session_id = {} AND message_id = {};",
@@ -191,7 +191,7 @@ pub fn save_session(mut store: SqliteStore, mut location: Option<SessionLocation
             cache.remove(&id);
         }
         for (seq, message) in indexed {
-            let message_id: String = crate::message::id(message.clone());
+            let message_id: String = crate::message::id(&message);
             cache.insert(message_id, (message, seq));
         }
     }
@@ -211,7 +211,7 @@ pub fn get_session(mut store: SqliteStore, mut session_id: String) -> Result<Opt
             /* loaded rows are the incremental-save baseline */
             let mut cache: std::collections::HashMap<String, (crate::message::Message, i64)> = std::collections::HashMap::new();
             for (seq, message) in history.into_iter().enumerate() {
-                let message_id: String = crate::message::id(message.clone());
+                let message_id: String = crate::message::id(&message);
                 cache.insert(message_id, (message, seq as i64));
             }
             store.inner.lock().saved_messages.insert(session_id, cache);

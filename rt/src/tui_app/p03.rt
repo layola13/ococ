@@ -109,7 +109,7 @@ pub fn running_script_jobs(state: State) -> Vec<crate::codemode_exec::JobInfo> {
     if (match session.parentID {
         Some(p) => (p != "".to_string()),
         None => false,
-    }) { Vec::new() } else { crate::codemode_exec::running_listed_jobs(session.id) }
+    }) { Vec::new() } else { crate::codemode_exec::running_listed_jobs(&session.id) }
 }
 
 // Background work that must stay visibly alive after the turn
@@ -156,7 +156,7 @@ pub fn script_label(state: State, job: crate::codemode_exec::JobInfo) -> String 
     }), None, __a0))(crate::session::history(&mut session));
     match code {
         None => "Code Mode script".to_string(),
-        Some(code) => (|__a0| (__a0).unwrap_or("Code Mode script".to_string()))((|__a0| list_find_opt((|line| (line != "".to_string())), __a0))((|__a0| list_map(crate::fuzzy::trim_js, __a0))(str_split_on_char(b'\n', &code)))),
+        Some(code) => list_find_opt(|line: String| line != "".to_string(), list_map(crate::fuzzy::trim_js, str_split_on_char(b'\n', &code))).unwrap_or("Code Mode script".to_string()),
     }
 }
 
@@ -358,7 +358,7 @@ pub fn subagent_active(state: State, id: String) -> bool {
         (drive_running(member.clone())
             || list_exists(|job: crate::background_jobs::Job| job.status() == crate::background_jobs::Status::Running,
                            crate::background_jobs::list(&member)))
-            || (crate::codemode_exec::running_listed_jobs(member) != Vec::new())
+            || (crate::codemode_exec::running_listed_jobs(&member) != Vec::new())
     }, subagent_subtree_ids(state, id))
 }
 
@@ -432,11 +432,12 @@ pub fn subagent_label(_state: State, entry: crate::tui_dialog::SessionEntry, pre
 
 
 pub fn subagent_all_entries(state: State) -> Vec<(String, String, String, bool)> {
+    let family = subagent_family(state.clone());
     list_map(|pair: (crate::tui_dialog::SessionEntry, String)| {
         let (entry, prefix) = pair;
         let (label, suffix) = subagent_label(state.clone(), entry.clone(), prefix);
         (entry.id.clone(), label, suffix, subagent_active(state.clone(), entry.id.clone()))
-    }, subagent_family(state))
+    }, family)
 }
 
 // Local copies of Tui_sidebar composer_clamp/composer_move/
@@ -490,7 +491,7 @@ pub fn composer_with_live_jobs(state: State) -> crate::tui_sidebar::Composer {
         let mut media = running_media_jobs(state.clone());
         let mut mixed = (media != Vec::new());
         let mut shell_entries = list_map((|job: crate::background_jobs::Job| {
-            (|__a0| list_hd(__a0))((|__a0| str_split_on_char(b'\n', &__a0))((job.command.clone()).unwrap_or("".to_string())))
+            job.command.clone().unwrap_or_default().lines().next().unwrap_or_default().to_string()
         }), shells.clone());
   // listedJobs order is start order across kinds
         let mut listed: Vec<(f64, String, String, String, String, Option<String>)> = list_sort(
@@ -499,7 +500,7 @@ pub fn composer_with_live_jobs(state: State) -> crate::tui_sidebar::Composer {
         }), scripts), list_map({ |job: crate::background_jobs::Job| {
             let (kind, title, detail) = media_job_label(job.clone());
             (job.started_at, job.id.clone(), kind, title, detail, job_progress_label(job.progress()))
-        } }, media));
+        } }, media))));
         let mut job_entries = list_map({ |__arg0| {
             let (_, _, kind, title, detail, _) = __arg0;;
             format!("{}{}", format!("{}{}", (if mixed { format!("{:<6} ", kind) } else { "".to_string() }), title), if (detail == "".to_string()) { "".to_string() } else { format!("{}{}", " ".to_string(), detail) })
@@ -560,7 +561,7 @@ pub fn composer_with_live_jobs(state: State) -> crate::tui_sidebar::Composer {
             Some(tab) => ((tab != composer.active_tab) && list_mem(tab, registered.clone())),
             None => false,
         });
-        let mut active_tab = if (late_tab || !((list_mem(composer.active_tab.clone(), registered)))) { pick_tab } else { composer.active_tab.clone() };
+        let mut active_tab = if (late_tab || !((list_mem(composer.active_tab.clone(), registered.clone())))) { pick_tab } else { composer.active_tab.clone() };
         let mut tab_switched = (active_tab != composer.active_tab);
   // subagents-tab entries are a live memo over the family:
   // status/cost/filter membership refresh while the picker is
@@ -569,9 +570,9 @@ pub fn composer_with_live_jobs(state: State) -> crate::tui_sidebar::Composer {
         let mut family = subagent_all_entries(state.clone());
         let mut had_family = (composer.subagent_all != Vec::new());
         let mut composer = {
-            let mut __r = composer;
+            let mut __r = composer.clone();
             __r.registered = registered;
-            __r.active_tab = active_tab;
+            __r.active_tab = active_tab.clone();
             __r.entries = entries;
             __r.entry_ids = entry_ids;
             __r.entry_suffixes = entry_suffixes;
@@ -579,10 +580,7 @@ pub fn composer_with_live_jobs(state: State) -> crate::tui_sidebar::Composer {
             __r.current_entry_id = Some((crate::session::id(&(tui(state.clone())).session)));
             __r.current_terminal_id = (if state.terminal_active { state.terminal_id.clone() } else { None });
             __r.hint_shortcuts = list_map((|id| {
-                (id.clone(), match list_assoc_opt(id.clone(), state.screens.keybinds.clone()).unwrap_or(Vec::new()) {
-                    [key, ..] => key,
-                    [] => "".to_string(),
-                })
+                (id.clone(), list_assoc_opt(id.clone(), state.screens.keybinds.clone()).unwrap_or_default().first().cloned().unwrap_or_default())
             }), vec!["composer.subagent.interrupt".to_string(), "composer.shell.select".to_string(), "composer.shell.kill".to_string(), "composer.script.cancel".to_string()]);
             __r.subagent_all = (if ((family != Vec::new()) || (composer.subagent_all != Vec::new())) { family.clone() } else { composer.subagent_all.clone() });
             __r
@@ -630,7 +628,7 @@ pub fn composer_with_live_jobs(state: State) -> crate::tui_sidebar::Composer {
                     })
                 },
                 crate::tui_sidebar::ComposerTabId::Shell | crate::tui_sidebar::ComposerTabId::Jobs => {
-                    let (selected, scroll) = ((list_assoc_opt(active_tab, composer.saved_selected.clone()))).unwrap_or((0, 0));
+                    let (selected, scroll) = list_assoc_opt(active_tab.clone(), composer.saved_selected.clone()).unwrap_or((0, 0));
                     composer_clamp_local({
                         let mut __r = composer;
                         __r.selected = selected;

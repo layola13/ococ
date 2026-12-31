@@ -1,0 +1,706 @@
+// Ported from lib/tui_dialog.ml (ococ 0.1.249) — session dialog + keys.
+use super::*;
+/* util/time.rs Year (%Y): four digits inside 0..9999, a signed
+   five outside (+10000, -0005) */
+pub fn year_string(year: i64) -> String {
+    if 0 <= year && year <= 9999 {
+        format!("{:04}", year)
+    } else {
+        format!("{:+05}", year)
+    }
+}
+/* util/time.rs Zone::at: None outside the years chrono
+   represents, -262143..262142, read off the UTC day */
+pub fn ms_in_chrono_range(ms: i64) -> bool {
+    let days = ms.div_euclid(86_400_000);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = mp + if mp < 10 { 3 } else { -9 };
+    let year = yoe + era * 400 + if month <= 2 { 1 } else { 0 };
+    -262_143 <= year && year <= 262_142
+}
+pub fn local_at_opt(ms: f64) -> Option<(i64, i64, i64, i64, i64)> {
+    let ms: i64 = if ms.is_nan() {
+        0
+    } else if ms >= 9223372036854775808.0 {
+        i64::MAX
+    } else if ms <= -9223372036854775809.0 {
+        i64::MIN
+    } else {
+        ms as i64
+    };
+    if !ms_in_chrono_range(ms) {
+        None
+    } else {
+        let seconds = ms as f64 / 1000.0;
+        let tm = unix_localtime(seconds);
+        let offset = {
+            fn days_of_date(year: i64, month: i64, day: i64) -> i64 {
+                let year = year - if month <= 2 { 1 } else { 0 };
+                let era = if year >= 0 { year / 400 } else { (year - 399) / 400 };
+                let year_of_era = year - era * 400;
+                let day_of_year = ((153 * (if month > 2 { month - 3 } else { month + 9 }) + 2)
+                    / 5)
+                    + day
+                    - 1;
+                era * 146_097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100
+                    + day_of_year
+                    - 719_468
+            }
+            let as_utc = days_of_date(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday) as f64
+                * 86_400.0
+                + (tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec) as f64;
+            (as_utc - seconds.floor()) as i64
+        };
+        let wall = ms + offset * 1000;
+        let days = wall.div_euclid(86_400_000);
+        let time = wall - days * 86_400_000;
+        let shifted = days + 719_468;
+        let era = if shifted >= 0 {
+            shifted / 146_097
+        } else {
+            (shifted - 146_096) / 146_097
+        };
+        let day_of_era = shifted - era * 146_097;
+        let year_of_era =
+            (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+        let day_of_year =
+            day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        let month_shifted = (5 * day_of_year + 2) / 153;
+        let month = if month_shifted < 10 {
+            month_shifted + 3
+        } else {
+            month_shifted - 9
+        };
+        let year = year_of_era + era * 400 + if month <= 2 { 1 } else { 0 };
+        let day = day_of_year - (153 * month_shifted + 2) / 5 + 1;
+        Some((year, month, day, time / 3_600_000, time / 60_000 % 60))
+    }
+}
+pub fn timeline_time(ms: f64) -> String {
+    match local_at_opt(ms) {
+        None => "".to_string(),
+        Some((_, _, _, hour, minute)) => {
+            let hour12 = match hour % 12 {
+                0 => 12,
+                h => h,
+            };
+            format!(
+                "{}:{:02} {}",
+                hour12,
+                minute,
+                if hour < 12 { "AM" } else { "PM" }
+            )
+        }
+    }
+}
+pub fn session_date_category(now_ms: i64, updated_ms: i64) -> String {
+    fn localtime(ms: i64) -> UnixTm {
+        if !ms_in_chrono_range(ms) {
+            unix_localtime(0.0)
+        } else {
+            unix_localtime(ms as f64 / 1000.0)
+        }
+    }
+    fn day(ms: i64) -> (i64, i64) {
+        let tm = localtime(ms);
+        (tm.tm_year, tm.tm_yday)
+    }
+    if day(updated_ms) == day(now_ms) {
+        "Today".to_string()
+    } else {
+        let tm = localtime(updated_ms);
+        let weekday = vec![
+            "Sun".to_string(),
+            "Mon".to_string(),
+            "Tue".to_string(),
+            "Wed".to_string(),
+            "Thu".to_string(),
+            "Fri".to_string(),
+            "Sat".to_string(),
+        ][tm.tm_wday as usize]
+            .clone();
+        let month = vec![
+            "Jan".to_string(),
+            "Feb".to_string(),
+            "Mar".to_string(),
+            "Apr".to_string(),
+            "May".to_string(),
+            "Jun".to_string(),
+            "Jul".to_string(),
+            "Aug".to_string(),
+            "Sep".to_string(),
+            "Oct".to_string(),
+            "Nov".to_string(),
+            "Dec".to_string(),
+        ][tm.tm_mon as usize]
+            .clone();
+        format!(
+            "{} {} {:02} {}",
+            weekday,
+            month,
+            tm.tm_mday,
+            year_string(tm.tm_year + 1900)
+        )
+    }
+}
+pub fn locale_datetime(ms: f64) -> String {
+    let ms = if ms.is_nan() { 0.0 } else { ms.trunc() };
+    if !ms.is_finite() || !ms_in_chrono_range(ms as i64) {
+        " \u{00b7} ".to_string()
+    } else {
+        let tm = unix_localtime(ms / 1000.0);
+        let hour12 = match tm.tm_hour % 12 {
+            0 => 12,
+            h => h,
+        };
+        format!(
+            "{}:{:02} {} \u{00b7} {}/{}/{}",
+            hour12,
+            tm.tm_min,
+            if tm.tm_hour < 12 { "AM" } else { "PM" },
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            year_string(tm.tm_year + 1900)
+        )
+    }
+}
+pub fn lowercase_js(text: String) -> String {
+    crate::fuzzy::lowercase_string(text)
+}
+pub fn session_contains(haystack: String, needle: String) -> bool {
+    let haystack = lowercase_js(haystack);
+    let needle = lowercase_js(needle);
+    fn go(haystack: String, needle: String, index: i64) -> bool {
+        index + string_length(needle.clone()) <= string_length(haystack.clone())
+            && (string_sub(haystack.clone(), index, string_length(needle.clone())) == needle
+                || go(haystack, needle, index + 1))
+    }
+    needle == "" || go(haystack, needle, 0)
+}
+pub fn session_matches(query: String, session: SessionEntry) -> bool {
+    let query = crate::fuzzy::trim_rust(query);
+    query == ""
+        || session_contains(session.title.clone(), query.clone())
+        || session_contains(session.id.clone(), query)
+}
+pub fn session_exact_id(text: String) -> Option<String> {
+    parse_session_id(text)
+}
+pub fn format_key_label(key: String) -> String {
+    let parts = string_split_on_char(b'+', key);
+    fn go(parts: Vec<String>) -> Vec<String> {
+        match parts.split_first() {
+            None => Vec::new(),
+            Some((last, rest)) if rest.is_empty() => vec![match last.as_str() {
+                "return" => "enter".to_string(),
+                "up" => "\u{2191}".to_string(),
+                "down" => "\u{2193}".to_string(),
+                "left" => "\u{2190}".to_string(),
+                "right" => "\u{2192}".to_string(),
+                "pageup" => "pgup".to_string(),
+                "pagedown" => "pgdn".to_string(),
+                "delete" => "del".to_string(),
+                other => other.to_string(),
+            }],
+            Some((modifier, rest)) => list_append(
+                vec![if modifier == "meta" {
+                    "alt".to_string()
+                } else {
+                    modifier.clone()
+                }],
+                go(rest.to_vec()),
+            ),
+        }
+    }
+    string_concat("+".to_string(), go(parts))
+}
+pub type Keybinds = Vec<(String, Vec<String>)>;
+pub fn shortcut_label_of_key(bindings: Keybinds, key: String) -> Option<String> {
+    if key == "none" || key == "" {
+        None
+    } else if string_length(key.clone()) > 8
+        && string_sub(key.clone(), 0, 8) == "<leader>"
+    {
+        let leader = crate::tui_keybind::leader_key(bindings);
+        let leader = if leader == "" || leader == "none" {
+            crate::tui_keybind::leader_default.to_string()
+        } else {
+            leader
+        };
+        Some(
+            leader
+                + " "
+                + &format_key_label(string_sub(
+                    key.clone(),
+                    8,
+                    string_length(key.clone()) - 8,
+                )),
+        )
+    } else {
+        Some(format_key_label(key))
+    }
+}
+pub fn shortcut_label(bindings: Keybinds, name: String) -> Option<String> {
+    match crate::tui_keybind::keys_for(bindings.clone(), name).split_first() {
+        None => None,
+        Some((key, _)) => shortcut_label_of_key(bindings, key.clone()),
+    }
+}
+pub fn shortcut_labels_all(bindings: Keybinds, name: String) -> Option<String> {
+    let labels = list_filter_map(
+        |key: String| shortcut_label_of_key(bindings.clone(), key),
+        crate::tui_keybind::keys_for(bindings.clone(), name),
+    );
+    if labels.is_empty() {
+        None
+    } else {
+        Some(string_concat(", ".to_string(), labels))
+    }
+}
+pub fn quick_switch_range(first: String, last: String) -> String {
+    let prefix = if first == "" {
+        "".to_string()
+    } else {
+        string_sub(first.clone(), 0, string_length(first.clone()) - 1)
+    };
+    if string_length(first.clone()) > 0
+        && string_get(first.clone(), string_length(first.clone()) - 1) == b'1'
+        && last == prefix.clone() + "9"
+    {
+        prefix + "1-9"
+    } else {
+        first + " through " + &last
+    }
+}
+pub fn session_is_root(session: SessionEntry) -> bool {
+    match session.parent_id {
+        None => true,
+        Some(parent) => parent == "",
+    }
+}
+#[derive(Default, Drop)]
+pub struct SessionOptions {
+    pub theme: Option<crate::tui_theme::T>,
+    pub now_ms: Option<i64>,
+    pub all_projects: bool,
+    pub delete_label: Option<String>,
+    pub tabs_enabled: Option<bool>,
+    pub pinned: Vec<String>,
+    pub to_delete: Option<String>,
+    pub directory: String,
+    pub project_id: String,
+    pub filter: String,
+    pub sessions: Vec<SessionEntry>,
+}
+pub fn session_options(args: SessionOptions) -> Vec<Item> {
+    let now_ms = args.now_ms.unwrap_or_else(|| crate::message::now_ms());
+    let delete_label = args
+        .delete_label
+        .clone()
+        .unwrap_or_else(|| "ctrl+d".to_string());
+    let tabs_enabled = args.tabs_enabled.unwrap_or(true);
+    let query = crate::fuzzy::trim_rust(args.filter.clone());
+    let exact = match session_exact_id(query.clone()) {
+        Some(id) => list_find_opt(
+            |s: SessionEntry| s.id == id.clone(),
+            args.sessions.clone(),
+        ),
+        None => None,
+    };
+    let directory = args.directory.clone();
+    let project_id = args.project_id.clone();
+    let all_projects = args.all_projects;
+    let scoped = |session: SessionEntry| {
+        all_projects
+            || (session.directory == directory
+                && (project_id == ""
+                    || project_id == "global"
+                    || session.project_id == ""
+                    || session.project_id == "global"
+                    || session.project_id == project_id))
+            || (session.directory == ""
+                && project_id != ""
+                && session.project_id == project_id)
+    };
+    let listed = list_sort(
+        |a: SessionEntry, b: SessionEntry| {
+            let by = compare(b.updated_ms, a.updated_ms);
+            if by != 0 { by } else { string_compare(b.id, a.id) }
+        },
+        list_filter(
+            |session: SessionEntry| {
+                session_is_root(session.clone())
+                    && !session.archived
+                    && scoped(session.clone())
+                    && session_matches(query.clone(), session)
+            },
+            args.sessions.clone(),
+        ),
+    );
+    let listed: Vec<SessionEntry> = listed.into_iter().take(50).collect();
+    let listed = match exact.clone() {
+        Some(session) => list_append(
+            vec![session.clone()],
+            list_filter(
+                |s: SessionEntry| s.id != session.id.clone(),
+                listed,
+            ),
+        ),
+        None => listed,
+    };
+    let pinned_sessions = if tabs_enabled {
+        Vec::new()
+    } else {
+        list_filter_map(
+            |id: String| {
+                list_find_opt(
+                    |s: SessionEntry| {
+                        s.id == id.clone()
+                            && ((session_is_root(s.clone())
+                                && !s.archived
+                                && session_matches(query.clone(), s.clone()))
+                                || match exact.clone() {
+                                    Some(exact) => exact.id == id.clone(),
+                                    None => false,
+                                })
+                    },
+                    args.sessions.clone(),
+                )
+            },
+            args.pinned.clone(),
+        )
+    };
+    let pinned_ids = list_map(
+        |s: SessionEntry| s.id.clone(),
+        pinned_sessions.clone(),
+    );
+    let slot_of = |id: String| {
+        if tabs_enabled {
+            None
+        } else {
+            let slots: Vec<String> = list_filter(
+                |pin: String| {
+                    list_exists(
+                        |s: SessionEntry| {
+                            s.id == pin.clone()
+                                && session_is_root(s.clone())
+                                && !s.archived
+                        },
+                        args.sessions.clone(),
+                    )
+                },
+                args.pinned.clone(),
+            )
+            .into_iter()
+            .take(9)
+            .collect();
+            list_fold_left(
+                |acc: Option<i64>, pair: (i64, String)| {
+                    if pair.1 == id.clone() {
+                        Some(pair.0 + 1)
+                    } else {
+                        acc
+                    }
+                },
+                None,
+                list_mapi(|index: i64, item: String| (index, item), slots),
+            )
+        }
+    };
+    let option = |category: String, session: SessionEntry| {
+        let deleting = args.to_delete.clone() == Some(session.id.clone());
+        make_item(MakeItem {
+            value: session.id.clone(),
+            title: if deleting {
+                "Press ".to_string() + &delete_label + " again to confirm"
+            } else {
+                session.title.clone()
+            },
+            category: Some(category),
+            footer: session.footer.clone(),
+            gutter: match session.gutter.clone() {
+                Some(gutter) => Some(gutter),
+                None => slot_of(session.id.clone()).map(|slot| string_of_int(slot)),
+            },
+            row_bg: if deleting {
+                args.theme
+                    .clone()
+                    .map(|theme| theme.background_action_destructive.focused)
+            } else {
+                None
+            },
+            row_fg: if deleting {
+                args.theme
+                    .clone()
+                    .map(|theme| theme.text_action_destructive.focused)
+            } else {
+                None
+            },
+            search_text: Some(session.id.clone()),
+            ..MakeItem::default()
+        })
+    };
+    let mut options = list_map(
+        |session: SessionEntry| option("Pinned".to_string(), session),
+        pinned_sessions,
+    );
+    options.extend(list_map(
+        |session: SessionEntry| {
+            option(
+                session_date_category(now_ms, session.updated_ms),
+                session,
+            )
+        },
+        list_filter(
+            |s: SessionEntry| !list_mem(s.id.clone(), pinned_ids.clone()),
+            listed,
+        ),
+    ));
+    options
+}
+#[derive(Clone, Debug, PartialEq, Default, Drop)]
+pub enum SearchState {
+    #[default]
+    Idle,
+    Loading,
+    Searching,
+    Error,
+}
+#[derive(Default, Drop)]
+pub struct SessionDialog {
+    pub theme: Option<crate::tui_theme::T>,
+    pub color_enabled: Option<bool>,
+    pub current: Option<String>,
+    pub all_projects: bool,
+    pub tabs_enabled: Option<bool>,
+    pub pinned: Vec<String>,
+    pub to_delete: Option<String>,
+    pub filter: String,
+    pub selected: i64,
+    pub navigated: bool,
+    pub search_state: SearchState,
+    pub keybinds: Option<Keybinds>,
+    pub new_designs: Option<bool>,
+    pub directory: String,
+    pub project_id: String,
+    pub project_name: Option<String>,
+    pub sessions: Vec<SessionEntry>,
+}
+pub fn session_dialog(args: SessionDialog) -> State {
+    let tabs_enabled = args.tabs_enabled.unwrap_or(true);
+    let new_designs = args.new_designs.unwrap_or(true);
+    let label = |name: String, default: String| match args.keybinds.clone() {
+        None => Some(default),
+        Some(bindings) => shortcut_label(bindings, name),
+    };
+    let delete_label = match args.keybinds.clone() {
+        None => "ctrl+d".to_string(),
+        Some(_) => label("session.delete".to_string(), "ctrl+d".to_string())
+            .unwrap_or_default(),
+    };
+    let options = session_options(SessionOptions {
+        theme: args.theme.clone(),
+        all_projects: args.all_projects,
+        tabs_enabled: Some(tabs_enabled),
+        pinned: args.pinned.clone(),
+        to_delete: args.to_delete.clone(),
+        delete_label: Some(delete_label),
+        directory: args.directory.clone(),
+        project_id: args.project_id.clone(),
+        filter: args.filter.clone(),
+        sessions: args.sessions.clone(),
+        ..SessionOptions::default()
+    });
+    let action = |title: String, name: String, default: String| {
+        match label(name, default) {
+            Some(key) => vec![(title, key)],
+            None => Vec::new(),
+        }
+    };
+    let mut actions = if tabs_enabled {
+        Vec::new()
+    } else {
+        action(
+            "pin/unpin".to_string(),
+            "session.pin.toggle".to_string(),
+            "ctrl+f".to_string(),
+        )
+    };
+    actions.extend(action(
+        "delete".to_string(),
+        "session.delete".to_string(),
+        "ctrl+d".to_string(),
+    ));
+    actions.extend(action(
+        "rename".to_string(),
+        "session.rename".to_string(),
+        "ctrl+r".to_string(),
+    ));
+    let scope = (
+        if args.all_projects {
+            "current directory".to_string()
+        } else {
+            "all projects".to_string()
+        },
+        "ctrl+a".to_string(),
+    );
+    let switch_hint = if new_designs || tabs_enabled {
+        Vec::new()
+    } else {
+        let slots: Vec<String> = list_filter(
+            |id: String| {
+                list_exists(
+                    |s: SessionEntry| {
+                        s.id == id.clone() && session_is_root(s.clone()) && !s.archived
+                    },
+                    args.sessions.clone(),
+                )
+            },
+            args.pinned.clone(),
+        )
+        .into_iter()
+        .take(9)
+        .collect();
+        match (
+            slots.is_empty(),
+            label(
+                "session.quick_switch.1".to_string(),
+                "ctrl+x 1".to_string(),
+            ),
+            label(
+                "session.quick_switch.9".to_string(),
+                "ctrl+x 9".to_string(),
+            ),
+        ) {
+            (false, Some(first), Some(last)) => {
+                vec![("switch".to_string(), quick_switch_range(first, last))]
+            }
+            _ => Vec::new(),
+        }
+    };
+    let (footer_actions, footer_secondary) = if new_designs {
+        (list_append(vec![scope], actions), 1)
+    } else {
+        let mut left = actions;
+        left.extend(switch_hint);
+        let secondary = left.len() as i64;
+        left.push(scope);
+        (left, secondary)
+    };
+    let query = crate::fuzzy::trim_rust(args.filter.clone());
+    let (message, message_error) = match args.search_state {
+        SearchState::Loading => ("Loading sessions\u{2026}".to_string(), false),
+        SearchState::Searching => ("Searching sessions\u{2026}".to_string(), false),
+        SearchState::Error => (
+            if query == "" {
+                "Could not load sessions.".to_string()
+            } else {
+                "Could not search sessions. Change the search to try again.".to_string()
+            },
+            true,
+        ),
+        SearchState::Idle => (
+            if query == "" {
+                "No sessions available".to_string()
+            } else {
+                "No sessions found".to_string()
+            },
+            false,
+        ),
+    };
+    let dialog = create(CreateDialog {
+        theme: args.theme.clone(),
+        color_enabled: args.color_enabled,
+        kind: Some(Kind::Sessions),
+        title: match (args.all_projects, args.project_name.clone()) {
+            (false, Some(name)) if name != "" => "Sessions for ".to_string() + &name,
+            _ => crate::i18n::tr("Sessions"),
+        },
+        title_placeholder: Some(
+            match (args.all_projects, args.project_name.clone()) {
+                (false, Some(name)) if name != "" => {
+                    "Search sessions in ".to_string() + &name
+                }
+                _ => crate::i18n::tr("Search sessions"),
+            },
+        ),
+        size: Some(Size::Large),
+        search_in_title: true,
+        skip_filter: true,
+        focus_current: Some(false),
+        preserve_selection: true,
+        new_designs: Some(new_designs),
+        empty_view: Some(message.clone()),
+        no_match_view: Some(message),
+        empty_error: message_error,
+        footer_actions: footer_actions,
+        footer_secondary: footer_secondary,
+        options: options.clone(),
+        ..CreateDialog::default()
+    });
+    State {
+        filter: args.filter.clone(),
+        selected: max(
+            0,
+            min(args.selected, max(0, options.len() as i64 - 1)),
+        ),
+        current: args.current.clone(),
+        navigated: args.navigated,
+        ..dialog
+    }
+}
+/* --- key handling --- */
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum Key {
+    Char(String),
+    Enter,
+    Escape,
+    Up,
+    Down,
+    Left,
+    Right,
+    Ctrl_p,
+    Ctrl_n,
+    Page_up,
+    Page_down,
+    Home,
+    End,
+    Backspace,
+    Ctrl_c,
+    Ctrl_r,
+    Ctrl_d,
+    Ctrl_a,
+    Ctrl_e,
+    Ctrl_u,
+    Ctrl_w,
+    Ctrl_k,
+    Ctrl_s,
+    Delete,
+    Tab,
+    Other,
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum Action {
+    Continue,
+    Close,
+    Select(String),
+}
+pub fn strip_suggested(value: String) -> String {
+    let prefix = "suggested:".to_string();
+    if string_length(value.clone()) > string_length(prefix.clone())
+        && string_sub(value.clone(), 0, string_length(prefix.clone())) == prefix
+    {
+        string_sub(
+            value.clone(),
+            string_length(prefix.clone()),
+            string_length(value.clone()) - string_length(prefix),
+        )
+    } else {
+        value
+    }
+}

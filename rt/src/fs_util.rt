@@ -1,20 +1,4 @@
-// Ported from lib/fs_util.ml (ococ 0.1.249)
-// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
-// translation, samples inspected. RT-TODO marks unannotated param/return
-// types, labelled/optional-arg order, global-value accessors, local-rec
-// captures, cons/record-update shapes and exception->Result sites for the
-// compile/fix loop. RT-STUB helpers panic loud. Strings/comments preserved.
-// ---- copy-phase helpers (OCaml stdlib shapes; compile loop refines types) ----
-pub fn cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> { let mut v = vec![head]; v.extend(tail); v }
-pub fn list_fold_left<A, T, F: Fn(A, T) -> A>(f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, f) }
-pub fn list_rev<T>(mut xs: Vec<T>) -> Vec<T> { xs.reverse(); xs }
-pub fn string_cat(a: impl AsRef<str>, b: impl AsRef<str>) -> String { format!("{}{}", a.as_ref(), b.as_ref()) }
-pub fn string_concat(sep: impl AsRef<str>, parts: Vec<String>) -> String { parts.join(sep.as_ref()) }
-pub fn string_get(s: impl AsRef<str>, i: i64) -> u8 { s.as_ref().as_bytes().get(i as usize).copied().unwrap_or(0) }
-pub fn string_length(s: impl AsRef<str>) -> i64 { s.as_ref().len() as i64 }
-pub fn string_lowercase_ascii(s: impl AsRef<str>) -> String { s.as_ref().to_ascii_lowercase() }
-pub fn string_split_on_char(c: u8, s: impl AsRef<str>) -> Vec<String> { s.as_ref().split(c as char).map(|p| p.to_string()).collect() }
-pub fn sys_getcwd() -> String { std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default() }
+// Ported from lib/fs_util.ml (ococ 0.1.249).
 
 // util/fs-util.ts (FSUtil): the safe-read / resolve fallbacks.
 // Sandboxes deny reads outside granted paths; a path that cannot be
@@ -24,7 +8,7 @@ pub fn sys_getcwd() -> String { std::env::current_dir().map(|p| p.to_string_loss
 //
 // Failures are the Effect PlatformError shape reduced to what the
 // original inspects: the reason tag and the cause's code.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Failure {
     pub tag: String,
     pub code: Option<String>,
@@ -33,70 +17,134 @@ pub struct Failure {
 }
 
 pub fn is_access_denied(failure: &Failure) -> bool {
-    ((failure.tag == "PermissionDenied") || (((failure.tag == "Unknown") && (failure.code.as_deref() == Some("EPERM")))))
+    failure.tag == "PermissionDenied"
+        || (failure.tag == "Unknown"
+            && failure.code.as_deref() == Some("EPERM"))
 }
 
-pub fn recoverable(failure: &Failure) -> bool { ((failure.tag == "NotFound") || is_access_denied(failure)) }
+pub fn recoverable(failure: &Failure) -> bool {
+    failure.tag == "NotFound" || is_access_denied(failure)
+}
 
 // path.resolve for the host (posix) platform.
-pub fn path_resolve(path: String) -> String {
-    let mut absolute = ((string_length(path) > 0) && (string_get(path.clone(), 0) == b'/'));
-    let mut full = if absolute { path }
-    else { string_cat(sys_getcwd(), string_cat("/", path)) };
-    let mut segments = list_fold_left(|mut acc: Vec<String>, mut segment: String| {
+pub fn path_resolve(path: &str) -> String {
+    let full = if path.starts_with('/') {
+        path.to_string()
+    } else {
+        format!(
+            "{}/{}",
+            std::env::current_dir()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            path
+        )
+    };
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in full.split('/') {
         match segment {
-            "" | "." => { acc },
-            ".." => { (match acc { /* RT-TODO: cons pattern */ [_, rest @ ..] => { rest }, [] => { acc } }) },
-            segment => { cons(segment, acc) }
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            segment => segments.push(segment),
         }
-    }, Vec::new(), (string_split_on_char('/', full)));
-    string_cat("/", string_concat("/", (list_rev(segments))))
+    }
+    format!("/{}", segments.join("/"))
 }
 
-#[derive(Clone, Debug)]
-pub enum Outcome<A> { Ok(A), Failed(Failure), }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum Outcome<A> {
+    Ok(A),
+    Failed(Failure),
+}
 
 // resolve: canonicalize what we can see; NotFound / access-denied
 // falls back to the resolved path, anything else is fatal (the
 // original orDie). On win32 a real path that only differs in case
 // keeps the resolved spelling.
-pub fn resolve<F: Fn(String) -> Outcome<String>>(platform: Option<String>, real_path: F, input: String) -> String {
-    let platform = platform.unwrap_or_else(|| crate::platform::node_platform()); /* RT-TODO: node_platform value vs fn in platform shard */
-    let mut resolved = path_resolve(input);
-    match real_path(resolved) {
-        Ok(real) => {
-            if ((platform == "win32") && (string_lowercase_ascii(real) == string_lowercase_ascii(resolved))) { resolved }
-            else { real }
-        },
-        Failed(failure) => {
-            if recoverable(&failure) { resolved }
-            else {
-                panic!("{}", (format!("Filesystem operation failed: {}{}", failure.method_, (match failure.code {
-                    Some(code) => { string_cat(": ", code) },
-                    None => { "" }
-                })))) /* RT-TODO: exception->Result */
+// OCaml: resolve ?(platform = Platform.node_platform) ~real_path input.
+pub fn resolve<F>(
+    platform: Option<&str>,
+    real_path: F,
+    input: &str,
+) -> String
+where
+    F: Fn(&str) -> Outcome<String> + Drop,
+{
+    let platform = platform.unwrap_or_else(|| crate::platform::node_platform());
+    let resolved = path_resolve(input);
+    match real_path(&resolved) {
+        Outcome::Ok(real) => {
+            if platform == "win32"
+                && real.to_ascii_lowercase()
+                    == resolved.to_ascii_lowercase()
+            {
+                resolved
+            } else {
+                real
+            }
+        }
+        Outcome::Failed(failure) => {
+            if recoverable(&failure) {
+                resolved
+            } else {
+                panic!(
+                    "Filesystem operation failed: {}{}",
+                    failure.method_,
+                    match &failure.code {
+                        Some(code) => format!(": {}", code),
+                        None => String::new(),
+                    }
+                )
             }
         }
     }
 }
 
 // readFileStringSafe: NotFound / access-denied reads as undefined;
-// other failures propagate.
-pub fn read_file_string_safe<F: Fn(String) -> Outcome<String>>(read_file: F, path: String) -> Option<String> {
+// other failures propagate (OCaml raise (Failure tag)).
+pub fn read_file_string_safe<F>(read_file: F, path: &str) -> Option<String>
+where
+    F: Fn(&str) -> Outcome<String> + Drop,
+{
     match read_file(path) {
-        Ok(text) => { Some(text) },
-        Failed(failure) => { if recoverable(&failure) { None } else { panic!("{}", failure.tag)) /* RT-TODO: exception->Result */ } }
+        Outcome::Ok(text) => Some(text),
+        Outcome::Failed(failure) => {
+            if recoverable(&failure) {
+                None
+            } else {
+                panic!("{}", failure.tag)
+            }
+        }
     }
 }
 
-pub fn exists_safe<F: Fn(String) -> Outcome<bool>>(exists: F, path: String) -> bool {
-    match exists(path) { Ok(value) => { value }, Failed(_) => { false } }
+pub fn exists_safe<F>(exists: F, path: &str) -> bool
+where
+    F: Fn(&str) -> Outcome<bool> + Drop,
+{
+    match exists(path) {
+        Outcome::Ok(value) => value,
+        Outcome::Failed(_) => false,
+    }
 }
 
-pub fn is_dir<F: Fn(String) -> Outcome<String>>(stat: F, path: String) -> bool {
-    match stat(path) { Ok(kind) => { (kind == "Directory") }, Failed(_) => { false } }
+pub fn is_dir<F>(stat: F, path: &str) -> bool
+where
+    F: Fn(&str) -> Outcome<String> + Drop,
+{
+    match stat(path) {
+        Outcome::Ok(kind) => kind == "Directory",
+        Outcome::Failed(_) => false,
+    }
 }
 
-pub fn is_file<F: Fn(String) -> Outcome<String>>(stat: F, path: String) -> bool {
-    match stat(path) { Ok(kind) => { (kind == "File") }, Failed(_) => { false } }
+pub fn is_file<F>(stat: F, path: &str) -> bool
+where
+    F: Fn(&str) -> Outcome<String> + Drop,
+{
+    match stat(path) {
+        Outcome::Ok(kind) => kind == "File",
+        Outcome::Failed(_) => false,
+    }
 }

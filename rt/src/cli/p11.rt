@@ -1,374 +1,336 @@
 // Ported from lib/cli.ml (ococ 0.1.249), part 11.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
 use super::*;
 pub type RtAny = String;
 
 /* ---------- wait / cancel ---------- */
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append
-pub fn wait_jobs_of(_ctx: RtAny, session: RtAny) -> RtAny {
-      let codemode =
-        rt_list_map((|job: crate::codemode_exec::job_snapshot|
-               crate::tool_hooks::wait::job(job.id, session.id, "codemode", job.status, (rt_int_of_float((job.started_at * 1000.))), (rt_option_map((|at| rt_int_of_float((at * 1000.))), job.completed_at)), ())), crate::codemode_exec::job_snapshots(session.id))
-      ;
-      let subagents =
-        with_subagent_jobs((||
-            rt_hashtbl_fold((|child_id, job, acc|
-                if job.parent_id == session.id {
-                  rt_cons(crate::tool_hooks::wait::job(child_id, session.id, "subagent", job.status, job.agent, job.description, job.started_ms, job.completed_ms, ()), acc)
-                } else { acc } ), subagent_jobs, vec![])))
-      ;
-      let background =
-        rt_list_map((|job: crate::background_jobs::job|
-               crate::tool_hooks::wait::job(job.id, session.id, ( crate::background_jobs::kind_to_string(job.kind)), ( crate::background_jobs::status_to_string(job.status)), (rt_option_value(job.command, "")), (rt_option_value(job.path, "")), (rt_int_of_float((job.started_at * 1000.))), (rt_option_map((|at| rt_int_of_float((at * 1000.))), job.completed_at)), ())), rt_list_filter((|job: crate::background_jobs::job|
-               job.status = Running
-               || (not job.claimed && not job.quiet_cancelled)), crate::background_jobs::list(session.id)))
-      ;
-      rt_append(rt_append(codemode, subagents), background)
+pub fn wait_jobs_of(_ctx: std::sync::Arc<Context>, session: &crate::session::Session) -> Vec<crate::tool_hooks::wait::Job> {
+    let mut jobs: Vec<crate::tool_hooks::wait::Job> = crate::codemode_exec::job_snapshots(&session.id).into_iter().map(|job| {
+        crate::tool_hooks::wait::job(None, None, None, None, job.completed_at.map(|at| (at * 1000.0) as i64), job.id, session.id.clone(), "codemode".to_string(), job.status, (job.started_at * 1000.0) as i64)
+    }).collect();
+    let subagents: Vec<crate::tool_hooks::wait::Job> = with_subagent_jobs(|| {
+        subagent_jobs().lock().iter().filter(|(_, job)| job.parent_id == session.id).map(|(child_id, job)| {
+            crate::tool_hooks::wait::job(None, Some(job.agent.clone()), Some(job.description.clone()), None, job.completed_ms, child_id.clone(), session.id.clone(), "subagent".to_string(), job.status.clone(), job.started_ms)
+        }).collect()
+    });
+    jobs.extend(subagents);
+    let background: Vec<crate::tool_hooks::wait::Job> = crate::background_jobs::list(&session.id).into_iter()
+        .filter(|job| job.status() == crate::background_jobs::Status::Running || (!job.claimed() && !job.quiet_cancelled()))
+        .map(|job| crate::tool_hooks::wait::job(job.command.clone(), None, None, job.path.clone(), job.completed_at().map(|at| (at * 1000.0) as i64), job.id.clone(), session.id.clone(), crate::background_jobs::kind_to_string(job.kind).to_string(), crate::background_jobs::status_to_string(job.status()).to_string(), (job.started_at * 1000.0) as i64))
+        .collect();
+    jobs.extend(background);
+    jobs
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn wait_inbox_of(ctx: RtAny, session: RtAny) -> RtAny {
-      rt_list_map((|item: crate::session_deep::inbox_item|
-             let text =
-               match crate::json::find("text", item.payload) {
-                Some(crate::json::String(text)) => ( text
-               ),  _ => ( ""
-             ) } ;
-             let metadata =
-               match crate::json::find("metadata", item.payload) {
-                Some(crate::json::Object(fields)) => ( fields
-               ),  _ => ( vec![]
-             ) } ;
-             {
-               crate::tool_hooks::wait::id = item.id;
-               kind = item.kind;
-               delivery = item.delivery;
-               text;
-               metadata;
-             }), crate::session_deep::inbox_list(ctx.deep, session.id))
+pub fn wait_inbox_of(ctx: std::sync::Arc<Context>, session: &crate::session::Session) -> Vec<crate::tool_hooks::wait::InboxItem> {
+    crate::session_deep::inbox_list(&ctx.deep, &session.id).into_iter().map(|item| {
+        let text = match crate::json::find("text", &item.payload) {
+            Some(crate::json::Json::String(text)) => text.clone(),
+            _ => "".to_string(),
+        };
+        let metadata = match crate::json::find("metadata", &item.payload) {
+            Some(crate::json::Json::Object(fields)) => fields.clone(),
+            _ => Vec::new(),
+        };
+        crate::tool_hooks::wait::InboxItem { id: item.id, kind: item.kind, delivery: item.delivery, text, metadata }
+    }).collect()
 }
 
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, list append, match arms/application
-pub fn wait_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
-      ||
-        let jobs() = wait_jobs_of(ctx, session) ;
-        let inbox() = wait_inbox_of(ctx, session) ;
-        let cancel_inbox = |inbox_id|
-          match crate::session_deep::find_inbox(ctx.deep, inbox_id) {
-           Some(item) if item.session_id == session.id => (
-              crate::session_deep::remove_inbox(ctx.deep, inbox_id);
-              true
-          ),  _ => ( false
-        ) } ;
-        let collect = |claimable, running_ids, cap_ms, steer_check|
-          /* Job.collect: claim only jobs already finished when the
-             wait ends; still-running jobs keep their completion
-             notice. */
-          let deadline =
-            rt_unix_gettimeofday() + (rt_float_of_int(cap_ms) / 1000.)
-          ;
-          let poll() =
-            match steer_check() {
-             crate::tool_hooks::Wait.Steer _ as reason => ( reason
-            ),  _ => (
-                let settled =
-                  rt_list_exists((|id|
-                      match crate::codemode_exec::job_status(id) {
-                       Some(status) => ( status != "running"
-                      ),  None => ( (
-                          match crate::background_jobs::find(session.id, id) {
-                           Some(job) => ( job.status != Running
-                          ),  None => (
-                          with_subagent_jobs((||
-                              match rt_hashtbl_find_opt(subagent_jobs, id) {
-                               Some(job) => ( job.status != "running"
-                              ),  None => ( false) } ))) } )) } ), running_ids)
-                ;
-                if settled { crate::tool_hooks::Wait.Job_wake
-                } else { if cap_ms <= 0 || rt_unix_gettimeofday() >= deadline {
-                  crate::tool_hooks::Wait.Timeout
-                } else { (
-                  rt_thread_delay(0.05);
-                  poll())
-          ) }  }  } ;
-          let woke_by = if cap_ms <= 0 { crate::tool_hooks::Wait.Timeout } else { poll()  } ;
-          let finished =
-            rt_append((rt_list_filter_map((|id|
-                   match crate::background_jobs::find(session.id, id) {
-                    Some(job)
-                     if job.status != Running
-                          && not job.claimed && not job.quiet_cancelled => (
-                       Some
-                         {
-                           crate::tool_hooks::wait::id = job.id;
-                           status = crate::background_jobs::status_to_string(job.status);
-                           duration_ms =
-                             rt_option_map((|at|
-                                 max 0
-                                   (rt_int_of_float(((at - job.started_at) * 1000.)))), job.completed_at);
-                           body = Some(job.body);
-                           output_length = Some(rt_string_length(job.body));
-                         }
-                   ),  _ => ( None) } ), claimable)), (rt_list_filter_map((|id|
-                   rt_list_find_opt((|job: crate::codemode_exec::job_snapshot|
-                          job.id = id && job.status != "running"), crate::codemode_exec::job_snapshots(session.id))
-                   |> rt_option_map((|job: crate::codemode_exec::job_snapshot|
-                          {
-                            crate::tool_hooks::wait::id = job.id;
-                            status = job.status;
-                            duration_ms =
-                              rt_option_map((|completed|
-                                  max 0
-                                    (rt_int_of_float(((completed - job.started_at) * 1000.)))), job.completed_at);
-                            body = job.body;
-                            output_length = None;
-                          }))), claimable)))
-          ;
-          rt_list_iter((|entry: crate::tool_hooks::wait::finished|
-              ignore ( crate::codemode_exec::claim_job(entry.id));
-              match crate::background_jobs::find(session.id, entry.id) {
-               Some(job) => ( crate::background_jobs::claim(job)
-              ),  None => ( ()) } ), finished);
-          (woke_by, finished)
-        ;
-        let get = |id|
-          rt_list_find_opt((|job: crate::tool_hooks::wait::job| job.id = id), (jobs()))
-        ;
-        let save = |text|
-          let paths = crate::platform::paths::current() ;
-          let directory =
-            rt_filename_concat((rt_filename_concat(paths.data, "tool-output")), "")
-          ;
-          (match rt_try(|| (rt_unix_mkdir((rt_filename_concat(paths.data, "tool-output"))) 0o700)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
-          let path =
-            rt_filename_concat(directory, (rt_cat(rt_cat("tool_", crate::message::identifier::ascending()), ".txt")))
-          ;
-          try
-            let channel = open_out_bin path ;
-            output_string channel text;
-            close_out channel;
-            Some(path)
-          with _ -> None
-        ;
-        Ok(( crate::tool_hooks::wait::execute session_id: session.id
-             cap_ms: crate::tool_hooks::wait::max_wait_ms((|| rt_int_of_float((rt_unix_gettimeofday() * 1000.))), jobs, inbox, cancel_inbox, collect, get, save)))
+pub fn wait_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn() -> Result<String, String> + Drop> {
+    Box::new(move || {
+        let jobs_ctx = ctx.clone();
+        let jobs_session = session.clone();
+        let jobs = move || wait_jobs_of(jobs_ctx.clone(), &jobs_session);
+        let inbox_ctx = ctx.clone();
+        let inbox_session = session.clone();
+        let inbox = move || wait_inbox_of(inbox_ctx.clone(), &inbox_session);
+        let cancel_ctx = ctx.clone();
+        let cancel_session = session.clone();
+        let cancel_inbox = move |inbox_id: &str| match crate::session_deep::find_inbox(&cancel_ctx.deep, inbox_id) {
+            Some(item) if item.session_id == cancel_session.id => {
+                crate::session_deep::remove_inbox(&cancel_ctx.deep, inbox_id);
+                true
+            }
+            _ => false,
+        };
+        let collect_session = session.clone();
+        let collect = move |claimable: Vec<String>, running_ids: Vec<String>, cap_ms: i64, steer_check: &dyn Fn() -> crate::tool_hooks::wait::WakeReason + Drop| -> (crate::tool_hooks::wait::WakeReason, Vec<crate::tool_hooks::wait::Finished>) {
+            /* Job.collect: claim only jobs already finished when the
+               wait ends; still-running jobs keep their completion
+               notice. */
+            let deadline = rt_unix_gettimeofday() + (cap_ms as f64 / 1000.0);
+            let woke_by = if cap_ms <= 0 {
+                crate::tool_hooks::wait::WakeReason::Timeout
+            } else {
+                loop {
+                    match steer_check() {
+                        reason @ crate::tool_hooks::wait::WakeReason::Steer(_) => break reason,
+                        _ => {
+                            let settled = running_ids.iter().any(|id| match crate::codemode_exec::job_status(id) {
+                                Some(status) => status != "running",
+                                None => match crate::background_jobs::find(&collect_session.id, id) {
+                                    Some(job) => job.status() != crate::background_jobs::Status::Running,
+                                    None => with_subagent_jobs(|| match subagent_jobs().lock().get(id) {
+                                        Some(job) => job.status != "running",
+                                        None => false,
+                                    }),
+                                },
+                            });
+                            if settled {
+                                break crate::tool_hooks::wait::WakeReason::JobWake;
+                            } else if rt_unix_gettimeofday() >= deadline {
+                                break crate::tool_hooks::wait::WakeReason::Timeout;
+                            } else {
+                                rt_thread_delay(0.05);
+                            }
+                        }
+                    }
+                }
+            };
+            let mut finished: Vec<crate::tool_hooks::wait::Finished> = claimable.iter().filter_map(|id| {
+                match crate::background_jobs::find(&collect_session.id, id) {
+                    Some(job) if job.status() != crate::background_jobs::Status::Running && !job.claimed() && !job.quiet_cancelled() => {
+                        let body = job.body();
+                        Some(crate::tool_hooks::wait::Finished {
+                            id: job.id.clone(),
+                            status: crate::background_jobs::status_to_string(job.status()).to_string(),
+                            duration_ms: job.completed_at().map(|at| std::cmp::max(0, ((at - job.started_at) * 1000.0) as i64)),
+                            output_length: Some(body.len() as i64),
+                            body: Some(body),
+                        })
+                    }
+                    _ => None,
+                }
+            }).collect();
+            let codemode_finished: Vec<crate::tool_hooks::wait::Finished> = claimable.iter().filter_map(|id| {
+                crate::codemode_exec::job_snapshots(&collect_session.id).into_iter()
+                    .find(|job| &job.id == id && job.status != "running")
+                    .map(|job| crate::tool_hooks::wait::Finished {
+                        id: job.id,
+                        status: job.status,
+                        duration_ms: job.completed_at.map(|completed| std::cmp::max(0, ((completed - job.started_at) * 1000.0) as i64)),
+                        body: job.body,
+                        output_length: None,
+                    })
+            }).collect();
+            finished.extend(codemode_finished);
+            for entry in &finished {
+                let _ = crate::codemode_exec::claim_job(&entry.id);
+                if let Some(job) = crate::background_jobs::find(&collect_session.id, &entry.id) {
+                    crate::background_jobs::claim(&job);
+                }
+            }
+            (woke_by, finished)
+        };
+        let get_ctx = ctx.clone();
+        let get_session = session.clone();
+        let get = move |id: &str| wait_jobs_of(get_ctx.clone(), &get_session).into_iter().find(|job| job.id == id);
+        let save = |text: &str| -> Option<String> {
+            let paths = crate::platform::paths::current();
+            let directory = format!("{}/", rt_filename_concat(&paths.data, "tool-output"));
+            let _ = std::fs::create_dir(rt_filename_concat(&paths.data, "tool-output"));
+            let path = rt_filename_concat(&directory, &format!("tool_{}.txt", crate::message::identifier::ascending()));
+            match std::fs::write(&path, text) {
+                Ok(()) => Some(path),
+                Err(_) => None,
+            }
+        };
+        Ok(crate::tool_hooks::wait::execute(&session.id, crate::tool_hooks::wait::max_wait_ms(), || (rt_unix_gettimeofday() * 1000.0) as i64, jobs, inbox, cancel_inbox, collect, get, save))
+    })
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn cancel_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
-      |ids|
-        let outcome = |id|
-          let codemode =
-            rt_list_find_opt((|job: crate::codemode_exec::job_snapshot|
-                   job.id = id && job.status = "running"), crate::codemode_exec::job_snapshots(session.id))
-          ;
-          match codemode {
-           Some(_) => (
-              if crate::codemode_exec::cancel_job quiet: true id {
-                crate::tool_hooks::Cancel.Cancelled
-              } else { crate::tool_hooks::Cancel.Finished
-          )  }  None => ( (
-              match crate::background_jobs::cancel quiet: true session.id id {
-               [crate, background_jobs, Cancelled_now @ ..] => ( crate::tool_hooks::Cancel.Cancelled
-              ),  [crate, background_jobs, Already_finished @ ..] => ( crate::tool_hooks::Cancel.Finished
-              ),  [crate, background_jobs, Missing @ ..] => ( (
-              /* Subagent child session of the caller. */
-              match crate::session_store::get(ctx.store, id) {
-               Some(child) if child.parentID == Some(session.id) => (
-                  let reported =
-                    rt_list_exists((|item: crate::tool_hooks::wait::inbox_item|
-                           item.kind = "synthetic"
-                           && rt_list_assoc_opt("childID", item.metadata)
-                              = Some(crate::json::String(id))), wait_inbox_of(ctx, session))
-                  ;
-                  let busy =
-                    with_subagent_jobs((||
-                        match rt_hashtbl_find_opt(subagent_jobs, id) {
-                         Some(job) => ( job.status = "running"
-                        ),  None => ( false) } ))
-                    || crate::session_deep::is_active(ctx.deep, id)
-                    || rt_list_exists((|job: crate::background_jobs::job|
-                           job.status = Running), ( crate::background_jobs::list(id)))
-                  ;
-                  if not busy {
-                    if reported { crate::tool_hooks::Cancel.Finished
-                    } else { crate::tool_hooks::Cancel.Missing
-                  } else { (
-                    let cancelled_job =
-                      with_subagent_jobs((||
-                          match rt_hashtbl_find_opt(subagent_jobs, id) {
-                           Some(job) if job.status == "running" => (
-                              job.status <- "cancelled";
-                              /* cancel tool is a quiet cancel: no
-                                 notice, dropped from job.list */
-                              job.claimed <- true;
-                              job.completed_ms <-
-                                Some((rt_int_of_float((rt_unix_gettimeofday() * 1000.))));
-                              Some(job)
-                          ),  _ => ( None) } ))
-                    ;
-                    rt_option_iter((notify_subagent_updated(id)), cancelled_job);
-                    crate::background_jobs::cancel_session(id);
-                    ignore ( crate::session_execution::interrupt(id));
-                    if reported { crate::tool_hooks::Cancel.Finished
-                    } else { crate::tool_hooks::Cancel.Cancelled } )
-              )  }  }  _ => ( crate::tool_hooks::Cancel.Missing) } )) } )
-        ) } ;
-        Ok( crate::tool_hooks::cancel::execute(outcome, ids))
+pub fn cancel_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(Vec<String>) -> Result<String, String> + Drop> {
+    Box::new(move |ids: Vec<String>| {
+        let outcome = |id: &str| -> crate::tool_hooks::cancel::Outcome {
+            let codemode = crate::codemode_exec::job_snapshots(&session.id).into_iter().find(|job| job.id == id && job.status == "running");
+            match codemode {
+                Some(_) => {
+                    if crate::codemode_exec::cancel_job(true, id) {
+                        crate::tool_hooks::cancel::Outcome::Cancelled
+                    } else {
+                        crate::tool_hooks::cancel::Outcome::Finished
+                    }
+                }
+                None => match crate::background_jobs::cancel(true, &session.id, id) {
+                    crate::background_jobs::CancelOutcome::Cancelled_now => crate::tool_hooks::cancel::Outcome::Cancelled,
+                    crate::background_jobs::CancelOutcome::Already_finished => crate::tool_hooks::cancel::Outcome::Finished,
+                    crate::background_jobs::CancelOutcome::Missing => {
+                        /* Subagent child session of the caller. */
+                        match crate::session_store::get(&ctx.store, id) {
+                            Some(child) if child.parentID.as_deref() == Some(session.id.as_str()) => {
+                                let reported = wait_inbox_of(ctx.clone(), &session).iter().any(|item| {
+                                    item.kind == "synthetic"
+                                        && item.metadata.iter().find(|(key, _)| key == "childID").map(|(_, value)| value.clone())
+                                            == Some(crate::json::Json::String(id.to_string()))
+                                });
+                                let busy = with_subagent_jobs(|| match subagent_jobs().lock().get(id) {
+                                    Some(job) => job.status == "running",
+                                    None => false,
+                                }) || crate::session_deep::is_active(&ctx.deep, id)
+                                    || crate::background_jobs::list(id).iter().any(|job| job.status() == crate::background_jobs::Status::Running);
+                                if !busy {
+                                    if reported {
+                                        crate::tool_hooks::cancel::Outcome::Finished
+                                    } else {
+                                        crate::tool_hooks::cancel::Outcome::Missing
+                                    }
+                                } else {
+                                    let cancelled_job = with_subagent_jobs(|| {
+                                        let mut jobs = subagent_jobs().lock();
+                                        match jobs.get_mut(id) {
+                                            Some(job) if job.status == "running" => {
+                                                job.status = "cancelled".to_string();
+                                                /* cancel tool is a quiet cancel: no
+                                                   notice, dropped from job.list */
+                                                job.claimed = true;
+                                                job.completed_ms = Some((rt_unix_gettimeofday() * 1000.0) as i64);
+                                                Some(job.clone())
+                                            }
+                                            _ => None,
+                                        }
+                                    });
+                                    if let Some(job) = &cancelled_job {
+                                        notify_subagent_updated(id, job);
+                                    }
+                                    crate::background_jobs::cancel_session(id);
+                                    let _ = crate::session_execution::interrupt(id);
+                                    if reported {
+                                        crate::tool_hooks::cancel::Outcome::Finished
+                                    } else {
+                                        crate::tool_hooks::cancel::Outcome::Cancelled
+                                    }
+                                }
+                            }
+                            _ => crate::tool_hooks::cancel::Outcome::Missing,
+                        }
+                    }
+                },
+            }
+        };
+        Ok(crate::tool_hooks::cancel::execute(outcome, &ids))
+    })
 }
 
 /* ---------- env-secret store ---------- */
 
+#[derive(Clone, PartialEq, Drop)]
 pub struct EnvSecretRow {
     pub name: String,
-    pub scope: crate::tool_hooks::Env_secretScope,
+    pub scope: crate::tool_hooks::env_secret::Scope,
     pub value: String,
 }
 
-pub fn env_secret_memory(env_secret_row: RtAny, list_: RtAny, ref_: RtAny) -> RtAny {
-     rt_ref(vec![])
-}
+pub static env_secret_memory: std::sync::Mutex<Vec<EnvSecretRow>> = std::sync::Mutex::new(Vec::new());
+pub static env_secret_retired: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
-pub fn env_secret_retired(arg0: RtAny /* pattern: String * string */, list_: RtAny, ref_: RtAny) -> RtAny {
-     rt_ref(vec![])
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn env_secret_project_id(session: RtAny, _ctx: RtAny) -> RtAny {
-      project_id_of((match session {
-          Some(session) => ( session_directory(session)
-         ),  None => ( rt_sys_getcwd()) } ))
+pub fn env_secret_project_id(session: Option<crate::session::Session>, _ctx: std::sync::Arc<Context>) -> String {
+    project_id_of(&match session {
+        Some(session) => session_directory(session),
+        None => rt_sys_getcwd(),
+    })
 }
 
 /* permission/saved.ts: always rules persist per project in the
    permission table; loaded as fallback policy each turn. */
-// RT-TODO: compile-loop fix: function pattern match, match arms/application
-pub fn permission_saved_load(ctx: RtAny, session: RtAny) -> RtAny {
-      match ctx.wired {
-       None => ( vec![]
-      ),  Some(wired) => ( (
-          let db = crate::store_wiring::db(wired) ;
-          let project_id = project_id_of((session_directory(session))) ;
-          match
-            crate::sqlite_store::query(db, vec![ "action", "resource" ], (format!
-                 "FROM permission WHERE project_id = %s ORDER BY time_created ASC"
-                 ( crate::sqlite_store::sql_text(project_id))))
-          {
-           Ok(rows) => (
-              rt_list_filter_map((|__rt_match| match __rt_match {  [ Some(action), Some(resource) ] => ( Some((action, resource))
-                  ),  _ => ( None) } ), rows)
-          ),  Err(_) => ( vec![]) } )
-) } }
+pub fn permission_saved_load(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Vec<(String, String)> {
+    match &ctx.wired {
+        None => Vec::new(),
+        Some(wired) => {
+            let db = crate::store_wiring::db(wired);
+            let project_id = project_id_of(&session_directory(session));
+            match crate::sqlite_store::query(db, vec!["action".to_string(), "resource".to_string()], format!("FROM permission WHERE project_id = {} ORDER BY time_created ASC", crate::sqlite_store::sql_text(project_id))) {
+                Ok(rows) => rows.into_iter().filter_map(|row| match row.as_slice() {
+                    [Some(action), Some(resource)] => Some((action.clone(), resource.clone())),
+                    _ => None,
+                }).collect(),
+                Err(_) => Vec::new(),
+            }
+        }
+    }
+}
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn permission_saved_persist(ctx: RtAny, session: RtAny, action: RtAny, resource: RtAny) -> RtAny {
-      match ctx.wired {
-       None => ( ()
-      ),  Some(wired) => (
-          let db = crate::store_wiring::db(wired) ;
-          let project_id = project_id_of((session_directory(session))) ;
-          let now = rt_int_of_float((rt_unix_gettimeofday() * 1000.)) ;
-          ignore
-            ( crate::sqlite_store::exec(db, (format!
-                  "INSERT OR IGNORE INTO permission (id, project_id, action, \
-                   resource, time_created, time_updated) VALUES (%s, %s, %s, %s, \
-                   %d, %d);"
-                  (Sqlite_store.sql_text
-                     ("psv_" + crate::message::identifier::ascending()))
-                  ( crate::sqlite_store::sql_text project_id)
-                  ( crate::sqlite_store::sql_text action)
-                  ( crate::sqlite_store::sql_text resource) now now))
+pub fn permission_saved_persist(ctx: std::sync::Arc<Context>, session: crate::session::Session, action: &str, resource: &str) {
+    if let Some(wired) = &ctx.wired {
+        let db = crate::store_wiring::db(wired);
+        let project_id = project_id_of(&session_directory(session));
+        let now = (rt_unix_gettimeofday() * 1000.0) as i64;
+        let _ = crate::sqlite_store::exec(db, format!(
+            "INSERT OR IGNORE INTO permission (id, project_id, action, resource, time_created, time_updated) VALUES ({}, {}, {}, {}, {}, {});",
+            crate::sqlite_store::sql_text(format!("psv_{}", crate::message::identifier::ascending())),
+            crate::sqlite_store::sql_text(project_id),
+            crate::sqlite_store::sql_text(action.to_string()),
+            crate::sqlite_store::sql_text(resource.to_string()),
+            now, now
+        ));
+    }
 }
 
 /* A failed read is not an empty Vec<secret> (original
    EnvSecret.list/resolve orDie on DB error): surface it instead
    of letting callers conclude no secret is stored. The message
    carries no secret value. */
-// RT-TODO: compile-loop fix: closure, function pattern match, match arms/application
-pub fn env_secret_rows(session: RtAny, ctx: RtAny) -> RtAny {
-      match ctx.wired with
-      | None -> *env_secret_memory
-      | Some wired -> (
-          let db = crate::store_wiring::db wired ;
-          let project_id = env_secret_project_id ?session ctx ;
-          match
-            crate::sqlite_store::query db [ "name"; "scope"; "value" ]
-              (format!
-                 "FROM env_secret WHERE scope = '' OR project_id = %s \
-                  ORDER BY name ASC, scope ASC"
-                 (Sqlite_store.sql_text project_id))
-          with
-          | Ok rows ->
-              rt_list_filter_map
-                (function
-                  | [ Some name; Some scope; Some value ] ->
-                      rt_option_map
-                        (fun scope ->
-                          { name; scope; value })
-                        (crate::tool_hooks::Env_secret.scope_of_string scope)
-                  | _ -> None)
-                rows
-          | Error error ->
-              failwith
-                ("failed to read stored secrets: "
-                + crate::sqlite_store::error_to_string error))
+pub fn env_secret_rows(session: Option<crate::session::Session>, ctx: std::sync::Arc<Context>) -> Vec<EnvSecretRow> {
+    match &ctx.wired {
+        None => env_secret_memory.lock().clone(),
+        Some(wired) => {
+            let db = crate::store_wiring::db(wired);
+            let project_id = env_secret_project_id(session, ctx.clone());
+            match crate::sqlite_store::query(db, vec!["name".to_string(), "scope".to_string(), "value".to_string()], format!("FROM env_secret WHERE scope = '' OR project_id = {} ORDER BY name ASC, scope ASC", crate::sqlite_store::sql_text(project_id))) {
+                Ok(rows) => rows.into_iter().filter_map(|row| match row.as_slice() {
+                    [Some(name), Some(scope), Some(value)] => crate::tool_hooks::env_secret::scope_of_string(scope).map(|scope| EnvSecretRow { name: name.clone(), scope, value: value.clone() }),
+                    _ => None,
+                }).collect(),
+                Err(error) => panic!("failed to read stored secrets: {}", crate::sqlite_store::error_to_string(error)),
+            }
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn env_secret_summaries(session: RtAny, ctx: RtAny) -> RtAny {
-      rt_list_map
-        (fun row ->
-          { crate::tool_hooks::env_secret::name = row.name; scope = row.scope })
-        (env_secret_rows ?session ctx)
+pub fn env_secret_summaries(session: Option<crate::session::Session>, ctx: std::sync::Arc<Context>) -> Vec<crate::tool_hooks::env_secret::Summary> {
+    env_secret_rows(session, ctx).into_iter().map(|row| crate::tool_hooks::env_secret::Summary { name: row.name, scope: row.scope }).collect()
 }
 
 /* resolve: project overrides global, reserved names excluded. */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn env_secret_resolved(session: RtAny, ctx: RtAny) -> RtAny {
-      if not (flag_of ctx "env_secrets") then []
-      else
-        let rows = env_secret_rows ?session ctx ;
-        let names =
-          rt_list_sort_uniq rt_string_compare (rt_list_map (fun row -> row.name) rows)
-        ;
-        rt_list_filter_map
-          (fun name ->
-            if rt_list_mem name crate::tool_hooks::env_secret::reserved_names then None
-            else
-              let effective =
-                match
-                  rt_list_find_opt
-                    (fun row ->
-                      row.name = name
-                      && row.scope = crate::tool_hooks::Env_secret.Project)
-                    rows
-                with
-                | Some _ as row -> row
-                | None -> rt_list_find_opt (fun row -> row.name = name) rows
-              ;
-              rt_option_map (fun row -> (row.name, row.value)) effective)
-          names
+pub fn env_secret_resolved(session: Option<crate::session::Session>, ctx: std::sync::Arc<Context>) -> Vec<(String, String)> {
+    if !flag_of(ctx.clone(), "env_secrets") {
+        Vec::new()
+    } else {
+        let rows = env_secret_rows(session, ctx);
+        let mut names: Vec<String> = rows.iter().map(|row| row.name.clone()).collect();
+        names.sort();
+        names.dedup();
+        names.into_iter().filter_map(|name| {
+            if crate::tool_hooks::env_secret::reserved_names().contains(&name.as_str()) {
+                None
+            } else {
+                let effective = rows.iter().find(|row| row.name == name && row.scope == crate::tool_hooks::env_secret::Scope::Project)
+                    .or_else(|| rows.iter().find(|row| row.name == name));
+                effective.map(|row| (row.name.clone(), row.value.clone()))
+            }
+        }).collect()
+    }
 }
 
 /* env-secret.ts set/remove: validation, upsert preserving
    id/time_created, retired values kept for redaction, summaries
    only out. Entry points: TUI /secret masked prompt, server
    PUT/DELETE /api/experimental/secret (server_gap). */
-pub fn env_secret_validate(name: &str, value: RtAny) -> RtAny {
-      if not ( crate::tool_hooks::env_secret::valid_name name) then
-        Err("Invalid secret name: " + name)
-      else if rt_list_mem name crate::tool_hooks::env_secret::reserved_names then
-        Err("Environment variable name is reserved: " + name)
-      else if value = "" || rt_string_contains value '\x00' then
-        Error "Secret value is invalid"
-      else Ok()
+pub fn env_secret_validate(name: &str, value: &str) -> Result<(), String> {
+    if !crate::tool_hooks::env_secret::valid_name(name) {
+        Err(format!("Invalid secret name: {}", name))
+    } else if crate::tool_hooks::env_secret::reserved_names().contains(&name) {
+        Err(format!("Environment variable name is reserved: {}", name))
+    } else if value == "" || value.contains('\0') {
+        Err("Secret value is invalid".to_string())
+    } else {
+        Ok(())
+    }
 }
 
-// RT-TODO: compile-loop fix: cons/list pattern
-pub fn env_secret_retire(name: &str, value: RtAny) -> RtAny {
-      if value != "" then
-        env_secret_retired = (name, value) :: *env_secret_retired
+pub fn env_secret_retire(name: &str, value: &str) {
+    if value != "" {
+        env_secret_retired.lock().insert(0, (name.to_string(), value.to_string()));
+    }
 }
 
 /* env-secret.ts set/remove: bus.publish(crate::event::Updated, {name,
@@ -379,354 +341,310 @@ pub fn env_secret_retire(name: &str, value: RtAny) -> RtAny {
    cli/TUI paths (TUI /secret entry, request_secret form flow)
    publish through the same queue so attached clients observe
    the update whichever entry point stored the secret. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn env_secret_publish_updated(session: RtAny, ctx: RtAny, name: &str, scope: RtAny) -> RtAny {
-      crate::server_gap::record_event crate::server_gap::default_state "env_secret.updated"
-        (crate::json::Object
-           ([ ("name", crate::json::String name);
-              ( "scope",
-                crate::json::String ( crate::tool_hooks::env_secret::scope_to_string scope) ) ]
-           @
-           match scope with
-           | crate::tool_hooks::Env_secret.Project ->
-               [ ("projectID", crate::json::String (env_secret_project_id ?session ctx)) ]
-           | Global -> []))
+pub fn env_secret_publish_updated(session: Option<crate::session::Session>, ctx: std::sync::Arc<Context>, name: &str, scope: crate::tool_hooks::env_secret::Scope) {
+    let mut fields = vec![
+        ("name".to_string(), crate::json::Json::String(name.to_string())),
+        ("scope".to_string(), crate::json::Json::String(crate::tool_hooks::env_secret::scope_to_string(scope).to_string())),
+    ];
+    if scope == crate::tool_hooks::env_secret::Scope::Project {
+        fields.push(("projectID".to_string(), crate::json::Json::String(env_secret_project_id(session, ctx))));
+    }
+    crate::server_gap::record_event(&mut crate::server_gap::default_state.lock(), "env_secret.updated".to_string(), crate::json::Json::Object(fields));
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn env_secret_set(session: RtAny, ctx: RtAny, name: &str, scope: RtAny, value: RtAny) -> RtAny {
-      match env_secret_validate name value with
-      | Error _ as e -> e
-      | Ok() ->
-          let previous =
-            rt_list_find_opt
-              (fun row -> row.name = name && row.scope = scope)
-              (env_secret_rows ?session ctx)
-          ;
-          (match previous with
-           | Some row when row.value != value -> env_secret_retire name row.value
-           | _ -> ());
-          (match ctx.wired with
-           | None ->
-               env_secret_memory =
-                 { name; scope; value }
-                 :: rt_list_filter
-                      (fun row -> not (row.name = name && row.scope = scope))
-                      *env_secret_memory;
-               env_secret_publish_updated ?session ctx ~name ~scope;
-               Ok { crate::tool_hooks::env_secret::name; scope }
-           | Some wired ->
-               let db = crate::store_wiring::db wired ;
-               let project_id =
-                 match scope with
-                 | crate::tool_hooks::Env_secret.Project ->
-                     Some(env_secret_project_id ?session ctx)
-                 | Global -> None
-               ;
-               let scope_key =
-                 match project_id with
-                 | Some id -> "project:" + id
-                 | None -> "global"
-               ;
-               let project_result =
-                 match project_id with
-                 | Some id ->
-                     crate::sqlite_store::exec db
-                       ("INSERT OR IGNORE INTO project (id, worktree, sandboxes, \
-                         time_created, time_updated) VALUES ("
-                       ^ Sqlite_store.sql_text id ^ ", "
-                       ^ Sqlite_store.sql_text (rt_sys_getcwd()) ^ ", 'vec![]', "
-                       ^ Int64.to_string (Message.now_ms()) ^ ", "
-                       ^ Int64.to_string (Message.now_ms()) ^ ");")
-                     |> rt_result_map ignore
-                 | None -> Ok()
-               in
-               (match project_result with
-                | Error error -> Err(Sqlite_store.error_to_string error)
-                | Ok() ->
-               let now = Int64.to_string (Message.now_ms());
-               let sql =
-                 "INSERT INTO env_secret (id, name, scope, scope_key, \
-                  project_id, value, time_created, time_updated) VALUES ("
-                 ^ rt_string_concat ", "
-                     [
-                       Sqlite_store.sql_text ("sec_" ^ crate::message::Identifier.ascending());
-                       Sqlite_store.sql_text name;
-                       Sqlite_store.sql_text
-                         (crate::tool_hooks::Env_secret.scope_to_string scope);
-                       Sqlite_store.sql_text scope_key;
-                       (match project_id with
-                        | Some id -> Sqlite_store.sql_text id
-                        | None -> "NULL");
-                       Sqlite_store.sql_text value;
-                       now;
-                       now;
-                     ]
-                 ^ ") ON CONFLICT(scope_key, name) DO UPDATE SET \
-                    value = excluded.value, time_updated = excluded.time_updated;"
-               ;
-                (match crate::sqlite_store::exec db sql with
-                 | Ok _ ->
-                     env_secret_publish_updated ?session ctx ~name ~scope;
-                     Ok { crate::tool_hooks::env_secret::name; scope }
-                 | Error error -> Err( crate::sqlite_store::error_to_string error))))
+pub fn env_secret_set(session: Option<crate::session::Session>, ctx: std::sync::Arc<Context>, name: &str, scope: crate::tool_hooks::env_secret::Scope, value: &str) -> Result<crate::tool_hooks::env_secret::Summary, String> {
+    match env_secret_validate(name, value) {
+        Err(error) => Err(error),
+        Ok(()) => {
+            let previous = env_secret_rows(session.clone(), ctx.clone()).into_iter().find(|row| row.name == name && row.scope == scope);
+            if let Some(row) = &previous {
+                if row.value != value {
+                    env_secret_retire(name, &row.value);
+                }
+            }
+            match &ctx.wired {
+                None => {
+                    let mut memory = env_secret_memory.lock();
+                    memory.retain(|row| !(row.name == name && row.scope == scope));
+                    memory.insert(0, EnvSecretRow { name: name.to_string(), scope, value: value.to_string() });
+                    drop(memory);
+                    env_secret_publish_updated(session, ctx, name, scope);
+                    Ok(crate::tool_hooks::env_secret::Summary { name: name.to_string(), scope })
+                }
+                Some(wired) => {
+                    let db = crate::store_wiring::db(wired);
+                    let project_id = match scope {
+                        crate::tool_hooks::env_secret::Scope::Project => Some(env_secret_project_id(session.clone(), ctx.clone())),
+                        crate::tool_hooks::env_secret::Scope::Global => None,
+                    };
+                    let scope_key = match &project_id {
+                        Some(id) => format!("project:{}", id),
+                        None => "global".to_string(),
+                    };
+                    let project_result = match &project_id {
+                        Some(id) => crate::sqlite_store::exec(db.clone(), format!(
+                            "INSERT OR IGNORE INTO project (id, worktree, sandboxes, time_created, time_updated) VALUES ({}, {}, '[]', {}, {});",
+                            crate::sqlite_store::sql_text(id.clone()),
+                            crate::sqlite_store::sql_text(rt_sys_getcwd()),
+                            crate::message::now_ms(), crate::message::now_ms()
+                        )).map(|_| ()),
+                        None => Ok(()),
+                    };
+                    match project_result {
+                        Err(error) => Err(crate::sqlite_store::error_to_string(error)),
+                        Ok(()) => {
+                            let now = crate::message::now_ms().to_string();
+                            let sql = format!(
+                                "INSERT INTO env_secret (id, name, scope, scope_key, project_id, value, time_created, time_updated) VALUES ({}) ON CONFLICT(scope_key, name) DO UPDATE SET value = excluded.value, time_updated = excluded.time_updated;",
+                                vec![
+                                    crate::sqlite_store::sql_text(format!("sec_{}", crate::message::identifier::ascending())),
+                                    crate::sqlite_store::sql_text(name.to_string()),
+                                    crate::sqlite_store::sql_text(crate::tool_hooks::env_secret::scope_to_string(scope).to_string()),
+                                    crate::sqlite_store::sql_text(scope_key),
+                                    match &project_id { Some(id) => crate::sqlite_store::sql_text(id.clone()), None => "NULL".to_string() },
+                                    crate::sqlite_store::sql_text(value.to_string()),
+                                    now.clone(), now,
+                                ].join(", ")
+                            );
+                            match crate::sqlite_store::exec(db, sql) {
+                                Ok(_) => {
+                                    env_secret_publish_updated(session, ctx, name, scope);
+                                    Ok(crate::tool_hooks::env_secret::Summary { name: name.to_string(), scope })
+                                }
+                                Err(error) => Err(crate::sqlite_store::error_to_string(error)),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn env_secret_remove(session: RtAny, ctx: RtAny, name: &str, scope: RtAny) -> RtAny {
-      let previous =
-        rt_list_find_opt
-          (fun row -> row.name = name && row.scope = scope)
-          (env_secret_rows ?session ctx)
-      ;
-      (match previous with
-       | Some row -> env_secret_retire name row.value
-       | None -> ());
-      let publish_if_deleted() =
+pub fn env_secret_remove(session: Option<crate::session::Session>, ctx: std::sync::Arc<Context>, name: &str, scope: crate::tool_hooks::env_secret::Scope) -> Result<(), String> {
+    let previous = env_secret_rows(session.clone(), ctx.clone()).into_iter().find(|row| row.name == name && row.scope == scope);
+    if let Some(row) = &previous {
+        env_secret_retire(name, &row.value);
+    }
+    let publish_if_deleted = |session: Option<crate::session::Session>, ctx: std::sync::Arc<Context>| {
         /* env-secret.ts remove: no row deleted, no event */
-        match previous with
-        | Some _ -> env_secret_publish_updated ?session ctx ~name ~scope
-        | None -> ()
-      ;
-      match ctx.wired with
-      | None ->
-          env_secret_memory =
-            rt_list_filter
-              (fun row -> not (row.name = name && row.scope = scope))
-              *env_secret_memory;
-          publish_if_deleted();
-          Ok()
-      | Some wired ->
-          let scope_key =
-            match scope with
-            | crate::tool_hooks::Env_secret.Project ->
-                "project:" + env_secret_project_id ?session ctx
-            | Global -> "global"
-          ;
-          (match
-             crate::sqlite_store::exec ( crate::store_wiring::db wired)
-               ("DELETE FROM env_secret WHERE scope_key = "
-               + crate::sqlite_store::sql_text scope_key + " AND name = "
-               + crate::sqlite_store::sql_text name + ";")
-           with
-           | Ok _ ->
-               publish_if_deleted();
-               Ok()
-           | Error error -> Err( crate::sqlite_store::error_to_string error))
+        if previous.is_some() {
+            env_secret_publish_updated(session, ctx, name, scope);
+        }
+    };
+    match &ctx.wired {
+        None => {
+            env_secret_memory.lock().retain(|row| !(row.name == name && row.scope == scope));
+            publish_if_deleted(session, ctx);
+            Ok(())
+        }
+        Some(wired) => {
+            let scope_key = match scope {
+                crate::tool_hooks::env_secret::Scope::Project => format!("project:{}", env_secret_project_id(session.clone(), ctx.clone())),
+                crate::tool_hooks::env_secret::Scope::Global => "global".to_string(),
+            };
+            match crate::sqlite_store::exec(crate::store_wiring::db(wired), format!(
+                "DELETE FROM env_secret WHERE scope_key = {} AND name = {};",
+                crate::sqlite_store::sql_text(scope_key), crate::sqlite_store::sql_text(name.to_string())
+            )) {
+                Ok(_) => {
+                    publish_if_deleted(session, ctx);
+                    Ok(())
+                }
+                Err(error) => Err(crate::sqlite_store::error_to_string(error)),
+            }
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn env_secret_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
-      fun (input : crate::tool_hooks::env_secret::input) ->
-        let ask (request : crate::tool_hooks::env_secret::form_request) =
-          let fields =
-            [
-              crate::form_present::make_field key: "status" title: "Status"
-                description: 
-                  (format!
-                     "Choose Done once %s is added in OpenCode Secrets."
-                     request.name)
-                required: true
-                options: 
-                  [
-                    ("saved", "Done, it is added", None);
-                    ("skipped", "Not now", None);
-                  ]
-                "string";
-              crate::form_present::make_field key: "scope" title: "Scope"
-                default: 
-                  (crate::json::String
-                     ( crate::tool_hooks::env_secret::scope_to_string
-                        request.default_scope))
-                options: 
-                  [ ("project", "Project", None); ("global", "Global", None) ]
-                "string";
-            ]
-          ;
-          let metadata =
-            crate::json::Object
-              ([
-                 ("kind", crate::json::String "env-secret");
-                 ("message", crate::json::String request.message);
-                 ("name", crate::json::String request.name);
-               ]
-              @ (match request.reason with
-                 | Some reason -> [ ("reason", crate::json::String reason) ]
-                 | None -> [])
-              @ [
-                  ( "defaultScope",
-                    crate::json::String
-                      ( crate::tool_hooks::env_secret::scope_to_string
-                         request.default_scope) );
-                  ("projectID", crate::json::String (env_secret_project_id ~session ctx));
-                ]
-              @
-              match *crate::tool_hooks::env_secret::form_tool with
-              | Some (message_id, id) ->
-                  [
-                    ( "tool",
-                      crate::json::Object
-                        [
-                          ("messageID", crate::json::String message_id);
-                          ("id", crate::json::String id);
-                        ] );
-                  ]
-              | None -> [])
-          ;
-          match
-            form_ask ctx session_id: session.id title: request.title
-              ~metadata ~fields()
-          with
-          | Form_cancelled message -> crate::tool_hooks::Env_secret.Cancelled message
-          | Form_answered answer ->
-              let status =
-                match rt_list_assoc_opt "status" answer with
-                | Some(crate::json::String status) -> status
-                | _ -> "skipped"
-              ;
-              let scope =
-                match rt_list_assoc_opt "scope" answer with
-                | Some(crate::json::String scope) ->
-                    crate::tool_hooks::env_secret::scope_of_string scope
-                | _ -> None
-              ;
-              crate::tool_hooks::Env_secret.Answered { status; scope }
-        ;
-        match
-          crate::tool_hooks::env_secret::execute_with_metadata
-            authorize: (fun _ -> true)
-            list: (fun () -> env_secret_summaries ~session ctx)
-            ~ask input
-        with
-        | Ok _ as ok -> ok
-        | Error (message, metadata) ->
-            crate::tool_hooks::env_secret::last_error_metadata = metadata;
-            Error message
+pub fn env_secret_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(&crate::tool_hooks::env_secret::Input) -> Result<crate::tool_hooks::env_secret::EnvSecretResult, String> + Drop> {
+    Box::new(move |input: &crate::tool_hooks::env_secret::Input| {
+        let ask_ctx = ctx.clone();
+        let ask_session = session.clone();
+        let ask = move |request: &crate::tool_hooks::env_secret::FormRequest| -> crate::tool_hooks::env_secret::FormState {
+            let fields = vec![
+                crate::form_present::make_field(
+                    Some("Status".to_string()),
+                    Some(format!("Choose Done once {} is added in OpenCode Secrets.", request.name)),
+                    Some(true), None, None, None,
+                    Some(vec![("saved".to_string(), "Done, it is added".to_string(), None), ("skipped".to_string(), "Not now".to_string(), None)]),
+                    None, None, None, None, None, None, None, None, None, None, None, None,
+                    "status".to_string(), "string".to_string(),
+                ),
+                crate::form_present::make_field(
+                    Some("Scope".to_string()), None, None, None, None,
+                    Some(crate::json::Json::String(crate::tool_hooks::env_secret::scope_to_string(request.default_scope).to_string())),
+                    Some(vec![("project".to_string(), "Project".to_string(), None), ("global".to_string(), "Global".to_string(), None)]),
+                    None, None, None, None, None, None, None, None, None, None, None, None,
+                    "scope".to_string(), "string".to_string(),
+                ),
+            ];
+            let mut metadata = vec![
+                ("kind".to_string(), crate::json::Json::String("env-secret".to_string())),
+                ("message".to_string(), crate::json::Json::String(request.message.clone())),
+                ("name".to_string(), crate::json::Json::String(request.name.clone())),
+            ];
+            if let Some(reason) = &request.reason {
+                metadata.push(("reason".to_string(), crate::json::Json::String(reason.clone())));
+            }
+            metadata.push(("defaultScope".to_string(), crate::json::Json::String(crate::tool_hooks::env_secret::scope_to_string(request.default_scope).to_string())));
+            metadata.push(("projectID".to_string(), crate::json::Json::String(env_secret_project_id(Some(ask_session.clone()), ask_ctx.clone()))));
+            if let Some((message_id, id)) = crate::tool_hooks::env_secret::form_tool().lock().clone() {
+                metadata.push(("tool".to_string(), crate::json::Json::Object(vec![
+                    ("messageID".to_string(), crate::json::Json::String(message_id)),
+                    ("id".to_string(), crate::json::Json::String(id)),
+                ])));
+            }
+            match form_ask(ask_ctx.clone(), &ask_session.id, &request.title, crate::json::Json::Object(metadata), &fields, None, None, None) {
+                FormOutcome::Form_cancelled(message) => crate::tool_hooks::env_secret::FormState::Cancelled(message),
+                FormOutcome::Form_answered(answer) => {
+                    let status = match answer.iter().find(|(key, _)| key == "status").map(|(_, value)| value.clone()) {
+                        Some(crate::json::Json::String(status)) => status,
+                        _ => "skipped".to_string(),
+                    };
+                    let scope = match answer.iter().find(|(key, _)| key == "scope").map(|(_, value)| value.clone()) {
+                        Some(crate::json::Json::String(scope)) => crate::tool_hooks::env_secret::scope_of_string(&scope),
+                        _ => None,
+                    };
+                    crate::tool_hooks::env_secret::FormState::Answered { status, scope }
+                }
+            }
+        };
+        let list_ctx = ctx.clone();
+        let list_session = session.clone();
+        match crate::tool_hooks::env_secret::execute_with_metadata(|_| true, move || env_secret_summaries(Some(list_session.clone()), list_ctx.clone()), ask, input) {
+            Ok(ok) => Ok(ok),
+            Err((message, metadata)) => {
+                *crate::tool_hooks::env_secret::last_error_metadata().lock() = metadata;
+                Err(message)
+            }
+        }
+    })
 }
 
 /* ---------- namespace tools wiring (opencode.* /machine/
    automation) ----------
 
    Gates from the flag registry + config automations (plugin
-   registration conditions); services are the locationRtAny session
+   registration conditions); services are the location session
    store/deep state, worktree wiring, catalog, server-gap
    artifact/automation/machine state and the MCP wiring. */
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn namespace_gates(session_id: &str, ctx: RtAny) -> RtAny {
-      crate::tool_namespace_wire::gates_of machines: (flag_of ctx "machines")
-        automations: (rt_option_value ctx.config.automations default: true)
-        artifacts: 
-          (rt_list_mem "opencode_artifact_create"
-             (gated_tools_of ctx).registered)
-        session_search: (flag_of ctx "sqlite_fts")
-        browser: 
-          (match session_id with
-           | Some session_id -> crate::browser_tools::is_attached session_id
-           | None -> crate::browser_tools::any_attached())
-        console_watch: ( crate::console_watch::is_active())
-        ()
+pub fn namespace_gates(session_id: Option<&str>, ctx: std::sync::Arc<Context>) -> crate::tool_namespace::Gates {
+    // RT-TODO boundary: tool_namespace_wire::gates_of is still
+    // untyped (String params, RtRecord body); construct the real
+    // Gates record here until that leaf is typed.
+    crate::tool_namespace::Gates {
+        machines: flag_of(ctx.clone(), "machines"),
+        automations: ctx.config.automations.unwrap_or(true),
+        artifacts: gated_tools_of(ctx.clone()).registered.iter().any(|name| name == "opencode_artifact_create"),
+        session_search: flag_of(ctx.clone(), "sqlite_fts"),
+        browser: match session_id {
+            Some(session_id) => crate::browser_tools::is_attached(session_id.to_string()),
+            None => crate::browser_tools::any_attached(),
+        },
+        console_watch: crate::console_watch::is_active(),
+    }
 }
 
 /* Artifact provider registry (artifact.ts + opencode-artifacts.ts):
    local always, Console while an opencode credential is active
    (the x-opencode-artifacts sync signal), Console default then. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn refresh_artifact_providers(ctx: RtAny) -> RtAny {
-      /* artifact.reload from a JS plugin refreshes the active
-         registry immediately, not only on the next explicit refresh. */
-      crate::plugin_wiring::on_artifact_reload (fun () ->
-          ignore (refresh_artifact_providers ctx));
-      let registry = crate::artifact_provider::create_registry() ;
-      let local : crate::artifact_provider::provider =
-        {
-          id = "local";
-          name = "Local";
-          capabilities = [ "static" ];
-          audiences = [ "local" ];
-          default_audience = "local";
-          prompt = crate::artifact_provider::local_prompt;
-          destination = (fun _target -> Ok "local");
-          create =
-            (fun input ->
-              Ok
-                {
-                  crate::artifact_provider::url =
-                    Some("/api/experimental/artifacts/" + input.id + "/view/");
-                  receipt = None;
-                });
-          update =
-            (fun id _input ->
-              Ok
-                {
-                  crate::artifact_provider::url =
-                    Some("/api/experimental/artifacts/" + id + "/view/");
-                  receipt = None;
-                });
-          read = (fun _ _ -> Error "local artifacts read through the server");
-          delete = (fun _ _ -> Ok());
+pub fn refresh_artifact_providers(ctx: std::sync::Arc<Context>) {
+    /* artifact.reload from a JS plugin refreshes the active
+       registry immediately, not only on the next explicit refresh. */
+    let reload_ctx = ctx.clone();
+    crate::plugin_wiring::on_artifact_reload(move || refresh_artifact_providers(reload_ctx.clone()));
+    let mut registry = crate::artifact_provider::create_registry();
+    let local = crate::artifact_provider::Provider {
+        id: "local".to_string(),
+        name: "Local".to_string(),
+        capabilities: vec!["static".to_string()],
+        audiences: vec!["local".to_string()],
+        default_audience: "local".to_string(),
+        prompt: crate::artifact_provider::local_prompt.to_string(),
+        destination: Box::new(|_| Ok("local".to_string())),
+        create: Box::new(|input| Ok(crate::artifact_provider::Published { url: Some(format!("/api/experimental/artifacts/{}/view/", input.id)), receipt: None })),
+        update: Box::new(|id, _input| Ok(crate::artifact_provider::Published { url: Some(format!("/api/experimental/artifacts/{}/view/", id)), receipt: None })),
+        read: Box::new(|_, _| Err("local artifacts read through the server".to_string())),
+        delete: Box::new(|_, _| Ok(())),
+    };
+    crate::artifact_provider::add(&mut registry, local);
+    match crate::credential::active_entry(&ctx.credentials, "opencode") {
+        Some(entry) if matches!(entry.value, crate::credential::Value::External { .. }) => {}
+        Some(entry) => {
+            let credential_value = entry.value.clone();
+            let credential: Box<dyn Fn() -> Option<crate::credential::Value> + Send + Sync + Drop> = Box::new(move || Some(credential_value.clone()));
+            let metadata = match &entry.value {
+                crate::credential::Value::Key { metadata, .. } => metadata.clone(),
+                crate::credential::Value::OAuth { metadata, .. } => metadata.clone(),
+                crate::credential::Value::External { metadata, .. } => metadata.clone(),
+            }.unwrap_or_default();
+            let server = crate::connect::console_server(metadata.clone());
+            let token = match &entry.value {
+                crate::credential::Value::OAuth { access, .. } => access.clone(),
+                crate::credential::Value::Key { key, .. } => key.clone(),
+                crate::credential::Value::External { .. } => "".to_string(),
+            };
+            let org_id = match metadata.iter().find(|(key, _)| key == "orgID").map(|(_, value)| value.clone()) {
+                Some(crate::json::Json::String(org_id)) => Some(org_id),
+                _ => None,
+            };
+            let transport: std::sync::Arc<crate::artifact_provider::ConsoleTransport> = std::sync::Arc::new(Box::new(move |method_: &str, path: &str, body: Option<&str>| {
+                let mut headers = vec![
+                    ("Authorization".to_string(), format!("Bearer {}", token)),
+                    ("Accept".to_string(), "application/json".to_string()),
+                ];
+                if let Some(org_id) = &org_id {
+                    headers.push(("x-org-id".to_string(), org_id.clone()));
+                }
+                http_method_transport(method_, &format!("{}{}", server, path), &headers, body)
+            }));
+            let db = ctx.wired.as_ref().map(|wired| crate::store_wiring::db(wired));
+            let get_db = db.clone();
+            let storage_get: std::sync::Arc<dyn Fn(&str) -> Option<String> + Send + Sync + Drop> = std::sync::Arc::new(move |key: &str| match &get_db {
+                Some(db) => match crate::kv::get(db.clone(), key) {
+                    Some(crate::json::Json::String(slug)) => Some(slug),
+                    _ => None,
+                },
+                None => None,
+            });
+            let set_db = db.clone();
+            let storage_set: std::sync::Arc<dyn Fn(&str, &str) + Send + Sync + Drop> = std::sync::Arc::new(move |key: &str, slug: &str| {
+                if let Some(db) = &set_db {
+                    crate::kv::set(db.clone(), key, crate::json::Json::String(slug.to_string()));
+                }
+            });
+            let storage_remove: Box<dyn Fn(&str) + Send + Sync + Drop> = Box::new(move |key: &str| {
+                if let Some(db) = &db {
+                    crate::kv::remove(db.clone(), key);
+                }
+            });
+            crate::artifact_provider::add(&mut registry, crate::artifact_provider::console_provider(transport, credential, storage_get, storage_set, storage_remove, crate::console_watch::is_active()));
+            crate::artifact_provider::set_default(&mut registry, crate::artifact_provider::console_provider_id);
         }
-      ;
-      crate::artifact_provider::add registry local;
-      (match crate::credential::active_entry ctx.credentials "opencode" with
-      | Some { crate::credential::value = crate::credential::External _; _ } -> ()
-      | Some entry ->
-          let credential() = Some entry.value ;
-          let metadata =
-            rt_option_value
-              (match entry.value with
-              | crate::credential::Key { metadata; _ } -> metadata
-              | crate::credential::OAuth { metadata; _ } -> metadata
-              | crate::credential::External { metadata; _ } -> metadata)
-              default: []
-          ;
-          let server = crate::connect::console_server metadata ;
-          let token =
-            match entry.value with
-            | crate::credential::OAuth { access; _ } -> access
-            | crate::credential::Key { key; _ } -> key
-            | crate::credential::External _ -> ""
-          ;
-          let transport = |method_, path, body|
-            http_method_transport ~method_ url: (server + path)
-              headers: 
-                (("Authorization", "Bearer " + token)
-                :: ("Accept", "application/json")
-                ::
-                (match rt_list_assoc_opt "orgID" metadata with
-                | Some(crate::json::String org_id) -> [ ("x-org-id", org_id)) ]
-                ),  _ => ( vec![]) } ))
-              ~body
-          ;
-          let db = rt_option_map(crate::store_wiring::db, ctx.wired) ;
-          crate::artifact_provider::add(registry, ( crate::artifact_provider::console_provider(transport, credential, (|key|
-                 match db {
-                  Some(db) => ( (
-                     match crate::kv::get(db, key) {
-                      Some(crate::json::String(slug)) => ( Some(slug)
-                     ),  _ => ( None) } )
-                 ),  None => ( None) } ), (|key, slug|
-                 match db {
-                  Some(db) => ( crate::kv::set(db, key, (crate::json::String(slug)))
-                 ),  None => ( ()) } ), (|key|
-                 match db {
-                  Some(db) => ( crate::kv::remove(db, key)
-                 ),  None => ( ()) } ), ( crate::console_watch::is_active()))));
-          crate::artifact_provider::set_default(registry, crate::artifact_provider::console_provider_id)
-      | None -> ());
-      /* JS plugin experimental.artifact providers register over the
-         built-ins; a plugin default.set wins over Console. */
-      (match ctx.plugin_wiring {
-        Some(wiring) => (
-           rt_list_iter(( crate::artifact_provider::add(registry)), ( crate::plugin_wiring::artifact_providers(wiring)));
-           rt_option_iter(( crate::artifact_provider::set_default(registry)), ( crate::plugin_wiring::artifact_default(wiring)))
-       ),  None => ( ()) } );
-      crate::tool_namespace_wire::artifact_providers = registry;
-      crate::artifact_provider::active = registry;
-      registry
+        None => {}
+    }
+    /* JS plugin experimental.artifact providers register over the
+       built-ins; a plugin default.set wins over Console. */
+    if let Some(wiring) = &ctx.plugin_wiring {
+        for provider in crate::plugin_wiring::artifact_providers(wiring) {
+            crate::artifact_provider::add(&mut registry, provider);
+        }
+        if let Some(default_id) = crate::plugin_wiring::artifact_default(wiring) {
+            crate::artifact_provider::set_default(&mut registry, &default_id);
+        }
+    }
+    *crate::artifact_provider::active().lock() = registry;
 }
 
-pub fn artifact_description_of(ctx: RtAny) -> RtAny {
-      ignore (refresh_artifact_providers(ctx));
-      crate::tool_namespace_wire::artifact_create_description()
+pub fn artifact_description_of(ctx: std::sync::Arc<Context>) -> String {
+    refresh_artifact_providers(ctx);
+    match crate::artifact_provider::render_create_description(&crate::artifact_provider::active().lock()) {
+        Some(description) => description,
+        None => crate::tool_namespace::artifact_create_description(
+            &(("local".to_string(), vec!["static".to_string()], vec!["local".to_string()]), crate::artifact_provider::local_prompt),
+            &[],
+        ),
+    }
 }

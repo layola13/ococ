@@ -290,11 +290,40 @@ pub fn relay_json(_unit: ()) -> Json {
 
 pub fn run_capture(argv: &[String]) -> String {
     // git capture: stdin devnull + credential prompts disabled,
-    // never prompt into the TUI tty. Subprocess spawn is the
-    // C-shim route (rt/C-SHIM.md); until it is wired into the
-    // crate this is a loud stub, never a fake empty success.
-    panic!("RT-STUB: subprocess run_capture({}) via C shim not landed",
-        argv.join(" "))}
+    // never prompt into the TUI tty. Spawn through crate::cshim
+    // (rt/C-SHIM.md); stdout and stderr share one pipe, as in the
+    // OCaml original. Any failure answers "" (with _ -> "").
+    use std::io::Read as _;
+    use std::os::unix::io::FromRawFd as _;
+    let (out_r, out_w) = match crate::cshim::pipe() {
+        Ok(pair) => pair,
+        Err(_) => return String::new(),
+    };
+    let env = crate::platform::process::noninteractive_env(
+        &crate::platform::process::environment(),
+    );
+    let child = crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv: argv.to_vec(),
+        env: Some(env),
+        cwd: None,
+        stdin: crate::cshim::Stdio::Null,
+        stdout: crate::cshim::Stdio::Fd(out_w),
+        stderr: crate::cshim::Stdio::Fd(out_w),
+    });
+    let _ = crate::cshim::close(out_w);
+    let child = match child {
+        Ok(child) => child,
+        Err(_) => {
+            let _ = crate::cshim::close(out_r);
+            return String::new();
+        }
+    };
+    let mut file = unsafe { std::fs::File::from_raw_fd(out_r) };
+    let mut buf: Vec<u8> = Vec::new();
+    let _ = file.read_to_end(&mut buf);
+    let _ = child.wait();
+    String::from_utf8_lossy(&buf).into_owned()
+}
 
 pub fn git_json(_unit: ()) -> Json {
     let status = run_capture(&[

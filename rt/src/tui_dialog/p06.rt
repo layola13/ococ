@@ -1,504 +1,447 @@
 // Ported from lib/tui_dialog.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 use super::*;
-pub fn render_lines<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop>(color: crate::tui_theme::Color, frame: T1, animations: T2, true_arg3: T3, width: T4, height: T5, state: State)                                         {
-let theme = state.theme;
-  let width, height == crate::tui_util::clamp_terminal_size( width,  height);
-  let box_width = min( (dialog_width( state.size)),  (max( 1,  (width( - 2)))));
-  let left = max( 0,  ((width( - box_width)) / 2));
-  let lay = layout( width,  height,  state);
-  let top = lay.box_y;
-  let tight = lay.tight;
-  let bg = theme.dialog_background_base;
-  let blank_backdrop = string_make( width,  ' ');
-  let dialog_line = |segments|{ 
-    /* segments: (visible_width, rendered) covering box_width cells */
-    let rendered = string_concat( "",  (list_map( snd,  segments)));
-    let visible = list_fold_left( (|acc (w, _)| acc + w),  0,  segments);
-    string_make( left,  ' ') + rendered
-    + styled( color,  state,  bg (string_make( (max( 0,  (box_width( - visible)))),  ' ')))
-    + string_make( (max( 0,  (width( - left,  - box_width)))),  ' ');
-  let inset_line ?( inset == inset_of( state)) text fg bold ={ 
-    let visible = truncate( (box_width( - (inset( * 2)))),  text);
-    dialog_line
-      [
-        (inset, styled( color,  state,  bg (string_make( inset,  ' ')))),
-        (text_width( visible), styled( color,  state,  fg,  bg,  bold,  visible)),
-      ];
-  /* header: search input in place of the title, esc at the right */
-  let search_visible =
-    if state.filter == "" { state.title_placeholder
-    } else { if state.mask_filter { "********"
-    } else { state.filter;
-  let search_fg =
-    if state.filter == "" { theme.text_muted } else { theme.text_base;
-  let header ={ 
-    let inner = box_width( - (dialog_list_inset( * 2)));
-    let shown = truncate( (max( 0,  (inner( - 4)))),  search_visible);
-    let gap = max( 1,  (inner( - text_width(),  shown,  - 3)));
-    dialog_line
-      [
-        (dialog_list_inset(), styled( color,  state,  bg (string_make( dialog_list_inset(),  ' ')))),
-        (text_width( shown), styled( color,  state,  search_fg,  bg,  shown)),
-        (gap, styled( color,  state,  bg (string_make( gap,  ' ')))),
-        (3, styled( color,  state,  theme.text_muted,  bg,  "esc")),
-      ];
-  /* ui/select.rs option_line: a value shown twice is marked
-     current on every copy in the first copy's category
-     (index_of == index_in(category) does not name the row), and
-     on no copy in another category (Favorites vs provider) */
-  let is_current_value (item : item) == match state.current_identity { /* RT-TODO: match arms/close */
-    Some(identity) => item.model_identity = Some(identity),
-    None => (
-        match state.current { /* RT-TODO: match arms/close */
-        Some(value) => value = item.value,
-        None => false});
-  let first_current_category =
-    list_find_map
-      (|item: Item|         if is_current_value( item) { item.category } else { None }
-      (visible_options( state));
-  let row index (item : item) == { 
-    let active = (!state.locked) && index == state.selected;
-    let current =
-      item.current
-      || (is_current_value( item)
-         && first_current_category == item.category);
-    let description = option_description( state,  item);
-    /* ui/select.rs option_row: an option's own bg/fg apply only
-       on the active row (the stash/delete confirm row) */
-    let row_bg =
-      if active {
-        option_value( item.row_bg,  theme.background_action_primary.focused)
-      } else { bg;
-    let title_fg =
-      /* ui/select.rs title spans keep their color on the active
-         row too (the muted `+N more` row) */
-      if item.title_muted { theme.text_muted
-      } else { if active {
-        option_value( item.row_fg,  theme.text_action_primary.focused)
-      } else { if current && !state.new_designs {
-        theme.text_formfield.selected
-      } else { theme.text_base;
-    let secondary_fg =
-      if active { theme.text_action_secondary.focused } else { theme.text_muted;
-    /* ui/select.rs option_row: footer_fg wins and stays on the
-       active row; footerColor only off the active row */
-    let footer_fg =
-      match item.footer_fg { /* RT-TODO: match arms/close */
-      Some(color) => color,
-      None =>           if active { secondary_fg
-          } else { if item.footer_danger { theme.text_feedback_error.base
-          } else { if item.footer_warning { theme.text_feedback_warning.base
-          } else { if item.footer_success { theme.text_feedback_success.base
-          } else { if item.footer_info { theme.text_feedback_info.base
-          } else { secondary_fg;
-    /* legacy rows have no selection bar (1-cell scroll pad) and
-       mark current with ●; new designs ┃ + ▪ */
-    let bar = if active && state.new_designs { "┃" } else { " ";
-    /* DialogSelectRow: a gutter takes the current marker's cell.
-       dialog-session-list.tsx sessionStatusGutter colors: the
-       attention ! / ? is feedback-warning bold (the focused
-       row color wins there), the running spinner takes the row
-       color, and the slot-number / open-tab ▪ fallbacks are
-       hue.accent[200]. The bare current marker is
-       text.formfield.selected under new designs, the row text
-       color otherwise. */
-    let marker, marker_fg, marker_bold == match item.gutter { /* RT-TODO: match arms/close */
-      Some ("!" | "?" as glyph) =>           ( glyph,
-            (if active { theme.text_action_primary.focused
-             } else { theme.text_feedback_warning.base}),
-            true ), 
-      Some("\u{25d0}") =>           ( spinner_glyph( frame,  animations),
-            (if current && !active { theme.text_formfield.selected
-             } else { title_fg}),
-            false ), 
-      Some(glyph)
-        if glyph ==  "\u{25aa}"
-             || (glyph != ""
-                 && string_for_all(
-                      (|c| c >= '0' && c <= '9'), 
-                      glyph)) =>           (glyph, crate::tui_theme::hue_get( theme.hue.accent,  200), false),
-      Some("\u{2713}") =>           /* dialogs/integration list_options: the connected
-             check's gutter ignores the row color, always
-             feedback success */
-          ("\u{2713}", theme.text_feedback_success.base, false), 
-      Some("x") =>           /* feature-plugins/system/plugins.tsx: a failed
-             plugin's gutter x is feedback error, kept on the
-             highlighted row */
-          ("x", theme.text_feedback_error.base, false), 
-      Some(glyph) =>           /* ui/select.rs option_row: a gutter draws in the row
-             color it is handed -- formfield.selected for the
-             current row off the highlight, else the row text */
-          ( glyph,
-            (if current && !active {
-               theme.text_formfield.selected
-             } else { title_fg}),
-            false ), 
-      None =>           if current {
-            ( (if state.new_designs { "▪" } else { "●"}),
-              (if state.new_designs { theme.text_formfield.selected
-               } else { title_fg}),
-              false )
-          } else { (" ", theme.text_formfield.selected, false);
-    /* bar(1) + padding to list inset, marker in the gutter cell.
-       ui/select.rs option_row: the title (61 chars) and the
-       description after it form one text, so a multi-line title
-       or description takes that many rows, the footer beside
-       them from the top; the bar and marker sit on the first. */
-    let title_col = dialog_list_inset();
-    let footer_lines =
-      string_split_on_char( '\n',  (option_value( (option_footer( state,  item)),  "")));
-    let footer_width =
-      list_fold_left( (|acc, line| max( acc (text_width( line)))),  0,  footer_lines);
-    let title_budget =
-      box_width( - title_col,  - dialog_list_inset()) + item.footer_overhang
-      - (if footer_width == 0 { 0 } else { footer_width + 1});
-    let title_lines = string_split_on_char( '\n',  (shown_title( item)));
-    let text_lines =
-      match description { /* RT-TODO: match arms/close */
-      None => list_map( (|line| (line, "")),  title_lines),
-      Some(text) => (
-          match string_split_on_char( '\n',  text,  { /* RT-TODO: match arms/close */
-          [] => list_map( (|line| (line, "")),  title_lines),
-          [first, rest @ ..] =>               fn attach<T0: Clone + Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */,
-                [] => vec![ ("", " " + first) ],
-                vec![ last ] => vec![ (last, " " + first) ],
-                [line, lines @ ..] => list_append(vec![(line, "")], attach( lines));
-              attach title_lines + list_map (|line| ("", line)) rest} }});
-    let height = max( (list_length( text_lines)),  (list_length( footer_lines)));
-    list_init( height (|i|{          let title_line }, description_line == match list_nth_opt( text_lines,  i,  { /* RT-TODO: match arms/close */
-          Some(pair) => pair,
-          None => ("", "");
-        let footer_text =
-          if footer_visible( active,  item,  {
-            option_value( (list_nth_opt( footer_lines,  i)),  "")
-          }) else { "";
-        /* Row text adapts to the panel width with an
-           ellipsis, never a hard cut mid-value (theme
-           colour hexes were sliced at the box edge). */
-        let ellipsize = |budget, text|
-          if budget <= 0 { ""
-          } else { if text_width( text) <= budget { text
-          } else { if budget == 1 { "\xe2\x80\xa6"
-          } else { truncate( (budget( - 1)),  text) + "\xe2\x80\xa6";
-        let title_visible = ellipsize( (max( 0,  title_budget)),  title_line);
-        let description_visible ={ 
-          let budget = title_budget( - text_width(),  title_visible);
-          ellipsize( budget,  description_line);
-        /* description spans keep their colors (automations
-           columns); width matches the plain description */
-        let description_segment =
-          match (i, item.description_spans) { /* RT-TODO: match arms/close */
-          0, Some(spans) =>{                let budget =
-                max( 0,  (title_budget( - text_width(),  title_visible,  - 1)));
-              fn render<T0: Clone + Drop, T1: Clone + Drop>(budget: T0, _arg: T1) { match _arg { /* RT-TODO: function arms/close */
-                [] => ("", 0),
-                list_append(vec![(cell, span_color)], spans) =>{                      let shown = truncate( budget,  cell);
-                    let rest }, rest_width == render (max( 0,  (budget( - text_width(),  shown)))) spans;
-                    ( styled( color,  state(
-                        
-                          /* ui/select.rs description spans: a
-                             color of its own stays on the
-                             highlighted row */
-                          (match span_color { /* RT-TODO: match arms/close */
-                           Some(span_color) => span_color,
-                           None => secondary_fg}), 
-                        row_bg,  shown)
-                      + rest,
-                      text_width( shown) + rest_width );
-              let rendered, rendered_width == render( budget,  spans);
-              ( 1 + rendered_width,
-                styled( color,  state,  secondary_fg,  row_bg,  " ")
-                + rendered )
-          _ =>               ( text_width( description_visible),
-                styled( color,  state,  secondary_fg,  row_bg, 
-                  description_visible) );
-        /* ui/select.rs option_row: title spans keep their own
-           colors, clipped to the row budget like the plain title */
-        let title_segment =
-          match title_span_line_segments( item,  i,  { /* RT-TODO: match arms/close */
-          Some(segments) =>               fn render<T0: Clone + Drop, T1: Clone + Drop>(budget: T0, _arg: T1) { match _arg { /* RT-TODO: function arms/close */,
-                [] => ("", 0),
-                list_append(vec![(part, span_color)], rest) =>{                      let shown = truncate( budget,  part);
-                    let rendered }, rendered_width == render
-                        (max( 0,  (budget( - text_width(),  shown))))
-                        rest;
-                    ( styled( color,  state(
-                        
-                          (match span_color { /* RT-TODO: match arms/close */
-                           Some(span_color) => span_color,
-                           None => title_fg}), 
-                        row_bg
-                        (active && !state.new_designs), 
-                        shown)
-                      + rendered,
-                      text_width( shown) + rendered_width );
-              render( (max( 0,  title_budget)),  segments, 
-          None) =>               ( styled( color,  state,  title_fg,  row_bg
-                  (active && !state.new_designs),  title_visible),
-                text_width( title_visible) );
-        let used = title_col + snd( title_segment) + fst( description_segment);
-        /* the footer cell is as wide as its widest line; shorter
-           lines sit at its left, not right-aligned */
-        let gap =
-          max( 0, 
-            (box_width( - dialog_list_inset()) + item.footer_overhang
-            - footer_width( - used)));
-        dialog_line
-          [
-            ( 1,
-              styled( color,  state
-                (option_value( item.row_bg,  theme.text_formfield.focused)), 
-                row_bg (if i == 0 { bar } else { " "}) ),
-            (1, styled( color,  state,  row_bg,  " ")),
-            ( 1,
-              styled( color,  state,  marker_fg,  row_bg(
-                (marker_bold && i == 0), 
-                (if i == 0 { marker } else { " "})) ),
-            (1, styled( color,  state,  row_bg,  " ")),
-            (snd( title_segment), fst( title_segment)),
-            description_segment,
-            (gap, styled( color,  state,  row_bg (string_make( gap,  ' ')))),
-            ( text_width( footer_text),
-              styled( color,  state,  footer_fg,  row_bg, 
-                item.footer_bold,  footer_text) ),
-            ( max( 0,  (footer_width( - text_width(),  footer_text))),
-              styled( color,  state,  row_bg
-                (string_make( (max( 0,  (footer_width( - text_width(),  footer_text)))),  ' '))) ),
-          ))]);
-  let list_lines ={ 
-    let options = visible_options( state);
-    if state.hide_list {
-      /* confirm/alert/show body message: muted, word-wrapped,
-         windowed with scroll indicator when it overflows */
-      body_window( width,  height,  state, 
-      list_map (|line|              inset_line( dialog_inset(),  line,  theme.text_muted) false))
-    } else { if options.is_empty() {
-      vec![
-        inset_line
-          /* dialogs/model.rs empty view: Spinner glyph, a gap,
-             then the label; the no-match text has no spinner */
-          ((if
-              state.empty_spinner
-              && !(state.render_filter && state.filter != "")
-            { spinner_glyph( frame,  animations) + " " }
-            else { "" }
-           + empty_message( state))
-          (if state.empty_error { theme.text_feedback_error.base
-           } else { theme.text_muted }
-          false,
-      ))]
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum MouseKind {
+    Mouse_move,
+    Mouse_down,
+    Mouse_up,
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum MouseAction {
+    Mouse_continue,
+    Mouse_close,
+    Mouse_select(String),
+    Mouse_footer(i64),
+    Mouse_button(i64),
+}
+pub fn mouse_step(
+    width: i64,
+    height: i64,
+    state: State,
+    kind: MouseKind,
+    x: i64,
+    y: i64,
+) -> (State, MouseAction) {
+    let state = State {
+        move_fired: false,
+        ..state
+    };
+    match kind {
+        MouseKind::Mouse_down => (state, MouseAction::Mouse_continue),
+        MouseKind::Mouse_move
+            if state.locked
+                && button_at(width, height, state.clone(), x, y).is_none() =>
+        {
+            (state, MouseAction::Mouse_continue)
+        }
+        MouseKind::Mouse_move => {
+            match button_at(width, height, state.clone(), x, y) {
+                Some(index) => (
+                    State {
+                        selected: index,
+                        ..state
+                    },
+                    MouseAction::Mouse_continue,
+                ),
+                None => match option_at(width, height, state.clone(), x, y) {
+                    Some((index, _item)) => {
+                        let lay = layout(width, height, state.clone());
+                        (
+                            remember(State {
+                                selected: index,
+                                navigated: true,
+                                move_fired: index != state.selected,
+                                scroll_offset: lay.scroll_offset,
+                                scroll_reveal: false,
+                                scroll_center: false,
+                                ..state
+                            }),
+                            MouseAction::Mouse_continue,
+                        )
+                    }
+                    None => (state, MouseAction::Mouse_continue),
+                },
+            }
+        }
+        MouseKind::Mouse_up => {
+            match button_at(width, height, state.clone(), x, y) {
+                Some(index) => (
+                    State {
+                        selected: index,
+                        ..state
+                    },
+                    MouseAction::Mouse_button(index),
+                ),
+                None => match option_at(width, height, state.clone(), x, y) {
+                    Some((index, item)) if !state.locked => {
+                        let lay = layout(width, height, state.clone());
+                        (
+                            remember(State {
+                                selected: index,
+                                navigated: true,
+                                move_fired: true,
+                                scroll_offset: lay.scroll_offset,
+                                scroll_reveal: false,
+                                scroll_center: false,
+                                ..state
+                            }),
+                            MouseAction::Mouse_select(strip_suggested(item.value)),
+                        )
+                    }
+                    Some(_) => (state, MouseAction::Mouse_continue),
+                    None => {
+                        if close_at(width, height, state.clone(), x, y) {
+                            (state, MouseAction::Mouse_close)
+                        } else {
+                            match footer_action_at(
+                                width,
+                                height,
+                                state.clone(),
+                                x,
+                                y,
+                            ) {
+                                Some(index) => {
+                                    (state, MouseAction::Mouse_footer(index))
+                                }
+                                None => {
+                                    if inside_box(
+                                        width,
+                                        height,
+                                        state.clone(),
+                                        x,
+                                        y,
+                                    ) {
+                                        (state, MouseAction::Mouse_continue)
+                                    } else {
+                                        (state, MouseAction::Mouse_close)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+        }
+    }
+}
+pub fn spinner_frames() -> Vec<String> {
+    vec![
+        "\u{280b}".to_string(),
+        "\u{2819}".to_string(),
+        "\u{2839}".to_string(),
+        "\u{2838}".to_string(),
+        "\u{283c}".to_string(),
+        "\u{2834}".to_string(),
+        "\u{2826}".to_string(),
+        "\u{2827}".to_string(),
+        "\u{2807}".to_string(),
+        "\u{280f}".to_string(),
+    ]
+}
+pub fn spinner_glyph(frame: i64, animations: bool) -> String {
+    if !animations {
+        "\u{22ef}".to_string()
     } else {
-      /* Render only the visible window: building a styled
-         line for every option made each frame (and each
-         Down/filter/Esc key) O(n) in row rendering -- a
-         13.5k-entry git panel took seconds per keypress.
-         Entry heights are the same units layout computed
-         scroll_offset/list_height in, so slicing by them
-         paints the identical window. */
-      let window_start = lay.scroll_offset;
-      let window_end = window_start + lay.list_height;
-      let render_entry = match _arg { /* RT-TODO: function arms/close */
-        Category (category, first) =>             (if first { Vec::new() } else { vec![ dialog_line( Vec::new()) ] }
-            + list_map(
-                (|line| inset_line( line,  theme.text_muted) true), 
-                (string_split_on_char( '\n',  category)), 
-        Option_row (index, item)) => row( index,  item),
-        Detail_line(detail) =>             vec![
-              inset_line(
-                (truncate_middle_chars( (details_width( width,  state)),  detail)), 
-                theme.text_muted) false,
-            ];
-      fn drop(count: i64, lines: Vec<String>) -> String {
-        if count <= 0 { lines
-        } else {
-          match lines { /* RT-TODO: match arms/close */
-          [] => Vec::new(),
-          [_, rest @ ..] => drop( (count( - 1)),  rest);
-      fn take(count: i64, lines: Vec<String>) -> String {
-        if count <= 0 { Vec::new()
-        } else {
-          match lines { /* RT-TODO: match arms/close */
-          [] => Vec::new(),
-          [line, rest @ ..] => list_append(vec![line], take)( (count( - 1)),  rest);
-      fn go<T2: Clone + Drop>(offset: bool, acc: Vec<String>, _arg: T2) { match _arg { /* RT-TODO: function arms/close */
-        [] => list_rev( acc),
-        [entry, rest @ ..] =>             let height = entry_height( state,  entry);
-            if offset + height <= window_start || offset >= window_end { go( (offset + height),  acc,  rest)
+        let frames = spinner_frames();
+        let count = frames.len() as i64;
+        frames[(((frame % count) + count) % count) as usize].clone()
+    }
+}
+pub fn prompt_display_single(state: State) -> String {
+    if state.filter == "" {
+        state.title_placeholder.clone()
+    } else if state.mask_filter {
+        "********".to_string()
+    } else {
+        state.filter.clone()
+    }
+}
+pub fn prompt_cursor_col(state: State) -> i64 {
+    if state.filter == "" {
+        0
+    } else if state.multiline_filter {
+        let cursor = clamp_cursor(state.clone());
+        let before = string_sub(state.filter.clone(), 0, cursor);
+        let line = match list_rev(string_split_on_char(b'\n', before))
+            .split_first()
+        {
+            Some((last, _)) => last.clone(),
+            None => "".to_string(),
+        };
+        if state.mask_filter {
+            if string_trim(line) == "" {
+                0
             } else {
-              let lines =
-                render_entry( entry, 
-                drop (max( 0,  (window_start( - offset)))), 
-                take (window_end( - max,  offset,  window_start)));
-              go( (offset + height),  (list_rev_append( lines,  acc)),  rest);
-      go( 0,  Vec::new((),  (entries( state))));
-  let footer_lines =
-    match (state.buttons, state.footer_text, effective_footer_actions( state)) { /* RT-TODO: match arms/close */
-    list_append(vec![_], _), _, _ =>{          let rendered =
-          state.buttons
-          list_mapi (|index, label|{                   let active = index = state.selected;
-                 styled( color,  state
-                   
-                     (if active { theme.text_action_primary.focused
-                      } else { theme.text_muted }
-                   
-                     (if active {
-                        theme.background_action_primary.focused
-                      } else { bg }
-                   (" " + label + " "))
-          string_concat( "");
-        let visible =
-          list_fold_left(
-            (|acc, label| acc + text_width( label) + 2), 
-            0,  state.buttons);
-        (if tight { Vec::new() } else { vec![ dialog_line( Vec::new()) ] }
-        + vec![
-          dialog_line
-            [
-              ( max( 0,  (box_width( - inset_of,  state,  - visible))),
-                styled( color,  state,  bg
-                  (string_make(
-                     (max( 0,  (box_width( - inset_of,  state,  - visible)))), 
-                     ' '))) ),
-              (visible, rendered),
-            ]
-        ]
-    Vec::new(), Some(footer), [] =>         (if tight { Vec::new() } else { vec![ dialog_line( Vec::new()) ] }
-        + vec![ inset_line( footer,  theme.text_muted) false ]
-    _, _, [] => Vec::new(),
-    _, _, actions =>         /* DialogFooter: secondary left, primary right; raised
-           band + hover padding under new designs, plain legacy */
-        let band_bg =
-          if state.new_designs { theme.dialog_background_raised_high
-          } else { bg;
-        let cells =
-          footer_cells( state.new_designs,  1,  box_width, 
-            width,  state.footer_secondary,  actions);
-        let rows =
-          list_fold_left( (|acc (_, row, _, _)| max( acc (row + 1))),  1,  cells);
-        let pad = if state.new_designs { 1 } else { 0;
-        let render_row = |row|{ 
-          let row_cells =
-            cells(
-            list_filter (|(_, r, _, _)| r = row), 
-            list_sort (|(_, _, a, _) (_, _, b, _)| compare( a,  b)));
-          let segments }, _ == list_fold_left(
-              (|(segments, cursor) (index, _, cx, w)|{                  let title }, key == list_nth( actions,  index);
-                let gap = max( 0,  (cx( - cursor)));
-                let label =
-                  styled( color,  state,  band_bg (string_make( pad,  ' ')))
-                  + styled( color,  state,  theme.text_base,  band_bg,  title)
-                  + (if key ==  "" { ""
-                     } else {
-                       styled( color,  state,  theme.text_muted,  band_bg
-                         (" " + key))})
-                  + styled( color,  state,  band_bg (string_make( pad,  ' ')));
-                ( segments
-                  + vec![
-                      (gap, styled( color,  state,  band_bg (string_make( gap,  ' ')))),
-                      (w, label),
-                    ]
-                  cx + w ))
-              (Vec::new(), 0) row_cells;
-          /* band spans the whole box; legacy line is dialog bg */
-          string_make( left,  ' ')
-          + string_concat( "",  (list_map( snd,  segments)))
-          + styled( color,  state,  band_bg
-              (string_make(
-                 (max( 0, 
-                    (box_width(
-                    - list_fold_left (|acc (w, _)| acc + w),  0,  segments)))), 
-                 ' ')))
-          + string_make( (max( 0,  (width( - left,  - box_width)))),  ' ');
-        (if tight { Vec::new()
-         } else {
-           vec![ dialog_line( Vec::new()) ]
-           +            if state.new_designs {
-             vec![
-               string_make( left,  ' ')
-               + styled( color,  state,  band_bg
-                   (string_make( box_width,  ' ')))
-               + string_make( (max( 0,  (width( - left,  - box_width)))),  ' '),
-             ]
-           } else { Vec::new() }
-        + list_init( rows,  render_row);
-  let body_lines =
-    if search_in_title(state) { Vec::new()
-     } else {
-      /* DialogHeader: title left, esc close label right */
-      (let inset = inset_of( state);
-       let inner = box_width( - (2 * inset));
-       let shown = truncate( (max( 0,  (inner( - 4)))),  state.title);
-       let gap = max( 1,  (inner( - text_width(),  shown,  - 3)));
-       dialog_line
-         [
-           (inset, styled( color,  state,  bg (string_make( inset,  ' ')))),
-           ( text_width( shown),
-             styled( color,  state,  theme.text_base,  bg
-               (!state.new_designs),  shown) ),
-           (gap, styled( color,  state,  bg (string_make( gap,  ' ')))),
-           (3, styled( color,  state,  theme.text_muted,  bg,  "esc")),
-         ])
-       /* RT-TODO: cons */ +  (match
-            if body_message( state) != None { None
-            } else { if state.hide_list || state.new_designs {
-              state.description
-            } else { None
-          with
-          Some(text) if text != "" =>               wrap_words(
-                (max( 1,  (box_width( - (2 * inset_of( state)))))), 
-                text, 
-              list_map (|line|                      inset_line( line,  theme.text_muted) false), 
-          Some(_)) , None => Vec::new()}})
-      +       if state.render_filter {
-        dialog_line( Vec::new())
-         /* RT-TODO: cons */ +  list_map
-             (|line|                inset_line( line(
-                 (if state.filter ==  "" { theme.text_muted
-                  } else { theme.text_base }
-                 false), 
-             (prompt_lines( state))))
-      )} else { Vec::new();
-  let pad = if tight { Vec::new() } else { vec![ dialog_line( Vec::new()) ];
-  let list_lines =
-    if state.hide_list { list_lines
+                8
+            }
+        } else {
+            text_width(line)
+        }
+    } else if state.mask_filter {
+        8
     } else {
-      /* already windowed above; pad to the list height */
-      list_lines
-      + list_init(
-          (max( 0,  (lay.list_height - list_length( list_lines)))), 
-          (|_| dialog_line( Vec::new())));
-  /* ui/select.rs detail area below the list: a blank row, then
-     the selected row's detail wrapped at the list inset; the
-     area stays (empty) while the highlight moves */
-  let detail_lines =
-    if lay.detail_height == 0 { Vec::new()
+        let cursor = clamp_cursor(state.clone());
+        text_width(string_sub(state.filter.clone(), 0, cursor))
+    }
+}
+pub fn prompt_lines(state: State) -> Vec<String> {
+    if !state.multiline_filter {
+        vec![prompt_display_single(state)]
     } else {
-      let text =
-        option_value(
-          (detail_text( width,  height,  lay.list_height,  state)), 
-          "");
-      dialog_line( Vec::new())
-       /* RT-TODO: cons */ +  (wrap_words( (max( 1,  (box_width( - (2 * dialog_list_inset()))))),  text, 
-          list_map (|line|                  inset_line( dialog_list_inset(),  line, 
-                   theme.dialog_footer_text_muted) false)));
-  let dialog =
-    pad
-    + (if search_in_title(state) { vec![ header ]  } else { body_lines }
-    + pad + list_lines + detail_lines + footer_lines + pad;
-  let dialog =
-    if list_length( dialog) > height( - top,  {
-      list_filteri( (|i, _| i < height( - top)),  dialog)
-    }) else { dialog;
-  let lines =
-    list_init( top (|_| blank_backdrop)) + dialog;
-  let lines =
-    if list_length( lines) > height {
-      list_filteri( (|i, _| i < height),  lines)
-    } else { lines + list_init( (height( - list_length,  lines)),  (|_| blank_backdrop));
-  lines
-}})}}}}}}))}}))))})}}}} }}} }}} })}}}}} }}))} }}}}}}}}}))))}}}}}}}}}}}}}}}})}}}}}}}}
-
-pub fn render<T1: Clone + Drop, T2: Clone + Drop>(color: crate::tui_theme::Color, width: T1, height: T2, state: State) -> String {
-string_concat( "\r\n",  (render_lines( color,  width,  height,  state)))
-}         
+        let text = if state.filter == "" {
+            state.title_placeholder.clone()
+        } else {
+            state.filter.clone()
+        };
+        let lines = string_split_on_char(b'\n', text);
+        let cursor_line = if state.filter == "" {
+            0
+        } else {
+            let cursor = clamp_cursor(state.clone());
+            string_split_on_char(
+                b'\n',
+                string_sub(state.filter.clone(), 0, cursor),
+            )
+            .len() as i64
+                - 1
+        };
+        let shown = list_map(
+            |line: String| {
+                if state.filter == "" {
+                    line
+                } else if state.mask_filter {
+                    if string_trim(line) == "" {
+                        "".to_string()
+                    } else {
+                        "********".to_string()
+                    }
+                } else {
+                    line
+                }
+            },
+            lines,
+        );
+        let total = shown.len() as i64;
+        let cap = 8;
+        let window = if total <= cap {
+            shown
+        } else {
+            let start = max(0, min(total - cap, cursor_line - cap / 2));
+            list_append(
+                list_filteri(
+                    |i: i64, _line: String| i >= start && i < start + cap,
+                    shown,
+                ),
+                vec![format!("\u{2026} {} lines total", total)],
+            )
+        };
+        let pad_count = max(0, 3 - window.len() as i64);
+        let mut result = window;
+        let mut i = 0;
+        while i < pad_count {
+            result.push("".to_string());
+            i += 1;
+        }
+        result
+    }
+}
+pub fn prompt_display(state: State) -> String {
+    string_concat("\n".to_string(), prompt_lines(state))
+}
+pub fn prompt_cursor_row(state: State) -> i64 {
+    if !state.multiline_filter {
+        0
+    } else {
+        let lines = string_split_on_char(
+            b'\n',
+            if state.filter == "" {
+                state.title_placeholder.clone()
+            } else {
+                state.filter.clone()
+            },
+        );
+        let total = lines.len() as i64;
+        let cursor_line = if state.filter == "" {
+            0
+        } else {
+            let cursor = clamp_cursor(state.clone());
+            string_split_on_char(
+                b'\n',
+                string_sub(state.filter.clone(), 0, cursor),
+            )
+            .len() as i64
+                - 1
+        };
+        let cap = 8;
+        if total <= cap {
+            cursor_line
+        } else {
+            let start = max(0, min(total - cap, cursor_line - cap / 2));
+            cursor_line - start
+        }
+    }
+}
+pub fn prompt_row_count(state: State) -> i64 {
+    prompt_lines(state).len() as i64
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct RenderCtx {
+    pub color: Option<bool>,
+    pub state: State,
+    pub left: i64,
+    pub box_width: i64,
+    pub width: i64,
+    pub bg: crate::tui_theme::Color,
+}
+impl RenderCtx {
+    pub fn dialog_line(&self, segments: Vec<(i64, String)>) -> String {
+        let rendered = string_concat(
+            "".to_string(),
+            list_map(|segment: (i64, String)| segment.1, segments.clone()),
+        );
+        let visible = list_fold_left(
+            |acc: i64, segment: (i64, String)| acc + segment.0,
+            0,
+            segments,
+        );
+        string_make(self.left, b' ')
+            + &rendered
+            + &styled(
+                self.color,
+                self.state.clone(),
+                None,
+                Some(self.bg.clone()),
+                false,
+                string_make(max(0, self.box_width - visible), b' '),
+            )
+            + &string_make(max(0, self.width - self.left - self.box_width), b' ')
+    }
+    pub fn inset_line(
+        &self,
+        inset: i64,
+        text: String,
+        fg: crate::tui_theme::Color,
+        bold: bool,
+    ) -> String {
+        let visible = truncate(self.box_width - inset * 2, text);
+        self.dialog_line(vec![
+            (
+                inset,
+                styled(
+                    self.color,
+                    self.state.clone(),
+                    None,
+                    Some(self.bg.clone()),
+                    false,
+                    string_make(inset, b' '),
+                ),
+            ),
+            (
+                text_width(visible.clone()),
+                styled(
+                    self.color,
+                    self.state.clone(),
+                    Some(fg),
+                    Some(self.bg.clone()),
+                    bold,
+                    visible,
+                ),
+            ),
+        ])
+    }
+    pub fn s_bg(&self, bg: crate::tui_theme::Color, text: String) -> String {
+        styled(self.color, self.state.clone(), None, Some(bg), false, text)
+    }
+    pub fn s_fg_bg(
+        &self,
+        fg: crate::tui_theme::Color,
+        bg: crate::tui_theme::Color,
+        text: String,
+    ) -> String {
+        styled(
+            self.color,
+            self.state.clone(),
+            Some(fg),
+            Some(bg),
+            false,
+            text,
+        )
+    }
+    pub fn s_fg_bg_bold(
+        &self,
+        fg: crate::tui_theme::Color,
+        bg: crate::tui_theme::Color,
+        bold: bool,
+        text: String,
+    ) -> String {
+        styled(
+            self.color,
+            self.state.clone(),
+            Some(fg),
+            Some(bg),
+            bold,
+            text,
+        )
+    }
+}
+pub fn render_title_segments(
+    ctx: RenderCtx,
+    budget: i64,
+    title_fg: crate::tui_theme::Color,
+    row_bg: crate::tui_theme::Color,
+    bold: bool,
+    segments: Vec<(String, Option<crate::tui_theme::Color>)>,
+) -> (String, i64) {
+    match segments.split_first() {
+        None => ("".to_string(), 0),
+        Some(((part, span_color), rest)) => {
+            let shown = truncate(budget, part.clone());
+            let (rendered, rendered_width) = render_title_segments(
+                ctx.clone(),
+                max(0, budget - text_width(shown.clone())),
+                title_fg.clone(),
+                row_bg.clone(),
+                bold,
+                rest.to_vec(),
+            );
+            (
+                ctx.s_fg_bg_bold(
+                    span_color.clone().unwrap_or(title_fg),
+                    row_bg,
+                    bold,
+                    shown.clone(),
+                ) + &rendered,
+                text_width(shown) + rendered_width,
+            )
+        }
+    }
+}
+pub fn render_desc_spans(
+    ctx: RenderCtx,
+    budget: i64,
+    secondary_fg: crate::tui_theme::Color,
+    row_bg: crate::tui_theme::Color,
+    spans: Vec<(String, Option<crate::tui_theme::Color>)>,
+) -> (String, i64) {
+    match spans.split_first() {
+        None => ("".to_string(), 0),
+        Some(((cell, span_color), rest)) => {
+            let shown = truncate(budget, cell.clone());
+            let (rest_rendered, rest_width) = render_desc_spans(
+                ctx.clone(),
+                max(0, budget - text_width(shown.clone())),
+                secondary_fg.clone(),
+                row_bg.clone(),
+                rest.to_vec(),
+            );
+            (
+                ctx.s_fg_bg(
+                    span_color.clone().unwrap_or(secondary_fg),
+                    row_bg,
+                    shown.clone(),
+                ) + &rest_rendered,
+                text_width(shown) + rest_width,
+            )
+        }
+    }
+}

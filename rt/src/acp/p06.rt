@@ -1,0 +1,964 @@
+// Ported from lib/acp.ml (ococ 0.1.249), round 4: fork, list,
+// delete/close, set mode/config, prompt/cancel/steer, JSON-RPC
+// framing and the stdio loop.
+use crate::json::Json;
+use super::*;
+
+pub fn fork_session(
+    server: &Server,
+    params: &Json,
+) -> Result<Json, RpcError> {
+    let (mut parent, additional, _) = get_existing(server, params, false)?;
+    let store = server.inner.lock().store.clone();
+    let mut forked = match crate::session_store::create(
+        &store,
+        None,
+        None,
+        Some(parent.projectID.clone()),
+        parent.agent.clone(),
+        parent.model.clone(),
+        crate::session_deep::fork_title(parent.title.clone()),
+        Some(parent.location.clone()),
+        parent.subpath.clone(),
+        parent.metadata.clone(),
+        parent.permissions.clone(),
+    ) {
+        Err(_) => return Err(from_unknown()),
+        Ok(forked) => forked,
+    };
+    let history: Vec<crate::message::T> = crate::session::history(&mut parent)
+        .into_iter()
+        .filter(|message| crate::session_deep::is_settled(message))
+        .collect();
+    let event_id = crate::message::create_id();
+    let forked_ids: Vec<(String, String)> = history
+        .iter()
+        .enumerate()
+        .map(|(seq, message)| {
+            (
+                crate::message::id(message),
+                format!("{}_{}", event_id, seq + 1),
+            )
+        })
+        .collect();
+    let db = server.inner.lock().db.clone();
+    for (message, (_, new_id)) in history.iter().zip(forked_ids.iter()) {
+        if let Some(db) = &db {
+            crate::sqlite_store::note_fork_copy(
+                db.clone(),
+                new_id.clone(),
+                parent.id.clone(),
+                crate::message::id(message),
+            );
+        }
+        let copied = crate::session_deep::copy_message(
+            Some(forked_ids.clone()),
+            new_id.clone(),
+            message.clone(),
+        );
+        let _ = crate::session::add_message(&mut forked, copied);
+    }
+    if let Some(last) = history.last() {
+        forked.fork = Some(crate::session::Fork {
+            sessionID: parent.id.clone(),
+            boundary_type: "through".to_string(),
+            boundary_messageID: crate::message::id(last),
+        });
+    }
+    crate::session::touch(&mut forked);
+    let persist = server.inner.lock().persist.clone();
+    persist(forked.clone());
+    if let (Some(db), Some(last)) = (&db, history.last()) {
+        let copied_seq = match crate::sqlite_store::message_seq(
+            db.clone(),
+            parent.id.clone(),
+            crate::message::id(last),
+        ) {
+            Some(seq) => seq,
+            None => history.len() as i64 - 1,
+        };
+        crate::session_deep::repl_fork(
+            db,
+            &parent.id,
+            &forked.id,
+            Some(copied_seq),
+        );
+    }
+    let catalog = get_catalog(server, forked.location.directory.clone())?;
+    let directory = forked.location.directory.clone();
+    let attached = attach(server, forked, directory, additional);
+    queue_attach_updates(server, &attached, &catalog);
+    Ok(obj(vec![
+        ("sessionId".to_string(), str(attached.session.id.clone())),
+        (
+            "configOptions".to_string(),
+            arr(config_options_of(server, &attached, &catalog)),
+        ),
+    ]))
+}
+
+pub fn iso_of_ms(ms: i64) -> String {
+    let seconds = ms as f64 / 1000.0;
+    let tm = unix_gmtime(seconds);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min,
+        tm.tm_sec,
+        ms.rem_euclid(1000)
+    )
+}
+
+pub fn list_sessions(server: &Server, params: &Json) -> Result<Json, RpcError> {
+    let cwd_filter = string_field("cwd", params);
+    if let Some(cwd) = &cwd_filter {
+        parse_cwd(cwd.clone())?;
+    }
+    let store = server.inner.lock().store.clone();
+    let sessions = crate::session_store::list(
+        &store,
+        crate::session_store::ParentFilter::All,
+        false,
+        100,
+    );
+    // OCaml list order is Desc; session_store::list takes no order
+    // in the ported signature, so sort by updated desc here.
+    let mut sessions = sessions;
+    sessions.sort_by(|a, b| b.time_updated.cmp(&a.time_updated));
+    let sessions: Vec<Json> = sessions
+        .into_iter()
+        .filter(|session| match &cwd_filter {
+            None => true,
+            Some(cwd) => &session.location.directory == cwd,
+        })
+        .map(|session| {
+            let attached = server
+                .inner
+                .lock()
+                .attached
+                .get(&session.id)
+                .cloned();
+            let cwd = match &attached {
+                Some(a) => a.cwd.clone(),
+                None => session.location.directory.clone(),
+            };
+            let additional = match &attached {
+                Some(a) => a.additional_directories.clone(),
+                None => Vec::new(),
+            };
+            let fields = vec![
+                ("sessionId".to_string(), str(session.id.clone())),
+                ("cwd".to_string(), str(cwd)),
+            ];
+            let fields = opt_field(
+                "additionalDirectories",
+                if additional.is_empty() {
+                    None
+                } else {
+                    Some(arr(additional.into_iter().map(str).collect()))
+                },
+                fields,
+            );
+            let mut fields = fields;
+            fields.push((
+                "title".to_string(),
+                str(match &session.title {
+                    Some(title) if !title.is_empty() => title.clone(),
+                    _ => format!(
+                        "{}{}",
+                        if session.parentID.is_some() {
+                            "Child session - "
+                        } else {
+                            "New session - "
+                        },
+                        iso_of_ms(session.time_created)
+                    ),
+                }),
+            ));
+            fields.push((
+                "updatedAt".to_string(),
+                str(iso_of_ms(session.time_updated)),
+            ));
+            let fields = opt_field(
+                "_meta",
+                match &session.parentID {
+                    None => None,
+                    Some(parent_id) => Some(obj(vec![(
+                        child_meta_key().to_string(),
+                        obj(opt_field(
+                            "title",
+                            session.title.clone().map(str),
+                            vec![
+                                (
+                                    "id".to_string(),
+                                    str(session.id.clone()),
+                                ),
+                                (
+                                    "parentID".to_string(),
+                                    str(parent_id.clone()),
+                                ),
+                            ],
+                        )),
+                    )])),
+                },
+                fields,
+            );
+            obj(fields)
+        })
+        .collect();
+    Ok(obj(vec![("sessions".to_string(), arr(sessions))]))
+}
+
+pub fn delete_session(
+    server: &Server,
+    params: &Json,
+) -> Result<Json, RpcError> {
+    let session_id = string_field("sessionId", params).unwrap_or_default();
+    let store = server.inner.lock().store.clone();
+    let _ = crate::session_store::remove(&store, &session_id);
+    server.inner.lock().attached.remove(&session_id);
+    Ok(obj(vec![]))
+}
+
+pub fn close_session(server: &Server, params: &Json) -> Result<Json, RpcError> {
+    let session_id = string_field("sessionId", params).unwrap_or_default();
+    let attached = server
+        .inner
+        .lock()
+        .attached
+        .get(&session_id)
+        .cloned();
+    if let Some(mut attached) = attached {
+        attached.cancelled = true;
+        save_attached(server, attached.clone());
+        let cancel_handler = server.inner.lock().cancel_handler.clone();
+        if let Some(handler) = cancel_handler {
+            handler(session_id.clone());
+        }
+        if !attached.prompted
+            && crate::session::count(&attached.session) == 0
+        {
+            let store = server.inner.lock().store.clone();
+            let _ = crate::session_store::remove(&store, &session_id);
+        }
+    }
+    server.inner.lock().attached.remove(&session_id);
+    Ok(obj(vec![]))
+}
+
+pub fn set_mode(server: &Server, params: &Json) -> Result<Json, RpcError> {
+    let session_id = string_field("sessionId", params).unwrap_or_default();
+    let attached = require_attached(server, session_id)?;
+    match string_field("modeId", params) {
+        None => Err(invalid_request(
+            Some("modeId".to_string()),
+            "modeId is required".to_string(),
+        )),
+        Some(mode) => {
+            let attempt = |catalog: &Catalog| -> Result<Json, RpcError> {
+                if !catalog.modes.is_empty()
+                    && !catalog
+                        .modes
+                        .iter()
+                        .any(|item| item.mode_id == mode)
+                {
+                    Err(invalid_mode(mode.clone()))
+                } else {
+                    let mut attached = attached.clone();
+                    attached.session.agent = Some(mode.clone());
+                    save_attached(server, attached.clone());
+                    let persist = server.inner.lock().persist.clone();
+                    persist(attached.session.clone());
+                    Ok(obj(vec![]))
+                }
+            };
+            let catalog = get_catalog(server, attached.cwd.clone())?;
+            match attempt(&catalog) {
+                Ok(ok) => Ok(ok),
+                Err(_) => {
+                    let catalog =
+                        reload_catalog(server, attached.cwd.clone())?;
+                    attempt(&catalog)
+                }
+            }
+        }
+    }
+}
+
+pub fn set_config_option(
+    server: &Server,
+    params: &Json,
+) -> Result<Json, RpcError> {
+    let session_id = string_field("sessionId", params).unwrap_or_default();
+    let attached = require_attached(server, session_id)?;
+    let config_id = string_field("configId", params).unwrap_or_default();
+    match field("value", params) {
+        Some(Json::String(value)) => {
+            let attempt = |catalog: &Catalog|
+             -> Result<Attached, (bool, RpcError)> {
+                let has_catalog_for =
+                    server.inner.lock().catalog_for.is_some();
+                if !has_catalog_for
+                    && catalog.models.is_empty()
+                    && catalog.modes.is_empty()
+                {
+                    return Ok(attached.clone());
+                }
+                let mut attached = attached.clone();
+                match config_id.as_str() {
+                    "model" => {
+                        let find = |provider_id: &str, model_id: &str| {
+                            catalog
+                                .models
+                                .iter()
+                                .find(|item| {
+                                    item.provider_id == provider_id
+                                        && item.model_id == model_id
+                                })
+                                .cloned()
+                        };
+                        let split_first = |value: &str| {
+                            match value.find('/') {
+                                Some(index) => (
+                                    value[..index].to_string(),
+                                    value[index + 1..].to_string(),
+                                ),
+                                None => (value.to_string(), String::new()),
+                            }
+                        };
+                        let (provider_id, model_id) = split_first(&value);
+                        let exact = find(&provider_id, &model_id);
+                        let (base, variant) = match exact {
+                            Some(item) => (Some(item), None),
+                            None => match value.rfind('/') {
+                                Some(index) => {
+                                    let base_value = &value[..index];
+                                    let variant =
+                                        value[index + 1..].to_string();
+                                    let (bp, bm) = split_first(base_value);
+                                    match find(&bp, &bm) {
+                                        Some(item)
+                                            if item
+                                                .variants
+                                                .contains(&variant) =>
+                                        {
+                                            (Some(item), Some(variant))
+                                        }
+                                        _ => (None, None),
+                                    }
+                                }
+                                None => (None, None),
+                            },
+                        };
+                        match base {
+                            None => Err((
+                                true,
+                                invalid_model(
+                                    provider_id,
+                                    value.clone(),
+                                ),
+                            )),
+                            Some(item) => {
+                                let variant = match variant {
+                                    Some(variant) => Some(variant),
+                                    None => {
+                                        match &attached.session.model {
+                                            Some(model)
+                                                if model.providerID
+                                                    == item.provider_id
+                                                    && model.id
+                                                        == item.model_id
+                                                    && (model.variant
+                                                        == Some(
+                                                            "default"
+                                                                .to_string(),
+                                                        )
+                                                        || match &model
+                                                            .variant
+                                                        {
+                                                            Some(v) => item
+                                                                .variants
+                                                                .contains(v),
+                                                            None => false,
+                                                        }) =>
+                                            {
+                                                model.variant.clone()
+                                            }
+                                            _ => None,
+                                        }
+                                    }
+                                };
+                                attached.session.model =
+                                    Some(crate::message::ModelRef {
+                                        id: item.model_id.clone(),
+                                        providerID: item.provider_id.clone(),
+                                        variant,
+                                    });
+                                Ok(attached)
+                            }
+                        }
+                    }
+                    "effort" => {
+                        let current = match &attached.session.model {
+                            Some(model) => Some((
+                                model.providerID.clone(),
+                                model.id.clone(),
+                            )),
+                            None => catalog.default_model.clone(),
+                        };
+                        let item = current.as_ref().and_then(
+                            |(provider, model)| {
+                                catalog
+                                    .models
+                                    .iter()
+                                    .find(|entry| {
+                                        &entry.provider_id == provider
+                                            && &entry.model_id == model
+                                    })
+                                    .cloned()
+                            },
+                        );
+                        match (current, item) {
+                            (Some((provider, model)), Some(entry))
+                                if value == "default"
+                                    || entry.variants.contains(&value) =>
+                            {
+                                attached.session.model =
+                                    Some(crate::message::ModelRef {
+                                        id: model,
+                                        providerID: provider,
+                                        variant: Some(value.clone()),
+                                    });
+                                Ok(attached)
+                            }
+                            _ => Err((true, invalid_effort(value.clone()))),
+                        }
+                    }
+                    "mode" => {
+                        if catalog
+                            .modes
+                            .iter()
+                            .any(|item| item.mode_id == value)
+                        {
+                            attached.session.agent = Some(value.clone());
+                            Ok(attached)
+                        } else {
+                            Err((true, invalid_mode(value.clone())))
+                        }
+                    }
+                    _ => Err((
+                        false,
+                        unknown_config_option(config_id.clone()),
+                    )),
+                }
+            };
+            let reply = |attached: Attached, catalog: &Catalog| {
+                save_attached(server, attached.clone());
+                let persist = server.inner.lock().persist.clone();
+                persist(attached.session.clone());
+                Ok(obj(vec![(
+                    "configOptions".to_string(),
+                    arr(config_options_of(server, &attached, catalog)),
+                )]))
+            };
+            let catalog = get_catalog(server, attached.cwd.clone())?;
+            match attempt(&catalog) {
+                Ok(updated) => reply(updated, &catalog),
+                Err((false, e)) => Err(e),
+                Err((true, _)) => {
+                    let catalog =
+                        reload_catalog(server, attached.cwd.clone())?;
+                    match attempt(&catalog) {
+                        Ok(updated) => reply(updated, &catalog),
+                        Err((_, e)) => Err(e),
+                    }
+                }
+            }
+        }
+        _ => Err(unknown_config_option(config_id)),
+    }
+}
+
+pub fn prompt(
+    server: &Server,
+    emit: Emit,
+    params: &Json,
+) -> Result<Json, RpcError> {
+    let session_id = string_field("sessionId", params).unwrap_or_default();
+    let mut attached = require_attached(server, session_id.clone())?;
+    let blocks = array_field("prompt", params).unwrap_or_default();
+    let claimed = {
+        let mut inner = server.inner.lock();
+        if inner.active_prompts.contains(&session_id) {
+            false
+        } else {
+            inner.active_prompts.insert(session_id.clone());
+            true
+        }
+    };
+    if !claimed {
+        return Err(service_failure(
+            Some("session".to_string()),
+            None,
+            None,
+            None,
+            format!(
+                "Session already has an active ACP prompt: {}",
+                session_id
+            ),
+        ));
+    }
+    attached.prompted = true;
+    attached.cancelled = false;
+    save_attached(server, attached.clone());
+    let turn = server.inner.lock().turn.clone();
+    let result = (|| -> Result<Json, RpcError> {
+        get_catalog(server, attached.cwd.clone())?;
+        let prepared = prepare_prompt(blocks)?;
+        turn(session_id.clone(), prepared, emit)
+    })();
+    server.inner.lock().active_prompts.remove(&session_id);
+    let current = require_attached(server, session_id.clone())
+        .unwrap_or_else(|_| attached.clone());
+    let persist = server.inner.lock().persist.clone();
+    persist(current.session.clone());
+    match result {
+        Ok(response) if current.cancelled => {
+            let fields = match response {
+                Json::Object(fields) => fields,
+                _ => Vec::new(),
+            };
+            Ok(obj(fields
+                .into_iter()
+                .map(|(name, value)| {
+                    if name == "stopReason" {
+                        (name, str("cancelled".to_string()))
+                    } else {
+                        (name, value)
+                    }
+                })
+                .collect()))
+        }
+        result => result,
+    }
+}
+
+pub fn cancel(server: &Server, params: &Json) {
+    let session_id = string_field("sessionId", params).unwrap_or_default();
+    if let Some(mut attached) =
+        server.inner.lock().attached.get(&session_id).cloned()
+    {
+        attached.cancelled = true;
+        save_attached(server, attached);
+    }
+    let cancel_handler = server.inner.lock().cancel_handler.clone();
+    if let Some(handler) = cancel_handler {
+        handler(session_id);
+    }
+}
+
+pub fn steer(server: &Server, params: &Json) -> Result<Json, RpcError> {
+    match (
+        string_field("sessionId", params),
+        array_field("prompt", params),
+    ) {
+        (Some(session_id), Some(blocks)) => {
+            let prepared = prepare_prompt(blocks)?;
+            let steer_handler =
+                server.inner.lock().steer_handler.clone();
+            match steer_handler {
+                Some(handler) if handler(session_id, prepared) => {
+                    Ok(obj(vec![(
+                        "outcome".to_string(),
+                        str("injected".to_string()),
+                    )]))
+                }
+                _ => Ok(obj(vec![
+                    ("outcome".to_string(), str("promptRequired".to_string())),
+                    ("reason".to_string(), str("noRunningTurn".to_string())),
+                ])),
+            }
+        }
+        _ => Err(invalid_params(
+            Some(obj(vec![(
+                "details".to_string(),
+                str("sessionId and prompt are required".to_string()),
+            )])),
+            "Invalid steering request".to_string(),
+        )),
+    }
+}
+
+pub fn result_response(id: Json, result: Json) -> Json {
+    obj(vec![
+        ("jsonrpc".to_string(), str("2.0".to_string())),
+        ("id".to_string(), id),
+        ("result".to_string(), result),
+    ])
+}
+
+pub fn error_response(id: Json, error: &RpcError) -> Json {
+    obj(vec![
+        ("jsonrpc".to_string(), str("2.0".to_string())),
+        ("id".to_string(), id),
+        ("error".to_string(), error_json(error)),
+    ])
+}
+
+pub fn method_not_found(method_: String) -> RpcError {
+    RpcError {
+        code: -32601,
+        message: format!("\"Method not found\": {}", method_),
+        data: obj(vec![("method".to_string(), str(method_))]),
+    }
+}
+
+pub fn handle(server: &Server, message: &Json) -> Vec<Json> {
+    let id = field("id", message);
+    let method_ = string_field("method", message);
+    let params = field("params", message).unwrap_or_else(|| obj(vec![]));
+    let notifications: std::sync::Arc<std::sync::Mutex<Vec<Json>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink: Emit = {
+        let notifications = notifications.clone();
+        let server = server.clone();
+        std::sync::Arc::new(move |notification: Json| {
+            let background_write =
+                server.inner.lock().background_write.clone();
+            match background_write {
+                Some(write) => write(notification),
+                None => notifications.lock().push(notification),
+            }
+        })
+    };
+    let emit: Emit = {
+        let sink = sink.clone();
+        let params = params.clone();
+        std::sync::Arc::new(move |update: Json| {
+            let session_id =
+                string_field("sessionId", &params).unwrap_or_default();
+            sink(update_notification(session_id, update));
+        })
+    };
+    let key = thread_key();
+    server
+        .inner
+        .lock()
+        .dispatches
+        .insert(key.clone(), (sink, Vec::new()));
+    let out = match (&id, method_.as_deref()) {
+        (None, Some("session/cancel")) => {
+            cancel(server, &params);
+            Vec::new()
+        }
+        (None, _) => Vec::new(),
+        (Some(id), _) => {
+            let dispatch = match method_.as_deref() {
+                Some("initialize") => {
+                    let capabilities = parse_capabilities(field(
+                        "clientCapabilities",
+                        &params,
+                    ));
+                    let version = {
+                        let mut inner = server.inner.lock();
+                        inner.capabilities = capabilities;
+                        inner.version.clone()
+                    };
+                    Ok(initialize_result(Some(version), &params))
+                }
+                Some("authenticate") => authenticate(&params),
+                Some("session/new") => new_session(server, &params),
+                Some("session/load") => {
+                    load_session(server, emit.clone(), &params)
+                }
+                Some("session/list") => list_sessions(server, &params),
+                Some("session/delete") => delete_session(server, &params),
+                Some("session/resume") => resume_session(server, &params),
+                Some("session/close") => close_session(server, &params),
+                Some("session/fork") => fork_session(server, &params),
+                Some("session/set_config_option") => {
+                    set_config_option(server, &params)
+                }
+                Some("session/set_mode") => set_mode(server, &params),
+                Some("session/prompt") => {
+                    prompt(server, emit.clone(), &params)
+                }
+                Some("_session/steering") => steer(server, &params),
+                Some(other) => {
+                    Err(method_not_found(other.to_string()))
+                }
+                None => Err(RpcError {
+                    code: -32600,
+                    message: "Invalid Request".to_string(),
+                    data: obj(vec![]),
+                }),
+            };
+            let response = match dispatch {
+                Ok(result) => result_response(id.clone(), result),
+                Err(error) => error_response(id.clone(), &error),
+            };
+            let legacy_after = {
+                let mut inner = server.inner.lock();
+                std::mem::take(&mut inner.after_response)
+            };
+            let after = server
+                .inner
+                .lock()
+                .dispatches
+                .get(&key)
+                .map(|(_, after)| after.clone())
+                .unwrap_or_default();
+            let mut out: Vec<Json> =
+                notifications.lock().clone();
+            out.push(response);
+            out.extend(after);
+            out.extend(legacy_after);
+            out
+        }
+    };
+    server.inner.lock().dispatches.remove(&key);
+    out
+}
+
+pub fn handle_line(server: &Server, line: &str) -> Vec<Json> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        Vec::new()
+    } else {
+        match crate::json::parse(trimmed) {
+            Err(_) => vec![error_response(
+                Json::Null,
+                &RpcError {
+                    code: -32700,
+                    message: "Parse error".to_string(),
+                    data: Json::Null,
+                },
+            )],
+            Ok(message) => handle(server, &message),
+        }
+    }
+}
+
+pub fn serve_stdio(server: &Server) {
+    use std::io::BufRead;
+    use std::io::Write;
+    // ndJsonStream stdio loop with the connection multiplex: one
+    // reader thread owns stdin, responses route to waiting
+    // server->client requests, everything else queues for dispatch.
+    let write_mutex: std::sync::Arc<std::sync::Mutex<()>> =
+        std::sync::Arc::new(std::sync::Mutex::new(()));
+    let write: Emit = {
+        let write_mutex = write_mutex.clone();
+        std::sync::Arc::new(move |message: Json| {
+            let text = format!("{}\n", crate::json::to_string(&message));
+            let _guard = write_mutex.lock();
+            let stdout = std::io::stdout();
+            let mut handle = stdout.lock();
+            let _ = handle.write_all(text.as_bytes());
+            let _ = handle.flush();
+        })
+    };
+    type Waiter = std::sync::Arc<
+        std::sync::Mutex<Option<Result<Json, RpcError>>>,
+    >;
+    #[derive(Drop)]
+    struct Inbox {
+        queue: std::collections::VecDeque<Result<Json, ()>>,
+        waiters: std::collections::HashMap<i64, Waiter>,
+        closed: bool,
+    }
+    #[derive(Drop)]
+    struct InboxCell {
+        mutex: std::sync::Mutex<Inbox>,
+        ready: std::sync::Condvar,
+    }
+    let inbox: std::sync::Arc<InboxCell> =
+        std::sync::Arc::new(InboxCell {
+            mutex: std::sync::Mutex::new(Inbox {
+                queue: std::collections::VecDeque::new(),
+                waiters: std::collections::HashMap::new(),
+                closed: false,
+            }),
+            ready: std::sync::Condvar::new(),
+        });
+    let reader_inbox = inbox.clone();
+    let reader = std::thread::spawn(move || {
+        let stdin = std::io::stdin();
+        let mut lines = stdin.lock().lines();
+        loop {
+            match lines.next() {
+                None => {
+                    let (mutex, ready) = (&reader_inbox.mutex, &reader_inbox.ready);
+                    mutex.lock().closed = true;
+                    ready.notify_all();
+                    break;
+                }
+                Some(Err(_)) => {
+                    let (mutex, ready) = (&reader_inbox.mutex, &reader_inbox.ready);
+                    mutex.lock().closed = true;
+                    ready.notify_all();
+                    break;
+                }
+                Some(Ok(line)) => {
+                    let trimmed = line.trim().to_string();
+                    match crate::json::parse(&trimmed) {
+                        Ok(message) => {
+                            let (mutex, ready) = (&reader_inbox.mutex, &reader_inbox.ready);
+                            let mut state = mutex.lock();
+                            let routed = match (
+                                field("id", &message),
+                                string_field("method", &message),
+                            ) {
+                                (Some(Json::Number(text)), None) => {
+                                    match text.parse::<i64>() {
+                                        Ok(id) => {
+                                            match state
+                                                .waiters
+                                                .get(&id)
+                                                .cloned()
+                                            {
+                                                Some(slot) => {
+                                                    let result =
+                                                        match field(
+                                                            "result",
+                                                            &message,
+                                                        ) {
+                                                            Some(result) => {
+                                                                Ok(result)
+                                                            }
+                                                            None => {
+                                                                match field("error", &message) {
+                                                                    Some(error) => Err(RpcError {
+                                                                        code: field("code", &error).and_then(|v| crate::json::as_int(&v)).unwrap_or(-32603),
+                                                                        message: string_field("message", &error).unwrap_or_else(|| "elicitation failed".to_string()),
+                                                                        data: field("data", &error).unwrap_or_else(|| obj(vec![])),
+                                                                    }),
+                                                                    None => Err(internal_error(None, "elicitation failed".to_string())),
+                                                                }
+                                                            }
+                                                        };
+                                                    *slot.lock() =
+                                                        Some(result);
+                                                    true
+                                                }
+                                                None => false,
+                                            }
+                                        }
+                                        Err(_) => false,
+                                    }
+                                }
+                                _ => false,
+                            };
+                            if !routed {
+                                state.queue.push_back(Ok(message));
+                            }
+                            ready.notify_all();
+                        }
+                        Err(_) => {
+                            if !trimmed.is_empty() {
+                                let (mutex, ready) = (&reader_inbox.mutex, &reader_inbox.ready);
+                                mutex.lock().queue.push_back(Err(()));
+                                ready.notify_all();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    let request: RequestClient = {
+        let inbox = inbox.clone();
+        let write = write.clone();
+        let server = server.clone();
+        std::sync::Arc::new(move |method_: String, params: Json| {
+            let id = {
+                let mut inner = server.inner.lock();
+                let id = inner.next_request_id;
+                inner.next_request_id = id + 1;
+                id
+            };
+            let slot: Waiter =
+                std::sync::Arc::new(std::sync::Mutex::new(None));
+            {
+                let mutex = &inbox.mutex;
+                mutex.lock().waiters.insert(id, slot.clone());
+            }
+            write(obj(vec![
+                ("jsonrpc".to_string(), str("2.0".to_string())),
+                ("id".to_string(), int(id)),
+                ("method".to_string(), str(method_)),
+                ("params".to_string(), params),
+            ]));
+            let (mutex, ready) = (&inbox.mutex, &inbox.ready);
+            let mut state = mutex.lock();
+            loop {
+                if slot.lock().is_some() || state.closed {
+                    break;
+                }
+                state = ready.wait(state);
+            }
+            state.waiters.remove(&id);
+            drop(state);
+            match slot.lock().clone() {
+                Some(result) => result,
+                None => Err(internal_error(
+                    None,
+                    "ACP client closed the connection".to_string(),
+                )),
+            }
+        })
+    };
+    {
+        let mut inner = server.inner.lock();
+        inner.request_client = Some(request);
+        inner.background_write = Some(write.clone());
+    }
+    let mut workers: Vec<std::thread::JoinHandle<()>> = Vec::new();
+    loop {
+        let message = {
+            let (mutex, ready) = (&inbox.mutex, &inbox.ready);
+            let mut state = mutex.lock();
+            loop {
+                if let Some(message) = state.queue.pop_front() {
+                    break Some(message);
+                }
+                if state.closed {
+                    break None;
+                }
+                state = ready.wait(state);
+            }
+        };
+        match message {
+            None => break,
+            Some(Err(())) => {
+                write(error_response(
+                    Json::Null,
+                    &RpcError {
+                        code: -32700,
+                        message: "Parse error".to_string(),
+                        data: Json::Null,
+                    },
+                ));
+            }
+            Some(Ok(message)) => {
+                let server = server.clone();
+                let write = write.clone();
+                workers.push(std::thread::spawn(move || {
+                    for response in handle(&server, &message) {
+                        write(response);
+                    }
+                }));
+            }
+        }
+    }
+    for worker in workers {
+        let _ = worker.join();
+    }
+    let _ = reader.join();
+    let mut inner = server.inner.lock();
+    inner.background_write = None;
+    inner.request_client = None;
+}

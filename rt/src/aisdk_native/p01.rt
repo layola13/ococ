@@ -164,7 +164,7 @@ vec![("@opencode/ai/providers/google-vertex-chat".to_string(), "@opencode/ai/pro
         ("@opencode/ai/providers/google-vertex-mistral".to_string(), "@opencode/ai/providers/google-vertex/mistral".to_string())] }
 
 pub fn azure_chat(context: Context, settings: Option<crate::json::Json>) -> bool { context.shape == Some(Shape::Completions) || match settings { Some(settings) => {
-                crate::json::find("useCompletionUrls", settings) == Some(crate::json::Json::Bool(true)) } None => false, } }
+                crate::json::find("useCompletionUrls", &settings) == Some(crate::json::Json::Bool(true)) } None => false, } }
 
 /* Mantle serves Claude only through Anthropic Messages and GPT-OSS
    only through Chat. */
@@ -312,7 +312,7 @@ pub fn bedrock_request( model_id: Option<String>, settings: Vec<(String, crate::
 pub fn openrouter_keys() -> Vec<&'static str> { vec!["appName", "appUrl", "api_keys", "compatibility"] }
 
 pub fn openrouter_request( settings: Vec<(String, crate::json::Json)>, ) -> Option<Vec<(String, String)>> { let api_keys = match list_assoc_opt(&"api_keys".to_string(), &settings) {
-        Some(crate::json::Json::Object(entries)) if !entries.is_empty() => { Some(crate::json::to_string(crate::json::Json::Object(entries))) } _ => None, }; let mut base = Vec::new();
+        Some(crate::json::Json::Object(entries)) if !entries.is_empty() => { Some(crate::json::to_string(&crate::json::Json::Object(entries))) } _ => None, }; let mut base = Vec::new();
     if let Some(app_name) = string_field(&settings, "appName") { base.push(("X-OpenRouter-Title".to_string(), app_name)); } if let Some(app_url) = string_field(&settings, "appUrl") {
         base.push(("HTTP-Referer".to_string(), app_url)); } if let Some(api_keys) = api_keys { base.push(("X-Provider-API-Keys".to_string(), api_keys)); }
     match merge_headers(Some(base), headers_of_settings(&settings)) { Some(headers) if !headers.is_empty() => Some(headers), _ => None, } }

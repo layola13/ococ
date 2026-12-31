@@ -210,7 +210,7 @@ pub type Sources = std::sync::Arc<std::sync::Mutex<Vec<(String, Source)>>>;
 
 #[derive(Clone, Drop)]
 pub struct Service {
-    pub state: crate::plugin_transform::state::State<Sources, Editor>,
+    pub state: crate::plugin_transform::state::T<Sources, Editor>,
     pub repos: String,
     pub ensure: std::sync::Arc<dyn Fn(EnsureInput) -> () + Send + Sync + Drop>,
     pub publish: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>,
@@ -387,7 +387,7 @@ pub fn make_service(
                             std::sync::Arc::new(move |_unit: ()| {
                                 *polling_cancel.lock() = None;
                                 let sources: Sources =
-                                    crate::plugin_transform::state::get(state.clone());
+                                    crate::plugin_transform::state::get(&state);
                                 refresh(sources.lock().clone());
                                 if let Some(sync) = sync_slot.lock().clone() {
                                     sync(sources.lock().clone());
@@ -406,16 +406,16 @@ pub fn make_service(
         })
     };
     *sync_slot.lock() = Some(sync_polling.clone());
-    let notify: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop> = {
+    let notify: std::rc::Rc<dyn Fn(Sources) + Drop> = {
         let repos = repos.clone();
         let sync_polling = sync_polling.clone();
         let refresh = refresh.clone();
         let publish = publish.clone();
         crate::plugin_transform::state::changes(
-            std::sync::Arc::new(move |sources: Sources| {
+            std::rc::Rc::new(move |sources: Sources| {
                 infos_to_json(list_of(&repos, sources.lock().clone()))
             }),
-            std::sync::Arc::new(move |sources: Sources| {
+            std::rc::Rc::new(move |sources: Sources| {
                 sync_polling(sources.lock().clone());
                 refresh(sources.lock().clone());
                 publish(());
@@ -423,9 +423,9 @@ pub fn make_service(
         )
     };
     let state = crate::plugin_transform::state::create(
-        "reference".to_string(),
-        std::sync::Arc::new(|| std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, Source)>::new()))),
-        std::sync::Arc::new(|sources: Sources| {
+        Some("reference".to_string()),
+        std::rc::Rc::new(|| std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, Source)>::new()))),
+        std::rc::Rc::new(|sources: Sources| {
             let add_sources = sources.clone();
             let remove_sources = sources.clone();
             let list_sources = sources.clone();
@@ -475,8 +475,10 @@ pub fn transform(
     service: &Service,
     update: std::sync::Arc<dyn Fn(&Editor) -> () + Send + Sync + Drop>,
 ) {
-    let _unregister: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop> =
-        crate::plugin_transform::state::transform(service.state.clone(), update);
+    let _unregister = crate::plugin_transform::state::transform(
+        &service.state,
+        std::rc::Rc::new(move |editor: Editor| update(&editor)),
+    );
 }
 
 /* As [transform], returning the unregister function (scope
@@ -485,14 +487,18 @@ pub fn transform_scoped(
     service: &Service,
     update: std::sync::Arc<dyn Fn(&Editor) -> () + Send + Sync + Drop>,
 ) -> std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop> {
-    crate::plugin_transform::state::transform(service.state.clone(), update)
+    let unregister = crate::plugin_transform::state::transform(
+        &service.state,
+        std::rc::Rc::new(move |editor: Editor| update(&editor)),
+    );
+    std::sync::Arc::new(move |_unit: ()| unregister())
 }
 
 pub fn reload(service: &Service) {
-    crate::plugin_transform::state::reload(service.state.clone())
+    crate::plugin_transform::state::reload(&service.state)
 }
 
 pub fn list(service: &Service) -> Vec<Info> {
-    let sources: Sources = crate::plugin_transform::state::get(service.state.clone());
+    let sources: Sources = crate::plugin_transform::state::get(&service.state);
     list_of(&service.repos, sources.lock().clone())
 }

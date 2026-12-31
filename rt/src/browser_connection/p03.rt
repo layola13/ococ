@@ -1,0 +1,696 @@
+// Ported from lib/browser_connection.ml (ococ 0.1.249), part 3:
+// target handle, legacy tunnels, stream tunnel, permission rules.
+use super::*;
+use crate::json::Json;
+use std::io::{Read, Write};
+use std::sync::Arc;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Target {
+    pub resources: Vec<String>,
+    pub key: String,
+}
+
+pub fn target_of_json(json: &Json) -> Option<Target> {
+    match (crate::json::find("resources", json), crate::json::find("key", json)) {
+        (Some(Json::Array(items)), Some(Json::String(key))) => {
+            let mut resources = Vec::new();
+            for item in items {
+                match item {
+                    Json::String(resource) => resources.push(resource),
+                    _ => return None,
+                }
+            }
+            Some(Target { resources, key })
+        }
+        _ => None,
+    }
+}
+pub fn target_to_json(target: &Target) -> Json {
+    Json::Object(vec![
+        (
+            "resources".to_string(),
+            Json::Array(
+                target.resources.iter().cloned().map(Json::String).collect(),
+            ),
+        ),
+        ("key".to_string(), Json::String(target.key.clone())),
+    ])
+}
+
+pub struct TargetHandle {
+    pub connection_id: String,
+    pub tab: Option<Json>,
+    pub inspect: Arc<dyn Fn() -> Result<Target, Error> + Send + Sync + Drop>,
+    pub request: Arc<
+        dyn Fn(Json, Option<Target>) -> Result<Json, Error> + Send + Sync + Drop,
+    >,
+}
+
+pub fn target(
+    t: BrowserConnection,
+    session_id: String,
+    action_json: Json,
+) -> Result<TargetHandle, Error> {
+    let (connection_id, tab) =
+        select_target(t.clone(), session_id.clone(), action_json.clone())?;
+    let generation = tab.as_ref().and_then(|tab| {
+        crate::json::find("generation", tab)
+            .as_ref()
+            .and_then(crate::json::as_int)
+    });
+    let inspect = {
+        let t = t.clone();
+        let session_id = session_id.clone();
+        let connection_id = connection_id.clone();
+        let action_json = action_json.clone();
+        Arc::new(move || {
+            match request(
+                t.clone(),
+                session_id.clone(),
+                Some(connection_id.clone()),
+                action_json.clone(),
+                generation,
+                Json::Array(Vec::new()),
+                true,
+                None,
+                None,
+            ) {
+                Err(error) => Err(error),
+                Ok(result) => {
+                    let value =
+                        crate::json::find("value", &result).unwrap_or(Json::Null);
+                    match target_of_json(&value) {
+                        Some(target) => Ok(target),
+                        None => Err(unavailable(
+                            "Browser returned invalid target metadata. Check desktop/plugin versions; no action was authorized.",
+                        )),
+                    }
+                }
+            }
+        })
+    };
+    let request_fn = {
+        let t = t.clone();
+        let session_id = session_id.clone();
+        let connection_id = connection_id.clone();
+        Arc::new(move |files: Json, target: Option<Target>| {
+            request(
+                t.clone(),
+                session_id.clone(),
+                Some(connection_id.clone()),
+                action_json.clone(),
+                generation,
+                files,
+                false,
+                target.as_ref().map(target_to_json),
+                None,
+            )
+        })
+    };
+    Ok(TargetHandle {
+        connection_id,
+        tab,
+        inspect,
+        request: request_fn,
+    })
+}
+
+// --- legacy tunnels ---
+pub fn live_attachment(
+    t: &BrowserConnection,
+    session_id: &str,
+    connection_id: &str,
+) -> Result<Arc<Attachment>, Error> {
+    match t
+        .inner
+        .state
+        .lock()
+        .unwrap()
+        .sessions
+        .get(session_id)
+        .cloned()
+    {
+        Some(att) if att.connection_id == connection_id => {
+            let inner = att.inner.lock().unwrap();
+            if inner.status != Status::Revoking && !inner.tunnels_disposed {
+                Ok(att.clone())
+            } else {
+                Err(unavailable(
+                    "Browser attachment is unavailable; its network connections were closed.",
+                ))
+            }
+        }
+        _ => Err(unavailable(
+            "Browser attachment is unavailable; its network connections were closed.",
+        )),
+    }
+}
+
+pub fn valid_tunnel_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && host.bytes().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b':' | b'%' | b'-')
+        })
+}
+
+pub fn connect_with_timeout(
+    sockaddr: std::net::SocketAddr,
+    deadline: std::time::Instant,
+) -> Result<std::net::TcpStream, std::io::Error> {
+    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+    if remaining.is_zero() {
+        return Err(std::io::Error::from(std::io::ErrorKind::TimedOut));
+    }
+    let stream = std::net::TcpStream::connect_timeout(&sockaddr, remaining)?;
+    let _ = stream.set_nodelay(true);
+    Ok(stream)
+}
+
+pub fn tunnel_open(
+    t: &BrowserConnection,
+    session_id: &str,
+    connection_id: &str,
+    host: &str,
+    port: i64,
+) -> Result<String, Error> {
+    if !valid_tunnel_host(host) || port < 1 || port > 65_535 {
+        return Err(unavailable("Invalid browser tunnel target."));
+    }
+    let att = live_attachment(t, session_id, connection_id)?;
+    let tunnel_id = uuid();
+    let tunnel = Arc::new(Tunnel {
+        tunnel_id: tunnel_id.clone(),
+        inner: std::sync::Mutex::new(TunnelInner {
+            tunnel_status: TunnelStatus::Tunnel_connecting,
+            fd: None,
+            reading: false,
+            writing: false,
+            read_ended: false,
+            write_ended: false,
+            socket_error: None,
+            evicted: false,
+            active_ops: 0,
+        }),
+    });
+    {
+        let mut inner = att.inner.lock().unwrap();
+        if inner.tunnels_disposed {
+            return Err(unavailable("Browser attachment is closed."));
+        }
+        if inner.tunnels.len() as i64 >= max_tunnels() {
+            return Err(unavailable(&format!(
+                "Browser attachment has reached its {}-connection limit.",
+                max_tunnels()
+            )));
+        }
+        inner.tunnels.insert(tunnel_id.clone(), tunnel.clone());
+    }
+    let deadline = std::time::Instant::now()
+        + std::time::Duration::from_secs_f64(tunnel_connect_timeout_s());
+    let connected: Result<std::net::TcpStream, Error> = match &att.policy {
+        Some(policy) => {
+            let att_check = att.clone();
+            let tunnel_check = tunnel.clone();
+            let cancelled = move || {
+                att_check.inner.lock().unwrap().tunnels_disposed
+                    || tunnel_check.inner.lock().unwrap().evicted
+            };
+            match crate::browser_egress::resolve_and_connect(
+                policy,
+                host,
+                port,
+                &cancelled,
+                (tunnel_connect_timeout_s() * 1000.0) as i64,
+            ) {
+                Ok(fd) => Ok(fd),
+                Err(error) => Err(unavailable(&error.message)),
+            }
+        }
+        None => {
+            use std::net::ToSocketAddrs;
+            match (host, port as u16).to_socket_addrs() {
+                Ok(addresses) => {
+                    let addresses: Vec<std::net::SocketAddr> = addresses.collect();
+                    if addresses.is_empty() {
+                        Err(unavailable(&format!("getaddrinfo ENOTFOUND {}", host)))
+                    } else {
+                        let mut result = None;
+                        for (index, sockaddr) in addresses.iter().enumerate() {
+                            match connect_with_timeout(*sockaddr, deadline) {
+                                Ok(fd) => {
+                                    result = Some(Ok(fd));
+                                    break;
+                                }
+                                Err(error) => {
+                                    if error.kind() == std::io::ErrorKind::TimedOut {
+                                        result = Some(Err(unavailable(
+                                            "Browser tunnel target connection timed out.",
+                                        )));
+                                        break;
+                                    } else if index + 1 == addresses.len() {
+                                        result = Some(Err(unavailable(&format!(
+                                            "connect {} {}:{}",
+                                            error, host, port
+                                        ))));
+                                    }
+                                }
+                            }
+                        }
+                        result.unwrap()
+                    }
+                }
+                Err(error) => Err(unavailable(&format!(
+                    "getaddrinfo {} {}",
+                    error, host
+                ))),
+            }
+        }
+    };
+    match connected {
+        Err(error) => {
+            att.inner.lock().unwrap().tunnels.remove(&tunnel_id);
+            Err(error)
+        }
+        Ok(fd) => {
+            let accepted = {
+                let inner = att.inner.lock().unwrap();
+                let mut tunnel_inner = tunnel.inner.lock().unwrap();
+                if !inner.tunnels_disposed
+                    && !tunnel_inner.evicted
+                    && inner.tunnels.contains_key(&tunnel_id)
+                {
+                    tunnel_inner.tunnel_status = TunnelStatus::Tunnel_open;
+                    tunnel_inner.fd = Some(fd);
+                    true
+                } else {
+                    drop(tunnel_inner);
+                    drop(inner);
+                    att.inner.lock().unwrap().tunnels.remove(&tunnel_id);
+                    drop(fd);
+                    false
+                }
+            };
+            if accepted {
+                Ok(tunnel_id)
+            } else {
+                Err(unavailable("Browser attachment is closed."))
+            }
+        }
+    }
+}
+
+pub fn find_tunnel(
+    t: &BrowserConnection,
+    session_id: &str,
+    connection_id: &str,
+    tunnel_id: &str,
+) -> Result<(Arc<Attachment>, Arc<Tunnel>), Error> {
+    let att = live_attachment(t, session_id, connection_id)?;
+    let tunnel = att.inner.lock().unwrap().tunnels.get(tunnel_id).cloned();
+    match tunnel {
+        Some(tunnel) => Ok((att, tunnel)),
+        None => Err(unavailable("Browser tunnel is closed or unknown.")),
+    }
+}
+
+pub fn tunnel_read(
+    t: &BrowserConnection,
+    session_id: &str,
+    connection_id: &str,
+    tunnel_id: &str,
+) -> Result<Json, Error> {
+    let (att, tunnel) = find_tunnel(t, session_id, connection_id, tunnel_id)?;
+    enum Started {
+        Fd(std::net::TcpStream),
+        Plain(Error),
+        Recorded(String, Vec<std::net::TcpStream>),
+    }
+    let started = {
+        let mut inner = tunnel.inner.lock().unwrap();
+        if inner.tunnel_status != TunnelStatus::Tunnel_open || inner.evicted {
+            Started::Plain(unavailable("Browser tunnel is closed or unknown."))
+        } else if inner.reading {
+            Started::Plain(unavailable(
+                "Only one read may be pending per browser tunnel.",
+            ))
+        } else if let Some(message) = inner.socket_error.clone() {
+            drop(inner);
+            let effects = evict_tunnel_locked(&att, &tunnel);
+            Started::Recorded(message, effects)
+        } else {
+            match inner.fd.as_ref().map(|fd| fd.try_clone()) {
+                Some(Ok(fd)) => {
+                    inner.reading = true;
+                    inner.active_ops += 1;
+                    Started::Fd(fd)
+                }
+                _ => Started::Plain(unavailable(
+                    "Browser tunnel is closed or unknown.",
+                )),
+            }
+        }
+    };
+    let mut fd = match started {
+        Started::Plain(error) => return Err(error),
+        Started::Recorded(message, effects) => {
+            run_fd_effects(effects);
+            return Err(unavailable(&message));
+        }
+        Started::Fd(fd) => fd,
+    };
+    let mut buffer = vec![0u8; tunnel_chunk_bytes() as usize];
+    enum Outcome {
+        Chunk(Vec<u8>),
+        Eof,
+        Failed(String),
+    }
+    let outcome = match fd.read(&mut buffer) {
+        Ok(0) => Outcome::Eof,
+        Ok(count) => Outcome::Chunk(buffer[..count].to_vec()),
+        Err(error) => Outcome::Failed(error.to_string()),
+    };
+    drop(fd);
+    let effects = {
+        let mut effects = Vec::new();
+        {
+            let mut inner = tunnel.inner.lock().unwrap();
+            inner.reading = false;
+            match &outcome {
+                Outcome::Chunk(_) => {}
+                Outcome::Eof => {
+                    inner.read_ended = true;
+                    if inner.write_ended && !inner.evicted {
+                        drop(inner);
+                        effects = evict_tunnel_locked(&att, &tunnel);
+                    }
+                }
+                Outcome::Failed(message) => {
+                    if inner.socket_error.is_none() {
+                        inner.socket_error = Some(message.clone());
+                    }
+                    if !inner.evicted {
+                        drop(inner);
+                        effects = evict_tunnel_locked(&att, &tunnel);
+                    }
+                }
+            }
+        }
+        effects.extend(tunnel_op_done_locked(&tunnel));
+        effects
+    };
+    run_fd_effects(effects);
+    match outcome {
+        Outcome::Chunk(data) => Ok(Json::Object(vec![
+            ("data".to_string(), Json::String(base64_encode(&data))),
+            ("eof".to_string(), Json::Bool(false)),
+        ])),
+        Outcome::Eof => Ok(Json::Object(vec![
+            ("data".to_string(), Json::String(String::new())),
+            ("eof".to_string(), Json::Bool(true)),
+        ])),
+        Outcome::Failed(message) => Err(unavailable(&message)),
+    }
+}
+
+pub fn tunnel_write(
+    t: &BrowserConnection,
+    session_id: &str,
+    connection_id: &str,
+    tunnel_id: &str,
+    data: &str,
+    end_: bool,
+) -> Result<(), Error> {
+    let data = match base64_decode(data) {
+        None => return Err(unavailable("Invalid browser tunnel data.")),
+        Some(data) if data.len() as i64 > tunnel_chunk_bytes() => {
+            return Err(unavailable("Invalid browser tunnel data."))
+        }
+        Some(data) => data,
+    };
+    let (att, tunnel) = find_tunnel(t, session_id, connection_id, tunnel_id)?;
+    let mut fd = {
+        let mut inner = tunnel.inner.lock().unwrap();
+        if inner.tunnel_status != TunnelStatus::Tunnel_open
+            || inner.evicted
+            || inner.write_ended
+        {
+            return Err(unavailable("Browser tunnel is not writable."));
+        }
+        if let Some(message) = inner.socket_error.clone() {
+            return Err(unavailable(&message));
+        }
+        if inner.writing {
+            return Err(unavailable(
+                "Only one write may be pending per browser tunnel.",
+            ));
+        }
+        match inner.fd.as_ref().map(|fd| fd.try_clone()) {
+            Some(Ok(fd)) => {
+                inner.writing = true;
+                inner.active_ops += 1;
+                fd
+            }
+            _ => return Err(unavailable("Browser tunnel is not writable.")),
+        }
+    };
+    let outcome: Result<(), String> = (|| {
+        fd.write_all(&data).map_err(|e| e.to_string())?;
+        if end_ {
+            let _ = fd.shutdown(std::net::Shutdown::Write);
+        }
+        Ok(())
+    })();
+    drop(fd);
+    let effects = {
+        let mut effects = Vec::new();
+        {
+            let mut inner = tunnel.inner.lock().unwrap();
+            inner.writing = false;
+            match &outcome {
+                Ok(()) => {
+                    if end_ {
+                        inner.write_ended = true;
+                    }
+                    if inner.read_ended
+                        && (inner.write_ended || inner.evicted)
+                        && !inner.evicted
+                    {
+                        drop(inner);
+                        effects = evict_tunnel_locked(&att, &tunnel);
+                    }
+                }
+                Err(message) => {
+                    if inner.socket_error.is_none() {
+                        inner.socket_error = Some(message.clone());
+                    }
+                    if inner.read_ended && !inner.evicted {
+                        drop(inner);
+                        effects = evict_tunnel_locked(&att, &tunnel);
+                    }
+                }
+            }
+        }
+        effects.extend(tunnel_op_done_locked(&tunnel));
+        effects
+    };
+    run_fd_effects(effects);
+    match outcome {
+        Ok(()) => Ok(()),
+        Err(message) => Err(unavailable(&message)),
+    }
+}
+
+pub fn tunnel_close(
+    t: &BrowserConnection,
+    session_id: &str,
+    connection_id: &str,
+    tunnel_id: &str,
+) -> Result<(), Error> {
+    let att = live_attachment(t, session_id, connection_id)?;
+    let tunnel = att.inner.lock().unwrap().tunnels.get(tunnel_id).cloned();
+    if let Some(tunnel) = tunnel {
+        let effects = evict_tunnel_locked(&att, &tunnel);
+        run_fd_effects(effects);
+    }
+    Ok(())
+}
+
+// --- stream tunnel ---
+pub fn stream_disabled_error() -> Error {
+    unavailable("Browser stream tunnel is disabled.")
+}
+
+pub fn tunnel_grant(
+    t: &BrowserConnection,
+    session_id: &str,
+    connection_id: &str,
+    host: &str,
+    port: i64,
+    ports: Vec<i64>,
+) -> Result<(), Error> {
+    let att = live_attachment(t, session_id, connection_id)?;
+    match (att.stream_enabled, &att.policy) {
+        (true, Some(policy)) => {
+            match crate::browser_egress::grant(policy, host, port, ports) {
+                Ok(()) => Ok(()),
+                Err(error) => Err(unavailable(&error.message)),
+            }
+        }
+        _ => Err(stream_disabled_error()),
+    }
+}
+
+pub fn stream_ticket_attempt(
+    t: &BrowserConnection,
+    session_id: &str,
+    connection_id: &str,
+) -> Result<i64, Error> {
+    let att = live_attachment(t, session_id, connection_id)?;
+    if att.stream_enabled && att.policy.is_some() {
+        Ok(att.inner.lock().unwrap().attempt)
+    } else {
+        Err(stream_disabled_error())
+    }
+}
+
+pub fn stream_attached(
+    t: &BrowserConnection,
+    session_id: &str,
+    connection_id: &str,
+) -> bool {
+    match t
+        .inner
+        .state
+        .lock()
+        .unwrap()
+        .sessions
+        .get(session_id)
+        .cloned()
+    {
+        Some(att) if att.connection_id == connection_id => {
+            let inner = att.inner.lock().unwrap();
+            inner.status != Status::Revoking
+                && inner.stream_attached
+                && inner.stream.is_some()
+        }
+        _ => false,
+    }
+}
+
+pub fn attach_stream(
+    t: &BrowserConnection,
+    session_id: &str,
+    connection_id: &str,
+    attempt: i64,
+    socket: crate::browser_stream_mux::Socket,
+) -> Option<Arc<crate::browser_stream_mux::Mux>> {
+    let _ = (t, session_id, connection_id, attempt, socket);
+    // browser_stream_mux::create_server_mux is still copy-phase
+    // garbled in its shard (generic stub, Policy ownership unsettled);
+    // binding a mux here would fake the stream. Loud until it lands.
+    panic!(
+        "RT-STUB: browser_connection::attach_stream needs browser_stream_mux::create_server_mux (not yet ported)"
+    );
+}
+
+// --- permission rules ---
+pub fn access() -> Vec<(&'static str, &'static str)> {
+    vec![("browser", "*"), ("skill", "browser")]
+}
+pub fn access_deny_rules() -> Vec<crate::permission::Rule> {
+    access()
+        .into_iter()
+        .map(|(action, resource)| crate::permission::Rule {
+            action: action.to_string(),
+            resource: resource.to_string(),
+            effect: crate::permission::Effect::Deny,
+        })
+        .collect()
+}
+pub fn access_allow_rules() -> Vec<crate::permission::Rule> {
+    access()
+        .into_iter()
+        .map(|(action, resource)| crate::permission::Rule {
+            action: action.to_string(),
+            resource: resource.to_string(),
+            effect: crate::permission::Effect::Allow,
+        })
+        .collect()
+}
+pub fn is_grant_rule(rule: &crate::permission::Rule) -> bool {
+    rule.effect == crate::permission::Effect::Allow
+        && access()
+            .iter()
+            .any(|(action, resource)| *action == rule.action && *resource == rule.resource)
+}
+pub fn reconcile_browser_permissions(
+    current: Option<Vec<crate::permission::Rule>>,
+    allow: bool,
+) -> Option<Vec<crate::permission::Rule>> {
+    let rules = current.unwrap_or_default();
+    let kept: Vec<crate::permission::Rule> = rules
+        .iter()
+        .filter(|rule| !is_grant_rule(rule))
+        .cloned()
+        .collect();
+    let mut next = kept;
+    if allow {
+        next.extend(access_allow_rules());
+    }
+    let unchanged = next.len() == rules.len()
+        && next.iter().zip(rules.iter()).all(|(a, b)| {
+            a.action == b.action && a.resource == b.resource && a.effect == b.effect
+        });
+    if unchanged {
+        None
+    } else {
+        Some(next)
+    }
+}
+pub fn select_browser_rule(
+    rules: &[crate::permission::Rule],
+    operation: &str,
+) -> Option<crate::permission::Rule> {
+    let ignore_case = crate::platform::is_windows();
+    let mut found = None;
+    for rule in rules {
+        if crate::permission::wildcard_match(Some(ignore_case), "browser", &rule.action)
+            && crate::permission::wildcard_match(
+                Some(ignore_case),
+                operation,
+                &rule.resource,
+            )
+        {
+            found = Some(rule.clone());
+        }
+    }
+    found
+}
+pub fn denial(
+    rules: Vec<crate::permission::Rule>,
+    operations: Vec<String>,
+) -> Option<String> {
+    let denied = operations.iter().find_map(|operation| {
+        match select_browser_rule(&rules, operation) {
+            Some(rule) if rule.effect == crate::permission::Effect::Deny => {
+                Some((operation.clone(), rule))
+            }
+            _ => None,
+        }
+    });
+    match denied {
+        None => None,
+        Some((_, rule)) if rule.resource == "*" => Some(
+            "[browser.denied] Browser tools are denied for this agent by configuration; no action ran. Do not retry browser tools.".to_string(),
+        ),
+        Some((operation, _)) if operation == "preview" => Some(
+            "[browser.denied] Showing a workspace file in the browser (permission browser.preview) is denied for this agent by configuration; no action ran. Do not retry it.".to_string(),
+        ),
+        Some((operation, _)) => Some(format!(
+            "[browser.denied] browser.{} is denied for this agent by configuration; no action ran. Do not retry it.",
+            operation
+        )),
+    }
+}

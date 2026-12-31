@@ -26,7 +26,7 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: crate::tu
                  );
                  let files = [
                  state.input.files,
-                 (entry.pending_files).iter().map(|__x| ((|f| crate::tui_input::FileChip { start: f.start + offset, stop: f.stop + offset, ..f.clone() }))(__x.clone())).collect::<Vec<_>>(),
+                 (entry.pending_files).iter().map(|__x| ((|f: crate::tui_input::FileChip| crate::tui_input::FileChip { start: f.start + offset, stop: f.stop + offset, ..f.clone() }))(__x.clone())).collect::<Vec<_>>(),
                  ].concat();
 /* appendPrompt shifts agents/skills/
                   file mentions by the same separator
@@ -49,17 +49,17 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: crate::tu
                  draft: None,
                  ..state.input.clone()
                  },
-                 ..state
+                 ..state.clone()
                  },
                  )
                  } else {
                  state
                  };
-                 if queued_for_current(state) == Vec::new() {
-                 (close_dialog(state), Continue)
+                 if queued_for_current(state.clone()) == Vec::new() {
+                 (close_dialog(state.clone()), Continue)
                  } else {
                  (
-                 reopen_dialog(state, Queued_prompts),
+                 reopen_dialog(state.clone(), Queued_prompts),
                  Continue,
                  )
                  }
@@ -72,36 +72,33 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: crate::tu
                  }
              }
              match dialog_scrut { // stitch: dialog arms
-             Some((Stash, dialog)) if bound(state, "stash.delete".to_string(), event) => {
+             Some((Stash, dialog)) if bound(state.clone(), "stash.delete".to_string(), event) => {
                  match crate::tui_dialog::selected_option(dialog) {
-                 None => (state, Continue),
+                 None => (state.clone(), Continue),
                  Some(item) => {
                  match
-                 crate::tui_screens::stash_delete_step(
-                 /*to_delete=*/ state.stash_to_delete,
-                 item.value,
-                 )
+                 crate::tui_screens::stash_delete_step(/*to_delete=*/ state.stash_to_delete.clone(), /*entry_id=*/ item.value)
                  {
                  crate::tui_screens::StashDeleteStep::Stash_arm(id) => {
                  (
                  reopen_dialog(
-                 State { stash_to_delete: Some(id), ..state },
+                 State { stash_to_delete: Some(id), ..state.clone() },
                  Stash,
                  ),
                  Continue,
                  )
                  }
                  crate::tui_screens::StashDeleteStep::Stash_delete_now(id) => {
-                 let entries = (state.screens.stash_entries).iter().filter(|__x| ((|entry| entry.stash_id != id))((*__x).clone())).cloned().collect::<Vec<_>>();
+                 let entries = (state.screens.stash_entries.clone()).iter().filter(|__x| ((|entry| entry.stash_id != id))((*__x).clone())).cloned().collect::<Vec<_>>();
                  (
                  reopen_dialog(
                  State {
                  stash_to_delete: None,
-                 screens: Screens {
+                 screens: crate::tui_screens::Data {
                  stash_entries: entries,
                  ..state.screens.clone()
                  },
-                 ..state
+                 ..state.clone()
                  },
                  Stash,
                  ),
@@ -117,40 +114,40 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: crate::tu
                  (
                  rebuild_plugins_dialog(
                  State {
-                 plugin_show_internal: !(state.plugin_show_internal),
-                 ..state
+                 plugin_show_internal: !(state.plugin_show_internal.clone()),
+                 ..state.clone()
                  },
                  dialog,
                  ),
                  Continue,
                  )
              }
-             Some((Plugins_list, dialog)) if bound(state, "dialog.plugins.check".to_string(), event) => {
+             Some((Plugins_list, dialog)) if bound(state.clone(), "dialog.plugins.check".to_string(), event) => {
                  if 
                  state.plugin_checking
-                 || !((plugin_entries(state)).iter().any(|__x| ((|e| e.runtime == Server && e.package_target.is_some()))(__x.clone())))
+                 || !((plugin_entries(state.clone())).iter().any(|__x| ((|e| e.runtime == crate::tui_feature::Runtime::Server && e.package_target.is_some()))(__x.clone())))
                   {
-                 (state, Continue)
+                 (state.clone(), Continue)
                  } else {
                  (
                  rebuild_plugins_dialog(
-                 State { plugin_checking: true, ..state },
+                 State { plugin_checking: true, ..state.clone() },
                  dialog,
                  ),
                  Command("dialog.plugins.check".to_string()),
                  )
                  }
              }
-             Some((Plugins_list, dialog)) if bound(state, "dialog.plugins.update".to_string(), event) => {
-                 match focused_plugin_entry(state, dialog) {
+             Some((Plugins_list, dialog)) if bound(state.clone(), "dialog.plugins.update".to_string(), event) => {
+                 match focused_plugin_entry(state.clone(), dialog) {
                  Some(entry) if crate::tui_feature::plugin_updatable(entry) => {
                  (
                  rebuild_plugins_dialog(
                  State {
                  plugin_updating: { let mut __v = vec![
                  entry.key];
-                 __v.extend(state.plugin_updating); __v },
-                 ..state
+                 __v.extend(state.plugin_updating.clone()); __v },
+                 ..state.clone()
                  },
                  dialog,
                  ),
@@ -162,56 +159,51 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: crate::tu
                  ),
                  )
                  }
-                 _ => (state, Continue),
+                 _ => (state.clone(), Continue),
                  }
              }
-             Some((Plugins_list, dialog)) if bound(state, "dialog.plugins.error".to_string(), event) => {
+             Some((Plugins_list, dialog)) if bound(state.clone(), "dialog.plugins.error".to_string(), event) => {
 /* space: view error action, TUI entries (server
 errors open on enter) */
-                 match focused_plugin_entry(state, dialog) {
-                 Some(entry) if entry.error.is_some() && entry.runtime == Tui => {
-                 let index = // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
-                 let find = |i| {
-                 |__arg| match __arg {
-                 [] => 0,
-                 [e, ..] if e.key == entry.key => i,
-                 [_, rest @ ..] => find((i + 1), rest),
+                 match focused_plugin_entry(state.clone(), dialog) {
+                 Some(entry) if entry.error.is_some() && entry.runtime == crate::tui_feature::Runtime::Tui => {
+                 let mut index = 0;
+                 for (i, e) in visible_plugin_entries(state.clone()).iter().enumerate() {
+                     if e.key == entry.key { index = i as i64; break; }
                  }
-                 };
-                 find(0, visible_plugin_entries(state));
-                 (open_plugin_detail(state, entry, index), Continue)
+                 (open_plugin_detail(state.clone(), entry, index), Continue)
                  }
-                 _ => (state, Continue),
+                 _ => (state.clone(), Continue),
                  }
              }
              Some((Sessions, _dialog)) if crate::tui_notty::is_ctrl(b'a', event) => {
 /* dialog-session-list.tsx ctrl+a only toggles the
 scope preference; only onMove disarms delete */
-                 let all_projects = !(state.session_all_projects);
+                 let all_projects = !(state.session_all_projects.clone());
                  (
                  rebuild_sessions_dialog(
-                 State { session_all_projects: all_projects, ..state },
+                 State { session_all_projects: all_projects, ..state.clone() },
                  ),
                  Session_all_projects(all_projects),
                  )
              }
-             Some((Sessions, dialog)) if bound(state, "session.delete".to_string(), event) => {
+             Some((Sessions, dialog)) if bound(state.clone(), "session.delete".to_string(), event) => {
                  match crate::tui_dialog::selected_option(dialog) {
-                 None => (state, Continue),
+                 None => (state.clone(), Continue),
                  Some(item) => {
                  if state.session_to_delete != Some(item.value) {
                  (
                  rebuild_sessions_dialog(
                  State {
                  session_to_delete: Some(item.value),
-                 ..state
+                 ..state.clone()
                  },
                  ),
                  Continue,
                  )
                  } else {
-                 let sessions = (state.sessions).iter().filter(|__x| ((|entry| entry.id != item.value))((*__x).clone())).cloned().collect::<Vec<_>>();
-                 let pinned = (state.session_pinned).iter().filter(|__x| ((|id| id != item.value))((*__x).clone())).cloned().collect::<Vec<_>>();
+                 let sessions = (state.sessions.clone()).iter().filter(|__x| ((|entry| entry.id != item.value))((*__x).clone())).cloned().collect::<Vec<_>>();
+                 let pinned = (state.session_pinned.clone()).iter().filter(|__x| ((|id| id != item.value))((*__x).clone())).cloned().collect::<Vec<_>>();
                  let state = State {
                  sessions,
                  session_pinned: pinned,
@@ -219,31 +211,25 @@ scope preference; only onMove disarms delete */
 /* session.deleted: the tab and its closed-stack
           entry leave with the session, and its prompt
           draft is dropped (local.tsx draftBySession) */
-                 tabs: crate::tui_sidebar::remove_tab(state.tabs, item.value),
-                 tab_drafts: (state.tab_drafts).iter().filter(|__x| ((|(id, _)| id != item.value))((*__x).clone())).cloned().collect::<Vec<_>>(),
-                 ..state
+                 tabs: crate::tui_sidebar::remove_tab(state.tabs.clone(), item.value),
+                 tab_drafts: (state.tab_drafts.clone()).iter().filter(|__x| ((|(id, _)| id != item.value))((*__x).clone())).cloned().collect::<Vec<_>>(),
+                 ..state.clone()
                  };
 /* app.tsx session.deleted: deleting the current
       session navigates home with an info toast; the
       list dialog stays open over it */
-                 let state = if item.value == crate::session::id(tui(state).session) {
-                 let current = tui(state).session;
-                 let fresh = crate::session::create_new(
-                 /*projectID=*/ current.projectID,
-                 /*location=*/ current.location,
-                 (),
-                 );
+                 let state = if item.value == crate::session::id(tui(state.clone()).session) {
+                 let current = tui(state.clone()).session;
+                 let fresh = crate::session::create_new(/*parentID=*/ None, /*fork=*/ None, /*projectID=*/ Some(current.projectID), /*agent=*/ None, /*model=*/ None, /*cost=*/ None, /*tokens=*/ None, /*outcome=*/ None, /*title=*/ None, /*location=*/ current.location, /*subpath=*/ None, /*metadata=*/ None, /*permissions=*/ None, /*revert=*/ None);
 /* app.tsx reads the raw active title, not
           the timestamped fallback the list row
           shows: an untitled session gets the
           generic message */
                  let title = current.title;
-                 let state = open_dialog(switch_session(state, fresh), Sessions);
-                 show_toast(
-                 state,
-                 crate::tui_screens::toast_make(
-                 /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
-                 match title {
+                 let state = open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ switch_session(state.clone(), fresh), /*kind=*/ Sessions);
+                 show_toast(/*now=*/ None, 
+                 state.clone(),
+                 crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ match title {
                  Some(title) if title != "".to_string() => {
                  format!("{}{}",
                  "Session \"".to_string(),
@@ -256,42 +242,41 @@ scope preference; only onMove disarms delete */
                  _ => {
                  "The current session was deleted".to_string()
                  }
-                 },
-                 ),
+                 }),
                  )
                  } else {
-                 rebuild_sessions_dialog(state)
+                 rebuild_sessions_dialog(state.clone())
                  };
-                 (state, Session_delete(item.value))
+                 (state.clone(), Session_delete(item.value))
                  }
                  }
                  }
              }
-             Some((Sessions, dialog)) if !(state.session_tabs_enabled) && bound(state, "session.pin.toggle".to_string(), event) => {
+             Some((Sessions, dialog)) if !(state.session_tabs_enabled.clone()) && bound(state.clone(), "session.pin.toggle".to_string(), event) => {
                  match crate::tui_dialog::selected_option(dialog) {
-                 None => (state, Continue),
+                 None => (state.clone(), Continue),
                  Some(item) => {
-                 let pinned = if (state.session_pinned).contains(&(item.value)) {
-                 (state.session_pinned).iter().filter(|__x| ((|id| id != item.value))((*__x).clone())).cloned().collect::<Vec<_>>()
+                 let pinned = if (state.session_pinned.clone()).contains(&(item.value)) {
+                 (state.session_pinned.clone()).iter().filter(|__x| ((|id| id != item.value))((*__x).clone())).cloned().collect::<Vec<_>>()
                  } else {
                  [state.session_pinned, vec![item.value]].concat()
                  };
 /* togglePin does not disarm delete; only onMove does */
                  (
                  rebuild_sessions_dialog(
-                 State { session_pinned: pinned, ..state },
+                 State { session_pinned: pinned, ..state.clone() },
                  ),
                  Session_pin_toggle(item.value),
                  )
                  }
                  }
              }
-             Some((Sessions, dialog)) if bound(state, "session.rename".to_string(), event) => {
+             Some((Sessions, dialog)) if bound(state.clone(), "session.rename".to_string(), event) => {
                  match crate::tui_dialog::selected_option(dialog) {
-                 None => (state, Continue),
+                 None => (state.clone(), Continue),
                  Some(item) => {
                  let title = match
-                 (state.sessions).iter().find(|__x| ((|entry| entry.id == item.value))((*__x).clone())).cloned()
+                 (state.sessions.clone()).iter().find(|__x| ((|entry| entry.id == item.value))((*__x).clone())).cloned()
                  {
                  Some(entry) => entry.title,
                  None => item.title,
@@ -303,7 +288,7 @@ scope preference; only onMove disarms delete */
                  rename_text: title,
                  rename_cursor: (title).len() as i64,
                  session_to_delete: None,
-                 ..state
+                 ..state.clone()
                  },
                  Rename,
                  ),
@@ -312,14 +297,14 @@ scope preference; only onMove disarms delete */
                  }
                  }
              }
-             Some((crate::acp::CatalogNotReadyReason::Models, _dialog)) if bound(state, "model.dialog.provider".to_string(), event) => {
-                 dispatch_command(state, "provider.connect".to_string())
+             Some((Models, _dialog)) if bound(state.clone(), "model.dialog.provider".to_string(), event) => {
+                 dispatch_command(state.clone(), "provider.connect".to_string())
              }
-             Some((crate::acp::CatalogNotReadyReason::Models, dialog)) if bound(state, "model.dialog.favorite".to_string(), event) => {
+             Some((Models, dialog)) if bound(state.clone(), "model.dialog.favorite".to_string(), event) => {
 /* dialog-model.tsx footer action ctrl+f toggleFavorite */
                  match crate::tui_dialog::selected_option(dialog) {
-                 None => (state, Continue),
-                 Some(item) if item.model_more.is_some() => (state, Continue),
+                 None => (state.clone(), Continue),
+                 Some(item) if item.model_more.is_some() => (state.clone(), Continue),
 /* dialogs/model.rs favorite action: a `+N more`
     row is no model */
                  Some(item) => {
@@ -327,89 +312,84 @@ scope preference; only onMove disarms delete */
                  Some(identity) => identity,
                  None => split_model_value(item.value),
                  };
-                 (state, Command(model_favorite_command(identity)))
+                 (state.clone(), Command(model_favorite_command(identity)))
                  }
                  }
              }
-             Some((Workspaces, dialog)) if !(dialog.locked) && bound(state, "dialog.move_session.delete".to_string(), event) => {
+             Some((Workspaces, dialog)) if !(dialog.locked) && bound(state.clone(), "dialog.move_session.delete".to_string(), event) => {
                  match crate::tui_dialog::selected_option(dialog) {
-                 None => (state, Continue),
+                 None => (state.clone(), Continue),
                  Some(item) => {
                  match crate::tui_screens::workspace_decode(item.value) {
-                 None => (state, Continue),
+                 None => (state.clone(), Continue),
                  Some(selection) => {
                  match
-                 crate::worktree::dialog_remove_step(
-                 /*roots=*/ state.screens.workspace_roots,
-                 /*to_delete=*/ state.workspace_to_delete,
-                 /*removing=*/ state.workspace_removing,
-                 selection,
-                 )
+                 crate::worktree::dialog_remove_step(/*roots=*/ state.screens.workspace_roots.clone(), /*to_delete=*/ state.workspace_to_delete.clone(), /*removing=*/ state.workspace_removing.clone(), /*selection=*/ selection)
                  {
-                 crate::worktree::RemoveStep::Arm_confirmation(directory) => {
+                 crate::worktree::RemoveStep::ArmConfirmation(directory) => {
                  (
                  reopen_dialog(
                  State {
                  workspace_to_delete: Some(directory),
-                 ..state
+                 ..state.clone()
                  },
                  Workspaces,
                  ),
                  Continue,
                  )
                  }
-                 crate::worktree::RemoveStep::Remove_now { directory, force: _, .. } => {
+                 crate::worktree::RemoveStep::RemoveNow { directory, force: _ } => {
                  (
                  reopen_dialog(
                  State {
                  workspace_to_delete: None,
                  workspace_removing: Some(directory),
-                 ..state
+                 ..state.clone()
                  },
                  Workspaces,
                  ),
                  Workspace_delete(directory),
                  )
                  }
-                 crate::worktree::RemoveStep::Ignore => (state, Continue),
+                 crate::worktree::RemoveStep::Ignore => (state.clone(), Continue),
                  }
                  }
                  }
                  }
                  }
              }
-             Some((Workspaces, dialog)) if !(dialog.locked) && bound(state, "dialog.move_session.new".to_string(), event) => {
+             Some((Workspaces, dialog)) if !(dialog.locked) && bound(state.clone(), "dialog.move_session.new".to_string(), event) => {
                  (
                  open_panel(
                  State {
                  rename_text: "".to_string(),
                  rename_cursor: 0,
-                 ..state
+                 ..state.clone()
                  },
                  Worktree_name,
                  ),
                  Continue,
                  )
              }
-             Some((Workspaces, dialog)) if !(dialog.locked) && bound(state, "dialog.move_session.refresh".to_string(), event) => {
-                 (state, Workspace_refresh)
+             Some((Workspaces, dialog)) if !(dialog.locked) && bound(state.clone(), "dialog.move_session.refresh".to_string(), event) => {
+                 (state.clone(), Workspace_refresh)
              }
              Some((Workspaces, dialog)) if 
                  !(dialog.locked)
-                 && bound(state, "dialog.move_session.move".to_string(), event)
+                 && bound(state.clone(), "dialog.move_session.move".to_string(), event)
                  || event == crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'm'), vec![crate::tui_app::notty::Mod::Ctrl]))
-                 && (crate::tui_keybind::keys_for(state.screens.keybinds, "dialog.move_session.move".to_string())).contains(&("ctrl+m".to_string()))
+                 && (crate::tui_keybind::keys_for(state.screens.keybinds.clone(), "dialog.move_session.move".to_string())).contains(&("ctrl+m".to_string()))
               => {
                  match crate::tui_dialog::selected_option(dialog) {
                  Some(item) => {
                  match crate::tui_screens::workspace_decode(item.value) {
                  Some(crate::worktree::Selection::Directory { directory, subdirectory: _, .. }) => {
-                 (close_dialog(state), Workspace_move(directory))
+                 (close_dialog(state.clone()), Workspace_move(directory))
                  }
-                 _ => (state, Continue),
+                 _ => (state.clone(), Continue),
                  }
                  }
-                 None => (state, Continue),
+                 None => (state.clone(), Continue),
                  }
              }
              Some((Automations, dialog)) if 
@@ -423,34 +403,34 @@ scope preference; only onMove disarms delete */
 /* automations/mod.rs actions: ctrl+a new (secondary),
 space pause/resume (typing key: search text wins),
 ctrl+r run now, ctrl+d delete (arm, then confirm) */
-                 let view = automations_view_of(state);
+                 let view = automations_view_of(state.clone());
                  if crate::tui_notty::is_ctrl(b'a', event) {
                  if crate::tui_automations::creatable(view.av_list) {
-                 (draft_home(state, "/automation ".to_string()), Continue)
+                 (draft_home(state.clone(), "/automation ".to_string()), Continue)
                  } else {
-                 (state, Continue)
+                 (state.clone(), Continue)
                  }
                  } else {
                  match crate::tui_dialog::selected_option(dialog) {
-                 None => (state, Continue),
+                 None => (state.clone(), Continue),
                  Some(item) => {
                  let id = item.value;
                  match crate::tui_automations::row_by_id(view.av_list, id) {
-                 None => (state, Continue),
+                 None => (state.clone(), Continue),
                  Some(row) => {
                  let offered = crate::tui_automations::offered(row);
                  if crate::tui_notty::is_ctrl(b'r', event) {
                  if offered.run {
-                 automation_act(state, id, super::AutomationAction::Automation_run)
+                 automation_act(state.clone(), id, super::AutomationAction::Automation_run)
                  } else {
-                 (state, Continue)
+                 (state.clone(), Continue)
                  }
                  } else if crate::tui_notty::is_ctrl(b'd', event) {
-                 automation_act(state, id, super::AutomationAction::Automation_delete)
+                 automation_act(state.clone(), id, super::AutomationAction::Automation_delete)
                  } else if offered.pause || offered.resume {
-                 automation_act(state, id, super::AutomationAction::Automation_toggle)
+                 automation_act(state.clone(), id, super::AutomationAction::Automation_toggle)
                  } else {
-                 (state, Continue)
+                 (state.clone(), Continue)
                  }
                  }
                  }
@@ -463,19 +443,19 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  || crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Key::Right
               => {
                  match crate::tui_dialog::selected_option(dialog) {
-                 Some(item) => select_dialog(state, Experiments, item.value),
-                 None => (state, Continue),
+                 Some(item) => select_dialog(state.clone(), Experiments, item.value),
+                 None => (state.clone(), Continue),
                  }
              }
              Some((_kind, _dialog)) if 
-                 match plugin_command_for_key(state, event) {
-                 Some(command) => command.layer_priority > 0,
+                 match plugin_command_for_key(state.clone(), event) {
+                 Some(_command) => true, // RT-TODO: plugin_command_for_key owner returns String, layer_priority lost
                  None => false,
                  }
               => {
-                 match plugin_command_for_key(state, event) {
-                 Some(command) => dispatch_command(state, command.id),
-                 None => (state, Continue),
+                 match plugin_command_for_key(state.clone(), event) {
+                 Some(command) => dispatch_command(state.clone(), command),
+                 None => (state.clone(), Continue),
                  }
              }
              Some((kind, dialog)) => {
@@ -483,16 +463,12 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  let _dialog_selected_before = dialog.selected;
                  let _dialog_value_before = (crate::tui_dialog::selected_option(dialog)).map(|__x| ((|item| item.value))(__x));
                  let (dialog, action) = crate::tui_dialog::step_bound(
-                 state.screens.keybinds,
+                 state.screens.keybinds.clone(),
                  event_key_string(event),
                  dialog,
                  crate::tui_notty::dialog_key_of_event(event),
                  );
-                 let dialog = crate::tui_dialog::sync_scroll(
-                 /*width=*/ width(state),
-                 /*height=*/ height(state),
-                 dialog,
-                 );
+                 let dialog = crate::tui_dialog::sync_scroll(/*width=*/ width(state.clone()), /*height=*/ height(state.clone()), /*state=*/ dialog);
                  match action {
                  crate::tui_dialog::Action::Continue => {
 /* DiffBaseDialog onFilter: skipFilter; the search
@@ -508,7 +484,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  false,
                  ),
                  ),
-                 ..state
+                 ..state.clone()
                  }
                  } else {
                  state
@@ -518,20 +494,17 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  dialog: Some((kind, dialog)),
                  panel: None,
                  footer_hover: None,
-                 ..state
+                 ..state.clone()
                  },
                  kind,
                  dialog,
                  );
                  let state = if kind == Open && dialog.filter != _dialog_filter_before {
-                 rebuild_open_dialog(
-                 /*previous_value=*/ Some(_dialog_value_before),
-                 state,
-                 )
+                 rebuild_open_dialog(/*previous_value=*/ _dialog_value_before.clone(), /*keep_selection=*/ None, /*state=*/ state.clone())
                  } else if kind == Palette && dialog.filter != _dialog_filter_before {
-                 rebuild_palette_dialog(state)
+                 rebuild_palette_dialog(state.clone())
                  } else if kind == Plugins_list {
-                 rebuild_plugins_dialog(state, dialog)
+                 rebuild_plugins_dialog(state.clone(), dialog)
                  } else if kind == Stash {
 /* DialogStash onMove: moving disarms delete */
 /* ui/select.rs move_index fires on_move even
@@ -542,7 +515,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  state
                  } else {
                  reopen_dialog(
-                 State { stash_to_delete: None, ..state },
+                 State { stash_to_delete: None, ..state.clone() },
                  Stash,
                  )
                  }
@@ -557,7 +530,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  state
                  } else {
                  reopen_dialog(
-                 State { workspace_to_delete: None, ..state },
+                 State { workspace_to_delete: None, ..state.clone() },
                  Workspaces,
                  )
                  }
@@ -570,12 +543,12 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
         at the top, filter to the same first row) */
                  let moved = dialog.move_fired;
                  let state = if moved {
-                 match state.automations {
+                 match state.automations.clone() {
                  Some(view) => {
                  State {
                  automations: Some(
-                 View {
-                 av_list: AvList {
+                 super::AutomationsView {
+                 av_list: crate::tui_automations::ListState {
                  armed: None,
                  refused: None,
                  ..view.av_list.clone()
@@ -583,7 +556,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  ..view.clone()
                  },
                  ),
-                 ..state
+                 ..state.clone()
                  }
                  }
                  None => state,
@@ -591,7 +564,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  } else {
                  state
                  };
-                 reopen_dialog(state, Automations)
+                 reopen_dialog(state.clone(), Automations)
                  } else if kind == Sessions {
 /* search/scope rebuild; moving selection
         disarms delete (dialog-session-list.tsx
@@ -611,19 +584,19 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  state.session_search_due
                  },
                  session_to_delete: (if moved { None } else { state.session_to_delete }),
-                 ..state
+                 ..state.clone()
                  },
                  )
                  } else {
                  state
                  };
                  if state.palette_lookup_pending {
-                 match state.palette_lookup {
-                 Some((id, crate::tui_dialogs::SkillLoad::Loading)) => {
+                 match state.palette_lookup.clone() {
+                 Some((id, super::LoadState::Loading)) => {
                  (
                  State {
                  palette_lookup_pending: false,
-                 ..state
+                 ..state.clone()
                  },
                  Palette_session_lookup(id),
                  )
@@ -632,20 +605,20 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  (
                  State {
                  palette_lookup_pending: false,
-                 ..state
+                 ..state.clone()
                  },
                  Continue,
                  )
                  }
                  }
                  } else {
-                 (state, Continue)
+                 (state.clone(), Continue)
                  }
                  }
                  crate::tui_dialog::Action::Close => {
                  let state = if kind == Themes {
                  match dialog.current {
-                 Some(initial) => (set_theme(state, initial)).0,
+                 Some(initial) => (set_theme(state.clone(), initial)).0,
                  None => state,
                  }
                  } else {
@@ -653,29 +626,26 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  };
                  if kind == Themes && state.themes_return_settings {
                  (
-                 open_dialog(
-                 State { themes_return_settings: false, ..state },
-                 Settings,
-                 ),
+                 open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ State { themes_return_settings: false, ..state.clone() }, /*kind=*/ Settings),
                  Continue,
                  )
                  } else if kind == Diff_source || kind == Diff_base {
 /* the source/base dialogs sit over the viewer:
       esc returns to it, state intact */
-                 (reopen_diff_panel(state), Continue)
+                 (reopen_diff_panel(state.clone()), Continue)
                  } else {
-                 (close_dialog(state), Continue)
+                 (close_dialog(state.clone()), Continue)
                  }
                  }
-                 crate::tui_dialog::Action::Select(value) => select_dialog(state, kind, value),
+                 crate::tui_dialog::Action::Select(value) => select_dialog(state.clone(), kind, value),
                  }
              }
              None => {
-                 if composer_visible(state) {
-                 let composer_before = composer_prepared(state);
+                 if composer_visible(state.clone()) {
+                 let composer_before = composer_prepared(state.clone());
                  let (composer, action) = crate::tui_sidebar::step_composer(
                  composer_before,
-                 composer_key_of_event(state, event),
+                 composer_key_of_event(state.clone(), event),
                  );
 /* tab activation effects: Terminals preselects
   the visible terminal or nothing, crate::tui_sidebar::ComposerTabId::Subagents
@@ -689,7 +659,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                   {
                  crate::tui_sidebar::composer_move(
                  composer,
-                 composer_current_subagent_index(state, composer),
+                 composer_current_subagent_index(state.clone(), composer),
                  )
                  } else if 
                  composer.active_tab == crate::tui_sidebar::ComposerTabId::Terminals
@@ -698,19 +668,16 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  let selected = match composer.current_terminal_id {
                  Some(id) => {
                  // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
-                 let find = |i| {
-                 |__arg| match __arg {
-                 [] => -(1),
-                 [(entry_id, _), ..] if entry_id == id => i,
-                 [_, rest @ ..] => find((i + 1), rest),
+                 let mut found = -1;
+                 for (i, (entry_id, _)) in state.terminal_entries.iter().enumerate() {
+                     if *entry_id == id { found = i as i64; break; }
                  }
-                 };
-                 find(0, state.terminal_entries)
+                 found
                  }
                  None => -(1),
                  };
                  crate::tui_sidebar::composer_clamp(
-                 Composer {
+                 crate::tui_sidebar::Composer {
                  selected,
                  scroll: (if selected >= 5 { selected - 4 } else { 0 }),
                  ..composer.clone()
@@ -723,26 +690,26 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
   child's default visibility must not latch it,
   or a form arriving in the child could no
   longer hide the picker */
-                 let composer = Composer {
+                 let composer = crate::tui_sidebar::Composer {
                  open_: state.composer.open_ && composer.open_,
                  ..composer.clone()
                  };
-                 let state = State { composer, ..state };
+                 let state = State { composer, ..state.clone() };
                  match action {
-                 crate::tui_sidebar::ComposerAction::Composer_continue => (state, Continue),
+                 crate::tui_sidebar::ComposerAction::Composer_continue => (state.clone(), Continue),
                  crate::tui_sidebar::ComposerAction::Close_composer => {
 /* Composer onClose: a child navigates to its
        parent, a root just closes; the tab stores
        keep their selections for the next open */
                  let state = State {
-                 composer: composer_save_selection(state.composer),
-                 ..state
+                 composer: composer_save_selection(state.composer.clone()),
+                 ..state.clone()
                  };
-                 match tui(state).session.parentID {
+                 match tui(state.clone()).session.parentID {
                  Some(parent) if parent != "".to_string() => {
-                 (state, Activate_session(parent))
+                 (state.clone(), Activate_session(parent))
                  }
-                 _ => (state, Continue),
+                 _ => (state.clone(), Continue),
                  }
                  }
                  crate::tui_sidebar::ComposerAction::Select_entry(crate::tui_sidebar::ComposerTabId::Shell, index) => {
@@ -750,25 +717,25 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
        dialog.replace(DialogShellOutput) for the
        selected running shell */
                  match
-                 (((state.composer.entry_ids).iter().find(|(__k, _)| *__k == (crate::tui_sidebar::ComposerTabId::Shell)).map(|(_, __v)| __v.clone())).unwrap_or(Vec::new())).get((index) as usize).cloned()
+                 (((state.composer.entry_ids.clone()).iter().find(|(__k, _)| *__k == (crate::tui_sidebar::ComposerTabId::Shell)).map(|(_, __v)| __v.clone())).unwrap_or(Vec::new())).get((index) as usize).cloned()
                  {
                  Some(job_id) => {
-                 (open_shell_output(state, job_id), Continue)
+                 (open_shell_output(state.clone(), job_id), Continue)
                  }
-                 None => (state, Continue),
+                 None => (state.clone(), Continue),
                  }
                  }
                  crate::tui_sidebar::ComposerAction::Select_entry(crate::tui_sidebar::ComposerTabId::Terminals, index) => {
 /* terminals-tab.tsx select: close the composer,
        then select the terminal or create a new one */
                  let state = State {
-                 composer: Composer { open_: false, ..state.composer.clone() },
-                 ..state
+                 composer: crate::tui_sidebar::Composer { open_: false, ..state.composer.clone() },
+                 ..state.clone()
                  };
-                 match (state.terminal_entries).get((index) as usize).cloned() {
+                 match (state.terminal_entries.clone()).get((index) as usize).cloned() {
                  Some((id, _)) => {
                  (
-                 state,
+                 state.clone(),
                  Command(
                  format!("{}{}",
                  "session.terminal:".to_string(),
@@ -777,55 +744,50 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  ),
                  )
                  }
-                 None => (state, Command("session.terminal".to_string())),
+                 None => (state.clone(), Command("session.terminal".to_string())),
                  }
                  }
                  crate::tui_sidebar::ComposerAction::Select_entry(tab, index) => {
-                 (state, Composer_select(tab, index))
+                 (state.clone(), Composer_select(tab, index))
                  }
                  crate::tui_sidebar::ComposerAction::Interrupt_entry(tab, index) => {
-                 (state, Composer_interrupt(tab, index))
+                 (state.clone(), Composer_interrupt(tab, index))
                  }
                  }
-                 } else if leader_pending(state) {
+                 } else if leader_pending(state.clone()) {
 /* leader layer: digits/w are tab bindings, the rest go
   through the shared leader table; escape/backspace
   clear the pending sequence, a miss is consumed,
   expiry falls through to normal handling */
                  if 
-                 match leader_deadline(state) {
+                 match leader_deadline(state.clone()) {
                  Some(deadline) => now >= deadline,
                  None => false,
                  }
                   {
-                 let app = state.live.app;
-                 step_term_event(
-                 /*now=*/ now,
-                       false,
-                 State {
+                 let app = state.live.app.clone();
+                 step_term_event(/*now=*/ now, /*hover=*/ false, /*state=*/ State {
                  live: crate::tui_live::State {
                  app: crate::tui_notty::App { leader: crate::tui_dialog::LeaderState::Idle, ..app.clone() },
                  ..state.live.clone()
                  },
-                 ..state
-                 },
-                 event,
-                 )
+                 ..state.clone()
+                 }, /*event=*/ term_event_of_notty(event))
                  } else {
                  let text = match crate::tui_notty::text_of_event(event) {
                  text @ Some(_) => text,
                  None => event_key_string(event),
                  };
-                 let app = state.live.app;
+                 let app = state.live.app.clone();
                  let state = State {
                  live: crate::tui_live::State {
                  app: crate::tui_notty::App { leader: crate::tui_dialog::LeaderState::Idle, ..app.clone() },
                  ..state.live.clone()
                  },
-                 ..state
+                 ..state.clone()
                  };
                  match text {
-                 Some("escape" | "backspace") => (state, Continue),
+                 Some(__k) if __k == "escape".to_string() || __k == "backspace".to_string() => (state.clone(), Continue),
                  Some(digit) if {
  let n = if digit == "0".to_string() {
                  10
@@ -846,7 +808,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
               the generic leader layer below. */
                  && (if state.session_tabs_enabled {
                  leader_bound(
-                 state,
+                 state.clone(),
                  format!("{}{}",
                  "session.tab.select.".to_string(),
                  (n).to_string(),
@@ -856,7 +818,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  } else {
                  n <= 9
                  && leader_bound(
-                 state,
+                 state.clone(),
                  format!("{}{}",
                  "session.quick_switch.".to_string(),
                  (n).to_string(),
@@ -872,20 +834,20 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  (digit.as_bytes()[(0) as usize]) as i64 - (b'0') as i64
                  };
                  if state.session_tabs_enabled {
-                 step_tabs_key(state, crate::tui_sidebar::Key::Leader_digit(n))
+                 step_tabs_key(state.clone(), crate::tui_sidebar::Key::Leader_digit(n))
                  } else {
-                 quick_switch(state, n)
+                 quick_switch(state.clone(), n)
                  }
                  }
-                 Some("w") if 
+                 Some(__k) if __k == "w".to_string() && 
                  state.session_tabs_enabled
                  && leader_bound(
-                 state,
+                 state.clone(),
                  "session.tab.close".to_string(),
                  "w".to_string(),
                  )
                   => {
-                 step_tabs_key(state, crate::tui_sidebar::Key::Leader_w)
+                 step_tabs_key(state.clone(), crate::tui_sidebar::Key::Leader_w)
                  }
                  Some(key) => {
                  match
@@ -903,12 +865,12 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
              palette shortcut must not resurrect a
              rebound/disabled leader binding */
                  && !(((tab_binding_commands).contains(&(c.id)) || (c.id).len() as i64 > 21 && (c.id)[((0) as usize)..(((0) + (21)) as usize)].to_string() /* RT-TODO: OCaml byte slice */ == "session.quick_switch.".to_string()))
-                 || leader_bound(state, c.id, key)
+                 || leader_bound(state.clone(), c.id, key)
                  },
-                 state.commands,
+                 state.commands.clone(),
                  )
                  {
-                 Some(command) => dispatch_command(state, command.id),
+                 Some(command) => dispatch_command(state.clone(), command),
                  None => {
                  match {
 /* Shared leader keys resolve by layer
@@ -920,12 +882,12 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
              queued_prompts enabled guard); a
              non-empty prompt swallows the key. */
                  let commands = crate::tui_keybind::leader_commands(
-                 state.screens.keybinds,
+                 state.screens.keybinds.clone(),
                  key,
                  );
                  if 
                  (commands).contains(&("session.queued_prompts".to_string()))
-                 && queued_for_current(state) != Vec::new()
+                 && queued_for_current(state.clone()) != Vec::new()
                   {
                  Some("session.queued_prompts".to_string())
                  } else {
@@ -939,29 +901,29 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  let command = if 
                  command
                  == "session.media.view".to_string()
-                 && if rich_media(state) {
-                 draft_media(state) != Vec::new()
+                 && if rich_media(state.clone()) {
+                 draft_media(state.clone()) != Vec::new()
                  } else {
-                 draft_images(state) != Vec::new()
+                 draft_images(state.clone()) != Vec::new()
                  }
                   {
                  "prompt.images.view".to_string()
                  } else {
                  command
                  };
-                 dispatch_command(state, command)
+                 dispatch_command(state.clone(), command)
                  }
-                 None => (state, Continue),
-                 }
-                 }
+                 None => (state.clone(), Continue),
                  }
                  }
-                 None => (state, Continue),
+                 }
+                 }
+                 None => (state.clone(), Continue),
                  }
                  }
                  } else {
-                 match tab_command_of_event(state, event) {
-                 Some(command) => dispatch_command(state, command),
+                 match tab_command_of_event(state.clone(), event) {
+                 Some(command) => dispatch_command(state.clone(), command),
                  None => {
 /* Global bindings resolve through the keybind
       registry (config/keybind.ts + tui config
@@ -970,12 +932,12 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
       guards (autocomplete, empty input, running)
       stay as in the original layers. */
                  if 
-                 match plugin_command_for_key(state, event) {
-                 Some(command) => command.layer_priority > 0,
+                 match plugin_command_for_key(state.clone(), event) {
+                 Some(_command) => true, // RT-TODO: plugin_command_for_key owner returns String, layer_priority lost
                  None => false,
                  }
                   {
-                 match plugin_command_for_key(state, event) {
+                 match plugin_command_for_key(state.clone(), event) {
 }
 }
 }

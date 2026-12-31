@@ -153,7 +153,7 @@ pub fn set_toast(mut state: State, toast: Option<String>) -> State {
 
 pub fn mcp_settled(mut state: State, name: String) -> State {
     state.mcp_loading =
-        crate::tui_effects::mcp_settle(state.mcp_loading.clone(), name);
+        crate::tui_effects::mcp_settle(state.mcp_loading.clone(), &name);
     if state.panel.is_none() {
         if let Some((DialogKind::Mcps, dialog)) = state.dialog.clone() {
             let selected = crate::tui_dialog::selected_option(dialog.clone())
@@ -183,8 +183,6 @@ pub fn mcp_settled(mut state: State, name: String) -> State {
             fresh.scroll_reveal = dialog.scroll_reveal;
             fresh.scroll_center = dialog.scroll_center;
             fresh.footer_actions = crate::tui_dialogs::mcp_footer_actions(
-                Some(tui_state.theme.clone()),
-                Some(tui_state.color_enabled),
                 mcp_toggle_key(state.clone()).as_deref(),
                 &state.mcp_servers.clone(),
                 selected.as_deref(),
@@ -432,9 +430,9 @@ pub fn switch_session(mut state: State, mut session: crate::session::T) -> State
                     |pair: (String, crate::tui_input::State)| pair.0 != session_id,
                     tab_drafts,
                 );
-                crate::tui_input::fresh(state.input.clone())
+                crate::tui_input::fresh(&state.input)
             }
-            _ => crate::tui_input::fresh(state.input.clone()),
+            _ => crate::tui_input::fresh(&state.input),
         }
     };
     let live_by_session = list_cons(
@@ -645,7 +643,7 @@ pub fn write_split_state(state: State) {
     if let Some(path) = state.split_state_file.clone() {
         let previous = match std::fs::read_to_string(&path)
             .ok()
-            .and_then(|text| crate::json::parse(text).ok())
+            .and_then(|text| crate::json::parse(&text).ok())
         {
             Some(crate::json::Json::Object(fields)) => fields,
             _ => Vec::new(),
@@ -699,7 +697,7 @@ pub fn write_split_state(state: State) {
             let _ = std::fs::create_dir_all(&dir);
         }
         let tmp = format!("{}.tmp", path);
-        if std::fs::write(&tmp, format!("{}\n", crate::json::to_string(json))).is_ok() {
+        if std::fs::write(&tmp, format!("{}\n", crate::json::to_string(&json))).is_ok() {
             let _ = sys_rename(&tmp, &path);
         }
     }
@@ -753,7 +751,7 @@ pub fn activation_failed(mut state: State, target_id: String) -> State {
             pane.other_refreshed_at = 0.0;
             pane.other_reloaded_at = 0.0;
             state.split = Some(pane);
-            let state = split_refresh(true, state);
+            let state = split_refresh(None, Some(true), state);
             write_split_state(state.clone());
             return state;
         }
@@ -834,7 +832,7 @@ pub fn split_pick_apply(mut state: State, chosen_id: String) -> (State, Action) 
                     pane.renderer_path = renderer_path;
                 }
                 state.split = Some(pane);
-                let mut state = split_refresh(true, state);
+                let mut state = split_refresh(None, Some(true), state);
                 write_split_state(state.clone());
                 if let Some(label) = label {
                     state = set_toast(state, Some(label));

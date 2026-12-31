@@ -59,7 +59,7 @@ pub fn peer_call(
             name
         ))),
         Some(reply) => {
-            match crate::json::find("ok".to_string(), reply.clone()) {
+            match crate::json::find("ok", &reply) {
                 Some(crate::json::Json::Bool(true)) => {
                     let fields_json = crate::json::Json::Object(fields);
                     let kind =
@@ -112,7 +112,7 @@ pub fn peer_revoke(registry: Registry, name: String, token: String) {
     });
 }
 
-pub fn paired_key(registry: Registry, name: String) -> Result<String, PeerError> {
+pub fn paired_key(registry: Registry, name: String) -> Result<Vec<u8>, PeerError> {
     match entry_of(registry, name.clone()) {
         None => Err(PeerError::Peer_failed(format!(
             "No machine named \"{}\".",
@@ -213,7 +213,7 @@ pub fn peer_link(
                     ),
                     (
                         "key".to_string(),
-                        crate::json::Json::String(from_key),
+                        crate::json::Json::String(base64url_encode(&from_key)),
                     ),
                 ],
             );
@@ -231,7 +231,10 @@ pub fn peer_link(
                 "link".to_string(),
                 crate::json::Json::String(link.clone()),
             ),
-            ("key".to_string(), crate::json::Json::String(to_key)),
+            (
+                "key".to_string(),
+                crate::json::Json::String(base64url_encode(&to_key)),
+            ),
         ],
     );
     let _ = accept_thread.join();
@@ -262,7 +265,7 @@ pub fn forward(
     let (from_name, from_port) = from;
     let (to_name, to_port) = to;
     let link = peer_link(registry.clone(), from_name.clone(), to_name.clone())?;
-    let grant = base64url_encode(random_bytes(32));
+    let grant = base64url_encode(&random_bytes(32));
     let allow = peer_call(
         registry.clone(),
         to_name.clone(),
@@ -390,14 +393,14 @@ pub fn fs_call(
             actual: None,
         }),
         Some(reply) => {
-            match crate::json::find("ok".to_string(), reply.clone()) {
+            match crate::json::find("ok", &reply) {
                 Some(crate::json::Json::Bool(true)) => Ok(
-                    crate::json::find("result".to_string(), reply)
+                    crate::json::find("result", &reply)
                         .unwrap_or(crate::json::Json::Null),
                 ),
                 _ => {
                     let error =
-                        crate::json::find("error".to_string(), reply);
+                        crate::json::find("error", &reply);
                     Err(FsError {
                         kind: match &error {
                             Some(error) => string_field(
@@ -460,7 +463,7 @@ pub fn fs_read(
     connection: Connection,
     path: String,
     range: Option<(i64, i64)>,
-) -> Result<(crate::json::Json, String), FsError> {
+) -> Result<(crate::json::Json, Vec<u8>), FsError> {
     let mut fields = vec![
         (
             "call".to_string(),
@@ -484,11 +487,11 @@ pub fn fs_read(
         ));
     }
     let result = fs_call(connection, fields)?;
-    let info = crate::json::find("info".to_string(), result.clone());
-    let bytes = crate::json::find("bytes".to_string(), result);
+    let info = crate::json::find("info", &result);
+    let bytes = crate::json::find("bytes", &result);
     match (info, bytes) {
         (Some(info), Some(crate::json::Json::String(encoded))) => {
-            match base64_decode(encoded) {
+            match base64_decode(&encoded) {
                 Some(bytes) => Ok((info, bytes)),
                 None => Err(FsError {
                     kind: "failed".to_string(),
@@ -531,7 +534,7 @@ pub fn bulk_read(
     connection: Connection,
     path: String,
     range: Option<(i64, i64)>,
-) -> Result<(crate::json::Json, String), FsError> {
+) -> Result<(crate::json::Json, Vec<u8>), FsError> {
     let session = match connection.inner.lock().mux.clone() {
         None => {
             return Err(FsError {
@@ -568,8 +571,8 @@ pub fn bulk_read(
             )));
         }
     };
-    let size = match crate::json::find("size".to_string(), info.clone()) {
-        Some(value) => crate::json::as_int(value).unwrap_or(0),
+    let size = match crate::json::find("size", &info) {
+        Some(value) => crate::json::as_int(&value).unwrap_or(0),
         None => 0,
     };
     let expected = match range {
@@ -616,7 +619,7 @@ pub fn bulk_write(
     connection: Connection,
     path: String,
     mode: String,
-    bytes: String,
+    bytes: Vec<u8>,
 ) -> Result<(), FsError> {
     let session = match connection.inner.lock().mux.clone() {
         None => {
@@ -659,7 +662,7 @@ pub fn bulk_write(
     let _ = reader.join();
     let outcome = outcome.lock().clone();
     match outcome {
-        Some(Ok(reply)) => match mux::decode_bulk_write_outcome(reply) {
+        Some(Ok(reply)) => match mux::decode_bulk_write_outcome(&reply) {
             Some(Ok(())) => Ok(()),
             Some(Err(error)) => Err(FsError {
                 kind: string_field(error.clone(), "kind".to_string())
@@ -688,7 +691,7 @@ pub fn remote_write(
     connection: Connection,
     path: String,
     mode: String,
-    bytes: String,
+    bytes: Vec<u8>,
 ) -> Result<(), FsError> {
     if connection.inner.lock().mux.is_some()
         && bytes.len() as i64 > bulk_threshold
@@ -702,7 +705,7 @@ pub fn remote_write(
                 ("path".to_string(), crate::json::Json::String(path)),
                 (
                     "bytes".to_string(),
-                    crate::json::Json::String(base64_encode(bytes)),
+                    crate::json::Json::String(base64_encode(&bytes)),
                 ),
             ],
         ) {
@@ -717,17 +720,17 @@ pub fn remote_write(
 pub fn remote_read(
     connection: Connection,
     path: String,
-) -> Result<(crate::json::Json, String), FsError> {
+) -> Result<(crate::json::Json, Vec<u8>), FsError> {
     if connection.inner.lock().mux.is_some() {
         return bulk_read(connection, path, None);
     }
     let (info, _probe) = fs_read(connection.clone(), path.clone(), Some((0, 1)))?;
-    let size = match crate::json::find("size".to_string(), info.clone()) {
-        Some(value) => crate::json::as_int(value).unwrap_or(0),
+    let size = match crate::json::find("size", &info) {
+        Some(value) => crate::json::as_int(&value).unwrap_or(0),
         None => 0,
     };
     let chunk = 4 * 1024 * 1024i64;
-    let mut buf = String::new();
+    let mut buf: Vec<u8> = vec![];
     let mut offset = 0i64;
     while offset < size {
         let (_, bytes) = fs_read(
@@ -739,7 +742,7 @@ pub fn remote_read(
             return Ok((info, buf));
         }
         offset += bytes.len() as i64;
-        buf.push_str(&bytes);
+        buf.extend_from_slice(&bytes);
     }
     Ok((info, buf))
 }

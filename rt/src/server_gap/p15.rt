@@ -13,13 +13,13 @@ pub fn automation_watch_deliver(state: &mut State, id: String, update: Automatio
 let mutex = automation_delivery_mutex(state, id); let _rt_guard1 = (
              mutex).lock(); 
   rt_protect(
-             (std::sync::Arc::new(move |_rt_unit| { drop(_rt_guard1) })), 
+             (move |_rt_unit| { drop(_rt_guard1) }), 
     (std::sync::Arc::new(move |_rt_unit| { 
             match update { 
         AutomationWatchUpdate::Watch_pending => { true } 
         AutomationWatchUpdate::Watch_position(RtRecord { cursor: cursor, .. }) => { (match 
                 automation_find(state, id) { 
-            Some(item) if (string_field(item, "status") == Some("active")) => { 
+            Some(item) if (string_field(&item, "status") == Some("active")) => { 
               if 
                       match cursor { 
                   Some(cursor) => { 
@@ -42,12 +42,12 @@ let mutex = automation_delivery_mutex(state, id); let _rt_guard1 = (
             Some(item) => { 
                   let now = now_ms(()); 
                   let trigger = 
-                rt_option_value((crate::json::find("trigger", item)), crate::json::Json::Null); 
+                rt_option_value((crate::json::find("trigger", &item)), crate::json::Json::Null); 
 
                   let server = 
-                rt_option_value((string_field(trigger, "server")), ""); 
+                rt_option_value((string_field(&trigger, "server")), ""); 
 
-              if (string_field(item, "status") != Some("active")) { false } else { 
+              if (string_field(&item, "status") != Some("active")) { false } else { 
                    if 
                       match cursor { 
                   Some(cursor) => { 
@@ -69,8 +69,8 @@ let mutex = automation_delivery_mutex(state, id); let _rt_guard1 = (
                   (merge(
                      (crate::json::Json::Object(
                         vec![
-                          ("status", crate::json::Json::String("done")), 
-                          ("lastOutcome", crate::json::Json::String("expired"))])), 
+                          ("status".to_string(), crate::json::Json::String("done".to_string())), 
+                          ("lastOutcome".to_string(), crate::json::Json::String("expired".to_string()))])), 
 
                      (automation_with_cursor(item, cursor))))); 
                 false } } else { 
@@ -80,9 +80,8 @@ let mutex = automation_delivery_mutex(state, id); let _rt_guard1 = (
                   (merge(
                      (crate::json::Json::Object(
                         vec![
-                          ("lastOutcome", crate::json::Json::String("disabled")), 
-                          ("retryAt", 
-                            crate::json::Json::Number(
+                          ("lastOutcome".to_string(), crate::json::Json::String("disabled".to_string())), 
+                          ("retryAt".to_string(), crate::json::Json::Number(
                               ((
                                 ((now + automation_disabled_retry_ms))).to_string())))])), 
 
@@ -91,11 +90,11 @@ let mutex = automation_delivery_mutex(state, id); let _rt_guard1 = (
 
                       automation_check_watch(
                                 state, item, server) { 
-                  Error(reason) => { 
+                  Err(reason) => { 
                     { let _ = (automation_pause_with(state, item, reason)); }; 
                     false } 
                   Ok(()) => { (
-                    { let event_id = string_field(event, "id"); 
+                    { let event_id = string_field(&event, "id"); 
                         let seen = 
                       rt_option_value(
                         (rt_hashtbl_find_opt(&(state.automation_seen), id)), 
@@ -118,7 +117,7 @@ automation_replace(state,
 
                                if (excess > 0) { 
                                 rt_list_filteri(
-                                (std::sync::Arc::new(move |index, _| { (index >= excess) })), 
+                                (move |index, _| { (index >= excess) }), 
                                 seen) } else { 
                                 seen } }; 
 
@@ -126,7 +125,7 @@ automation_replace(state,
                            None => { () }  }); 
                             let run_count = 
                           rt_option_value(
-                            (rt_option_bind((crate::json::find("runCount", item)), 
+                            (rt_option_bind((crate::json::find("runCount", &item)), 
                                crate::json::as_int)), 
                                 0); 
 
@@ -138,7 +137,7 @@ automation_replace(state,
                                 run_number) { 
 
                                 Ok(result) => { result } 
-                                Error(message) => { 
+                                Err(message) => { 
                                 ("failed", 
                                 Some((bounded_output(message))), 
                                 None, 
@@ -150,30 +149,29 @@ automation_replace(state,
                             (crate::json::Json::Object(
                                (
 
-                               rt_list_append(vec![("runCount", crate::json::Json::Number(((run_number).to_string()))), 
-                                ("lastRunAt", 
-                                crate::json::Json::Number(((now).to_string()))), 
-                                ("lastOutcome", crate::json::Json::String(outcome))], 
+                               rt_list_append(vec![("runCount".to_string(), crate::json::Json::Number(((run_number).to_string()))), 
+                                ("lastRunAt".to_string(), crate::json::Json::Number(((now).to_string()))), 
+                                ("lastOutcome".to_string(), crate::json::Json::String(outcome))], 
 
                                rt_list_append((match output { 
                                 Some(output) => { 
-                                vec![("lastOutput", crate::json::Json::String(output))] } 
+                                vec![("lastOutput".to_string(), crate::json::Json::String(output))] } 
                                 None => { vec![] }  }), 
 
                                rt_list_append((match message_id { Some(mid) => { 
-                                vec![("lastMessageID", crate::json::Json::String(mid))] } 
+                                vec![("lastMessageID".to_string(), crate::json::Json::String(mid))] } 
                                 None => { vec![] }  }), 
 
                                rt_list_append((match state_update { Some(value) => { vec![("state", value)] } 
                                 None => { vec![] }  }), 
 
                                if done_ { 
-                                vec![("status", crate::json::Json::String("done"))] } else { 
+                                vec![("status".to_string(), crate::json::Json::String("done".to_string()))] } else { 
                                 vec![] }))))))), 
                             (automation_with_cursor(item, cursor))); 
 
                         automation_replace(state, updated); 
-                                (string_field(updated, "status") == Some("active")) }  } }) }  } } } } } } }  }) }  } })))
+                                (string_field(&updated, "status") == Some("active")) }  } }) }  } } } } } } }  }) }  } })))
 }
 
 // Open one watch through the fed MCP follow source
@@ -182,17 +180,17 @@ automation_replace(state,
 // does; pending/position/event updates go through delivery.
 pub fn automation_watch_open(generation: Option<i64>, state: &mut State, id: String) -> RtValue {
 match automation_find(state, id) { 
-    None => { Error("Automation not found") } 
+    None => { Err("Automation not found") } 
     Some(item) => { (
       { let trigger = 
-        rt_option_value((crate::json::find("trigger", item)), crate::json::Json::Null); 
+        rt_option_value((crate::json::find("trigger", &item)), crate::json::Json::Null); 
 
-          let server = rt_option_value((string_field(trigger, "server")), ""); 
+          let server = rt_option_value((string_field(&trigger, "server")), ""); 
           let event_name = 
-        rt_option_value((string_field(trigger, "event")), ""); 
+        rt_option_value((string_field(&trigger, "event")), ""); 
 
           let now = now_ms(()); 
-      if (string_field(item, "status") != Some("active")) { Ok(()) } else { 
+      if (string_field(&item, "status") != Some("active")) { Ok(()) } else { 
            if match 
               automation_expires_at(item) { 
           Some(expires) => { (now >= expires) } 
@@ -202,8 +200,8 @@ match automation_find(state, id) {
           (merge(
              (crate::json::Json::Object(
                 vec![
-                  ("status", crate::json::Json::String("done")), 
-                  ("lastOutcome", crate::json::Json::String("expired"))])), 
+                  ("status".to_string(), crate::json::Json::String("done".to_string())), 
+                  ("lastOutcome".to_string(), crate::json::Json::String("expired".to_string()))])), 
 
              item))); 
         Ok(()) } } else { 
@@ -213,9 +211,8 @@ match automation_find(state, id) {
           (merge(
              (crate::json::Json::Object(
                 vec![
-                  ("lastOutcome", crate::json::Json::String("disabled")), 
-                  ("retryAt", 
-                    crate::json::Json::Number(
+                  ("lastOutcome".to_string(), crate::json::Json::String("disabled".to_string())), 
+                  ("retryAt".to_string(), crate::json::Json::Number(
                       ((((now + automation_disabled_retry_ms))).to_string())))])), 
 
              item))); 
@@ -223,9 +220,9 @@ match automation_find(state, id) {
 
               automation_check_watch(
                                 state, item, server) { 
-          Error(reason) => { 
+          Err(reason) => { 
             { let _ = (automation_pause_with(state, item, reason)); }; 
-            Error(reason) } 
+            Err(reason) } 
           Ok(()) => { (
                        match state.automation_event_source { 
               None => { 
@@ -235,10 +232,10 @@ match automation_find(state, id) {
                     server); 
 
                 { let _ = (automation_pause_with(state, item, reason)); }; 
-                Error(reason) } 
+                Err(reason) } 
               Some(source) => { (match 
 
-                  source(server, event_name, (crate::json::find("args", trigger)), 
+                  source(server, event_name, (crate::json::find("args", &trigger)), 
                     (automation_watch_cursor(item)), 
                     (std::sync::Arc::new(move |update| { 
 
@@ -254,13 +251,13 @@ match automation_find(state, id) {
                          automation_watch_deliver(state, id, update)) }))) { 
 
                   Ok(()) => { Ok(()) } 
-                  Error(reason) => { 
+                  Err(reason) => { 
                     (match automation_find(state, id) { 
                        Some(current) if 
-                                (string_field(current, "status") == Some("active")) => { 
+                                (string_field(&current, "status") == Some("active")) => { 
                          { let _ = (automation_pause_with(state, current, reason)); } } 
                        _ => { () }  }); 
-                    Error(reason) }  }) }  }) }  } } } } }) }  }
+                    Err(reason) }  }) }  }) }  } } } } }) }  }
 }
 
 // Scheduler tick (startDue + tick): due active timers in
@@ -279,18 +276,18 @@ match automation_find(state, id) {
 pub fn automation_expire_sweep(state: &mut State, now: i64) -> RtValue {
 let mut expired = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
 
-     rt_list_iter((std::sync::Arc::new(move |item| { 
-         if (string_field(item, "status") == Some("active")) { match 
+     rt_list_iter((move |item| { 
+         if (string_field(&item, "status") == Some("active")) { match 
                  automation_expires_at(item) { 
              None => { () } 
              Some(expires) => { 
                    let is_watch = match 
-                       crate::json::find("trigger", item) { 
-                   Some(trigger) => { (string_field(trigger, "type") == Some("event")) } 
+                       crate::json::find("trigger", &item) { 
+                   Some(trigger) => { (string_field(&trigger, "type") == Some("event")) } 
                    None => { false }  }; 
 
                    let due = 
-                 rt_option_bind((crate::json::find("nextDueAt", item)), crate::json::as_int); 
+                 rt_option_bind((crate::json::find("nextDueAt", &item)), crate::json::as_int); 
 
                    let ends = 
                  if is_watch { (now >= expires) } else { 
@@ -302,7 +299,7 @@ let mut expired = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
                      None => { false }  }) }; 
 
                if ends { match 
-                       string_field(item, "id") { 
+                       string_field(&item, "id") { 
                    None => { () } 
                    Some(id) => { 
                      automation_close_watch(state, id); 
@@ -310,12 +307,12 @@ let mut expired = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
                        (merge(
                           (crate::json::Json::Object(
                              vec![
-                               ("status", crate::json::Json::String("done")), 
-                               ("lastOutcome", crate::json::Json::String("expired")), 
-                               ("updated", crate::json::Json::Number(((now).to_string())))])), 
+                               ("status".to_string(), crate::json::Json::String("done".to_string())), 
+                               ("lastOutcome".to_string(), crate::json::Json::String("expired".to_string())), 
+                               ("updated".to_string(), crate::json::Json::Number(((now).to_string())))])), 
 
                           (automation_set_next_due(item, None))))); 
-                             *expired.lock() = rt_cons(id, (*expired.lock()).clone()) }  } } }  } } })), (*((collection(state, "automation"))).lock()).clone()); 
+                             *expired.lock() = rt_cons(id, (*expired.lock()).clone()) }  } } }  } } }), (*((collection(state, "automation"))).lock()).clone()); 
   rt_list_rev((*expired.lock()).clone())
 }
 
@@ -336,26 +333,26 @@ if
         let eligible = std::sync::Arc::new(move |item| { 
 
       (
-      ((automation_item_enabled(state, item) && (string_field(item, "status") == Some("active"))) && 
-      (match rt_option_bind((crate::json::find("nextDueAt", item)), crate::json::as_int) { 
+      ((automation_item_enabled(state, item) && (string_field(&item, "status") == Some("active"))) && 
+      (match rt_option_bind((crate::json::find("nextDueAt", &item)), crate::json::as_int) { 
          Some(due) => { (due <= now) } 
          None => { false }  })) && match 
 
-            rt_option_bind((crate::json::find("retryAt", item)), crate::json::as_int) { 
+            rt_option_bind((crate::json::find("retryAt", &item)), crate::json::as_int) { 
         Some(retry) => { (retry <= now) } 
         None => { true }  }) }); 
 
         let due = 
 
-         rt_list_sort((std::sync::Arc::new(move |a, b| { 
+         rt_list_sort((move |a, b| { 
              rt_compare(
-               (rt_option_bind((crate::json::find("nextDueAt", a)), crate::json::as_int)), 
-               (rt_option_bind((crate::json::find("nextDueAt", b)), crate::json::as_int))) })), rt_list_filter(eligible, (*automations.lock()).clone())); 
+               (rt_option_bind((crate::json::find("nextDueAt", &a)), crate::json::as_int)), 
+               (rt_option_bind((crate::json::find("nextDueAt", &b)), crate::json::as_int))) }), rt_list_filter(eligible, (*automations.lock()).clone())); 
 
         let started = 
       rt_list_filter_map(
-        (std::sync::Arc::new(move |item| { match 
-                string_field(item, "id") { 
+        (move |item| { match 
+                string_field(&item, "id") { 
             None => { None } 
             Some(id) => { let _rt_guard1 = (
                          state.automation_mutex).lock(); 
@@ -366,13 +363,13 @@ if
               if !(busy) { 
                 rt_hashtbl_replace(&(state.automation_scheduled), id, ()) }; drop(_rt_guard1); 
 
-              if busy { None } else { Some(id) } }  } })), 
+              if busy { None } else { Some(id) } }  } }), 
         due); 
 
         let results = rt_array_make((rt_list_length(started)), None); 
         let threads = 
       rt_list_mapi(
-        (std::sync::Arc::new(move |index, id| { 
+        (move |index, id| { 
           rt_thread_create(
             (std::sync::Arc::new(move |_rt_unit| { 
               rt_protect(
@@ -406,10 +403,10 @@ if
                             automation_replace(state, updated); 
                                 (results)[(index) as usize].clone() = Some(updated) } 
                           _ => { () }  } } }))) }))) })), 
-            ()) })), 
+            ()) }), 
         started); 
 
-    rt_list_iter(std::sync::Arc::new(move |rt_a0| rt_thread_join(rt_a0)), threads); 
+    rt_list_iter(move |rt_a0| rt_thread_join(rt_a0), threads); 
                              rt_list_filter_map(crate::fun::id, results) } }
 }
 
@@ -421,24 +418,24 @@ if
 pub fn automation_event(state: &mut State, server: String, event_name: String, event: crate::json::Json) -> RtValue {
 let matching = 
     rt_list_filter(
-      (std::sync::Arc::new(move |item| { 
+      (move |item| { 
 
-        ((string_field(item, "status") == Some("active")) && match 
-              crate::json::find("trigger", item) { 
+        ((string_field(&item, "status") == Some("active")) && match 
+              crate::json::find("trigger", &item) { 
           Some(trigger) => { 
 
-            (((string_field(trigger, "type") == Some("event")) && (string_field(trigger, "server") == Some(server))) && 
-                                (string_field(trigger, "event") == Some(event_name))) } 
-          None => { false }  }) })), 
+            (((string_field(&trigger, "type") == Some("event")) && (string_field(&trigger, "server") == Some(server))) && 
+                                (string_field(&trigger, "event") == Some(event_name))) } 
+          None => { false }  }) }), 
       (*((collection(state, "automation"))).lock()).clone()); 
 
   rt_list_filter_map(
-    (std::sync::Arc::new(move |item| { match 
-            string_field(item, "id") { 
+    (move |item| { match 
+            string_field(&item, "id") { 
         None => { None } 
         Some(id) => { 
               let before = 
-            rt_option_bind((crate::json::find("runCount", item)), crate::json::as_int); 
+            rt_option_bind((crate::json::find("runCount", &item)), crate::json::as_int); 
 
           { let _ = 
             (automation_watch_deliver(state, id, 
@@ -446,17 +443,17 @@ let matching =
                   RtRecord { event: event, cursor: 
 
                       rt_option_bind(
-                                (crate::json::find("cursor", event)), crate::json::as_string), 
+                                (crate::json::find("cursor", &event)), crate::json::as_string), 
 
-                                truncated: (crate::json::find("truncated", event) == Some((crate::json::Json::Bool(true)))) })))); }; 
+                                truncated: (crate::json::find("truncated", &event) == Some((crate::json::Json::Bool(true)))) })))); }; 
 
           (match automation_find(state, id) { 
              Some(updated) if 
 
-                  ((rt_option_bind((crate::json::find("runCount", updated)), crate::json::as_int) != before) || 
-                                (string_field(updated, "lastOutcome") == Some("disabled"))) => { 
+                  ((rt_option_bind((crate::json::find("runCount", &updated)), crate::json::as_int) != before) || 
+                                (string_field(&updated, "lastOutcome") == Some("disabled"))) => { 
                Some(updated) } 
-             _ => { None }  }) }  } })), 
+             _ => { None }  }) }  } }), 
     matching)
 }
 
@@ -476,15 +473,15 @@ state.automation_session_agent = Some(hook)
 
 pub fn automation_active_items(state: &mut State) -> RtValue {
 rt_list_filter(
-    (std::sync::Arc::new(move |item| { (string_field(item, "status") == Some("active")) })), 
+    (move |item| { (string_field(&item, "status") == Some("active")) }), 
     (*((collection(state, "automation"))).lock()).clone())
 }
 
 // Only an active timer has a due time.
 pub fn automation_has_active_timers(state: &mut State) -> RtValue {
 rt_list_exists(
-    (std::sync::Arc::new(move |item| { 
-                                (rt_option_bind((crate::json::find("nextDueAt", item)), crate::json::as_int) != None) })), 
+    (move |item| { 
+                                (rt_option_bind((crate::json::find("nextDueAt", &item)), crate::json::as_int) != None) }), 
     (automation_active_items(state)))
 }
 
@@ -495,17 +492,17 @@ rt_list_exists(
 pub fn automation_has_enabled_rows(state: &mut State) -> RtValue {
 let directories = 
     rt_list_fold_left(
-      (std::sync::Arc::new(move |acc, item| { match 
-              string_field(item, "directory") { 
+      (move |acc, item| { match 
+              string_field(&item, "directory") { 
           Some(directory) if !((rt_list_mem(directory, acc))) => { 
                       rt_cons(directory, acc) } 
-          _ => { acc }  } })), 
+          _ => { acc }  } }), 
       vec![], (automation_active_items(state))); 
 
   rt_list_exists(
-    (std::sync::Arc::new(move |directory| { 
+    (move |directory| { 
 
-      ((!((rt_file_exists(directory)))) || automations_enabled_for(state, directory)) })), 
+      ((!((rt_file_exists(directory)))) || automations_enabled_for(state, directory)) }), 
     directories)
 }
 
@@ -523,13 +520,13 @@ let _rt_guard1 = (state.automation_mutex).lock();
 pub fn automation_next_wake_ms(state: &mut State, from: i64) -> RtValue {
 let next = 
     rt_list_fold_left(
-      (std::sync::Arc::new(move |acc, item| { match 
-              rt_option_bind((crate::json::find("nextDueAt", item)), crate::json::as_int) { 
+      (move |acc, item| { match 
+              rt_option_bind((crate::json::find("nextDueAt", &item)), crate::json::as_int) { 
           Some(at) if (at > from) => { (
                   match acc { 
               None => { Some(at) } 
               Some(current) => { Some((rt_min(current, at))) }  }) } 
-          _ => { acc }  } })), 
+          _ => { acc }  } }), 
       None, (automation_active_items(state))); 
 
         match next { 
@@ -546,16 +543,16 @@ match state.db {
     None => { vec![] } 
     Some(db) => { (match 
 
-        crate::sqlite_store::query(db, vec!["i.session_id"], 
+        crate::sqlite_store::query(db, vec!["i.session_id".to_string()], 
           "FROM automation a JOIN session_inbox i ON i.id = \
            a.last_message_id JOIN session_v2 s ON s.id = i.session_id \
            WHERE s.revert IS NULL GROUP BY i.session_id") { 
 
-        Error(_) => { vec![] } 
+        Err(_) => { vec![] } 
         Ok(rows) => { 
               let session_ids = 
             rt_list_filter_map(
-              (std::sync::Arc::new(move |rt_arg| match (rt_arg).as_slice() { [Some(id)] => { Some(id) } _ => { None }  })), 
+              (move |rt_arg| match (rt_arg).as_slice() { [Some(id)] => { Some(id) } _ => { None }  }), 
               rows); 
 
           (match state.automation_wake { 
@@ -569,9 +566,8 @@ automation_replace(state,
     (merge(
        (crate::json::Json::Object(
           vec![
-            ("lastOutcome", crate::json::Json::String("disabled")), 
-            ("retryAt", 
-              crate::json::Json::Number(
+            ("lastOutcome".to_string(), crate::json::Json::String("disabled".to_string())), 
+            ("retryAt".to_string(), crate::json::Json::Number(
                 ((((now + automation_disabled_retry_ms))).to_string())))])), 
 
        item)))
@@ -586,34 +582,34 @@ pub fn automation_reconcile_watches(state: &mut State, now: i64) -> RtValue {
 { let _ = (automation_expire_sweep(state, now)); }; 
       let active = 
     rt_list_filter(
-      (std::sync::Arc::new(move |item| { 
+      (move |item| { 
 
-        ((match rt_option_bind((crate::json::find("retryAt", item)), crate::json::as_int) { Some(retry) => { (retry <= now) } 
+        ((match rt_option_bind((crate::json::find("retryAt", &item)), crate::json::as_int) { Some(retry) => { (retry <= now) } 
            None => { true }  }) && match 
 
-              crate::json::find("trigger", item) { 
-          Some(trigger) => { (string_field(trigger, "type") == Some("event")) } 
-          None => { false }  }) })), 
+              crate::json::find("trigger", &item) { 
+          Some(trigger) => { (string_field(&trigger, "type") == Some("event")) } 
+          None => { false }  }) }), 
       (automation_active_items(state))); 
 
-      let ids = rt_list_filter_map((std::sync::Arc::new(move |item| { string_field(item, "id") })), active); let _rt_guard1 = (
+      let ids = rt_list_filter_map((move |item| { string_field(&item, "id") }), active); let _rt_guard1 = (
              state.automation_mutex).lock(); 
       let open_ids = 
-    rt_hashtbl_fold((std::sync::Arc::new(move |id, _, acc| { rt_cons(id, acc) })), &(state.automation_watches), vec![]); drop(_rt_guard1); 
+    rt_hashtbl_fold((move |id, _, acc| { rt_cons(id, acc) }), &(state.automation_watches), vec![]); drop(_rt_guard1); 
 
   rt_list_iter(
 
-    (std::sync::Arc::new(move |id| { 
-      if !((rt_list_mem(id, ids))) { automation_close_watch(state, id) } })), 
+    (move |id| { 
+      if !((rt_list_mem(id, ids))) { automation_close_watch(state, id) } }), 
     open_ids); 
   rt_list_iter(
-    (std::sync::Arc::new(move |item| { match 
-            string_field(item, "id") { 
+    (move |item| { match 
+            string_field(&item, "id") { 
         None => { () } 
         Some(id) => { 
           if automation_watch_is_open(state, id) { { 
             { let directory = 
-              rt_option_value((string_field(item, "directory")), ""); 
+              rt_option_value((string_field(&item, "directory")), ""); 
 
                 let enabled = 
 
@@ -641,7 +637,7 @@ pub fn automation_reconcile_watches(state: &mut State, now: i64) -> RtValue {
                      (rt_hashtbl_find_opt(&(state.automation_watches), id) == Some(generation)) { 
                         rt_hashtbl_remove(&(state.automation_watches), id) }; drop(_rt_guard3); () })), 
 
-                 ())); } } } }  } })), 
+                 ())); } } } }  } }), 
 
     active); 
   rt_list_length(active)
@@ -712,7 +708,7 @@ automation_close_doorbell(state);
 // process; release leadership on the way out.
 pub fn automation_scheduler_loop(state: &mut State, should_stop: RtValue) -> RtValue {
 rt_protect(
-             (std::sync::Arc::new(move |_rt_unit| { automation_release_leader(state) })), 
+             (move |_rt_unit| { automation_release_leader(state) }), 
     (std::sync::Arc::new(move |_rt_unit| { 
       while !((should_stop(()))) { 
         match rt_try(|| { { let _ = (automation_scheduler_step(true, state)); } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { let exn = rt_exn.clone(); 
@@ -725,7 +721,7 @@ rt_protect(
 pub fn automation_start_scheduler(state: &mut State, should_stop: RtValue) -> RtValue {
 { let _ = 
     (rt_thread_create(
-       (std::sync::Arc::new(move |_rt_unit| { automation_scheduler_loop(state, should_stop) })), 
+       (move |_rt_unit| { automation_scheduler_loop(state, should_stop) }), 
        ())); }
 }
 
@@ -743,12 +739,12 @@ pub fn automation_start_scheduler(state: &mut State, should_stop: RtValue) -> Rt
 pub fn automation_strip_fields(allowed: RtValue) -> RtValue {
 std::sync::Arc::new(move |rt_arg| match rt_arg { crate::json::Json::Object(fields) => { 
       crate::json::Json::Object(
-        (rt_list_filter((std::sync::Arc::new(move |_rt_arg0| { let (key, _) = _rt_arg0; rt_list_mem(key, allowed) })), fields))) } 
+        (rt_list_filter((move |_rt_arg0| { let (key, _) = _rt_arg0; rt_list_mem(key, allowed) }), fields))) } 
     other => { other }  })
 }
 
 pub fn automation_strip_trigger(trigger: crate::json::Json) -> RtValue {
-match string_field(trigger, "type") { 
+match string_field(&trigger, "type") { 
     Some("at") => { automation_strip_fields(vec!["type", "at", "tz"], trigger) } 
     Some("every") => { 
       automation_strip_fields(vec!["type", "every", "tz"], trigger) } 
@@ -762,9 +758,9 @@ match string_field(trigger, "type") {
 
 pub fn automation_strip_target(target: crate::json::Json) -> RtValue {
 
-    match (crate::json::find("session", target), 
-      crate::json::find("subagent", target), 
-      crate::json::find("model", target)) { (
+    match (crate::json::find("session", &target), 
+      crate::json::find("subagent", &target), 
+      crate::json::find("model", &target)) { (
 
     Some(_), None, None) => { automation_strip_fields(vec!["session"], target) } (
     None, Some(_), _) => { 
@@ -773,15 +769,15 @@ pub fn automation_strip_target(target: crate::json::Json) -> RtValue {
 }
 
 pub fn automation_strip_action(action: crate::json::Json) -> RtValue {
-match string_field(action, "type") { 
+match string_field(&action, "type") { 
     Some("prompt") => { (match 
             automation_strip_fields(vec!["type", "prompt", "to"], action) { 
         crate::json::Json::Object(fields) => { 
           crate::json::Json::Object(
             (rt_list_map(
-               (std::sync::Arc::new(move |_rt_arg0| { let (key, value) = _rt_arg0; 
+               (move |_rt_arg0| { let (key, value) = _rt_arg0; 
                  if (key == "to") { (key, automation_strip_target(value)) } else { 
-                      (key, value) } })), 
+                      (key, value) } }), 
                fields))) } 
         other => { other }  }) } 
     Some("code") => { 

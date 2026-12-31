@@ -2,963 +2,969 @@
 // part 02 of tui_screens
 use super::*;
 use super::{p01::*, p03::*, p04::*, p05::*, p06::*, p07::*};
-
-pub fn pair_ipv4(host: String) -> i64 {
-  let parts = rt_string_split_on_char(b'.', host) ;
-  let parts =
-    match rt_list_rev(parts) {
-    [_ , rest @ ..] if rt_list_length(&parts) > 1 => rt_list_rev(rest),
-    _ => parts,
-    }
-  ;
-  let parse_part = |part| 
-    if part == "" { None
-    } else {
-      let (radix, digits) =
-        if
-          rt_string_length(part) >= 2
-          && (rt_string_sub(part, 0, 2) == "0x" || rt_string_sub(part, 0, 2) == "0X")
-        { (16, rt_string_sub(part, 2, (rt_string_length(part) - 2)))
-        } else { if rt_string_length(part) >= 2 && part[0] == b'0' {
-          (8, rt_string_sub(part, 1, (rt_string_length(part) - 1)))
-        } else { (10, part)
-      ;
-      if digits == "" { Some(0)
-      } else {
-        let digit = |c| 
-          match c {
-          b'0' .. b'9' => rt_char_code(c) - rt_char_code(b'0'),
-          b'a' .. b'f' => rt_char_code(c) - rt_char_code(b'a') + 10,
-          b'A' .. b'F' => rt_char_code(c) - rt_char_code(b'A') + 10,
-          _ => -1,
-          }
-        ;
-        let go = |i, acc| 
-          if i >= rt_string_length(digits) { Some(acc)
-          } else {
-            let d = digit(digits(vec![i])) ;
-            if d < 0 || d >= radix || acc > 0xffffffffL { None
+// new URL(...).href / .hostname normalization for the pair
+// links: scheme and host lowercase, a percent-encoded ASCII
+// host decodes, IPv4 shorthand (127.1, 0x7f.1) and IPv6
+// ([0:0::1]) canonicalize, a default or empty port drops and
+// other ports lose leading zeros. Without it a LOCALHOST or
+// 127.1 server read as not loopback and its link kept the
+// un-normalized authority.
+pub fn pair_ipv4(host: String) -> Option<String> {
+    let parts = rt_string_split_on_char(b'.', host);
+    let parts = match rt_list_rev(parts.clone()).split_first() {
+        Some((last, rest)) if last == "" && rt_list_length(&parts) > 1 => {
+            rt_list_rev(rest.to_vec())
+        }
+        _ => parts, };
+    let parse_part = |part: String| -> Option<i64> {
+        if part == "" {
+            None
+        } else {
+            let (radix, digits) = if rt_string_length(part.clone()) >= 2
+                && (rt_string_sub(part.clone(), 0, 2) == "0x"
+                    || rt_string_sub(part.clone(), 0, 2) == "0X")
+            {
+                (16, rt_string_sub(part.clone(), 2, rt_string_length(part) - 2))
+            } else if rt_string_length(part.clone()) >= 2
+                && part.as_bytes()[0] == b'0'
+            {
+                (8, rt_string_sub(part.clone(), 1, rt_string_length(part) - 1))
             } else {
-              go((i + 1))
-                (rt_int64_add((rt_int64_mul(acc, (rt_int64_of_int(radix)))))
-                   (rt_int64_of_int(d)))
-        ;
-        go(0, 0)
-  ;
-  let count = rt_list_length(&parts) ;
-  if count == 0 || count > 4 { None
-  } else {
-    match rt_list_map(parse_part, parts) {
-    values if rt_list_exists(|x| rt_option_is_none(x), values.clone()) => None,
-    }
-    values => { let values = rt_list_map(|x| rt_option_get(x), values) ;
-        let (head, last) =
-          match rt_list_rev(values) {
-          [last, rest @ ..] => (rt_list_rev(rest), last),
-          [] => (Vec::new(), 0),
-          }
-        ;
-        let last_limit =
-          rt_int64_shift_left(1, 8 * (5 - count))
-        ;
-        if
-          rt_list_exists((|value| value > 255), head)
-          || last >= last_limit(
-        { None
-        }) else {
-          let address =
-            rt_list_fold_left
-              (|acc, value| rt_int64_add((rt_int64_shift_left(acc, 8)), value))
-              0 head
-          ;
-          let address =
-            rt_int64_add
-              (rt_int64_shift_left(address, (8 * (4 - rt_list_length(&head)))))
-              last
-          ;
-          Some
-            (format!("{{}}.{{}}.{{}}.{{}}")
-               (rt_int64_shift_right_logical(address, 24))
-               (rt_int64_logand((rt_int64_shift_right_logical(address, 16)), 255))
-               (rt_int64_logand((rt_int64_shift_right_logical(address, 8)), 255))
-               (rt_int64_logand(address, 255)))
-}
-
-
- }}}}}}}}}
-pub fn pair_ipv6(host: String) -> Option<RtTodo> {
-  // host includes the brackets
-  let inner = rt_string_sub(host, 1, (rt_string_length(host) - 2)) ;
-  let parse_piece = |piece| 
-    if piece == "" || rt_string_length(piece) > 4 { None
-    } else { int_of_string_opt(("0x"  +  piece))
-  ;
-  let parse_side = |side| 
-    if side == "" { Some(Vec::new())
-    } else {
-      let pieces = rt_string_split_on_char(b':', side) ;
-      let go = |acc, arg0|  match arg0 {
-        [] => Some(rt_list_rev(acc)),
-        [ last ] if rt_string_contains(last, b'.') => (
-            match pair_ipv4(last) {
-            None => None,
-            Some(dotted) => (
-                match
-                  rt_list_map(int_of_string_opt, (rt_string_split_on_char(b'.', dotted)))
-                /*RT-TODO with*/
-                [ Some(a), Some(b), Some(c), Some(d) ] =>
-                    Some
-                      (rt_append(rt_list_rev(acc), vec![ (a << 8) | b, (c << 8) | d ]))
-                _ => None)),
+                (10, part.clone())
+            };
+            if digits == "" {
+                Some(0)
+            } else {
+                let digit = |c: u8| -> i64 {
+                    if c >= b'0' && c <= b'9' {
+                        (c - b'0') as i64
+                    } else if c >= b'a' && c <= b'f' {
+                        (c - b'a') as i64 + 10
+                    } else if c >= b'A' && c <= b'F' {
+                        (c - b'A') as i64 + 10
+                    } else {
+                        -1
+                    }
+                };
+                let mut acc: i64 = 0;
+                let mut ok = true;
+                for i in 0..rt_string_length(digits.clone()) {
+                    let d = digit(digits.as_bytes()[i as usize]);
+                    if d < 0 || d >= radix || acc > 0xffffffff {
+                        ok = false;
+                        break;
+                    }
+                    acc = rt_int64_add(rt_int64_mul(acc, radix), d);
+                }
+                if ok { Some(acc) } else { None }
             }
-        [piece, rest @ ..] => (
-            match parse_piece(piece) {
-            Some(value) => go((rt_cons(value, acc)), rest),
-            None => None),
-}}
-      ;
-      go(Vec::new(), pieces)
-  ;
-  let pieces =
-    match rt_string_split_on_char(b':', inner) {
-    _ => (
-        // split on the "::" compression, if any
-        let find = |i| 
-          if i + 1 >= rt_string_length(inner) { None
-          } else { if inner(vec![i]) == b':' && inner(vec![i + 1]) == b':' { Some(i)
-          } else { find((i + 1))
-        ;
-        match find(0) {
-        None => (
-            match parse_side(inner) {
-            Some(pieces) if rt_list_length(&pieces) == 8 => Some(pieces),
-            _ => None),
-            },
-        Some(at) => (
-            let left = rt_string_sub(inner, 0, at) ;
-            let right =
-              rt_string_sub(inner, (at + 2), (rt_string_length(inner) - at - 2))
-            ;
+        }
+    };
+    let count = rt_list_length(&parts);
+    if count == 0 || count > 4 {
+        None
+    } else {
+        let values = rt_list_map(parse_part, parts);
+        if rt_list_exists(|value: &Option<i64>| value.is_none(), values.clone()) {
+            None
+        } else {
+            let values = rt_list_map(|value: Option<i64>| rt_option_get(value), values);
+            let (head, last) = match rt_list_rev(values).split_first() {
+                Some((last, rest)) => (rt_list_rev(rest.to_vec()), *last), None => (Vec::new(), 0), };
+            let last_limit = rt_int64_shift_left(1, 8 * (5 - count));
+            if rt_list_exists(|value: &i64| *value > 255, head.clone())
+                || last >= last_limit
+            {
+                None
+            } else {
+                let address = rt_list_fold_left(
+                    |acc, value| rt_int64_add(rt_int64_shift_left(acc, 8), value), 0, head.clone(), );
+                let address = rt_int64_add(
+                    rt_int64_shift_left(address, 8 * (4 - rt_list_length(&head))), last, );
+                Some(format!(
+                    "{}.{}.{}.{}", rt_int64_shift_right_logical(address, 24),
+                    rt_int64_logand(rt_int64_shift_right_logical(address, 16), 255),
+                    rt_int64_logand(rt_int64_shift_right_logical(address, 8), 255),
+                    rt_int64_logand(address, 255)
+                ))
+            }
+        }
+    }
+}
+pub fn pair_ipv6(host: String) -> Option<String> {
+    // host includes the brackets
+    let inner = rt_string_sub(host.clone(), 1, rt_string_length(host) - 2);
+    let parse_piece = |piece: String| -> Option<i64> {
+        if piece == "" || rt_string_length(piece.clone()) > 4 {
+            None
+        } else {
+            int_of_string_opt("0x".to_string() + &piece)
+        }
+    };
+    let parse_side = |side: String| -> Option<Vec<i64>> {
+        if side == "" {
+            Some(Vec::new())
+        } else {
+            let pieces = rt_string_split_on_char(b':', side);
+            let mut acc: Vec<i64> = Vec::new();
+            let mut result: Option<Vec<i64>> = None;
+            let mut failed = false;
+            for (index, piece) in pieces.clone().into_iter().enumerate() {
+                let is_last = index as i64 == rt_list_length(&pieces) - 1;
+                if is_last && rt_string_contains(piece.clone(), b'.') {
+                    match pair_ipv4(piece.clone()) {
+                        None => failed = true, Some(dotted) => {
+                            let nums = rt_list_map(
+                                |part: String| int_of_string_opt(part), rt_string_split_on_char(b'.', dotted),
+                            );
+                            if rt_list_length(&nums) == 4
+                                && !rt_list_exists(
+                                    |value: &Option<i64>| value.is_none(), nums.clone(), )
+                            {
+                                let nums = rt_list_map(
+                                    |value: Option<i64>| rt_option_get(value), nums, );
+                                result = Some(rt_append(
+                                    rt_list_rev(acc.clone()), vec![
+                                        (nums[0] << 8) | nums[1], (nums[2] << 8) | nums[3], ], ));
+                            } else {
+                                failed = true;
+                            }
+                        }
+                    }
+                } else {
+                    match parse_piece(piece) {
+                        Some(value) => acc = rt_cons(value, acc), None => failed = true, }
+                }
+                if failed {
+                    break;
+                }
+            }
+            if failed {
+                None
+            } else if result.is_some() {
+                result
+            } else {
+                Some(rt_list_rev(acc))
+            }
+        }
+    };
+    let mut find_at: Option<i64> = None;
+    let mut i = 0;
+    while i + 1 < rt_string_length(inner.clone()) {
+        if inner.as_bytes()[i as usize] == b':'
+            && inner.as_bytes()[(i + 1) as usize] == b':'
+        {
+            find_at = Some(i);
+            break;
+        }
+        i += 1;
+    }
+    let pieces = match find_at {
+        None => match parse_side(inner.clone()) {
+            Some(pieces) if rt_list_length(&pieces) == 8 => Some(pieces), _ => None, }, Some(at) => {
+            let left = rt_string_sub(inner.clone(), 0, at);
+            let right = rt_string_sub(
+                inner.clone(), at + 2, rt_string_length(inner) - at - 2, );
             match (parse_side(left), parse_side(right)) {
-            | Some(left), Some(right)
-              if rt_list_length(&left) + rt_list_length(&right) < 8 =>
-                Some
-                  (rt_append(left,rt_append(rt_list_init
-                      (8 - rt_list_length(&left) - rt_list_length(&right))
-                      (|_| 0), right)))
-            _ => None)),
-            },
-        },
+                (Some(left), Some(right))
+                    if rt_list_length(&left) + rt_list_length(&right) < 8 =>
+                {
+                    Some(rt_append(
+                        rt_append(
+                            left.clone(), rt_list_init(
+                                8 - rt_list_length(&left) - rt_list_length(&right), |_| 0, ), ), right, ))
+                }
+                _ => None, }
+        }
+    };
+    match pieces {
+        None => None, Some(pieces) => {
+            // longest run of zero pieces, at least two, first wins
+            let mut best_start: i64 = -1;
+            let mut best_len: i64 = 1;
+            let mut i: i64 = 0;
+            while i < 8 {
+                if pieces[i as usize] == 0 {
+                    let start = i;
+                    while i < 8 && pieces[i as usize] == 0 {
+                        i += 1;
+                    }
+                    if i - start > best_len {
+                        best_start = start;
+                        best_len = i - start;
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            let hex = |first: i64, last: i64| {
+                rt_string_concat(
+                    ":".to_string(), rt_list_init(last - first, |offset| {
+                        format!("{:x}", pieces[(first + offset) as usize])
+                    }), )
+            };
+            Some(if best_start < 0 {
+                "[".to_string() + &hex(0, 8) + "]"
+            } else {
+                "[".to_string()
+                    + &hex(0, best_start)
+                    + "::"
+                    + &hex(best_start + best_len, 8)
+                    + "]"
+            })
+        }
     }
-  ;
-  match pieces {
-  None => None,
-  Some(pieces) => { let pieces = rt_array_of_list(pieces) ;
-      // longest run of zero pieces, at least two, first wins
-      let best_start = (-1); let best_len = 1 ;
-      let i = 0 ;
-      while i < 8 { /*RT-TODO do*/
-        if pieces[(i) as usize] == 0 { {
-          let start = i ;
-          while i < 8 && pieces[(i) as usize] == 0 { /*RT-TODO do*/
-            i += 1
-          };
-          if i - start > best_len { {
-            best_start:  start,
-            best_len:  i - start
-}}
-        } else { i += 1
-      };
-      let hex = |first,rt_string_concat(":".to_string(), last| 
-        rt_list_init((last - first), |i| {
-            format!("{{}}".to_string(), pieces).(first + i)}))
-      ;
-      Some
-        (if best_start < 0 { "[".to_string() +  hex(0, 8)  +  "]"
-         } else {
-           "[".to_string() +  hex(0, best_start)  +  "::".to_string() +  hex((best_start + best_len), 8)
-            +  "]"),
-}}
-
-
-} }}}}}}}
-pub fn pair_normalize_host(host: String) -> Option<RtTodo> {
-  if
-    rt_string_length(host) >= 2
-    && host(vec![0]) == b'['
-    && host(vec![rt_string_length(host) - 1]) == b']'
-  {
-    rt_option_value((pair_ipv6(host)), (rt_string_lowercase_ascii(host)))} else {
-    let decoded =
-      let mut buffer = rt_buffer_create((rt_string_length(host))) ;
-      let go = |i| 
-        if i >= rt_string_length(host) { Some(rt_buffer_contents(&buffer))
-        } else { if host(vec![i]) == b'%' && i + 2 < rt_string_length(host) {
-          match int_of_string_opt(("0x"  +  rt_string_sub(host, (i + 1), 2))) {
-          | Some(byte)
-            if byte > 0x20 && byte < 0x7f
-                 && !(rt_string_contains("#/:<>?@[\\]^|".to_string(), (rt_char_chr(byte)))) =>
-              rt_buffer_add_char(&mut buffer), (rt_char_chr(byte));
-              go((i + 3))
-          _ => None,
-          }
-        } else { {
-          rt_buffer_add_char(&mut buffer), host[i];
-          go((i + 1))
-        }
-      ;
-      go(0)
-    ;
-    let host =
-      rt_string_lowercase_ascii((rt_option_value(decoded, host)))
-    ;
-    rt_option_value((pair_ipv4(host)), host)}
-
-
-}}}
-pub fn pair_link(code: i64, url: String) -> Option<RtTodo> {
-  let (start, authority) = url_authority(url) ;
-  if start == 0 { authority  +  "/auth/connect/".to_string() +  code
-  } else {
-    let scheme =
-      rt_string_lowercase_ascii((rt_string_sub(url, 0, (start - 3))))
-    ;
-    let (userinfo, hostport) =
-      match rt_string_rindex_opt(authority, b'@') {
-      Some(index_) =>
-          ( rt_string_sub(authority, 0, (index_ + 1)),
-            rt_string_sub(authority, (index_ + 1))
-              (rt_string_length(authority) - index_ - 1) ),
-      None => ("".to_string(), authority),
-      }
-    ;
-    let (host, port) =
-      if rt_string_length(hostport) > 0 && hostport(vec![0]) == b'[' {
-        match rt_string_index_opt(hostport, b']') {
-        Some(index_) =>
-            ( rt_string_sub(hostport, 0, (index_ + 1)),
-              rt_string_sub(hostport, (index_ + 1))
-                (rt_string_length(hostport) - index_ - 1) ),
-        None => (hostport, ""),
-        }
-      } else {
-        match rt_string_index_opt(hostport, b':') {
-        Some(index_) =>
-            ( rt_string_sub(hostport, 0, index_),
-              rt_string_sub(hostport, index_, (rt_string_length(hostport) - index_)) ),
-        None => (hostport, ""),
-        }
-    ;
-    let port =
-      if port == "" || port == ":" { "".to_string()
-      } else {
-        let digits = rt_string_sub(port, 1, (rt_string_length(port) - 1)) ;
-        match int_of_string_opt(digits) {
-        | Some(value)
-          if rt_string_for_all
-                 (|c| c >= b'0' && c <= b'9')
-                 digits => { let default =
-              match scheme {
-              "http" | "ws" => Some(80),
-              "https" | "wss" => Some(443),
-              "ftp" => Some(21),
-              _ => None,
-              }
-            ;
-            if default == Some(value) { "".to_string()
-            } else { ":".to_string() +  string_of_int(value)
-        _ => port,
-        }
-    ;
-    scheme  +  "://".to_string() +  userinfo  +  pair_normalize_host(host)  +  port
-     +  "/auth/connect/".to_string() +  code
- }}
-
-
-}}}}
-pub fn url_hostname(url: String) -> Vec<String> {
-  let (_, authority) = url_authority(url) ;
-  let hostport =
-    match rt_string_rindex_opt(authority, b'@') {
-    Some(index_) =>
-        rt_string_sub(authority, (index_ + 1), (rt_string_length(authority) - index_ - 1)),
-    None => authority,
-    }
-  ;
-  if rt_string_length(hostport) > 0 && hostport(vec![0]) == b'[' {
-    match rt_string_index_opt(hostport, b']') {
-    Some(index_) => rt_string_sub(hostport, 0, (index_ + 1)),
-    None => hostport,
-    }
-  } else {
-    match rt_string_index_opt(hostport, b':') {
-    Some(index_) => rt_string_sub(hostport, 0, index_),
-    None => hostport,
-}}
-
-
 }
-pub fn pair_info_of(urls: Option<RtTodo>, code: i64, expires_in: i64) -> PairInfo {
-  let links = rt_list_map((pair_link(code)), urls) ;
-  let localhost =
-    match urls {
-    [] => None,
-    [first, ..] => { let (start, authority) = url_authority(first) ;
+pub fn pair_normalize_host(host: String) -> String {
+    if rt_string_length(host.clone()) >= 2
+        && host.as_bytes()[0] == b'['
+        && host.as_bytes()[(rt_string_length(host.clone()) - 1) as usize] == b']'
+    {
+        rt_option_value(
+            pair_ipv6(host.clone()), rt_string_lowercase_ascii(host), )
+    } else {
+        let mut buffer = rt_buffer_create(rt_string_length(host.clone()));
+        let mut decoded_ok = true;
+        let mut i = 0;
+        while i < rt_string_length(host.clone()) {
+            let c = host.as_bytes()[i as usize];
+            if c == b'%' && i + 2 < rt_string_length(host.clone()) {
+                match int_of_string_opt(
+                    "0x".to_string()
+                        + &rt_string_sub(host.clone(), i + 1, 2), ) {
+                    Some(byte)
+                        if byte > 0x20
+                            && byte < 0x7f
+                            && !rt_string_contains(
+                                "#/:<>?@[\\]^|".to_string(), byte as u8, ) =>
+                    {
+                        rt_buffer_add_char(&mut buffer, byte as u8);
+                        i += 3;
+                    }
+                    _ => {
+                        decoded_ok = false;
+                        break;
+                    }
+                }
+            } else {
+                rt_buffer_add_char(&mut buffer, c);
+                i += 1;
+            }
+        }
+        let decoded = if decoded_ok { Some(buffer) } else { None };
+        let host = rt_string_lowercase_ascii(rt_option_value(decoded, host));
+        rt_option_value(pair_ipv4(host.clone()), host)
+    }
+}
+pub fn pair_link(code: String, url: String) -> String {
+    let (start, authority) = url_authority(url.clone());
+    if start == 0 {
+        authority + "/auth/connect/" + &code
+    } else {
+        let scheme =
+            rt_string_lowercase_ascii(rt_string_sub(url.clone(), 0, start - 3));
         let (userinfo, hostport) =
-          match rt_string_rindex_opt(authority, b'@') {
-          Some(index_) =>
-              ( rt_string_sub(authority, 0, (index_ + 1)),
-                rt_string_sub(authority, (index_ + 1))
-                  (rt_string_length(authority) - index_ - 1) ),
-          None => ("".to_string(), authority),
-          }
-        ;
-        let hostname = url_hostname(first) ;
-        let port =
-          rt_string_sub(hostport, (rt_string_length(hostname)))
-            (rt_string_length(hostport) - rt_string_length(hostname))
-        ;
-        let replaced =
-          rt_string_sub(first, 0, start)  +  userinfo  +  "localhost".to_string() +  port
-        ;
-        Some(pair_link(code, replaced)) },
+            match rt_string_rindex_opt(authority.clone(), b'@') {
+                Some(index) => (
+                    rt_string_sub(authority.clone(), 0, index + 1), rt_string_sub(
+                        authority.clone(), index + 1, rt_string_length(authority) - index - 1, ), ),
+                None => ("".to_string(), authority.clone()), };
+        let (host, port) = if rt_string_length(hostport.clone()) > 0
+            && hostport.as_bytes()[0] == b'['
+        {
+            match rt_string_index_opt(hostport.clone(), b']') {
+                Some(index) => (
+                    rt_string_sub(hostport.clone(), 0, index + 1), rt_string_sub(
+                        hostport.clone(), index + 1, rt_string_length(hostport) - index - 1, ), ),
+                None => (hostport.clone(), "".to_string()), }
+        } else {
+            match rt_string_index_opt(hostport.clone(), b':') {
+                Some(index) => (
+                    rt_string_sub(hostport.clone(), 0, index), rt_string_sub(
+                        hostport.clone(), index, rt_string_length(hostport) - index, ), ),
+                None => (hostport.clone(), "".to_string()), }
+        };
+        let port = if port == "" || port == ":" {
+            "".to_string()
+        } else {
+            let digits =
+                rt_string_sub(port.clone(), 1, rt_string_length(port.clone()) - 1);
+            match int_of_string_opt(digits.clone()) {
+                Some(value)
+                    if rt_string_for_all(
+                        |c| c >= b'0' && c <= b'9', digits.clone(), ) =>
+                {
+                    let default_port = match scheme.as_str() {
+                        "http" | "ws" => Some(80), "https" | "wss" => Some(443), "ftp" => Some(21), _ => None,
+                    };
+                    if default_port == Some(value) {
+                        "".to_string()
+                    } else {
+                        ":".to_string() + &string_of_int(value)
+                    }
+                }
+                _ => port.clone(), }
+        };
+        scheme
+            + "://"
+            + &userinfo
+            + &pair_normalize_host(host)
+            + &port
+            + "/auth/connect/"
+            + &code
     }
-  ;
-  PairInfo { links, localhost, minutes:  int_of_float((rt_float_round((float_of_int( expires_in) / 60.0)))), loopback: 
-      rt_list_exists
-        (|url|
-          rt_list_mem
-            (pair_normalize_host((url_hostname( url)))), vec![ "localhost", "127.0.0.1", "[::1]" ])
-        urls }}
-
-
-pub fn pair_lines(width: i64, arg0: PairLoad) -> Vec<String> {
- match arg0 {
-  PairLoad::Pair_loading => vec![ pair_loading ],
-  PairLoad::Pair_failed(message) => vec![ pair_error_title(message, pair_error_hint)],
-  PairLoad::Pair_loaded(info) => { let intro =
-        wrap_words(width)
-          (crate::printf::sprintf(
-             "Open a link to connect. Links work once and expire in {} minutes.".to_string()
-             info.minutes))
-      ;
-      let device =
-        match info.localhost {
-        Some(url) => vec![_ , "This device", url ],
-        None => Vec::new(),
-        }
-      ;
-      let links = [_ , rt_cons @ ..]("Links".to_string(), info.links) ;
-      let hint =
-        if info.loopback { rt_cons("".to_string(), wrap_words) width(pair_loopback_hint) } else { Vec::new()
-      ;
-      let qr =
-        match info.links {
-        [] => Vec::new(),
-        [first, ..] =>
-            rt_cons("".to_string(), rt_string_split_on_char, b'\n')
-                    (crate::qr::render_unicode_compact(1 first)),
-        }
-      ;rt_append(rt_append(intro, device /*RT-TODO(append)*/)+ links,rt_append(hint, qr)),
-} }}
-
-
 }
-pub fn pair_panel<T3: Clone + Drop>(theme: crate::tui_theme::T, color_enabled: bool, width: i64, load: T3) -> String {
-  crate::tui_dialogs::make_panel(theme, color_enabled, pair_title
-    , crate::tui_dialog::large((pair_lines((max(1, (width - 8))) load)))
-
+pub fn url_hostname(url: String) -> String {
+    let (_, authority) = url_authority(url);
+    let hostport = match rt_string_rindex_opt(authority.clone(), b'@') {
+        Some(index) => rt_string_sub(
+            authority.clone(), index + 1, rt_string_length(authority) - index - 1, ), None => authority.clone(),
+    };
+    if rt_string_length(hostport.clone()) > 0 && hostport.as_bytes()[0] == b'[' {
+        match rt_string_index_opt(hostport.clone(), b']') {
+            Some(index) => rt_string_sub(hostport.clone(), 0, index + 1), None => hostport, }
+    } else {
+        match rt_string_index_opt(hostport.clone(), b':') {
+            Some(index) => rt_string_sub(hostport.clone(), 0, index), None => hostport, }
+    }
+}
+pub fn pair_info_of(urls: Vec<String>, code: String, expires_in: i64) -> PairInfo {
+    let links = rt_list_map(|url| pair_link(code.clone(), url), urls.clone());
+    let localhost = match urls.clone().split_first() {
+        None => None, Some((first, _)) => {
+            // local.hostname = "localhost": only the host inside the
+            // authority changes, userinfo and port survive
+            let first = first.clone();
+            let (start, authority) = url_authority(first.clone());
+            let (userinfo, hostport) =
+                match rt_string_rindex_opt(authority.clone(), b'@') {
+                    Some(index) => (
+                        rt_string_sub(authority.clone(), 0, index + 1), rt_string_sub(
+                            authority.clone(), index + 1, rt_string_length(authority) - index - 1, ), ),
+                    None => ("".to_string(), authority.clone()), };
+            let hostname = url_hostname(first.clone());
+            let port = rt_string_sub(
+                hostport.clone(), rt_string_length(hostname.clone()),
+                rt_string_length(hostport) - rt_string_length(hostname), );
+            let replaced =
+                rt_string_sub(first.clone(), 0, start) + &userinfo + "localhost" + &port;
+            Some(pair_link(code.clone(), replaced))
+        }
+    };
+    PairInfo {
+        links, localhost, minutes: int_of_float(rt_float_round(float_of_int(expires_in) / 60.0)),
+        loopback: rt_list_exists(
+            |url: &String| {
+                rt_list_mem(
+                    pair_normalize_host(url_hostname(url.clone())), vec![
+                        "localhost".to_string(), "127.0.0.1".to_string(), "[::1]".to_string(), ], )
+            }, urls, ), }
+}
+pub fn pair_lines(width: i64, load: PairLoad) -> Vec<String> {
+    match load {
+        PairLoad::Pair_loading => vec![pair_loading()], PairLoad::Pair_failed(message) => {
+            vec![pair_error_title(), message, pair_error_hint()]
+        }
+        PairLoad::Pair_loaded(info) => {
+            let intro = wrap_words(
+                width, format!(
+                    "Open a link to connect. Links work once and expire in {} minutes.", info.minutes
+                ), );
+            let device = match info.localhost.clone() {
+                Some(url) => vec!["".to_string(), "This device".to_string(), url], None => Vec::new(), };
+            let links = rt_cons(
+                "".to_string(), rt_cons("Links".to_string(), info.links.clone()), );
+            let hint = if info.loopback {
+                rt_cons("".to_string(), wrap_words(width, pair_loopback_hint()))
+            } else {
+                Vec::new()
+            };
+            let qr = match info.links.clone().split_first() {
+                None => Vec::new(), Some((first, _)) => {
+                    let rendered: String =
+                        crate::qr::render_unicode_compact(first, Some(1));
+                    rt_cons(
+                        "".to_string(), rt_string_split_on_char(b'\n', rendered), )
+                }
+            };
+            rt_append(rt_append(rt_append(intro, device), links), rt_append(hint, qr))
+        }
+    }
+}
+pub fn pair_panel(
+    theme: crate::tui_theme::T, color_enabled: bool, width: i64, load: PairLoad,
+) -> crate::tui_dialogs::Panel {
+    crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel {
+        theme, color_enabled, title: pair_title(), size: crate::tui_dialog::Size::Large,
+        lines: pair_lines(max(1, width - 8), load), ..Default::default()
+    })
+}
 // ---------- DialogUpdate ----------
-)}
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum UpdateState {
-    Update_checking,
-    Update_available,
-    Update_available_version(String),
-    Update_installing(String),
-    Update_installed,
-    Update_installed_version(String),
-    Update_current,
-    Update_unavailable(String),
-    Update_failed(String),
-    Update_check_failed(String),
+    Update_checking, Update_available, Update_available_version(String), Update_installing(String),
+    Update_installed, Update_installed_version(String), Update_current, Update_unavailable(String),
+    Update_failed(String), Update_check_failed(String), }
+pub fn update_title(state: UpdateState) -> String {
+    match state {
+        UpdateState::Update_installing(_) => "Updating OpenCode".to_string(), UpdateState::Update_available
+        | UpdateState::Update_available_version(_)
+        | UpdateState::Update_failed(_) => "Update available".to_string(), _ => crate::i18n::tr("Update"), }
 }
-
-
-pub fn update_title(arg0: UpdateState) -> String { match arg0 {
-  UpdateState::Update_installing(_) => "Updating OpenCode".to_string(),
-  UpdateState::Update_available | UpdateState::Update_available_version(_) | UpdateState::Update_failed(_) =>
-      "Update available".to_string(),
-  _ => (crate::i18n::tr("Update")),
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn update_lines(arg0: UpdateState) -> Vec<String> { match arg0 {
-  UpdateState::Update_checking => Vec::new(),
-  UpdateState::Update_available | UpdateState::Update_available_version(_) =>
-      vec![
-        "An update is available. After installing, you'll be prompted to restart OpenCode.",
-      ],
-  UpdateState::Update_installing(version) => vec![ "Installing OpenCode ".to_string() +  version  +  "…" ],
-  UpdateState::Update_installed | UpdateState::Update_installed_version(_) =>
-      vec![
-        "Update successful! Restart closes OpenCode, then run opencode to use the new version.",
-      ],
-  UpdateState::Update_current => Vec::new(),
-  UpdateState::Update_unavailable(message) => vec![ message ],
-  UpdateState::Update_failed(message) | UpdateState::Update_check_failed(message) => vec![ message ]
-
+pub fn update_lines(state: UpdateState) -> Vec<String> {
+    match state {
+        UpdateState::Update_checking => vec!["Checking for updates…".to_string()],
+        UpdateState::Update_available | UpdateState::Update_available_version(_) => {
+            vec!["An update is available. After installing, you'll be prompted to restart OpenCode.".to_string()]
+        }
+        UpdateState::Update_installing(version) => {
+            vec!["Installing OpenCode ".to_string() + &version + "…"]
+        }
+        UpdateState::Update_installed | UpdateState::Update_installed_version(_) => {
+            vec!["Update successful! Restart closes OpenCode, then run opencode to use the new version.".to_string()]
+        }
+        UpdateState::Update_current => {
+            vec!["OpenCode is already up to date.".to_string()]
+        }
+        UpdateState::Update_unavailable(message) => vec![message], UpdateState::Update_failed(message)
+        | UpdateState::Update_check_failed(message) => vec![message], }
+}
 // buttons(): installing none; Skip always, then Update/Restart
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn update_buttons(arg0: UpdateState) -> Vec<String> { match arg0 {
-  UpdateState::Update_installing(_) => Vec::new(),
-  UpdateState::Update_available | UpdateState::Update_available_version(_) => vec![ "Skip", (crate::i18n::tr("Update")) ],
-  UpdateState::Update_installed | UpdateState::Update_installed_version(_) => vec![ "Skip", "Restart" ],
-  _ => Vec::new(),
- }
-} // RT-TODO: value binding, call-site shape
-
-
-#[derive(Clone, PartialEq, Drop)]
-pub enum UpdateAction {
-    Update_skip,
-    Update_install,
-    Update_restart,
-    Update_none,
+pub fn update_buttons(state: UpdateState) -> Vec<String> {
+    match state {
+        UpdateState::Update_installing(_) => Vec::new(),
+        UpdateState::Update_available | UpdateState::Update_available_version(_) => {
+            vec!["Skip".to_string(), crate::i18n::tr("Update")]
+        }
+        UpdateState::Update_installed | UpdateState::Update_installed_version(_) => {
+            vec!["Skip".to_string(), "Restart".to_string()]
+        }
+        _ => vec!["Skip".to_string()], }
 }
-
-
-pub fn update_confirm(state: String, active: bool) -> UpdateAction {
-  match (state, active) {
-  UpdateState::Update_installing(_), _ => UpdateAction::Update_none,
-  _, 0 => UpdateAction::Update_skip,
-  (UpdateState::Update_available | UpdateState::Update_available_version(_)), 1 => UpdateAction::Update_install,
-  (UpdateState::Update_installed | UpdateState::Update_installed_version(_)), 1 => UpdateAction::Update_restart,
-  _ => UpdateAction::Update_none,
-}}
-
-
-pub fn update_move(state: String, active: bool, step: i64) -> String {
-  let count = rt_list_length(&(update_buttons(state))) ;
-  if count == 0 { active } else { (active + step + count) % count
-
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum UpdateAction {
+    Update_skip, Update_install, Update_restart, Update_none, }
+// dialogs/update.rs buttons(): Skip first, then Update or
+// Restart; the run is by button, not by label -- the Update
+// label is localized, so matching its English text would make
+// Enter a no-op in every other locale.
+pub fn update_confirm(state: UpdateState, active: i64) -> UpdateAction {
+    match (state, active) {
+        (UpdateState::Update_installing(_), _) => UpdateAction::Update_none,
+        (_, 0) => UpdateAction::Update_skip, (UpdateState::Update_available, 1)
+        | (UpdateState::Update_available_version(_), 1) => {
+            UpdateAction::Update_install
+        }
+        (UpdateState::Update_installed, 1)
+        | (UpdateState::Update_installed_version(_), 1) => {
+            UpdateAction::Update_restart
+        }
+        _ => UpdateAction::Update_none, }
+}
+pub fn update_move(state: UpdateState, active: i64, step: i64) -> i64 {
+    let count = rt_list_length(&update_buttons(state));
+    if count == 0 {
+        active
+    } else {
+        (active + step + count) % count
+    }
+}
 // dialogs/update.rs draw(): every redraw builds a fresh button
 // row starting on its last button, so a state change under the
 // open dialog (checking lands as available, installing ends
 // installed/failed) refocuses the last button -- Enter after
 // the check must hit Update, not the Skip that was alone while
 // checking. An unchanged state keeps the reader's step.
+pub fn update_active_initial(state: UpdateState) -> i64 {
+    max(0, rt_list_length(&update_buttons(state)) - 1)
 }
-
-
+pub fn update_active_on_change(
+    old_state: UpdateState, new_state: UpdateState, active: i64, ) -> i64 {
+    if old_state == new_state {
+        active
+    } else {
+        update_active_initial(new_state)
+    }
 }
-pub fn update_active_initial(state: String) -> String {
-  max(0, (rt_list_length(&(update_buttons( state))) - 1))
-}
-
-
-pub fn update_active_on_change(old_state: String, new_state: String, active: bool) -> String {
-  if old_state == new_state { active
-  } else { update_active_initial(new_state)
-
 // routes/home.tsx UpdateNotification state from the update
 // check: available/installed with version; remote flag is set
 // by the caller for server-sourced updates.
+pub fn update_notification_of_state(
+    remote: bool, state: UpdateState, ) -> Option<crate::tui_feature::UpdateNotification> {
+    match state {
+        UpdateState::Update_available_version(version) => {
+            Some(crate::tui_feature::UpdateNotification {
+                kind: "Available".to_string(), version, remote, })
+        }
+        UpdateState::Update_installed_version(version) => {
+            Some(crate::tui_feature::UpdateNotification {
+                kind: "Installed".to_string(), version, remote, })
+        }
+        _ => None, }
 }
-
-
+pub fn update_panel(
+    theme: crate::tui_theme::T, color_enabled: bool, active: i64, state: UpdateState,
+) -> crate::tui_dialogs::Panel {
+    let buttons = rt_list_mapi(
+        |i, label: String| {
+            if i == active {
+                "[".to_string() + &label + "]"
+            } else {
+                label
+            }
+        }, update_buttons(state.clone()), );
+    crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel {
+        theme, color_enabled, title: update_title(state.clone()), lines: rt_append(
+            update_lines(state), if buttons.is_empty() {
+                Vec::new()
+            } else {
+                vec![
+                    "".to_string(), rt_string_concat("  ".to_string(), buttons), ]
+            }, ), ..Default::default()
+    })
 }
-pub fn update_notification_of_state(remote: bool, arg0: UpdateState) -> Option<RtTodo> {
- match arg0 {
-  UpdateState::Update_available_version(version) =>
-      Some( { kind: NoticeKind::Available; version; remote }),
-  UpdateState::Update_installed_version(version) =>
-      Some( { kind: NoticeKind::Installed; version; remote }),
-  _ => None,
-}}
-
-
-pub fn update_panel(theme: crate::tui_theme::T, color_enabled: bool, active: bool, state: String) -> String {
-  let buttons =rt_list_mapi|i, label| {
-           if i == active { "[".to_string() +  label  +  "]" } else { label, update_buttons(state)
-  ;
-  crate::tui_dialogs::make_panel(theme, color_enabled) }, (update_title(state))
-    (rt_append(update_lines(state), (if buttons == Vec::new() { Vec::new() } else { vec![_ , rt_string_concat("  ".to_string(), buttons) ]))
-
 // ---------- context/update-notification.tsx ----------
-
 // Notice = ClientNotice & (client | server+remote). The home
 // slot shows [notification]; [versions] is the persisted
-// update-notifications storage (UpdateNotificationState { versions:[...] }), entries
+// update-notifications storage ({versions:[...]}), entries
 // "source:version" plus legacy bare client versions.
-)}
-
-
-}}
-#[derive(Clone, PartialEq, Drop)]
-pub enum NoticeKind { Available, Installed } // RT-TODO: OCaml polymorphic variant [Available | Installed]
-#[derive(Clone, PartialEq, Drop)]
-pub enum NoticeSource { Client, Server } // RT-TODO: OCaml polymorphic variant [Client | Server]
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum NoticeKind {
+    Available, Installed, }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum NoticeSource {
+    Client, Server, }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct UpdateNotice {
-    pub notice_kind: NoticeKind,
-    pub notice_version: String,
-    pub notice_source: NoticeSource,
-    pub notice_remote: bool,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    pub notice_kind: NoticeKind, pub notice_version: String, pub notice_source: NoticeSource,
+    pub notice_remote: bool, }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct UpdateNotificationState {
-    pub notification: Option<UpdateNotice>,
-    pub versions: Vec<String>,
-    pub epilogue_version: Option<String>,
+    pub notification: Option<UpdateNotice>, pub versions: Vec<String>, pub epilogue_version: Option<String>, }
+pub fn update_notification_empty() -> UpdateNotificationState {
+    UpdateNotificationState {
+        notification: None, versions: Vec::new(), epilogue_version: None, }
 }
-
-
-pub fn update_notification_empty() -> String {
-  UpdateNotificationState { notification:  None, versions:  Vec::new(), epilogue_version:  None }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn update_versions_of_json<T0: Clone + Drop>(json: T0) -> Option<RtTodo> {
-  match rt_json_find("versions".to_string(), json) {
-  Some(crate::json::Json::Array(items)) =>
-      rt_list_filter_map
-        (match /*RT-TODO function*/ crate::json::Json::String(version) => Some(version), _ => None)
-        items,
-  _ => Vec::new(),
-}}
-
-
-pub fn update_versions_to_json(versions: String) -> Vec<String> {
-  crate::json::Json::Object(
-    vec![ ("versions".to_string(), crate::json::Json::Array((rt_list_map((|v| crate::json::Json::String(v)), versions)))) ])
-
+pub fn update_versions_of_json(json: crate::json::Json) -> Vec<String> {
+    match rt_json_find("versions", &json) {
+        Some(crate::json::Json::Array(items)) => rt_list_filter_map(
+            |item| match item {
+                crate::json::Json::String(version) => Some(version), _ => None, }, items, ), _ => Vec::new(), }
+}
+pub fn update_versions_to_json(versions: Vec<String>) -> crate::json::Json {
+    crate::json::Json::Object(vec![(
+        "versions".to_string(), crate::json::Json::Array(
+            rt_list_map(|version| crate::json::Json::String(version), versions), ), )])
+}
 // notify(): installed (unless remote server) arms the epilogue
 // even when the notice itself was already dismissed; a notice
 // whose source:version (or legacy bare client version) is in
 // history never shows; a server notice never replaces a client
 // one. No updater = no notifications at all.
-}
-
-
-pub fn update_notify(has_updater: bool, state: UpdateNotificationState, notice: UpdateNotice) -> String {
-  if !has_updater { state
-  } else {
-    let state =
-      if
-        notice.notice_kind == NoticeKind::Installed
-        && !(notice.notice_source == NoticeSource::Server && notice.notice_remote)
-      { { epilogue_version: Some(notice.notice_version), ..state }
-      } else { state
-    ;
-    let source =
-      match notice.notice_source { NoticeSource::Client => "client".to_string(), NoticeSource::Server => "server".to_string() }
-    ;
-    if
-      rt_list_mem((source  +  ":".to_string() +  notice.notice_version), state.versions)
-      || (notice.notice_source == NoticeSource::Client
-         && rt_list_mem(notice.notice_version, state.versions))
-    { state
+pub fn update_notify(
+    has_updater: bool, state: UpdateNotificationState, notice: UpdateNotice, ) -> UpdateNotificationState {
+    if !has_updater {
+        state
     } else {
-      match state.notification {
-      | Some(current)
-        if notice.notice_source == NoticeSource::Server
-             && current.notice_source == NoticeSource::Client =>
-          state
-      _ => { notification: Some(notice), ..state }
-
+        let state = if notice.notice_kind == NoticeKind::Installed
+            && !(notice.notice_source == NoticeSource::Server && notice.notice_remote)
+        {
+            UpdateNotificationState {
+                epilogue_version: Some(notice.notice_version.clone()), ..state
+            }
+        } else {
+            state
+        };
+        let source = match notice.notice_source {
+            NoticeSource::Client => "client", NoticeSource::Server => "server", };
+        if rt_list_mem(
+            source.to_string() + ":" + &notice.notice_version, state.versions.clone(),
+        ) || (notice.notice_source == NoticeSource::Client
+            && rt_list_mem(notice.notice_version.clone(), state.versions.clone()))
+        {
+            state
+        } else {
+            match state.notification.clone() {
+                Some(current)
+                    if notice.notice_source == NoticeSource::Server
+                        && current.notice_source == NoticeSource::Client =>
+                {
+                    state
+                }
+                _ => UpdateNotificationState {
+                    notification: Some(notice), ..state
+                }, }
+        }
+    }
+}
 // dismiss(): only interactions with the automatic notification
 // update its history; history keeps the last 100 entries.
-}}
-
-
-}}}
-pub fn update_dismiss(state: UpdateNotificationState) -> String {
-  match state.notification {
-  None => state,
-  Some(current) => { let source =
-        match current.notice_source {
-        NoticeSource::Client => "client".to_string(),
-        NoticeSource::Server => "server".to_string(),
+pub fn update_dismiss(state: UpdateNotificationState) -> UpdateNotificationState {
+    match state.notification.clone() {
+        None => state, Some(current) => {
+            let source = match current.notice_source {
+                NoticeSource::Client => "client", NoticeSource::Server => "server", };
+            let versions = rt_append(
+                state.versions.clone(), vec![source.to_string() + ":" + &current.notice_version], );
+            let excess = rt_list_length(&versions) - 100;
+            let versions = if excess <= 0 {
+                versions
+            } else {
+                rt_list_filteri(|i, _| i >= excess, versions)
+            };
+            UpdateNotificationState {
+                notification: None, versions, ..state
+            }
         }
-      ;
-      let versions = rt_append(state.versions, vec![ source  +  ":".to_string() +  current.notice_version ]) ;
-      let versions =
-        let excess = rt_list_length(&versions) - 100 ;
-        if excess <= 0 { versions } else { rt_list_filteri((|i, _| i >= excess), versions)
-      ;
-      { notification: None; versions, ..state }
-
+    }
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum UpdateOrigin {
+    Notification, Manual, }
 // open(origin): from the notification, a remote server notice
 // does not open the dialog; a known notice re-seeds the dialog
 // state unless an install of it is running/finished; check runs
 // only when state is undefined/failed. Returns
 // (dialog_state, run_check) or None when it does not open.
-} }}
-
-
-}
-pub fn update_open(has_updater: bool, origin: String, state: UpdateNotificationState, dialog_state: UpdateState) -> Option<RtTodo> {
-  if !has_updater { None
-  } else {
-    let known =
-      match state.notification {
-      | Some(notice)
-        if notice.notice_source == NoticeSource::Client || !notice.notice_remote =>
-          Some(notice)
-      _ => None,
-      }
-    ;
-    if origin == Notification && known == None { None
+pub fn update_open(
+    has_updater: bool, origin: UpdateOrigin, state: UpdateNotificationState, dialog_state: UpdateState,
+) -> Option<(UpdateState, bool)> {
+    if !has_updater {
+        None
     } else {
-      let dialog_state =
-        match known {
-        Some(notice) => (
-            match dialog_state {
-            UpdateState::Update_installing(_) => dialog_state,
+        let known = match state.notification.clone() {
+            Some(notice)
+                if notice.notice_source == NoticeSource::Client
+                    || !notice.notice_remote =>
+            {
+                Some(notice)
             }
-            | UpdateState::Update_installed_version(version)
-              if version == notice.notice_version =>
-                dialog_state
-            _ => (
-                match notice.notice_kind {
-                NoticeKind::Available => UpdateState::Update_available_version(notice.notice_version),
-                NoticeKind::Installed => UpdateState::Update_installed_version(notice.notice_version))),
-                },
-        None => dialog_state,
+            _ => None, };
+        if origin == UpdateOrigin::Notification && known.is_none() {
+            None
+        } else {
+            let dialog_state = match known {
+                Some(notice) => match dialog_state.clone() {
+                    UpdateState::Update_installing(_) => dialog_state,
+                    UpdateState::Update_installed_version(ref version)
+                        if *version == notice.notice_version =>
+                    {
+                        dialog_state
+                    }
+                    _ => match notice.notice_kind {
+                        NoticeKind::Available => {
+                            UpdateState::Update_available_version(
+                                notice.notice_version.clone(), )
+                        }
+                        NoticeKind::Installed => {
+                            UpdateState::Update_installed_version(
+                                notice.notice_version.clone(), )
+                        }
+                    }, }, None => dialog_state, };
+            let run_check = match dialog_state {
+                UpdateState::Update_checking
+                | UpdateState::Update_failed(_)
+                | UpdateState::Update_check_failed(_) => true, _ => false, };
+            Some((dialog_state, run_check))
         }
-      ;
-      let run_check =
-        match dialog_state {
-        UpdateState::Update_checking | UpdateState::Update_failed(_) | UpdateState::Update_check_failed(_) => true,
-        _ => false,
-        }
-      ;
-      Some((dialog_state, run_check))
-
+    }
+}
 // install()/check()/restart() state transitions
+pub fn update_install_start(state: UpdateState) -> Option<UpdateState> {
+    match state {
+        UpdateState::Update_available_version(version) => {
+            Some(UpdateState::Update_installing(version))
+        }
+        _ => None, }
 }
-
-
-}}
-pub fn update_install_start(arg0: UpdateState) -> Option<RtTodo> { match arg0 {
-  UpdateState::Update_available_version(version) => Some(UpdateState::Update_installing(version)),
-  _ => None,
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn update_install_done(version: String) -> String {
- UpdateState::Update_installed_version(version)
+pub fn update_install_done(version: String) -> UpdateState {
+    UpdateState::Update_installed_version(version)
 }
-
-
-pub fn update_install_failed(message: String) -> String {
- UpdateState::Update_failed(message)
-
+pub fn update_install_failed(message: String) -> UpdateState {
+    UpdateState::Update_failed(message)
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum UpdateCheckResult {
+    Unavailable(String), Notice(UpdateNotice), No_notice, }
 // check(): an installing state left over when check settles is
 // cleared; unavailable carries its message; installed arms the
 // epilogue.
-}
-
-
-pub fn update_check_settled(state: UpdateState, result: NoticeKind) -> UpdateState {
-  let state =
-    match state { UpdateState::Update_installing(_) => UpdateState::Update_current, state => state }
-  ;
-  match result {
-  Unavailable(message) => (UpdateState::Update_unavailable(message), Some(message), None),
-  Notice(notice) => { let epilogue =
-        if notice.notice_kind == NoticeKind::Installed { Some(notice.notice_version)
-        } else { None
-      ;
-      let dialog =
-        match notice.notice_kind {
-        NoticeKind::Available => UpdateState::Update_available_version(notice.notice_version),
-        NoticeKind::Installed => UpdateState::Update_installed_version(notice.notice_version),
+pub fn update_check_settled(
+    state: UpdateState, result: UpdateCheckResult, ) -> (UpdateState, Option<String>, Option<String>) {
+    let state = match state {
+        UpdateState::Update_installing(_) => UpdateState::Update_current, state => state, };
+    match result {
+        UpdateCheckResult::Unavailable(message) => (
+            UpdateState::Update_unavailable(message.clone()), Some(message), None, ),
+        UpdateCheckResult::Notice(notice) => {
+            let epilogue = if notice.notice_kind == NoticeKind::Installed {
+                Some(notice.notice_version.clone())
+            } else {
+                None
+            };
+            let dialog = match notice.notice_kind {
+                NoticeKind::Available => {
+                    UpdateState::Update_available_version(notice.notice_version.clone())
+                }
+                NoticeKind::Installed => {
+                    UpdateState::Update_installed_version(notice.notice_version.clone())
+                }
+            };
+            (dialog, None, epilogue)
         }
-      ;
-      (dialog, None, epilogue),
-  None => (state, None, None),
-} }}
-
-
+        UpdateCheckResult::No_notice => (state, None, None), }
 }
-pub fn update_restart(arg0: UpdateState) -> bool { match arg0 {
-  UpdateState::Update_installed | UpdateState::Update_installed_version(_) => true,
-  _ => false
-
+pub fn update_restart(state: UpdateState) -> bool {
+    match state {
+        UpdateState::Update_installed | UpdateState::Update_installed_version(_) => {
+            true
+        }
+        _ => false, }
+}
 // ---------- app.tsx terminal title + util/renderer.ts ----------
-
 // util/session-title-fallback.ts isFallbackTitle: no title, or
 // exactly "New|Child session - <ISO8601 UTC with millis>". A user
 // title merely starting with that prefix is a real title.
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn is_fallback_title(arg0: Option<RtTodo>) -> bool { match arg0 {
-  None => true,
-  Some(title) => { let stamp =
-        if rt_string_starts_with , "New session - " title( {
-          Some(rt_string_sub(title, 14, (rt_string_length(title) - 14)))
-        }) else { if rt_string_starts_with , "Child session - " title( {
-          Some(rt_string_sub(title, 16, (rt_string_length(title) - 16)))
-        }) else { None
-      ;
-      (match stamp {
-       None => false,
-       Some(stamp) => { let shape = "dddd-dd-ddTdd:dd:dd.dddZ".to_string() ;
-           rt_string_length(stamp) == rt_string_length(shape)
-           &&
-           let go = |i| 
-             i:  rt_string_length(shape)
-             ||
-             let expected = shape[i]; let actual = stamp[i] ;
-             (if expected == b'd' { actual >= b'0' && actual <= b'9'
-              } else { actual = expected)
-             && go((i + 1))
-           ;
-           go(0)
-
+pub fn is_fallback_title(title: Option<String>) -> bool {
+    match title {
+        None => true, Some(title) => {
+            let stamp = if rt_string_starts_with(title.clone(), "New session - ") {
+                Some(rt_string_sub(
+                    title.clone(), 14, rt_string_length(title.clone()) - 14, ))
+            } else if rt_string_starts_with(title.clone(), "Child session - ") {
+                Some(rt_string_sub(
+                    title.clone(), 16, rt_string_length(title.clone()) - 16, ))
+            } else {
+                None
+            };
+            match stamp {
+                None => false, Some(stamp) => {
+                    let shape = "dddd-dd-ddTdd:dd:dd.dddZ";
+                    rt_string_length(stamp.clone()) == rt_string_length(shape)
+                        && {
+                            let mut ok = true;
+                            for i in 0..rt_string_length(shape) {
+                                let expected = shape.as_bytes()[i as usize];
+                                let actual = stamp.as_bytes()[i as usize];
+                                let matches = if expected == b'd' {
+                                    actual >= b'0' && actual <= b'9'
+                                } else {
+                                    actual == expected
+                                };
+                                if !matches {
+                                    ok = false;
+                                    break;
+                                }
+                            }
+                            ok
+                        }
+                }
+            }
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum WindowTitle {
+    Home, Plugin(String), Session(Option<String>), }
+pub use WindowTitle::{Home, Plugin, Session};
 // app.tsx: home and a session without a real title read
 // "OpenCode"; a titled session and a plugin route read
 // "OC | <title>", the session title cut at 40 UTF-16 units
 // (slice(0, 37) + "…" past that). An empty title is no title
-// (not title in the original).
-      } },
- })
-} // RT-TODO: value binding, call-site shape
-
-
-} }}}
-pub fn window_title(arg0: Option<RtTodo>) -> String { match arg0 {
-  Home => "OpenCode".to_string(),
-  Plugin(name) => "OC | ".to_string() +  name,
-  Session(title) => (
-      match title {
-      None | Some("") => "OpenCode".to_string(),
-      Some(title) if is_fallback_title((Some(title))) => "OpenCode".to_string(),
-      Some(title) => { let codepoints = crate::fuzzy::codepoints(title) ;
-          let units = |cp| if cp > 0xFFFF { 2 } else { 1 ;
-          let total =
-            rt_list_fold_left((|acc, cp| acc + units(cp)), 0, codepoints)
-          ;
-          if total <= 40 { "OC | ".to_string() +  title
-          } else {
-            let mut buffer = rt_buffer_create(64) ;
-            let take = |used, arg0|  match arg0 {
-              [] => (),
-              [cp, rest @ ..] =>
-                  if used + units(cp) <= 37 { {
-                    crate::fuzzy::encode_cp(buffer, cp);
-                    take((used + units( cp)), rest)
-                  },
+// (!title in the original).
+pub fn window_title(kind: WindowTitle) -> String {
+    match kind {
+        WindowTitle::Home => "OpenCode".to_string(), WindowTitle::Plugin(name) => "OC | ".to_string() + &name,
+        WindowTitle::Session(title) => match title {
+            None => "OpenCode".to_string(), Some(ref title) if title == "" => "OpenCode".to_string(),
+            Some(title) if is_fallback_title(Some(title.clone())) => {
+                "OpenCode".to_string()
             }
-            ;
-            take(0, codepoints);
-            "OC | ".to_string() +  rt_buffer_contents(&buffer)  +  "…"
-
+            Some(title) => {
+                let codepoints: Vec<i64> = crate::fuzzy::codepoints(title.clone());
+                let units = |cp: i64| if cp > 0xFFFF { 2 } else { 1 };
+                let total: i64 =
+                    rt_list_fold_left(|acc, cp| acc + units(cp), 0, codepoints.clone());
+                if total <= 40 {
+                    "OC | ".to_string() + &title
+                } else {
+                    let mut buffer = rt_buffer_create(64);
+                    let mut used = 0;
+                    for cp in codepoints {
+                        if used + units(cp) <= 37 {
+                            let _: () = crate::fuzzy::encode_cp(&mut buffer, cp);
+                            used += units(cp);
+                        } else {
+                            break;
+                        }
+                    }
+                    "OC | ".to_string() + &buffer + "…"
+                }
+            }
+        }, }
+}
 // util/renderer.ts setTerminalTitle: each run of C0/C1 controls
 // collapses to one space, so a title with a newline cannot break
 // the escape sequence. OpenTUI sends ESC ] 0 ; <title> BEL and
 // takes at most 4091 title bytes (its 4096-byte sequence cap),
 // cut on a character boundary.
-}}
-} // RT-TODO: value binding, call-site shape
-
-
- }})}}
 pub fn terminal_title_text(title: String) -> String {
-  let mut buffer = rt_buffer_create((rt_string_length(title))) ;
-  let control = false ;
-  rt_list_iter
-    (|cp|
-      let is_control = cp <= 0x1F || (cp >= 0x7F && cp <= 0x9F) ;
-      if is_control && !control( { rt_buffer_add_char(&mut buffer), b' ';
-      if !is_control { crate::fuzzy::encode_cp(buffer, cp);
-      control:  is_control)
-    (crate::fuzzy::codepoints(title));
-  let text = rt_buffer_contents(&buffer) ;
-  if rt_string_length(text) <= 4091 { text } else {
-    let boundary = |i| 
-      if i == 0 || rt_char_code(text)[i] & 0xC0 != 0x80 { i
-      } else { boundary((i - 1))
-    ;
-    rt_string_sub(text, 0, (boundary(4091)))
+    let mut buffer = rt_buffer_create(rt_string_length(title.clone()));
+    let mut control = false;
+    let codepoints: Vec<i64> = crate::fuzzy::codepoints(title);
+    for cp in codepoints {
+        let is_control = cp <= 0x1F || (cp >= 0x7F && cp <= 0x9F);
+        if is_control && !control {
+            rt_buffer_add_char(&mut buffer, b' ');
+        }
+        if !is_control {
+            let _: () = crate::fuzzy::encode_cp(&mut buffer, cp);
+        }
+        control = is_control;
+    }
+    let text = buffer;
+    if rt_string_length(text.clone()) <= 4091 {
+        text
+    } else {
+        let mut boundary = 4091;
+        while boundary != 0
+            && (text.as_bytes()[boundary as usize] & 0xC0) == 0x80
+        {
+            boundary -= 1;
+        }
+        rt_string_sub(text, 0, boundary)
+    }
 }
-
-
-}}})}
 pub fn terminal_title_escape(title: String) -> String {
-  "\x1b]0;".to_string() +  terminal_title_text(title)  +  "\x07"
-
+    "\x1b]0;".to_string() + &terminal_title_text(title) + "\x07"
+}
 // ---------- component/reconnecting.tsx + app.tsx grace ----------
-
 // app.tsx: connected hides at once; "reconnecting" surfaces
 // after 1000ms, any other non-connected status after 5000ms.
 // A status change restarts the timer.
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ConnectionStatus {
-    Connected,
-    Reconnecting_status,
-    Connecting,
+    Connected, Reconnecting_status, Connecting, }
+pub fn reconnect_grace_ms(status: ConnectionStatus) -> Option<i64> {
+    match status {
+        ConnectionStatus::Connected => None, ConnectionStatus::Reconnecting_status => Some(1000),
+        ConnectionStatus::Connecting => Some(5000), }
 }
-
-
-pub fn reconnect_grace_ms(arg0: ConnectionStatus) -> i64 { match arg0 {
-  ConnectionStatus::Connected => None,
-  ConnectionStatus::Reconnecting_status => Some(1000),
-  ConnectionStatus::Connecting => Some(5000),
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn reconnecting_visible(status: String, since_ms: i64, now_ms: f64) -> bool {
-  match reconnect_grace_ms(status) {
-  None => false,
-  Some(grace) => now_ms - since_ms >= float_of_int(grace),
-}}
-
-
+pub fn reconnecting_visible(
+    status: ConnectionStatus, since_ms: f64, now_ms: f64, ) -> bool {
+    match reconnect_grace_ms(status) {
+        None => false, Some(grace) => now_ms - since_ms >= float_of_int(grace), }
+}
 pub fn reconnecting_lines(managed: bool) -> Vec<String> {
-  if managed {
-    vec![ "Restarting service…", "Your session will resume automatically." ]
-  } else {
-    vec![ "Connection lost…", "Reconnecting to the server automatically." ]
-
-// Centered 48-wide (max 90%) box_ over a dimmed screen.
+    if managed {
+        vec![
+            "Restarting service…".to_string(), "Your session will resume automatically.".to_string(), ]
+    } else {
+        vec![
+            "Connection lost…".to_string(), "Reconnecting to the server automatically.".to_string(), ]
+    }
 }
-
-
-}
+// Centered 48-wide (max 90%) box over a dimmed screen.
 pub fn reconnecting_box_width(width: i64) -> i64 {
- min(48, (width * 90 / 100))
-
+    min(48, width * 90 / 100)
+}
 // ---------- component/startup-loading.tsx ----------
-
 // Show only if startup takes >500ms; once shown, hold at least
 // 3000ms from when it appeared ("Finishing startup…" while
 // holding). ready flips back to not-ready cancel the hold.
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct StartupLoading {
-    pub startup_show: bool,
-    pub startup_stamp_ms: f64,
-    pub startup_wait_since_ms: Option<f64>,
+    pub startup_show: bool, pub startup_stamp_ms: f64, pub startup_wait_since_ms: Option<f64>, }
+pub fn startup_loading_empty() -> StartupLoading {
+    StartupLoading {
+        startup_show: false, startup_stamp_ms: 0.0, startup_wait_since_ms: None, }
 }
-
-
-pub fn startup_loading_empty() -> String {
-  StartupLoading { startup_show:  false, startup_stamp_ms:  0.0, startup_wait_since_ms:  None }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn startup_loading_step(state: StartupLoading, ready: bool, now_ms: f64) -> Option<RtTodo> {
-  if ready {
-    if !state.startup_show {
-      { startup_wait_since_ms: None, ..state }
-    } else { if now_ms - state.startup_stamp_ms >= 3000.0 {
-      { startup_stamp_ms: state.startup_stamp_ms, ..startup_loading_empty }
-    } else { { startup_wait_since_ms: None, ..state }
-  } else { if state.startup_show { state
-  } else {
-    match state.startup_wait_since_ms {
-    None => { startup_wait_since_ms: Some(now_ms), ..state },
-    Some(since) =>
-        if now_ms - since >= 500.0 {
-          StartupLoading { startup_show:  true, startup_stamp_ms:  now_ms, startup_wait_since_ms:  None }
-        } else { state,
-}}
-
-
-}}}}}
-pub fn startup_loading_text(ready: bool, label: Option<RtTodo>) -> String {
-  if ready { "Finishing startup…".to_string()
-  } else { rt_option_value(label, )}
-
-
-}
-pub fn startup_loading_label(plugins_ready: bool) -> String {
-  if plugins_ready { "Loading session…".to_string() } else { "Loading plugins…"
-
-// ---------- component/migration-overlay.tsx ----------
-}
-
-
-}
-#[derive(Clone, PartialEq, Drop)]
-pub struct MigrationProgress {
-    pub migration_label: String,
-    pub migration_numerator: Option<i64>,
-    pub migration_denominator: Option<i64>,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
-pub enum MigrationStatus {
-    Migration_running(MigrationProgress),
-    Migration_completed,
-    Migration_required,
-    Migration_error(String),
-}
-
-
-pub fn migration_status_of_json<T0: Clone + Drop>(json: T0) -> MigrationStatus {
-  match rt_json_find("status".to_string(), json) {
-  Some(crate::json::Json::String("running")) => { let progress =
-        match rt_json_find("progress".to_string(), json) {
-        Some(crate::json::Json::Object(_) as value) => value,
-        _ => crate::json::Json::Object(Vec::new()),
-        }
-      ;
-      let int_field = |name| 
-        match rt_json_find(name, progress) {
-        Some(crate::json::Json::Number(raw)) => int_of_string_opt(raw),
-        _ => None,
-        }
-      ;
-      MigrationStatus::Migration_running
-        {
-          migration_label: 
-            (match rt_json_find("label".to_string(), progress) {
-             Some(crate::json::Json::String(label)) => label,
-             _ => "");
+pub fn startup_loading_step(
+    state: StartupLoading, ready: bool, now_ms: f64, ) -> StartupLoading {
+    if ready {
+        if !state.startup_show {
+            StartupLoading {
+                startup_wait_since_ms: None, ..state
             }
-          migration_numerator:  int_field("numerator");
-          migration_denominator:  int_field("denominator");
-        } },
-  Some(crate::json::Json::String("completed")) => MigrationStatus::Migration_completed,
-  Some(crate::json::Json::String("error")) =>
-      MigrationStatus::Migration_error
-        (match rt_json_find("error".to_string(), json) {
-         Some(crate::json::Json::String(error)) => error,
-         _ => ""),
-        },
-  _ => MigrationStatus::Migration_required
-
+        } else if now_ms - state.startup_stamp_ms >= 3000.0 {
+            StartupLoading {
+                startup_stamp_ms: state.startup_stamp_ms, ..startup_loading_empty()
+            }
+        } else {
+            StartupLoading {
+                startup_wait_since_ms: None, ..state
+            }
+        }
+    } else if state.startup_show {
+        state
+    } else {
+        match state.startup_wait_since_ms {
+            None => StartupLoading {
+                startup_wait_since_ms: Some(now_ms), ..state
+            }, Some(since) => {
+                if now_ms - since >= 500.0 {
+                    StartupLoading {
+                        startup_show: true, startup_stamp_ms: now_ms, startup_wait_since_ms: None, }
+                } else {
+                    state
+                }
+            }
+        }
+    }
+}
+pub fn startup_loading_text(ready: bool, label: Option<String>) -> String {
+    if ready {
+        "Finishing startup…".to_string()
+    } else {
+        rt_option_value(label, "Loading plugins…".to_string())
+    }
+}
+// app.tsx label: plugins ready but session resolving
+pub fn startup_loading_label(plugins_ready: bool) -> String {
+    if plugins_ready {
+        "Loading session…".to_string()
+    } else {
+        "Loading plugins…".to_string()
+    }
+}
+// ---------- component/migration-overlay.tsx ----------
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct MigrationProgress {
+    pub migration_label: String, pub migration_numerator: Option<i64>, pub migration_denominator: Option<i64>, }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum MigrationStatus {
+    Migration_running(MigrationProgress), Migration_completed, Migration_required, Migration_error(String), }
+pub fn migration_status_of_json(json: crate::json::Json) -> MigrationStatus {
+    match rt_json_find("status", &json) {
+        Some(crate::json::Json::String(ref status)) if status == "running" => {
+            let progress = match rt_json_find("progress", &json) {
+                Some(value @ crate::json::Json::Object(_)) => value, _ => crate::json::Json::Object(Vec::new()),
+            };
+            let int_field = |name: &str| match rt_json_find(name, &progress) {
+                Some(crate::json::Json::Number(raw)) => int_of_string_opt(raw), _ => None, };
+            MigrationStatus::Migration_running(MigrationProgress {
+                migration_label: match rt_json_find("label", &progress) {
+                    Some(crate::json::Json::String(label)) => label, _ => "".to_string(), },
+                migration_numerator: int_field("numerator"), migration_denominator: int_field("denominator"), })
+        }
+        Some(crate::json::Json::String(ref status)) if status == "completed" => {
+            MigrationStatus::Migration_completed
+        }
+        Some(crate::json::Json::String(ref status)) if status == "error" => {
+            MigrationStatus::Migration_error(match rt_json_find("error", &json) {
+                Some(crate::json::Json::String(error)) => error, _ => "".to_string(), })
+        }
+        _ => MigrationStatus::Migration_required, }
+}
 // count(): " n" / " n/d" suffix
-}}
-
-
-pub fn migration_count(progress: MigrationProgress) -> i64 {
-  match (progress.migration_numerator, progress.migration_denominator) {
-  None, _ => "".to_string(),
-  Some(numerator), None => " ".to_string() +  string_of_int(numerator),
-  (Some(numerator), Some(denominator)) =>
-      " ".to_string() +  string_of_int(numerator)  +  "/".to_string() +  string_of_int(denominator),
-}}
-
+pub fn migration_count(progress: MigrationProgress) -> String {
+    match (progress.migration_numerator, progress.migration_denominator) {
+        (None, _) => "".to_string(), (Some(numerator), None) => " ".to_string() + &string_of_int(numerator),
+        (Some(numerator), Some(denominator)) => {
+            " ".to_string()
+                + &string_of_int(numerator)
+                + "/"
+                + &string_of_int(denominator)
+        }
+    }
+}

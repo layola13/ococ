@@ -478,7 +478,7 @@ pub fn form_valid_date_time(value: String) -> bool {
     };
     let trim_ws = |mut i: usize| -> usize {
         while i < len {
-            let (cp, step) = crate::tui_util::decode(value.clone(), i as i64);
+            let (cp, step) = crate::tui_util::decode(&value, i as i64);
             if pattern_ws(cp) {
                 i += step as usize;
             } else {

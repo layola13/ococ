@@ -13,7 +13,7 @@ pub mod cache_policy {
         pub ttl: Option<String>,
     }
 
-    #[derive(Clone, Copy, PartialEq)]
+    #[derive(Clone, Copy, PartialEq, Drop)]
     pub enum MessagesStrategy {
         LatestUserMessage,
         LatestAssistant,
@@ -102,7 +102,7 @@ pub mod cache_policy {
         }
     }
 
-    #[derive(Clone, Copy, PartialEq)]
+    #[derive(Clone, Copy, PartialEq, Drop)]
     pub struct Resolved {
         pub r_tools: bool,
         pub r_system: bool,

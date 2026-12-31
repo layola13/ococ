@@ -194,7 +194,7 @@ pub fn mention_uri(m: &Mention) -> String {
                     _ => None,
                 };
                 match range {
-                    Some(range) => tui_util::ParsedFileLineRange {
+                    Some(range) => tui_util::FileLineRange {
                         base: m.name[..hash].to_string(),
                         line_range: Some(range),
                     },
@@ -416,14 +416,14 @@ pub fn entry_to_json_known(entry: &HistoryEntry) -> Json {
 // (mention?.text.startsWith) throws, and the history/stash line
 // is dropped whole -- not kept with the bad file filtered out.
 pub fn prompt_files_well_formed(json: &Json) -> bool {
-    match json.find("files") {
+    match crate::json::find("files", &json) {
         None | Some(Json::Null) => true,
         Some(Json::Array(items)) => items.iter().all(|item| match item {
-            Json::Object(_) => match item.find("uri") {
-                Some(Json::String(_)) => match item.find("mention") {
+            Json::Object(_) => match crate::json::find("uri", &item) {
+                Some(Json::String(_)) => match crate::json::find("mention", &item) {
                     None | Some(Json::Null) => true,
                     Some(mention) => {
-                        matches!(mention.find("text"), Some(Json::String(_)))
+                        matches!(crate::json::find("text", &mention), Some(Json::String(_)))
                     }
                 },
                 _ => false,
@@ -460,10 +460,10 @@ pub fn normalize_raw_prompt(json: &Json) -> Json {
             let files: Vec<Json> = files
                 .iter()
                 .map(|file| {
-                    let is_server = match file.find("uri") {
+                    let is_server = match crate::json::find("uri", &file) {
                         Some(Json::String(uri)) => {
-                            starts_with(uri, "file:")
-                                && match file.find("path") {
+                            starts_with(&uri, "file:")
+                                && match crate::json::find("path", &file) {
                                     None
                                     | Some(Json::Null)
                                     | Some(Json::Bool(false)) => true,
@@ -473,11 +473,11 @@ pub fn normalize_raw_prompt(json: &Json) -> Json {
                                     }
                                     Some(_) => false,
                                 }
-                                && match file.find("mention") {
+                                && match crate::json::find("mention", &file) {
                                     Some(mention) => {
-                                        match mention.find("text") {
+                                        match crate::json::find("text", &mention) {
                                             Some(Json::String(text_)) => {
-                                                !starts_with(text_, "@")
+                                                !starts_with(&text_, "@")
                                             }
                                             _ => true,
                                         }

@@ -1,7 +1,7 @@
 // Ported from lib/mcp.ml (ococ 0.1.249)
-// Hand port in six parts; each part <1000 lines. Loud RT-STUB
-// panics remain only where rattle std has no route yet (raw fd
-// pipe/read/write/close/waitpid, socketpair/shutdown, sigpipe).
+// Hand port in six parts; each part <1000 lines. Raw fd
+// pipe/read/write/close/waitpid and sigpipe go through
+// crate::cshim; loud RT-STUB panics remain for socketpair/shutdown.
 pub mod p01;
 pub use p01::*;
 pub mod p02;

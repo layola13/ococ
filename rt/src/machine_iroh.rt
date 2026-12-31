@@ -84,7 +84,7 @@ pub fn idle_timeout_s() -> f64 {
 // relays.
 pub type Relays = Option<Vec<String>>;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct Binding {
     // Binds the home endpoint; [None] when there is no Iroh build for
     // this platform.
@@ -106,7 +106,7 @@ pub fn no_binding_error() -> &'static str {
 // Endpoint.builder() starts empty without a crypto provider or pkarr
 // discovery, and calling applyN0() afterwards silently overwrites
 // the custom relay map with n0 defaults.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub enum BuilderStep {
     ApplyMinimal,
     BindAddr(String),
@@ -144,21 +144,21 @@ pub fn builder_plan(offline: bool, relays: &Relays) -> Vec<BuilderStep> {
 
 // Records whether this home's Iroh endpoint uses n0's public relays
 // or custom relay servers (machines.configureRelays in listen).
-pub fn relay_mode_of(offline: bool, relays: &Relays) -> RelayMode {
-    if !offline && matches!(relays, Some(urls) if !urls.is_empty()) {
-        RelayMode::CustomRelays
+pub fn relay_mode_of(offline: bool, relays: Relays) -> RelayMode {
+    if !offline && matches!(&relays, Some(urls) if !urls.is_empty()) {
+        RelayMode::Custom_relays
     } else {
-        RelayMode::PublicRelays
+        RelayMode::Public_relays
     }
 }
 
 // The home endpoint's id is the home key, the [home] of every join
 // string.
 pub fn endpoint_id(identity: &Identity) -> String {
-    crate::machine_link::base64url_encode(&identity.public_key)
+    crate::machine_link::base64url_encode(&identity.public_key[..])
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Path {
     pub is_relay: bool,
     pub rtt_ms: f64,
@@ -226,7 +226,7 @@ pub fn describe(paths: &[Path]) -> Json {
                     order
                 }
             });
-            sorted.into_iter().next()
+            sorted.first().cloned()
         }
     };
     let mut fields = vec![("type".to_string(), Json::String("iroh".to_string()))];
@@ -257,12 +257,10 @@ fn now_seconds() -> f64 {
         .unwrap_or(0.0)
 }
 
-// RT-TODO: OCaml strings here are arbitrary bytes (framed binary
-// messages); String is the contract mapping, so the compile phase
-// must switch this carrier lane to Vec<u8> if Machine_link::Carrier
-// does, otherwise non-UTF8 frames corrupt through from_utf8_lossy.
-pub type ReadFn = Arc<dyn Fn(i64) -> Result<String, String> + Send + Sync + Drop>;
-pub type WriteFn = Arc<dyn Fn(String) -> Result<(), String> + Send + Sync + Drop>;
+// Carrier messages are arbitrary bytes (framed binary), matching
+// Machine_link::Carrier's Vec<u8> lane.
+pub type ReadFn = Arc<dyn Fn(i64) -> Result<Vec<u8>, String> + Send + Sync + Drop>;
+pub type WriteFn = Arc<dyn Fn(Vec<u8>) -> Result<(), String> + Send + Sync + Drop>;
 pub type DropFn = Arc<dyn Fn() + Send + Sync + Drop>;
 pub type PathsFn = Arc<dyn Fn() -> Vec<Path> + Send + Sync + Drop>;
 
@@ -271,14 +269,14 @@ pub type PathsFn = Arc<dyn Fn() -> Vec<Path> + Send + Sync + Drop>;
 // is held unread is at most one read past the message being read.
 // [drop] ends the connection, which the reader then sees as the
 // carrier closing. [read] returns the next chunk (at most [chunk]
-// bytes asked for), [""] at end of stream.
+// bytes asked for), empty at end of stream.
 pub fn carrier(
     read: ReadFn,
     write: WriteFn,
     drop: DropFn,
     paths: Option<PathsFn>,
 ) -> Carrier {
-    let held = Arc::new(Mutex::new(String::new()));
+    let held = Arc::new(Mutex::new(Vec::<u8>::new()));
     let offset = Arc::new(Mutex::new(0usize));
     let fill = {
         let held = held.clone();
@@ -293,15 +291,13 @@ pub fn carrier(
                 if piece.is_empty() {
                     return false;
                 }
-                {
-                    let mut held_guard = held.lock();
-                    let mut offset_guard = offset.lock();
-                    if *offset_guard > 0 {
-                        *held_guard = held_guard[*offset_guard..].to_string();
-                        *offset_guard = 0;
-                    }
-                    held_guard.push_str(&piece);
+                let mut held_guard = held.lock();
+                let mut offset_guard = offset.lock();
+                if *offset_guard > 0 {
+                    held_guard.drain(..*offset_guard);
+                    *offset_guard = 0;
                 }
+                held_guard.extend_from_slice(&piece);
             }
         }
     };
@@ -309,20 +305,19 @@ pub fn carrier(
     let send = {
         let write = write.clone();
         let drop = drop.clone();
-        Arc::new(move |message: String| {
+        Arc::new(move |message: Vec<u8>| {
             // A send that fails or stalls past [stall_s] drops the
             // connection; the reader then sees the carrier closing.
             let length = message.len();
             let mut framed = vec![0u8; 2 + length];
             framed[0] = ((length >> 8) & 0xff) as u8;
             framed[1] = (length & 0xff) as u8;
-            framed[2..].copy_from_slice(message.as_bytes());
-            let bytes = String::from_utf8_lossy(&framed).into_owned();
+            framed[2..].copy_from_slice(&message);
             let state = Arc::new(Mutex::new((false, false))); // (done, failed)
             let writer_state = state.clone();
             let write = write.clone();
             let _writer = std::thread::spawn(move || {
-                let failed = write(bytes).is_err();
+                let failed = write(framed).is_err();
                 let mut guard = writer_state.lock();
                 guard.1 = failed;
                 guard.0 = true;
@@ -343,21 +338,21 @@ pub fn carrier(
             if !finished || state.lock().1 {
                 drop();
             }
-        }) as Arc<dyn Fn(String) + Send + Sync + Drop>
+        }) as Arc<dyn Fn(Vec<u8>) + Send + Sync + Drop>
     };
     let receive = {
         let held = held.clone();
         let offset = offset.clone();
         let fill = fill.clone();
-        Arc::new(move || -> Option<String> {
+        Arc::new(move |()| -> Option<Vec<u8>> {
             if !fill(2) {
                 return None;
             }
             let length = {
                 let held_guard = held.lock();
                 let offset_guard = offset.lock();
-                ((held_guard.as_bytes()[*offset_guard] as usize) << 8)
-                    | (held_guard.as_bytes()[*offset_guard + 1] as usize)
+                ((held_guard[*offset_guard] as usize) << 8)
+                    | (held_guard[*offset_guard + 1] as usize)
             };
             if !fill(2 + length) {
                 return None;
@@ -365,18 +360,18 @@ pub fn carrier(
             let mut held_guard = held.lock();
             let mut offset_guard = offset.lock();
             let message =
-                held_guard[*offset_guard + 2..*offset_guard + 2 + length].to_string();
+                held_guard[*offset_guard + 2..*offset_guard + 2 + length].to_vec();
             *offset_guard += 2 + length;
             if *offset_guard == held_guard.len() {
                 held_guard.clear();
                 *offset_guard = 0;
             }
             Some(message)
-        }) as Arc<dyn Fn() -> Option<String> + Send + Sync + Drop>
+        }) as Arc<dyn Fn(()) -> Option<Vec<u8>> + Send + Sync + Drop>
     };
-    let describe_fn: Option<Arc<dyn Fn() -> Json + Send + Sync + Drop>> = match paths {
-        None => Some(Arc::new(|| describe(&[]))),
-        Some(paths) => Some(Arc::new(move || describe(&paths()))),
+    let describe_fn: Option<Arc<dyn Fn(()) -> Json + Send + Sync + Drop>> = match paths {
+        None => Some(Arc::new(|()| describe(&[]))),
+        Some(paths) => Some(Arc::new(move |()| describe(&paths()))),
     };
     Carrier {
         send,
@@ -393,31 +388,23 @@ pub fn carrier_of_fd(fd: RawFd, paths: Option<PathsFn>) -> Carrier {
     let read_closed = closed.clone();
     let read: ReadFn = Arc::new(move |count: i64| {
         if *read_closed.lock() {
-            return Ok(String::new());
+            return Ok(Vec::new());
         }
         let mut buffer = vec![0u8; count as usize];
         // Unix.read; errors propagate to carrier's fill, which
         // treats any raise as end of stream, as in OCaml.
-        let n = unsafe {
-            libc_read(fd, buffer.as_mut_ptr(), count as usize)
-        };
+        let n = unsafe { libc_read(fd, buffer.as_mut_ptr(), count as usize) };
         if n < 0 {
             return Err("Unix.read".to_string());
         }
-        if n == 0 {
-            return Ok(String::new());
-        }
-        Ok(String::from_utf8_lossy(&buffer[..n as usize]).into_owned())
+        buffer.truncate(n as usize);
+        Ok(buffer)
     });
-    let write: WriteFn = Arc::new(move |bytes: String| {
+    let write: WriteFn = Arc::new(move |bytes: Vec<u8>| {
         let mut offset = 0usize;
         while offset < bytes.len() {
             let written = unsafe {
-                libc_write(
-                    fd,
-                    bytes.as_bytes()[offset..].as_ptr(),
-                    bytes.len() - offset,
-                )
+                libc_write(fd, bytes[offset..].as_ptr(), bytes.len() - offset)
             };
             if written < 0 {
                 return Err("Unix.write".to_string());
@@ -431,24 +418,19 @@ pub fn carrier_of_fd(fd: RawFd, paths: Option<PathsFn>) -> Carrier {
         let mut guard = drop_closed.lock();
         if !*guard {
             *guard = true;
-            unsafe {
-                libc_close(fd);
-            }
+            let _ = crate::cshim::close(fd);
         }
     });
     carrier(read, write, drop, paths)
 }
 
-// RT-STUB: Unix.read/write/close raw fd (std has no RawFd read/write
-// without owning the fd); bound directly to libc in the compile phase.
-unsafe fn libc_read(_fd: RawFd, _buf: *mut u8, _count: usize) -> i64 {
-    panic!("RT-STUB: Unix.read")
-}
-unsafe fn libc_write(_fd: RawFd, _buf: *const u8, _count: usize) -> i64 {
-    panic!("RT-STUB: Unix.write")
-}
-unsafe fn libc_close(_fd: RawFd) -> i64 {
-    panic!("RT-STUB: Unix.close")
+// Raw fd read/write bound directly to libc: std has no RawFd
+// read/write without owning the fd.
+unsafe extern "C" {
+    #[link_name = "read"]
+    fn libc_read(fd: RawFd, buf: *mut u8, count: usize) -> i64;
+    #[link_name = "write"]
+    fn libc_write(fd: RawFd, buf: *const u8, count: usize) -> i64;
 }
 
 pub static HANDSHAKES_IN_PROGRESS: Mutex<i64> = Mutex::new(0);
@@ -461,18 +443,14 @@ pub static HANDSHAKES_IN_PROGRESS: Mutex<i64> = Mutex::new(0);
 // acknowledge it (bounded by [closing_s] at the binding), so a
 // hello-refused hint reaches an authenticated worker whose hello was
 // rejected.
-pub fn serve_stream<P, B>(
-    persist: Option<P>,
-    budgets: Option<B>,
-    registry: &Registry,
+pub fn serve_stream(
+    persist: Option<crate::machine_link::Persist>,
+    budgets: Option<crate::machine_link::mux::Budgets>,
+    registry: Registry,
     admit: &dyn Fn() -> bool,
     carrier: Carrier,
     flush: &dyn Fn() -> Result<(), String>,
-) -> Option<crate::machine_link::Connection>
-where
-    P: Clone,
-    B: Clone,
-{
+) -> Option<crate::machine_link::Connection> {
     if !admit() {
         return None;
     }
@@ -489,15 +467,18 @@ where
     }
     let refused = Arc::new(Mutex::new(false));
     let refused_flag = refused.clone();
-    let result = crate::machine_link::serve(
-        persist,
-        Some(Arc::new(move || {
-            *refused_flag.lock() = true;
-        }) as Arc<dyn Fn() + Send + Sync + Drop>),
-        budgets,
-        registry,
-        carrier,
-    );
+    // Machine_link::serve panics "Refused" on a refused hello.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        crate::machine_link::serve(
+            persist,
+            Some(Arc::new(move |()| {
+                *refused_flag.lock() = true;
+            }) as Arc<dyn Fn(()) + Send + Sync + Drop>),
+            budgets,
+            registry,
+            carrier,
+        )
+    }));
     {
         let mut count = HANDSHAKES_IN_PROGRESS.lock();
         *count -= 1;
@@ -522,6 +503,7 @@ where
 // supplies these; [load_binding] above is [None] where there is no
 // build, exactly as the original's optional dependency. The
 // original's Testing reference injects [load] the same way.
+#[derive(Drop)]
 pub struct Stream {
     pub read: ReadFn,
     pub write_all: WriteFn,
@@ -529,17 +511,20 @@ pub struct Stream {
     pub stopped: Arc<dyn Fn() -> Result<(), String> + Send + Sync + Drop>,
 }
 
+#[derive(Drop)]
 pub struct Connection {
     pub accept_bi: Arc<dyn Fn() -> Result<Stream, String> + Send + Sync + Drop>,
     pub paths: PathsFn,
     pub close: Arc<dyn Fn(i64) + Send + Sync + Drop>,
 }
 
+#[derive(Drop)]
 pub struct Incoming {
     pub refuse: Arc<dyn Fn() -> Result<(), String> + Send + Sync + Drop>,
     pub accept: Arc<dyn Fn() -> Arc<dyn Fn() -> Result<Connection, String> + Send + Sync + Drop> + Send + Sync + Drop>,
 }
 
+#[derive(Drop)]
 pub struct Endpoint {
     pub accept_next: Arc<dyn Fn() -> Result<Option<Incoming>, String> + Send + Sync + Drop>,
     pub close_endpoint: Arc<dyn Fn() + Send + Sync + Drop>,
@@ -548,14 +533,15 @@ pub struct Endpoint {
 
 // builder.bind() with the plan [builder_plan] describes and the
 // home identity's seed as the secret key.
+#[derive(Drop)]
 pub struct EndpointBuilder {
     pub bind: Arc<dyn Fn(Vec<BuilderStep>, String) -> Result<Endpoint, String> + Send + Sync + Drop>,
 }
 
 pub fn with_timeout<T, F>(seconds: f64, f: F) -> Option<Result<T, String>>
 where
-    T: Send + 'static,
-    F: FnOnce() -> Result<T, String> + Send + 'static,
+    T: Send + Drop + 'static,
+    F: FnOnce() -> Result<T, String> + Send + Drop + 'static,
 {
     let result: Arc<Mutex<Option<Result<T, String>>>> = Arc::new(Mutex::new(None));
     let thread_result = result.clone();
@@ -595,19 +581,15 @@ pub fn flush_stream(stream: &Stream) {
 // [deadline_s] budget each; the connection closes with [close_code]
 // when the link ends; a hello-refused stream is flushed before
 // closing. [connect] is Machines.connect for the admitted machine.
-pub fn serve_incoming<P, B>(
-    persist: Option<P>,
-    budgets: Option<B>,
+pub fn serve_incoming(
+    persist: Option<crate::machine_link::Persist>,
+    budgets: Option<crate::machine_link::mux::Budgets>,
     deadline: f64,
-    registry: &Registry,
+    registry: Registry,
     admit: &(dyn Fn() -> bool + Send + Sync),
     connect: &dyn Fn(&crate::machine_link::Connection),
     incoming: &Incoming,
-) -> Option<crate::machine_link::Connection>
-where
-    P: Clone + Send + 'static,
-    B: Clone + Send + 'static,
-{
+) -> Option<crate::machine_link::Connection> {
     if !admit() {
         let _ = (incoming.refuse)();
         return None;
@@ -656,22 +638,25 @@ where
         );
         let refused_flag = refused_stream.clone();
         let stream_for_refused = stream.clone();
-        let served = crate::machine_link::serve(
-            persist,
-            Some(Arc::new(move || {
-                *refused_flag.lock() = Some(stream_for_refused.clone());
-            }) as Arc<dyn Fn() + Send + Sync + Drop>),
-            budgets,
-            registry,
-            carrier,
-        );
+        // Machine_link::serve panics "Refused" on a refused hello.
+        let served = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            crate::machine_link::serve(
+                persist,
+                Some(Arc::new(move |()| {
+                    *refused_flag.lock() = Some(stream_for_refused.clone());
+                }) as Arc<dyn Fn(()) + Send + Sync + Drop>),
+                budgets,
+                registry,
+                carrier,
+            )
+        }));
         if served.is_err() {
             if let Some(refused) = refused_stream.lock().as_ref() {
                 flush_stream(refused);
             }
         }
         (connection.close)(CLOSE_CODE);
-        served
+        served.map_err(|_| "Refused".to_string())
     })();
     {
         let mut count = HANDSHAKES_IN_PROGRESS.lock();
@@ -690,26 +675,23 @@ where
 // relayMode, secret key, ALPNs), bind, record the relay mode, then
 // serve every incoming on its own thread until the endpoint
 // closes. Returns the endpoint; closing it ends the accept loop.
-pub fn listen_with<P, B>(
-    persist: Option<P>,
-    budgets: Option<B>,
+pub fn listen_with(
+    persist: Option<crate::machine_link::Persist>,
+    budgets: Option<crate::machine_link::mux::Budgets>,
     builder: &EndpointBuilder,
-    registry: Arc<Registry>,
+    registry: Registry,
     admit: Arc<dyn Fn() -> bool + Send + Sync + Drop>,
     connect: Arc<dyn Fn(&crate::machine_link::Connection) + Send + Sync + Drop>,
     offline: bool,
     relays: Relays,
     seed: String,
-) -> Result<Arc<Endpoint>, String>
-where
-    P: Clone + Send + Sync + 'static,
-    B: Clone + Send + Sync + 'static,
-{
+) -> Result<Arc<Endpoint>, String> {
     match (builder.bind)(builder_plan(offline, &relays), seed) {
         Err(error) => Err(error),
         Ok(endpoint) => {
             let endpoint = Arc::new(endpoint);
-            crate::machine_link::configure_relays(&registry, relay_mode_of(offline, &relays));
+            crate::machine_link::configure_relays(
+                registry.clone(), relay_mode_of(offline, relays));
             let accept_endpoint = endpoint.clone();
             let _accept_loop = std::thread::spawn(move || loop {
                 let next = (accept_endpoint.accept_next)().unwrap_or(None);
@@ -726,7 +708,7 @@ where
                                 persist,
                                 budgets,
                                 DEADLINE_S,
-                                &registry,
+                                registry,
                                 &*admit,
                                 &*connect,
                                 &incoming,
@@ -745,7 +727,7 @@ where
 // is missing or cannot bind; links then keep coming over WebSockets
 // only.
 pub fn listen(
-    _registry: &Registry,
+    _registry: Registry,
     _admit: &dyn Fn() -> bool,
     offline: bool,
     relays: Relays,

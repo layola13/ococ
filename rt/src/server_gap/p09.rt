@@ -13,16 +13,16 @@ match state.db {
                   crate::sqlite_store::list_session_assets(db, session_id) { 
               Ok(rows) => { 
                 rt_list_map(
-                  (std::sync::Arc::new(move |row| { row.asset_id })), 
+                  (move |row| { row.asset_id }), 
                   rows) } 
-              Error(_) => { vec![] }  } }); 
+              Err(_) => { vec![] }  } }); 
 
               let shown_before = shown(db); 
           (match crate::sqlite_store::catch_up_session_assets(db, session_id) { 
              Ok(diff) => { 
                asset_publish_diff(state, session_id, shown_before, (shown(db)), 
                  diff) } 
-             Error(_) => { () }  }); 
+             Err(_) => { () }  }); 
               let unchecked = 
             crate::sqlite_store::session_unchecked_message_ids(db, session_id); 
 
@@ -42,7 +42,7 @@ pub fn asset_follow_catch_up(state: &mut State, session_id: String) -> RtValue {
 let lock = asset_follow_lock(state, session_id); let _rt_guard1 = (
              lock).lock(); 
   rt_protect(
-             (std::sync::Arc::new(move |_rt_unit| { drop(_rt_guard1) })), 
+             (move |_rt_unit| { drop(_rt_guard1) }), 
     (std::sync::Arc::new(move |_rt_unit| { asset_follow_catch_up_unlocked(state, session_id) })))
 }
 
@@ -119,7 +119,7 @@ fn loop_(_rt_unit: ()) -> RtValue { match
 // nothing; otherwise enqueue and fork the drain worker unless
 // one is already draining.
 pub fn asset_follow_event(state: &mut State, type_: String, data: crate::json::Json, seq: i64) -> RtValue {
-match crate::json::find("sessionID", data) { 
+match crate::json::find("sessionID", &data) { 
     Some(crate::json::Json::String(session_id)) => { (match 
             rt_hashtbl_find_opt(&(state.asset_follows), session_id) { 
         None => { () } 
@@ -130,7 +130,7 @@ match crate::json::find("sessionID", data) {
 
             { let _ = 
               (rt_thread_create(
-                 (std::sync::Arc::new(move |_rt_unit| { asset_follow_drain(state, session_id, follow) })), 
+                 (move |_rt_unit| { asset_follow_drain(state, session_id, follow) }), 
                  ())); } } }  }) } 
     _ => { () }  }
 }
@@ -150,7 +150,7 @@ let follow = asset_follow(state, session_id);
       let lock = asset_follow_lock(state, session_id); let _rt_guard1 = (
              lock).lock(); 
   rt_protect(
-             (std::sync::Arc::new(move |_rt_unit| { drop(_rt_guard1) })), 
+             (move |_rt_unit| { drop(_rt_guard1) }), 
     (std::sync::Arc::new(move |_rt_unit| { 
       (match latest { 
          Some(latest) => { 
@@ -196,10 +196,10 @@ pub fn record_durable_event(state: &mut State, type_: String, data: crate::json:
   // Aggregate is the session, except worktree.resolved whose
 // aggregate is the project (schema/worktree.ts).
 let aggregate = match 
-          crate::json::find("sessionID", data) { 
+          crate::json::find("sessionID", &data) { 
       Some(crate::json::Json::String(session_id)) => { Some(session_id) } 
       _ => { (match 
-              crate::json::find("projectID", data) { 
+              crate::json::find("projectID", &data) { 
           Some(crate::json::Json::String(project_id)) => { Some(project_id) } 
           _ => { None }  }) }  }; 
 
@@ -212,7 +212,7 @@ let aggregate = match
         Ok(event) => { 
           asset_follow_event(state, type_, data, event.seq); 
           Some(event) } 
-        Error(_) => { None }  }) } 
+        Err(_) => { None }  }) } 
     _ => { None }  }
 }
 
@@ -351,7 +351,7 @@ let go = std::sync::Arc::new(move |rt_arg| match rt_arg {
       crate::json::Json::String(value) => { crate::message::Message::String(value) } 
       crate::json::Json::Array(items) => { crate::message::Message::Array((rt_list_map(go, items))) } 
       crate::json::Json::Object(fields) => { 
-        crate::message::Message::Object((rt_list_map((std::sync::Arc::new(move |_rt_arg0| { let (k, v) = _rt_arg0; (k, go(v)) })), fields))) }  }); 
+        crate::message::Message::Object((rt_list_map((move |_rt_arg0| { let (k, v) = _rt_arg0; (k, go(v)) }), fields))) }  }); 
 
   go(value)
 }
@@ -365,7 +365,7 @@ let go = std::sync::Arc::new(move |rt_arg| match rt_arg {
       crate::message::Message::String(value) => { crate::json::Json::String(value) } 
       crate::message::Message::Array(items) => { crate::json::Json::Array((rt_list_map(go, items))) } 
       crate::message::Message::Object(fields) => { 
-        crate::json::Json::Object((rt_list_map((std::sync::Arc::new(move |_rt_arg0| { let (k, v) = _rt_arg0; (k, go(v)) })), fields))) }  }); 
+        crate::json::Json::Object((rt_list_map((move |_rt_arg0| { let (k, v) = _rt_arg0; (k, go(v)) }), fields))) }  }); 
 
   go(value)
 }
@@ -383,22 +383,22 @@ let go = std::sync::Arc::new(move |rt_arg| match rt_arg {
 // last_message_id, state_update, done) or an error message that
 // pauses/fails the run.
 pub fn automation_execute(event: Option<crate::json::Json>, state: &mut State, item: crate::json::Json, run_number: i64) -> RtValue {
-let action = rt_option_value((crate::json::find("action", item)), crate::json::Json::Null); 
+let action = rt_option_value((crate::json::find("action", &item)), crate::json::Json::Null); 
       let directory = 
-    rt_option_value((string_field(item, "directory")), state.directory); 
+    rt_option_value((string_field(&item, "directory")), state.directory); 
 
       let timeout_ms = 
     rt_option_value(
-      (rt_option_bind((crate::json::find("timeout", item)), crate::json::as_int)), 
+      (rt_option_bind((crate::json::find("timeout", &item)), crate::json::as_int)), 
                300_000); match 
 
-        string_field(action, "type") { 
+        string_field(&action, "type") { 
     Some("shell") => { (match 
-            string_field(action, "command") { 
-        None | Some("") => { Error("shell action command is required") } 
+            string_field(&action, "command") { 
+        None | Some("") => { Err("shell action command is required") } 
         Some(command) => { 
           if !((rt_file_exists(directory))) { 
-            Error((rt_concat(&("Directory no longer exists: "), &(directory)))) } else { 
+            Err((rt_concat(&("Directory no longer exists: "), &(directory)))) } else { 
 
                 let (exit, output) = 
               run_shell_capture(directory, command, timeout_ms); 
@@ -414,17 +414,17 @@ let action = rt_option_value((crate::json::find("action", item)), crate::json::J
 
             Ok((outcome, Some(output), None, None, false)) } }  }) } 
     Some("code") => { (match 
-            string_field(action, "code") { 
-        None => { Error("code action code is required") } 
+            string_field(&action, "code") { 
+        None => { Err("code action code is required") } 
         Some(code) => { 
-              let owner = string_field(item, "sessionID"); 
+              let owner = string_field(&item, "sessionID"); 
               let host = 
             crate::codemode_exec::spawn(vec![], 
 
                 crate::codemode_exec::RtRecord { 
 
                     call_tool: (std::sync::Arc::new(move |path, _input| { 
-                      Error(
+                      Err(
                         (crate::codemode_exec::diagnostic("ToolFailure", 
                            (rt_concat(&("tool not available in automation: "), &(path)))))) })), 
                            agents: None }, 
@@ -442,12 +442,12 @@ let action = rt_option_value((crate::json::find("action", item)), crate::json::J
               (
 
               rt_list_append(vec![("state", message_json_of_json(
-                     (rt_option_value((crate::json::find("state", item)), 
+                     (rt_option_value((crate::json::find("state", &item)), 
                                 crate::json::Json::Null)))), 
                  ("now", crate::message::Message::Int((now_ms(())))), 
                  ("runs", crate::message::Message::Int(run_number))], 
 
-              rt_list_append((match crate::json::find("args", action) { 
+              rt_list_append((match crate::json::find("args", &action) { 
                    Some(args) => { vec![("args", message_json_of_json(args))] } 
                    None => { vec![] }  }), 
 
@@ -468,7 +468,7 @@ let action = rt_option_value((crate::json::find("action", item)), crate::json::J
 
                 crate::codemode_exec::Failure(RtRecord { error: error, .. }) if 
 
-                     ((rt_string_length(std::sync::Arc::new(move |rt_a0, rt_a1, rt_a2| error(rt_a0, rt_a1, rt_a2)).message) >= 3) && (rt_string_sub(std::sync::Arc::new(move |rt_a0, rt_a1, rt_a2| error(rt_a0, rt_a1, rt_a2)).message, 0, 3) == "JS/")) => { (match 
+                     ((rt_string_length(move |rt_a0, rt_a1, rt_a2| error(rt_a0, rt_a1, rt_a2).message) >= 3) && (rt_string_sub(move |rt_a0, rt_a1, rt_a2| error(rt_a0, rt_a1, rt_a2).message, 0, 3) == "JS/")) => { (match 
                   // Stored automation code is JavaScript in the
 // original; run the pure subset instead of the
 // codemode migration error.
@@ -477,7 +477,7 @@ crate::js_subset::eval_program(input, code) {
                       crate::codemode_exec::Success(
                         RtRecord { value: value, warnings: vec![], logs: vec![], 
                                 truncated: false, tool_calls: vec![] }) } 
-                    Error(message) => { 
+                    Err(message) => { 
                       crate::codemode_exec::Failure(
                         RtRecord { error: 
                             crate::codemode_exec::diagnostic("AutomationCodeError", 
@@ -506,7 +506,7 @@ crate::js_subset::eval_program(input, code) {
                 crate::message::Message::Null => { Ok(("fired", output, None, None, false)) } 
                 crate::message::Message::Object(fields) => { 
                       let state_update = 
-                    rt_option_map(std::sync::Arc::new(move |rt_a0| json_of_message_json(rt_a0)), 
+                    rt_option_map(move |rt_a0| json_of_message_json(rt_a0), 
                       (rt_list_assoc_opt("state", fields))); 
 
                       let done_ = 
@@ -527,7 +527,7 @@ crate::js_subset::eval_program(input, code) {
 
                                 match state.automation_prompt { 
                              None => { 
-                               Error(
+                               Err(
                                 "The session that authorized this \
                                   automation no longer exists") } 
                              Some(admit) => { (match 
@@ -536,17 +536,17 @@ crate::js_subset::eval_program(input, code) {
                                 Ok(
                                 ("fired", output, message_id, 
                                 state_update, done_)) } 
-                                Error(message) => { Error(message) }  }) }  } }) } 
+                                Err(message) => { Err(message) }  }) }  } }) } 
                          _ => { 
-                           Error(
+                           Err(
                              "automation send prompt must contain \
                               non-whitespace") }  }) } 
-                     Some(_) => { Error("automation send must be an object") }  }) } 
+                     Some(_) => { Err("automation send must be an object") }  }) } 
                 _ => { 
-                  Error(
+                  Err(
                     "automation code must return nothing or an object") }  } }) }  }) }  }) } 
     Some("prompt") => { (
-            match (string_field(action, "prompt"), crate::json::find("to", action)) { (
+            match (string_field(&action, "prompt"), crate::json::find("to", &action)) { (
         Some(prompt), Some(target)) => { (
           { let prompt = 
                   match event { 
@@ -569,16 +569,16 @@ crate::js_subset::eval_program(input, code) {
 
                        match state.automation_prompt { 
               None => { 
-                Error(
+                Err(
                   "The session that authorized this automation no \
                    longer exists") } 
               Some(admit) => { (match 
                       admit(item, run_number, prompt, target) { 
                   Ok((outcome, output, message_id)) => { 
                     Ok((outcome, output, message_id, None, false)) } 
-                  Error(message) => { Error(message) }  }) }  } } }) } 
-        _ => { Error("prompt action prompt and to are required") }  }) } 
-    _ => { Error("unknown automation action") }  }
+                  Err(message) => { Err(message) }  }) }  } } }) } 
+        _ => { Err("prompt action prompt and to are required") }  }) } 
+    _ => { Err("unknown automation action") }  }
 }
 
 // handlers/integration.ts requireConnectable: MCP integrations skip
@@ -588,8 +588,8 @@ pub fn integration_connect_denied(state: &mut State, integration_id: String) -> 
 let is_mcp = match 
           find_integration(state, integration_id) { 
       Some(item) => { (match 
-              crate::json::find("metadata", item) { 
-          Some(metadata) => { (string_field(metadata, "source") == Some("mcp")) } 
+              crate::json::find("metadata", &item) { 
+          Some(metadata) => { (string_field(&metadata, "source") == Some("mcp")) } 
           None => { false }  }) } 
       None => { false }  }; 
 
@@ -599,7 +599,7 @@ let is_mcp = match
 
     Some(("deny", message)) => { 
       Some(
-        (invalid(None, Some("integration_policy"), 
+        (invalid(None, Some("integration_policy".to_string()), 
            (rt_concat(&(message), &(rt_concat(&(": connecting "), &(rt_concat(&(integration_id), &(" is not allowed")))))))))) } 
     _ => { None }  }
 }

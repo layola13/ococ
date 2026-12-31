@@ -393,7 +393,7 @@ pub fn classify_cartesia_frame(frame: &str) -> Option<StreamError> {
 pub fn classify_google_body(body: &str) -> Option<StreamError> {
   match crate::json::parse(body) {
     Ok(json) => match crate::json::find("promptFeedback", &json) {
-      Some(feedback) if crate::json::find("blockReason", feedback).is_some() => {
+      Some(feedback) if crate::json::find("blockReason", &feedback).is_some() => {
         Some(Content_filter(body.to_string()))
       }
       _ => None,
@@ -426,7 +426,7 @@ pub fn parse_record(line: &str) -> Option<Record> {
   let items = match crate::json::find("alignment", &json) {
     Some(alignment) => {
       let strings = |name: &str| -> Vec<String> {
-        match crate::json::find(name, alignment) {
+        match crate::json::find(name, &alignment) {
           Some(crate::json::Json::Array(values)) => values
             .iter()
             .filter_map(|v| match v {
@@ -438,7 +438,7 @@ pub fn parse_record(line: &str) -> Option<Record> {
         }
       };
       let floats = |name: &str| -> Vec<f64> {
-        match crate::json::find(name, alignment) {
+        match crate::json::find(name, &alignment) {
           Some(crate::json::Json::Array(values)) => {
             values.iter().filter_map(|v| crate::json::as_float(v)).collect()
           }

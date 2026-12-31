@@ -1,74 +1,79 @@
-// Ported from lib/mcp_wiring.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// Ported from lib/mcp_wiring.ml (ococ 0.1.249), part 1:
+// SHA-1 integration ids, registry types, form elicitation
+// state, create/of_config, statuses/instructions/guidance.
+// MCP wiring: connect the servers from config (stdio local and
+// streamable-HTTP remote), register their tools for the tool loop
+// and the provider request, and drive the mcp auth / logout
+// command logic, mirroring opencode:
+// - core/src/mcp/index.ts: every remote server whose oauth is not
+//   disabled (and which does not sign in through an identity)
+//   registers as an OAuth integration keyed by
+//   "mcp_" + sha1(name ^ "\0" ^ url).hex[0..16], method id the
+//   same suffix; the credential a start connects with is the
+//   integration's latest row; a connection never starts a login,
+//   a 401 refreshes once and otherwise ends in needs_auth.
+// - core/src/tool/mcp.ts: tool name is the normalized
+//   server_tool effective name, permission action is that name
+//   with resources/save ["*"], isError results fail with the
+//   joined text / structured content / "MCP tool returned an
+//   error" (already in Mcp.execute_tool for stdio; mirrored here
+//   for remote).
+// - cli/src/commands/handlers/mcp/auth.ts + logout.ts +
+//   resolve.ts: resolve through the server-owned integrationID,
+//   choices only for OAuth-capable servers, re-auth replaces the
+//   previous credential rows after the new one is stored, logout
+//   removes every credential row for the integration.
+//
+// The registry is synchronous: connect_all walks the configured
+// servers in config order and records each outcome as a status
+// instead of failing the whole set, like the original where one
+// broken server does not hold back the others. Prompts are listed
+// on connect and refreshed after notifications/prompts/list_changed
+// (connection.ts refreshPrompts; the synchronous registry marks the
+// list stale and relists on the next prompts read instead of in a
+// background fiber), resources are read on demand as a catalog
+// (templates failing list empty), and elicitation/create asks
+// through the Form state (or an injected handler) with index.ts
+// field mapping. Identity sign-in registers through
+// identity_wire.ml (oidc identities share their sign-in under the
+// server's mcp_ integration). Pooling (pool.ts: shared slots with
+// an outcome joiners wait on, elicitation raceAll across holders,
+// endpointLoads for unshared remote handshakes), saved tool
+// listings with prune (resilience.ts), the credential watcher
+// (Credential.Event.Switched reconnect), and the 2026-07-28
+// protocol revision are implemented.
 use super::*;
-/* MCP wiring: connect the servers from config (stdio local and
-   streamable-HTTP remote), register their tools for the tool loop
-   and the provider request, and drive the mcp auth / logout
-   command logic, mirroring opencode:
-   - core/src/mcp/index.ts: every remote server whose oauth is not
-     disabled (and which does not sign in through an identity)
-     registers as an OAuth integration keyed by
-     "mcp_" + sha1(name ^ "\0" ^ url).hex[0..16], method id the
-     same suffix; the credential a start connects with is the
-     integration's latest row; a connection never starts a login,
-     a 401 refreshes once and otherwise ends in needs_auth.
-   - core/src/tool/mcp.ts: tool name is the normalized
-     server_tool effective name, permission action is that name
-     with resources/save ["*"], isError results fail with the
-     joined text / structured content / "MCP tool returned an
-     error" (already in Mcp.execute_tool for stdio; mirrored here
-     for remote).
-   - cli/src/commands/handlers/mcp/auth.ts + logout.ts +
-     resolve.ts: resolve through the server-owned integrationID,
-     choices only for OAuth-capable servers, re-auth replaces the
-     previous credential rows after the new one is stored, logout
-     removes every credential row for the integration.
 
-   The registry is synchronous: connect_all walks the configured
-   servers in config order and records each outcome as a status
-   instead of failing the whole set, like the original where one
-   broken server does not hold back the others. Prompts are listed
-   on connect and refreshed after notifications/prompts/list_changed
-   (connection.ts refreshPrompts; the synchronous registry marks the
-   list stale and relists on the next prompts read instead of in a
-   background fiber), resources are read on demand as a catalog
-   (templates failing list empty), and elicitation/create asks
-   through the Form state (or an injected handler) with index.ts
-   field mapping. Identity sign-in registers through
-   identity_wire.ml (oidc identities share their sign-in under the
-   server's mcp_ integration). Pooling (pool.ts: shared slots with
-   an outcome joiners wait on, elicitation raceAll across holders,
-   endpointLoads for unshared remote handshakes), saved tool
-   listings with prune (resilience.ts), the credential watcher
-   (Credential.Event.Switched reconnect), and the 2026-07-28
-   protocol revision are implemented. */
+// ---------- SHA-1 (integration id suffix) ----------
 
-/* ---------- SHA-1 (integration id suffix) ---------- */
 pub fn sha1_hex(text: &str) -> String {
     let bytes = text.as_bytes();
-    let bit_length = (bytes.len() as u64) * 8;
-    let after_one = bytes.len() + 1;
-    let rem = after_one % 64;
-    let padded_length = after_one
-        + (if rem <= 56 { 56 - rem } else { 120 - rem }) + 8;
+    let length = bytes.len();
+    let bit_length = (length as u64) * 8;
+    let padded_length = {
+        let after_one = length + 1;
+        let rem = after_one % 64;
+        after_one + if rem <= 56 { 56 - rem } else { 120 - rem } + 8
+    };
     let mut message = vec![0u8; padded_length];
-    message[..bytes.len()].copy_from_slice(bytes);
-    message[bytes.len()] = 0x80;
+    message[..length].copy_from_slice(bytes);
+    message[length] = 0x80;
     for i in 0..8 {
         message[padded_length - 1 - i] =
             ((bit_length >> (i * 8)) & 0xff) as u8;
     }
-    let mut h: [u32; 5] =
-        [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+    let mut h: [u32; 5] = [
+        0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0,
+    ];
     let mut w = [0u32; 80];
     for chunk in 0..padded_length / 64 {
         let base = chunk * 64;
         for i in 0..16 {
-            let o = base + i * 4;
-            w[i] = ((message[o] as u32) << 24)
-                | ((message[o + 1] as u32) << 16)
-                | ((message[o + 2] as u32) << 8)
-                | (message[o + 3] as u32);
+            let offset = base + i * 4;
+            w[i] = ((message[offset] as u32) << 24)
+                | ((message[offset + 1] as u32) << 16)
+                | ((message[offset + 2] as u32) << 8)
+                | message[offset + 3] as u32;
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16])
@@ -86,8 +91,12 @@ pub fn sha1_hex(text: &str) -> String {
             } else {
                 (b ^ c ^ d, 0xca62c1d6)
             };
-            let temp = a.rotate_left(5).wrapping_add(f)
-                .wrapping_add(e).wrapping_add(k).wrapping_add(w[i]);
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(w[i]);
             e = d;
             d = c;
             c = b.rotate_left(30);
@@ -100,78 +109,114 @@ pub fn sha1_hex(text: &str) -> String {
         h[3] = h[3].wrapping_add(d);
         h[4] = h[4].wrapping_add(e);
     }
-    h.iter().map(|v| format!("{:08x}", v)).collect()
+    h.iter().map(|value| format!("{:08x}", value)).collect()
 }
+
+// index.ts register(): name + NUL + url, so two names for one url
+// are distinct logical servers with distinct credential rows.
 pub fn integration_id(name: &str, url: &str) -> String {
     format!("mcp_{}", &sha1_hex(&format!("{}\0{}", name, url))[..16])
 }
+
 pub fn method_id(name: &str, url: &str) -> String {
     integration_id(name, url)
 }
-pub fn oauth_capable() {
-    // RT-STUB: mcp_wiring::oauth_capable body not yet ported; original copy-phase body preserved below.
-//match _arg { /* RT-TODO: function arms/close */
-//  crate::mcp::Remote remote =>       remote.oauth != crate::mcp::Oauth_disabled && remote.identity = None,
-//  crate::mcp::Local _ => false
-//
-///* par159 dual-serve: every remote server with oauth not
-//   disabled carries an integrationID, whatever identity it
-//   names (oidc, command, or unknown); only oauth:false or an
-//   unparseable url suppresses it. */
-//}}
-    panic!("RT-STUB: mcp_wiring::oauth_capable not yet ported");
+
+// A remote server is OAuth-capable unless oauth is disabled or it
+// signs in through an identity (index.ts register: an oidc
+// identity registers its shared sign-in under the server's mcp_
+// integration; a command/unknown identity registers nothing).
+pub fn oauth_capable(config: &crate::mcp::ServerConfig) -> bool {
+    match config {
+        crate::mcp::ServerConfig::Remote(remote) => {
+            remote.oauth != crate::mcp::OauthSetting::Oauth_disabled
+                && remote.identity.is_none()
+        }
+        crate::mcp::ServerConfig::Local(_) => false,
+    }
 }
-pub fn server_integration_id<T0, T1>(identities: T0, name: T1) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: mcp_wiring::server_integration_id body not yet ported; original copy-phase body preserved below.
-//match _arg { /* RT-TODO: function arms/close */
-//  crate::mcp::Remote remote if crate::mcp_remote::parse_url remote.url = None => None,
-//  crate::mcp::Remote remote =>       let _ = identities;
-//      if remote.oauth != crate::mcp::Oauth_disabled {
-//        Some (integration_id name remote.url)
-//      } else { None
-//  crate::mcp::Local _ => None
-//
-///* mcp/oauth.ts identityProvider: token read as the connection
-//   goes; a refused token ends in the sign-in-again wording. */
-//}}}
-    panic!("RT-STUB: mcp_wiring::server_integration_id not yet ported");
+
+// par159 dual-serve: every remote server with oauth not
+// disabled carries an integrationID, whatever identity it
+// names (oidc, command, or unknown); only oauth:false or an
+// unparseable url suppresses it.
+pub fn server_integration_id(
+    identities: &[(String, crate::identity::Info)],
+    name: &str,
+    config: &crate::mcp::ServerConfig,
+) -> Option<String> {
+    let _ = identities;
+    match config {
+        crate::mcp::ServerConfig::Remote(remote) => {
+            if crate::mcp_remote::parse_url(&remote.url).is_none() {
+                None
+            } else if remote.oauth
+                != crate::mcp::OauthSetting::Oauth_disabled
+            {
+                Some(integration_id(name, &remote.url))
+            } else {
+                None
+            }
+        }
+        crate::mcp::ServerConfig::Local(_) => None,
+    }
 }
-pub fn identity_provider<T0, T1, T2, T3>(service: T0, dentity: T1, server: T2, identity: T3) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: mcp_wiring::identity_provider body not yet ported; original copy-phase body preserved below.
-//let mut = |refused| None;
-//  {
-//    crate::mcp_remote::token =
-//      (|()|         match service.token identity { /* RT-TODO: match arms/close */
-//        Ok(token) =>             refused = None;
-//            Some(token)
-//        Err(error) =>             refused = Some (crate::identity::error_message error);
-//            None);
-//    on_unauthorized =
-//      (|_|         match refused { /* RT-TODO: match arms/close */
-//        Some(message) => Err(message),
-//        None =>             let name =
-//              match service.get identity { /* RT-TODO: match arms/close */
-//              Some(info) => crate::identity::name_of info,
-//              None => identity;
-//            Err
-//              (printf_sprintf
-//                 "MCP server \"%s\" refused the %s token. Sign in to %s \
-//                  again in /connect."
-//                 server name name));
-//}
-//
-///* ---------- registry ---------- */
-//}}}}
-    panic!("RT-STUB: mcp_wiring::identity_provider not yet ported");
+
+// mcp/oauth.ts identityProvider: token read as the connection
+// goes; a refused token ends in the sign-in-again wording.
+pub fn identity_provider(
+    service: std::sync::Arc<crate::identity::Service>,
+    server: String,
+    identity: String,
+) -> crate::mcp_remote::AuthProvider {
+    let refused: std::sync::Arc<std::sync::Mutex<Option<String>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    crate::mcp_remote::AuthProvider {
+        token: Box::new({
+            let service = service.clone();
+            let identity = identity.clone();
+            let refused = refused.clone();
+            move || match (service.token)(&identity) {
+                Ok(token) => {
+                    *refused.lock().unwrap() = None;
+                    Some(token)
+                }
+                Err(error) => {
+                    *refused.lock().unwrap() =
+                        Some(crate::identity::error_message(&error));
+                    None
+                }
+            }
+        }),
+        on_unauthorized: Box::new(move |_challenge| {
+            match refused.lock().unwrap().clone() {
+                Some(message) => Err(message),
+                None => {
+                    let name = match (service.get)(&identity) {
+                        Some(info) => crate::identity::name_of(&info),
+                        None => identity.clone(),
+                    };
+                    Err(format!(
+                        "MCP server \"{}\" refused the {} token. Sign in to {} \
+                         again in /connect.",
+                        server, name, name
+                    ))
+                }
+            }
+        }),
+    }
 }
+
+// ---------- registry ----------
+
+#[derive(Clone, Drop)]
 pub enum Connection {
-    Local_client(crate::mcp::Client),
-    Remote_client(crate::mcp_remote::Client),
+    Local_client(std::sync::Arc<crate::mcp::Client>),
+    Remote_client(std::sync::Arc<crate::mcp_remote::Client>),
 }
-pub struct ServerState {
-    pub name: String,
+
+pub struct ServerFields {
     pub config: crate::mcp::ServerConfig,
-    pub integration_id: Option<String>,
     pub status: crate::mcp::Status,
     pub title: Option<String>,
     pub tools: Vec<crate::mcp::Tool>,
@@ -183,761 +228,594 @@ pub struct ServerState {
     pub pool_key: Option<String>,
     pub instructions: Option<String>,
     pub skills: Vec<crate::mcp::Skill>,
-    /* RT-TODO: record field Last listed tools/instructions/skills, kept across a drop or
-     */ pub retained: Option<crate::mcp_resilience::Retained>,
-    /* RT-TODO: record field Scheduled reconnect backoff (index.ts failed/revive): set on a
-     failed start, cleared on connect; a request revives the server
-     */ pub retry: Option<crate::mcp_resilience::Retry>,
-    /* RT-TODO: record field entry.connected: a remote server that once connected treats a
-     */ pub ever_connected: bool,
-    pub lock: std::sync::Mutex<()>,
-}/* Where a server's credentials live (index.ts credentialsOf): its
-   identity's integration for an identity server, else its own. */
-pub fn credentials_integration<T0>(server: T0) {
-    // RT-STUB: mcp_wiring::credentials_integration body not yet ported; original copy-phase body preserved below.
-//match server.config { /* RT-TODO: match arms/close */
-//  crate::mcp::Remote { identity: Some(identity), _ } =>       Some (crate::identity::integration_id identity),
-//  _ => server.integration_id
-//}}
-    panic!("RT-STUB: mcp_wiring::credentials_integration not yet ported");
+    // Last listed tools/instructions/skills, kept across a drop or
+    // restart and seeded from the saved listing (resilience.ts).
+    pub retained: Option<crate::mcp_resilience::Retained>,
+    // Scheduled reconnect backoff (index.ts failed/revive): set on a
+    // failed start, cleared on connect; a request revives the server
+    // only once retry_at has passed.
+    pub retry: Option<crate::mcp_resilience::Retry>,
+    // entry.connected: a remote server that once connected treats a
+    // later 404/410 as a restart, not as gone.
+    pub ever_connected: bool,
 }
-pub struct McpWiring {
+
+#[derive(Clone, Drop)]
+pub struct ServerState {
+    pub name: String,
+    pub integration_id: Option<String>,
+    pub fields: std::sync::Arc<std::sync::Mutex<ServerFields>>,
+    // Serializes lifecycle operations per server (index.ts locks).
+    pub lock: std::sync::Arc<std::sync::Mutex<()>>,
+}
+
+impl ServerState {
+    pub fn with<R: Drop>(
+        &self,
+        f: impl FnOnce(&mut ServerFields) -> R,
+    ) -> R {
+        let mut fields = self.fields.lock().unwrap();
+        f(&mut fields)
+    }
+    pub fn config(&self) -> crate::mcp::ServerConfig {
+        self.with(|f| f.config.clone())
+    }
+    pub fn status(&self) -> crate::mcp::Status {
+        self.with(|f| f.status.clone())
+    }
+    pub fn same(&self, other: &ServerState) -> bool {
+        std::sync::Arc::ptr_eq(&self.fields, &other.fields)
+    }
+}
+
+// Where a server's credentials live (index.ts credentialsOf): its
+// identity's integration for an identity server, else its own.
+pub fn credentials_integration(server: &ServerState) -> Option<String> {
+    match server.config() {
+        crate::mcp::ServerConfig::Remote(remote) => {
+            match remote.identity {
+                Some(identity) => {
+                    Some(crate::identity::integration_id(&identity))
+                }
+                None => server.integration_id.clone(),
+            }
+        }
+        _ => server.integration_id.clone(),
+    }
+}
+
+pub type RefreshSend = std::sync::Arc<
+    dyn Fn(
+            &crate::oauth_refresh::TokenRequest,
+        ) -> Result<(i64, String), String>
+        + Send
+        + Sync
+        + Drop,
+>;
+pub type ElicitationAsk = std::sync::Arc<
+    dyn Fn(crate::mcp::FormRequest) -> crate::mcp::FormState
+        + Send
+        + Sync
+        + Drop,
+>;
+
+pub struct RegistryInner {
     pub directory: String,
     pub version: String,
     pub global_timeout: Option<crate::mcp::Timeout>,
-    pub credentials: crate::credential::Store,
-    /* RT-TODO: record field Sends one OAuth refresh form request; injected so tests mock
-     the token endpoint. Default is anonymous failure: no refresh
-     transport is wired by default, a 401 then ends in needs_auth
-     */ pub refresh_send: Box<dyn Fn(crate::oauth_refresh::TokenRequest) -> Result<i64, String>>,
-    /* RT-TODO: record field forms.ask seam: elicitation is only advertised when a form
-     handler is injected (index.ts always has the Form service).
-     With a form state instead, the default ask registers the form
-     */ pub elicitation_ask: Option<Box<dyn Fn(crate::mcp::FormRequest) -> crate::mcp::FormState>>,
-    pub elicitation_reply: Option<Box<dyn Fn(String) -> ()>>,
+    pub credentials:
+        std::sync::Arc<std::sync::Mutex<crate::credential::Store>>,
+    // Sends one OAuth refresh form request; injected so tests mock
+    // the token endpoint. Default is anonymous failure: no refresh
+    // transport is wired by default, a 401 then ends in needs_auth
+    // exactly like a server with no refresh token.
+    pub refresh_send: RefreshSend,
+    // forms.ask seam: elicitation is only advertised when a form
+    // handler is injected (index.ts always has the Form service).
+    // With a form state instead, the default ask registers the form
+    // there, where the TUI/server form routes list and settle it.
+    pub elicitation_ask: Option<ElicitationAsk>,
+    pub elicitation_reply:
+        Option<std::sync::Arc<dyn Fn(String) + Send + Sync + Drop>>,
     pub form_state: Option<crate::session_deep::State>,
-    /* RT-TODO: record field Saved tool listings live in the kv table when a database is
-     */ pub kv_db: Option<crate::sqlite_store::SqliteStore>,
+    // Saved tool listings live in the kv table when a database is
+    // wired (resilience.ts); workspace_id keys them per workspace.
+    pub kv_db: Option<crate::sqlite_store::SqliteStore>,
     pub workspace_id: Option<String>,
-    pub form_counter: i64,
-    pub url_elicitations: std::collections::HashMap<String, String>,
-    pub changed_events: Vec<(String , String)>,
-    pub identity_service: Option<crate::identity::Service>,
-    pub identities: Vec<(String , crate::identity::Info)>,
+    pub form_counter: std::sync::Mutex<i64>,
+    pub url_elicitations:
+        std::sync::Mutex<std::collections::HashMap<String, String>>,
+    pub changed_events: std::sync::Mutex<Vec<(String, String)>>,
+    pub identity_service: Option<std::sync::Arc<crate::identity::Service>>,
+    pub identities: Vec<(String, crate::identity::Info)>,
     pub apps: bool,
-    pub started: bool,
-    pub servers: Vec<ServerState>,
-}/* Form.Field JSON (schema form.ts), as the server form routes
-   render it. */
-pub fn form_field_json<T0>(field: T0) {
-    // RT-STUB: mcp_wiring::form_field_json body not yet ported; original copy-phase body preserved below.
-//let opt = |name| match _arg { /* RT-TODO: function arms/close */
-//    Some(value) => [ (name, crate::json::String value) ],
-//    None => Vec::new();
-//  let opt_num = |name, format| match _arg { /* RT-TODO: function arms/close */
-//    Some(value) => [ (name, crate::json::Number (format value)) ],
-//    None => Vec::new();
-//  crate::json::Object
-//    ([ ("key", crate::json::String field.key), ("type", crate::json::String field.field_type) ]
-//    + opt "title" field.title
-//    + opt "description" field.description
-//    + (if field.required { [ ("required", crate::json::bool true) ] } else { Vec::new() }
-//    + (if field.hidden { [ ("hidden", crate::json::bool true) ] } else { Vec::new() }
-//    + (match field.when_ { /* RT-TODO: match arms/close */
-//       Vec::new() => Vec::new(),
-//       conditions =>            [
-//             ( "when",
-//               crate::json::Array
-//                 (list_map
-//                    (|(key, op, value)|                       crate::json::Object
-//                        [
-//                          ("key", crate::json::String key),
-//                          ("op", crate::json::String op),
-//                          ("value", value),
-//                        ])
-//                    conditions) ),
-//           ])
-//    + opt "format" field.format
-//    + opt_num "minLength" string_of_int field.min_length
-//    + opt_num "maxLength" string_of_int field.max_length
-//    + opt "pattern" field.pattern
-//    + opt "placeholder" field.placeholder
-//    + opt_num "minimum" crate::json::js_number_text field.minimum
-//    + opt_num "maximum" crate::json::js_number_text field.maximum
-//    + opt_num "minItems" string_of_int field.min_items
-//    + opt_num "maxItems" string_of_int field.max_items
-//    + (match field.options { /* RT-TODO: match arms/close */
-//       Vec::new() => Vec::new(),
-//       options =>            [
-//             ( "options",
-//               crate::json::Array
-//                 (list_map
-//                    (|(value, label)|                       crate::json::Object
-//                        ([
-//                           ("value", crate::json::String value),
-//                           ("label", crate::json::String label),
-//                         ]
-//                        + opt "description"
-//                            (list_assoc_opt value
-//                               field.option_descriptions)))
-//                    options) ),
-//           ])
-//    + (if field.custom { [ ("custom", crate::json::bool true) ] } else { Vec::new() }
-//    + (match field.default { /* RT-TODO: match arms/close */
-//       Some(default) => [ ("default", default) ],
-//       None => Vec::new())
-//    + opt "url" field.url)
-//
-///* Form.ask over the deep form state: register pending, then wait
-//   for the TUI/server reply or cancel to settle it. */
-//}}}}}}
-    panic!("RT-STUB: mcp_wiring::form_field_json not yet ported");
+    pub started: std::sync::Mutex<bool>,
+    pub servers: std::sync::Mutex<Vec<ServerState>>,
 }
-pub fn form_ask_of_state<T0, T1, T2, T3>(state: T0, request: T1, cp: T2, form_request: T3) {
-    // RT-STUB: mcp_wiring::form_ask_of_state body not yet ported; original copy-phase body preserved below.
-//match
-//    crate::session_deep::form_create State Request.id
-//      request.session_id request.title
-//      (Some(request).metadata)
-//      (list_map form_field_json request.fields)
-//  with
-//  Err(_) => crate::mcp::Not_answered,
-//  Ok(entry) =>       let /* RT-TODO: local rec fn */ poll () =
-//        match crate::session_deep::form_get state entry.form_id { /* RT-TODO: match arms/close */
-//        Some(current) => (
-//            match crate::json::find "status" current.state { /* RT-TODO: match arms/close */
-//            Some (crate::json::String "answered") => (
-//                match crate::json::find "answer" current.state { /* RT-TODO: match arms/close */
-//                Some (crate::json::Object answer) => crate::mcp::Answered answer,
-//                _ => crate::mcp::Answered Vec::new()),
-//            Some (crate::json::String "cancelled") => crate::mcp::Not_answered,
-//            _ =>                 thread_delay 0.05;
-//                poll ())
-//        None => crate::mcp::Not_answered;
-//      poll ()
-//
-///* Pool maintenance (prune expired saved listings) runs once per
-//   database, like the pool's cached maintenance effect. */
-//}}}}
-    panic!("RT-STUB: mcp_wiring::form_ask_of_state not yet ported");
+
+#[derive(Clone, Drop)]
+pub struct Registry {
+    pub inner: std::sync::Arc<RegistryInner>,
 }
-pub fn maintenance_done() {
-    // RT-STUB: mcp_wiring::maintenance_done body not yet ported; original copy-phase body preserved below.
-//hashtbl_create 4
-//}
-    panic!("RT-STUB: mcp_wiring::maintenance_done not yet ported");
+
+pub type T = Registry;
+pub type McpWiring = Registry;
+
+impl Registry {
+    pub fn servers(&self) -> Vec<ServerState> {
+        self.inner.servers.lock().unwrap().clone()
+    }
 }
-pub fn maintenance_mutex() {
-    // RT-STUB: mcp_wiring::maintenance_mutex body not yet ported; original copy-phase body preserved below.
-//mutex_create ()
-//}
-    panic!("RT-STUB: mcp_wiring::maintenance_mutex not yet ported");
+
+// Form.Field JSON (schema form.ts), as the server form routes
+// render it.
+pub fn form_field_json(
+    field: &crate::auth_login::FormField,
+) -> crate::json::Json {
+    let mut fields: Vec<(String, crate::json::Json)> = vec![
+        ("key".to_string(), crate::json::Json::String(field.key.clone())),
+        (
+            "type".to_string(),
+            crate::json::Json::String(field.field_type.clone()),
+        ),
+    ];
+    let mut opt = |name: &str, value: &Option<String>| {
+        if let Some(value) = value {
+            fields.push((
+                name.to_string(),
+                crate::json::Json::String(value.clone()),
+            ));
+        }
+    };
+    opt("title", &field.title);
+    opt("description", &field.description);
+    if field.required {
+        fields.push(("required".to_string(), crate::json::Json::Bool(true)));
+    }
+    if field.hidden {
+        fields.push(("hidden".to_string(), crate::json::Json::Bool(true)));
+    }
+    if !field.when_.is_empty() {
+        fields.push((
+            "when".to_string(),
+            crate::json::Json::Array(
+                field
+                    .when_
+                    .iter()
+                    .map(|(key, op, value)| {
+                        crate::json::Json::Object(vec![
+                            (
+                                "key".to_string(),
+                                crate::json::Json::String(key.clone()),
+                            ),
+                            (
+                                "op".to_string(),
+                                crate::json::Json::String(op.clone()),
+                            ),
+                            ("value".to_string(), value.clone()),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ));
+    }
+    opt("format", &field.format);
+    let mut opt_num = |name: &str, value: Option<String>| {
+        if let Some(value) = value {
+            fields.push((name.to_string(), crate::json::Json::Number(value)));
+        }
+    };
+    opt_num("minLength", field.min_length.map(|v| v.to_string()));
+    opt_num("maxLength", field.max_length.map(|v| v.to_string()));
+    opt("pattern", &field.pattern);
+    opt("placeholder", &field.placeholder);
+    opt_num(
+        "minimum",
+        field.minimum.map(crate::json::js_number_text),
+    );
+    opt_num(
+        "maximum",
+        field.maximum.map(crate::json::js_number_text),
+    );
+    opt_num("minItems", field.min_items.map(|v| v.to_string()));
+    opt_num("maxItems", field.max_items.map(|v| v.to_string()));
+    if !field.options.is_empty() {
+        fields.push((
+            "options".to_string(),
+            crate::json::Json::Array(
+                field
+                    .options
+                    .iter()
+                    .map(|(value, label)| {
+                        let mut option = vec![
+                            (
+                                "value".to_string(),
+                                crate::json::Json::String(value.clone()),
+                            ),
+                            (
+                                "label".to_string(),
+                                crate::json::Json::String(label.clone()),
+                            ),
+                        ];
+                        if let Some((_, description)) = field
+                            .option_descriptions
+                            .iter()
+                            .find(|(k, _)| k == value)
+                        {
+                            option.push((
+                                "description".to_string(),
+                                crate::json::Json::String(
+                                    description.clone(),
+                                ),
+                            ));
+                        }
+                        crate::json::Json::Object(option)
+                    })
+                    .collect(),
+            ),
+        ));
+    }
+    if field.custom {
+        fields.push(("custom".to_string(), crate::json::Json::Bool(true)));
+    }
+    if let Some(default) = &field.default {
+        fields.push(("default".to_string(), default.clone()));
+    }
+    opt("url", &field.url);
+    crate::json::Json::Object(fields)
 }
-pub fn run_maintenance<T0>(db: T0) {
-    // RT-STUB: mcp_wiring::run_maintenance body not yet ported; original copy-phase body preserved below.
-//let path = db.crate::sqlite_store::path;
-//  mutex_lock maintenance_mutex;
-//  let first = !(hashtbl_mem maintenance_done path);
-//  if first { hashtbl_replace maintenance_done path ();
-//  mutex_unlock maintenance_mutex;
-//  if first { crate::mcp_resilience::prune db
-//
-///* Assigned once connect exists (below): the credential watcher
-//   entry point the subscription in create forks into. */
-//}}}
-    panic!("RT-STUB: mcp_wiring::run_maintenance not yet ported");
+
+// Form.ask over the deep form state: register pending, then wait
+// for the TUI/server reply or cancel to settle it.
+pub fn form_ask_of_state(
+    state: &crate::session_deep::State,
+    request: crate::mcp::FormRequest,
+) -> crate::mcp::FormState {
+    match crate::session_deep::form_create(
+        state,
+        request.id.clone(),
+        request.session_id.clone(),
+        request.title.clone(),
+        Some(request.metadata.clone()),
+        request.fields.iter().map(form_field_json).collect(),
+    ) {
+        Err(_) => crate::mcp::FormState::Not_answered,
+        Ok(entry) => loop {
+            match crate::session_deep::form_get(state, &entry.form_id) {
+                Some(current) => {
+                    match crate::json::find("status", &current.state) {
+                        Some(crate::json::Json::String(status))
+                            if status == "answered" =>
+                        {
+                            return match crate::json::find(
+                                "answer",
+                                &current.state,
+                            ) {
+                                Some(crate::json::Json::Object(answer)) => {
+                                    crate::mcp::FormState::Answered(answer)
+                                }
+                                _ => crate::mcp::FormState::Answered(
+                                    Vec::new(),
+                                ),
+                            };
+                        }
+                        Some(crate::json::Json::String(status))
+                            if status == "cancelled" =>
+                        {
+                            return crate::mcp::FormState::Not_answered;
+                        }
+                        _ => {
+                            std::thread::sleep(
+                                std::time::Duration::from_secs_f64(0.05),
+                            );
+                        }
+                    }
+                }
+                None => return crate::mcp::FormState::Not_answered,
+            }
+        },
+    }
 }
-pub fn credential_switched_hook<T0, T1, T2, T3>(t: T0, string_arg1: T1, unit: T2, ref_arg3: T3) {
-    // RT-STUB: mcp_wiring::credential_switched_hook body not yet ported; original copy-phase body preserved below.
-//ref (|_ _| ())
-//}
-    panic!("RT-STUB: mcp_wiring::credential_switched_hook not yet ported");
+
+// Pool maintenance (prune expired saved listings) runs once per
+// database, like the pool's cached maintenance effect.
+static MAINTENANCE_DONE: std::sync::Mutex<
+    Option<std::collections::HashSet<String>>,
+> = std::sync::Mutex::new(None);
+
+pub fn run_maintenance(db: &crate::sqlite_store::SqliteStore) {
+    let path = db.path.clone();
+    let first = {
+        let mut done = MAINTENANCE_DONE.lock().unwrap();
+        let done = done.get_or_insert_with(std::collections::HashSet::new);
+        done.insert(path)
+    };
+    if first {
+        let mut db = db.clone();
+        crate::mcp_resilience::prune(&mut db);
+    }
 }
-pub fn create<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(directory: T0, version: T1, credentials: T2, refresh_send: T3, _arg4: T4, rror: T5, elicitation_ask: T6, elicitation_reply: T7, form_state: T8, kv_db: T9, workspace_id: T10, identity_service: T11, identities: T12, apps: T13, true_arg14: T14, config: T15) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: mcp_wiring::create body not yet ported; original copy-phase body preserved below.
-//option_iter run_maintenance kv_db;
-//  let registry =
-//    {
-//      directory;
-//      version;
-//      global_timeout = config.timeout;
-//      credentials;
-//      refresh_send;
-//      elicitation_ask;
-//      elicitation_reply;
-//      form_state;
-//      kv_db;
-//      workspace_id;
-//      form_counter = 0;
-//      url_elicitations = hashtbl_create 8;
-//      changed_events = Vec::new();
-//      identity_service;
-//      identities;
-//      apps;
-//      started = false;
-//      servers =
-//        list_map
-//          (|(name, server)|             {
-//              name;
-//              config = server;
-//              integration_id = server_integration_id identities name server;
-//              status =
-//                (if crate::mcp::server_disabled server { crate::mcp::Disabled
-//                 } else { crate::mcp::Pending);
-//              title = None;
-//              tools = Vec::new();
-//              prompts = Vec::new();
-//              prompts_stale = false;
-//              connection = None;
-//              credential_id = None;
-//              shared = false;
-//              pool_key = None;
-//              instructions = None;
-//              skills = Vec::new();
-//              retained = None;
-//              retry = None;
-//              ever_connected = false;
-//              lock = mutex_create ();
-//            })
-//          config.servers;
-//    };
-//  /* Credential watcher (index.ts): a switched account brings its
-//     servers back online without a restart. Forked, since the
-//     switch may be published from inside a connect/auth flow. */
-//  crate::credential::subscribe_switched Credentials
-//    (|integration_id _credential_id|       if registry.started {
-//        let _ =
-//          (thread_create
-//             (|()| credential_switched_hook registry integration_id)
-//             ()));
-//  registry
-//}}}
-    panic!("RT-STUB: mcp_wiring::create not yet ported");
+
+// Assigned once connect exists (below): the credential watcher
+// entry point the subscription in create forks into. The rt
+// registry calls credential_switched directly.
+pub fn credential_switched_hook(
+    registry: &Registry,
+    integration_id: &str,
+) {
+    credential_switched(registry, integration_id)
 }
-pub fn of_config<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(directory: T0, version: T1, credentials: T2, refresh_send: T3, elicitation_ask: T4, elicitation_reply: T5, form_state: T6, kv_db: T7, workspace_id: T8, identity_service: T9, identities: T10, apps: T11, managed: T12, config: T13) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: mcp_wiring::of_config body not yet ported; original copy-phase body preserved below.
-///* config/plugin/policy.ts: mcp.use deny removes the server. */
-//  let decoded = crate::mcp::of_config config;
-//  let decoded =
-//    {
-//      decoded with
-//      crate::mcp::servers =
-//        list_filter
-//          (|(name, _)| !(crate::managed_policy::denied managed "mcp.use" name))
-//          decoded.crate::mcp::servers;
-//    };
-//  create directory version credentials refresh_send elicitation_ask
-//    elicitation_reply form_state kv_db workspace_id identity_service
-//    identities apps decoded
-//}
-    panic!("RT-STUB: mcp_wiring::of_config not yet ported");
+
+pub fn make_server_state(
+    identities: &[(String, crate::identity::Info)],
+    name: String,
+    config: crate::mcp::ServerConfig,
+) -> ServerState {
+    let integration_id =
+        server_integration_id(identities, &name, &config);
+    let status = if crate::mcp::server_disabled(&config) {
+        crate::mcp::Status::Disabled
+    } else {
+        crate::mcp::Status::Pending
+    };
+    ServerState {
+        name,
+        integration_id,
+        fields: std::sync::Arc::new(std::sync::Mutex::new(ServerFields {
+            config,
+            status,
+            title: None,
+            tools: Vec::new(),
+            prompts: Vec::new(),
+            prompts_stale: false,
+            connection: None,
+            credential_id: None,
+            shared: false,
+            pool_key: None,
+            instructions: None,
+            skills: Vec::new(),
+            retained: None,
+            retry: None,
+            ever_connected: false,
+        })),
+        lock: std::sync::Arc::new(std::sync::Mutex::new(())),
+    }
 }
-pub fn find<T0, T1>(registry: T0, name: T1) {
-    // RT-STUB: mcp_wiring::find body not yet ported; original copy-phase body preserved below.
-//list_find_opt (|server| server.name = name) registry.servers
-//}
-    panic!("RT-STUB: mcp_wiring::find not yet ported");
+
+// OCaml labelled/optional params, positional here:
+// (directory, version, credentials, refresh_send,
+// elicitation_ask, elicitation_reply, form_state, kv_db,
+// workspace_id, identity_service, identities, apps, config).
+// Defaults in OCaml: version "unknown", refresh_send anonymous
+// failure, identities [], apps true.
+pub fn create(
+    directory: String,
+    version: String,
+    credentials: std::sync::Arc<
+        std::sync::Mutex<crate::credential::Store>,
+    >,
+    refresh_send: RefreshSend,
+    elicitation_ask: Option<ElicitationAsk>,
+    elicitation_reply: Option<
+        std::sync::Arc<dyn Fn(String) + Send + Sync + Drop>,
+    >,
+    form_state: Option<crate::session_deep::State>,
+    kv_db: Option<crate::sqlite_store::SqliteStore>,
+    workspace_id: Option<String>,
+    identity_service: Option<std::sync::Arc<crate::identity::Service>>,
+    identities: Vec<(String, crate::identity::Info)>,
+    apps: bool,
+    config: crate::mcp::Config,
+) -> Registry {
+    if let Some(db) = &kv_db {
+        run_maintenance(db);
+    }
+    let servers = config
+        .servers
+        .into_iter()
+        .map(|(name, server)| make_server_state(&identities, name, server))
+        .collect();
+    let registry = Registry {
+        inner: std::sync::Arc::new(RegistryInner {
+            directory,
+            version,
+            global_timeout: config.timeout,
+            credentials: credentials.clone(),
+            refresh_send,
+            elicitation_ask,
+            elicitation_reply,
+            form_state,
+            kv_db,
+            workspace_id,
+            form_counter: std::sync::Mutex::new(0),
+            url_elicitations: std::sync::Mutex::new(
+                std::collections::HashMap::new(),
+            ),
+            changed_events: std::sync::Mutex::new(Vec::new()),
+            identity_service,
+            identities,
+            apps,
+            started: std::sync::Mutex::new(false),
+            servers: std::sync::Mutex::new(servers),
+        }),
+    };
+    // Credential watcher (index.ts): a switched account brings its
+    // servers back online without a restart. Forked, since the
+    // switch may be published from inside a connect/auth flow.
+    {
+        let registry = registry.clone();
+        crate::credential::subscribe_switched(
+            &mut credentials.lock().unwrap(),
+            std::sync::Arc::new(
+                move |integration_id: String,
+                      _credential_id: Option<String>| {
+                    if *registry.inner.started.lock().unwrap() {
+                        let registry = registry.clone();
+                        std::thread::spawn(move || {
+                            credential_switched_hook(
+                                &registry,
+                                &integration_id,
+                            )
+                        });
+                    }
+                },
+            ),
+        );
+    }
+    registry
 }
-pub fn statuses<T0>(registry: T0) {
-    // RT-STUB: mcp_wiring::statuses body not yet ported; original copy-phase body preserved below.
-//list_map
-//    (|server|       {
-//        crate::mcp::name = server.name;
-//        status = server.status;
-//        title = server.title;
-//      })
-//    registry.servers
-//}
-    panic!("RT-STUB: mcp_wiring::statuses not yet ported");
+
+// Same positional shape as create, plus managed statements
+// before the config fields: (directory, version, credentials,
+// refresh_send, elicitation_ask, elicitation_reply, form_state,
+// kv_db, workspace_id, identity_service, identities, apps,
+// managed, config).
+pub fn of_config(
+    directory: String,
+    version: String,
+    credentials: std::sync::Arc<
+        std::sync::Mutex<crate::credential::Store>,
+    >,
+    refresh_send: RefreshSend,
+    elicitation_ask: Option<ElicitationAsk>,
+    elicitation_reply: Option<
+        std::sync::Arc<dyn Fn(String) + Send + Sync + Drop>,
+    >,
+    form_state: Option<crate::session_deep::State>,
+    kv_db: Option<crate::sqlite_store::SqliteStore>,
+    workspace_id: Option<String>,
+    identity_service: Option<std::sync::Arc<crate::identity::Service>>,
+    identities: Vec<(String, crate::identity::Info)>,
+    apps: bool,
+    managed: Vec<crate::permission::ManagedStatement>,
+    config: &[(String, crate::json::Json)],
+) -> Registry {
+    // config/plugin/policy.ts: mcp.use deny removes the server.
+    let mut decoded = crate::mcp::of_config(config);
+    decoded.servers.retain(|(name, _)| {
+        !crate::managed_policy::denied(&managed, "mcp.use", name)
+    });
+    create(
+        directory,
+        version,
+        credentials,
+        refresh_send,
+        elicitation_ask,
+        elicitation_reply,
+        form_state,
+        kv_db,
+        workspace_id,
+        identity_service,
+        identities,
+        apps,
+        decoded,
+    )
 }
-pub fn render_list<T0>(registry: T0) {
-    // RT-STUB: mcp_wiring::render_list body not yet ported; original copy-phase body preserved below.
-//crate::mcp::render_list (Statuses Registry)
-//
-///* Server instructions from the handshake, per connected server. */
-//}
-    panic!("RT-STUB: mcp_wiring::render_list not yet ported");
+
+pub fn find(registry: &Registry, name: &str) -> Option<ServerState> {
+    registry
+        .servers()
+        .into_iter()
+        .find(|server| server.name == name)
 }
-pub fn instructions<T0>(registry: T0) {
-    // RT-STUB: mcp_wiring::instructions body not yet ported; original copy-phase body preserved below.
-//list_filter_map
-//    (|server|       option_map (|text| (server.name, text)) server.instructions)
-//    registry.servers
-//
-///* mcp/instructions.ts load, as far as this registry can see it:
-//   instructions are useful only when the session can reach at least
-//   one of the server's tools, so a server with no listed tool, or
-//   whose tools the policy all denies, is left out. A server whose
-//   tools are direct (codemode off in config) gets no execute line. */
-//}
-    panic!("RT-STUB: mcp_wiring::instructions not yet ported");
+
+pub fn statuses(registry: &Registry) -> Vec<crate::mcp::ServerStatus> {
+    registry
+        .servers()
+        .into_iter()
+        .map(|server| crate::mcp::ServerStatus {
+            name: server.name.clone(),
+            status: server.status(),
+            title: server.with(|f| f.title.clone()),
+        })
+        .collect()
 }
-pub fn guidance_summaries<T0, T1>(policy: T0, registry: T1) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: mcp_wiring::guidance_summaries body not yet ported; original copy-phase body preserved below.
-//list_filter_map
-//    (|server|       match server.instructions { /* RT-TODO: match arms/close */
-//      None => None,
-//      Some(text) =>           let reachable =
-//            list_exists
-//              (|(tool : crate::mcp::tool)|                 match policy { /* RT-TODO: match arms/close */
-//                None => true,
-//                Some(policy) =>                     (crate::permission::evaluate policy
-//                       (crate::mcp::tool_name server.name tool.name)
-//                       "*")
-//                      .crate::permission::effect
-//                    != crate::permission::Deny)
-//              server.tools;
-//          if !reachable { None
-//          } else {
-//            Some
-//              {
-//                crate::instructions::mcp_server = server.name;
-//                mcp_instructions = text;
-//                mcp_codemode =
-//                  (if crate::mcp::server_codemode server.config { None
-//                   } else { Some(false));
-//              })
-//    registry.servers
-//
-///* The credential a start connects with: the integration's latest
-//   row (credentials.list order, last wins). */
-//}}}}}
-    panic!("RT-STUB: mcp_wiring::guidance_summaries not yet ported");
+
+pub fn render_list(registry: &Registry) -> String {
+    crate::mcp::render_list(&statuses(registry))
 }
-pub fn latest_credential<T0, T1>(registry: T0, integration_id: T1) {
-    // RT-STUB: mcp_wiring::latest_credential body not yet ported; original copy-phase body preserved below.
-//match crate::credential::list registry.credentials integration_id { /* RT-TODO: match arms/close */
-//  Vec::new() => None,
-//  rows => Some (list_nth rows (list_length rows - 1))
-//}}
-    panic!("RT-STUB: mcp_wiring::latest_credential not yet ported");
+
+// Server instructions from the handshake, per connected server.
+pub fn instructions(registry: &Registry) -> Vec<(String, String)> {
+    registry
+        .servers()
+        .into_iter()
+        .filter_map(|server| {
+            server
+                .with(|f| f.instructions.clone())
+                .map(|text| (server.name.clone(), text))
+        })
+        .collect()
 }
-pub fn now_ms() {
-    // RT-STUB: mcp_wiring::now_ms body not yet ported; original copy-phase body preserved below.
-//int_of_float (unix_gettimeofday () * 1000.)
-//
-///* connectProvider: token() presents the stored access token,
-//   refreshing ahead of expiry when a refresh token and saved
-//   discovery exist; onUnauthorized refreshes once, a rejected
-//   refresh signs out (rows removed) and ends in needs_auth, a
-//   transient failure keeps the credential. */
-//}
-    panic!("RT-STUB: mcp_wiring::now_ms not yet ported");
+
+// mcp/instructions.ts load, as far as this registry can see it:
+// instructions are useful only when the session can reach at least
+// one of the server's tools, so a server with no listed tool, or
+// whose tools the policy all denies, is left out. A server whose
+// tools are direct (codemode off in config) gets no execute line.
+pub fn guidance_summaries(
+    policy: Option<&crate::permission::Policy>,
+    registry: &Registry,
+) -> Vec<crate::instructions::McpSummary> {
+    registry
+        .servers()
+        .into_iter()
+        .filter_map(|server| {
+            let (instructions, tools, config) = server.with(|f| {
+                (
+                    f.instructions.clone(),
+                    f.tools.clone(),
+                    f.config.clone(),
+                )
+            });
+            let text = instructions?;
+            let reachable = tools.iter().any(|tool| match policy {
+                None => true,
+                Some(policy) => {
+                    crate::permission::evaluate(
+                        None,
+                        policy,
+                        &crate::mcp::tool_name(&server.name, &tool.name),
+                        "*",
+                    )
+                    .effect
+                        != crate::permission::Effect::Deny
+                }
+            });
+            if !reachable {
+                None
+            } else {
+                Some(crate::instructions::McpSummary {
+                    mcp_server: server.name.clone(),
+                    mcp_instructions: text,
+                    mcp_codemode: if crate::mcp::server_codemode(&config) {
+                        None
+                    } else {
+                        Some(false)
+                    },
+                })
+            }
+        })
+        .collect()
 }
-pub fn auth_provider<T0, T1>(registry: T0, server: T1) {
-    // RT-STUB: mcp_wiring::auth_provider body not yet ported; original copy-phase body preserved below.
-//match (server.config, registry.identity_service) { /* RT-TODO: match arms/close */
-//  crate::mcp::Remote { identity: Some(identity), _ }, Some(service) =>       identity_provider service server.name identity,
-//  _ => (
-//      match server.integration_id { /* RT-TODO: match arms/close */
-//  None => crate::mcp_remote::anonymous_provider,
-//  Some(integration_id) =>       let mut = |spent| None;
-//      let refresh () =
-//        match latest_credential registry integration_id { /* RT-TODO: match arms/close */
-//        Some ({ crate::credential::value = crate::credential::OAuth _ as value, _ } as entry)
-//          => (
-//            let client_id =
-//              match crate::mcp_remote::client_from_credential value { /* RT-TODO: match arms/close */
-//              Some(client) => Some(client).client_id,
-//              None => (
-//                  match server.config { /* RT-TODO: match arms/close */
-//                  crate::mcp::Remote { oauth: crate::mcp::Oauth_config oauth, _ } =>                       oauth.client_id,
-//                  _ => None);
-//            let token_url =
-//              match crate::mcp_remote::discovery_from_credential value { /* RT-TODO: match arms/close */
-//              Some(discovery) =>                   Some (discovery.authorization_server + "/token"),
-//              None => None;
-//            match (client_id, token_url) { /* RT-TODO: match arms/close */
-//            Some(client_id), Some(url) => (
-//                /* oauth.ts loggedFetch: the refresh request
-//                   carries the server's configured headers only
-//                   when the token endpoint shares its origin. */
-//                let headers =
-//                  match server.config { /* RT-TODO: match arms/close */
-//                  crate::mcp::Remote remote =>                       crate::mcp_remote::oauth_headers remote.url
-//                        (option_value remote.headers Vec::new())
-//                        url Vec::new()
-//                  crate::mcp::Local _ => Vec::new();
-//                match
-//                  crate::oauth_refresh::refresh_via_endpoint Url ClientId Headers
-//                    registry.refresh_send (now_ms ()) value
-//                with
-//                Ok(refreshed) =>                     let _ =
-//                      (crate::credential::update registry.credentials entry.id
-//                         refreshed ());
-//                    spent = None;
-//                    Ok ()
-//                Err(message) => Err(message)),
-//            _ => Err("no refresh token")),
-//        _ => Err("no refresh token");
-//      {
-//        crate::mcp_remote::token =
-//          (|()|             match latest_credential registry integration_id { /* RT-TODO: match arms/close */
-//            Some { crate::credential::value, _ } => (
-//                match
-//                  crate::mcp_remote::token_decision (NowMs ())
-//                    spent (Some(value))
-//                with
-//                crate::mcp_remote::Present token => token,
-//                crate::mcp_remote::Refresh_ahead => (
-//                    (match value { /* RT-TODO: match arms/close */
-//                     crate::credential::OAuth { refresh; _ } => spent = Some(refresh),
-//                     _ => ());
-//                    match refresh () { /* RT-TODO: match arms/close */
-//                    Ok () => (
-//                        match latest_credential registry integration_id { /* RT-TODO: match arms/close */
-//                        Some
-//                            {
-//                              crate::credential::value =
-//                                crate::credential::OAuth { access; _ };
-//                              _;
-//                            } =>                             Some(access),
-//                        _ => None),
-//                    Err(_) => (
-//                        match value { /* RT-TODO: match arms/close */
-//                        crate::credential::OAuth { access; _ } => Some(access),
-//                        _ => None)),
-//                crate::mcp_remote::Needs_login => None),
-//            None => None);
-//        on_unauthorized =
-//          (|_challenge|             let has_refresh =
-//              match latest_credential registry integration_id { /* RT-TODO: match arms/close */
-//              Some
-//                  {
-//                    crate::credential::value = crate::credential::OAuth { refresh; _ };
-//                    _;
-//                  } =>                   refresh != "",
-//              _ => false;
-//            let refresh_result =
-//              if has_refresh { refresh () } else { Err("no refresh token");
-//            match crate::mcp_remote::unauthorized_outcome has_refresh refresh_result { /* RT-TODO: match arms/close */
-//            crate::mcp_remote::Retry_with_new_token => Ok (),
-//            crate::mcp_remote::Sign_out_and_needs_auth =>                 list_iter
-//                  (|entry|                     let _ = (crate::credential::remove registry.credentials entry.crate::credential::id))
-//                  (crate::credential::list registry.credentials integration_id);
-//                Err("needs_auth")
-//            crate::mcp_remote::Keep_and_fail message => Err(message));
-//      })
-//}}}}}}}}}}}}}}}}}
-    panic!("RT-STUB: mcp_wiring::auth_provider not yet ported");
+
+// The credential a start connects with: the integration's latest
+// row (credentials.list order, last wins).
+pub fn latest_credential(
+    registry: &Registry,
+    integration_id: &str,
+) -> Option<crate::credential::Entry> {
+    let rows = crate::credential::list(
+        &registry.inner.credentials.lock().unwrap(),
+        integration_id,
+    );
+    rows.into_iter().last()
 }
-pub fn close_connection() {
-    // RT-STUB: mcp_wiring::close_connection body not yet ported; original copy-phase body preserved below.
-//match _arg { /* RT-TODO: function arms/close */
-//  Local_client(client) => crate::mcp::close client,
-//  Remote_client(client) => crate::mcp_remote::close client
-//
-///* index.ts elicitation handler over the injected form ask: URL
-//   forms are remembered by server + elicitationID so the legacy
-//   completion notification replies {elicitation: true}. */
-//}}
-    panic!("RT-STUB: mcp_wiring::close_connection not yet ported");
-}
-pub fn with_server_lock<T0, T1>(server: T0, f: T1) {
-    // RT-STUB: mcp_wiring::with_server_lock body not yet ported; original copy-phase body preserved below.
-//mutex_lock server.lock;
-//  let result = /* RT-TODO: try/exception => Result match */ { Ok (f ()) { /* RT-TODO: match arms/close */ exn => Err(exn);
-//  mutex_unlock server.lock;
-//  match result { /* RT-TODO: match arms/close */ Ok(value) => value | Err(exn) => return Err(/* RT-TODO: raise */ exn
-//}}}}
-    panic!("RT-STUB: mcp_wiring::with_server_lock not yet ported");
-}
-pub fn record_changed<T0, T1, T2>(registry: T0, kind: T1, server: T2) {
-    // RT-STUB: mcp_wiring::record_changed body not yet ported; original copy-phase body preserved below.
-//registry.changed_events = registry.changed_events + [ (kind, server) ]
-//}
-    panic!("RT-STUB: mcp_wiring::record_changed not yet ported");
-}
-pub fn apply_retained<T0>(server: T0) {
-    // RT-STUB: mcp_wiring::apply_retained body not yet ported; original copy-phase body preserved below.
-//match server.retained { /* RT-TODO: match arms/close */
-//  Some (retained : crate::mcp_resilience::retained) =>       server.tools =
-//        list_map (|(tool : crate::mcp::tool)| { tool with crate::mcp::server = server.name })
-//          retained.tools;
-//      server.instructions = retained.instructions;
-//      server.skills = retained.skills
-//  None =>       server.tools = Vec::new();
-//      server.instructions = None;
-//      server.skills = Vec::new()
-//
-///* Saved listing keys for a server (index.ts savedKeys): local
-//   servers save under both the resolved cwd and no cwd. */
-//}}
-    panic!("RT-STUB: mcp_wiring::apply_retained not yet ported");
-}
-pub fn saved_keys<T0, T1, T2>(registry: T0, server: T1, credential_id: T2) {
-    // RT-STUB: mcp_wiring::saved_keys body not yet ported; original copy-phase body preserved below.
-//let key = |cwd|
-//    crate::mcp_resilience::saved_key Registry.workspace_id
-//      credential_id cwd server.config;
-//  match server.config { /* RT-TODO: match arms/close */
-//  crate::mcp::Remote _ => [ key None ],
-//  crate::mcp::Local local =>       [ key (Some (crate::mcp::resolve_cwd registry.directory local.cwd)), key None ]
-//}}
-    panic!("RT-STUB: mcp_wiring::saved_keys not yet ported");
-}
-pub fn server_identity<T0>(server: T0) {
-    // RT-STUB: mcp_wiring::server_identity body not yet ported; original copy-phase body preserved below.
-//match server.config { /* RT-TODO: match arms/close */
-//  crate::mcp::Remote { identity: Some(identity), _ } => Some(identity),
-//  _ => None
-//
-///* A server that uses an identity keeps no listing across restarts:
-//   another account (or none) could load it. */
-//}}
-    panic!("RT-STUB: mcp_wiring::server_identity not yet ported");
-}
-pub fn read_saved<T0, T1>(registry: T0, server: T1) {
-    // RT-STUB: mcp_wiring::read_saved body not yet ported; original copy-phase body preserved below.
-//match registry.kv_db { /* RT-TODO: match arms/close */
-//  None => None,
-//  Some(db) =>       if crate::mcp::server_disabled server.config || server_identity server != None { None
-//      } else {
-//        let credential_id =
-//          match credentials_integration server { /* RT-TODO: match arms/close */
-//          Some(integration_id) =>               option_map
-//                (|entry| entry.crate::credential::id)
-//                (latest_credential registry integration_id)
-//          None => None;
-//        list_find_map
-//          (|key|             crate::mcp_resilience::decode_saved server.name (crate::kv::get db key))
-//          (saved_keys registry server credential_id)
-//}}}}
-    panic!("RT-STUB: mcp_wiring::read_saved not yet ported");
-}
-pub fn save_listing<T0, T1>(registry: T0, server: T1) {
-    // RT-STUB: mcp_wiring::save_listing body not yet ported; original copy-phase body preserved below.
-//match (registry.kv_db, server.retained) { /* RT-TODO: match arms/close */
-//  Some(db), Some(retained) if server_identity server = None =>       let value =
-//        crate::mcp_resilience::encode_saved
-//          (int64_to_int (crate::sqlite_store::now_ms ()))
-//          retained;
-//      list_iter
-//        (|key| crate::kv::set db key value)
-//        (saved_keys registry server server.credential_id)
-//  _ => ()
-//}}
-    panic!("RT-STUB: mcp_wiring::save_listing not yet ported");
-}
-pub fn remove_saved<T0, T1>(registry: T0, server: T1) {
-    // RT-STUB: mcp_wiring::remove_saved body not yet ported; original copy-phase body preserved below.
-//match registry.kv_db { /* RT-TODO: match arms/close */
-//  Some(db) =>       list_iter (crate::kv::remove db)
-//        (saved_keys registry server server.credential_id)
-//  None => ()
-//
-///* Capture the live listing as retained and persist it. */
-//}}
-    panic!("RT-STUB: mcp_wiring::remove_saved not yet ported");
-}
-pub fn capture_listing<T0, T1>(registry: T0, server: T1) {
-    // RT-STUB: mcp_wiring::capture_listing body not yet ported; original copy-phase body preserved below.
-//if server.connection != None { {
-//    server.retry = None;
-//    server.ever_connected = true
-//  };
-//  if server.tools != Vec::new() || server.connection != None { {
-//    server.retained =
-//      Some
-//        {
-//          crate::mcp_resilience::tools = server.tools;
-//          instructions = server.instructions;
-//          skills = server.skills;
-//        };
-//    save_listing registry server
-//}
-//
-//
-///* index.ts events.failed: schedule the reconnect backoff a later
-//   request revives on. A gone server (missing refusal, never
-//   connected remotely) loses its saved listing and is not retried;
-//   a server holding retained tools retries on the short backoff; a
-//   cold start that may come back retries on the long one; needs_auth
-//   and an answered remote refusal carry no retry. */
-//}}}
-    panic!("RT-STUB: mcp_wiring::capture_listing not yet ported");
-}
-pub fn note_connect_failure<T0, T1, T2>(registry: T0, server: T1, refusal: T2) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: mcp_wiring::note_connect_failure body not yet ported; original copy-phase body preserved below.
-//let remote =
-//    match server.config { /* RT-TODO: match arms/close */ crate::mcp::Remote _ => true | crate::mcp::Local _ => false;
-//  let gone =
-//    refusal = Some(crate::mcp::Refusal_missing) && !(server.ever_connected && remote);
-//  if gone { {
-//    remove_saved registry server;
-//    server.retained = None;
-//    apply_retained server;
-//    server.retry = None
-//}
-//  else {
-//    let now = int64_to_int (crate::sqlite_store::now_ms ());
-//    server.retry =
-//      (match server.status { /* RT-TODO: match arms/close */
-//       crate::mcp::Needs_auth _ => None,
-//       crate::mcp::Failed(_) =>            if server.retained != None {
-//             Some (crate::mcp_resilience::next_retry server.retry now)
-//           } else { if refusal = Some(crate::mcp::Refusal_answered) && remote { None
-//           } else { crate::mcp_resilience::next_cold_start_retry server.retry now
-//       _ => None)
-//
-///* The ask a registry elicits through: the injected seam, else the
-//   Form service state (forms.ask), else none and elicitation is not
-//   advertised. */
-///* Attached-surface presenter for elicitation forms (the CLI
-//   registers its Form.ask): register + present + settle, instead
-//   of the register-and-poll default below which no TUI surface
-//   ever answers. */
-//}}}}}}
-//}
-    panic!("RT-STUB: mcp_wiring::note_connect_failure not yet ported");
-}
-pub fn elicitation_present_hook<T0, T1, T2, T3, T4, T5, T6>(ession_deep: T0, state: T1, cp: T2, form_request: T3, form_state: T4, option_arg5: T5, ref_arg6: T6) {
-    // RT-STUB: mcp_wiring::elicitation_present_hook body not yet ported; original copy-phase body preserved below.
-//std::sync::Arc::new(crate::sync::Mutex::new(None))
-//}
-    panic!("RT-STUB: mcp_wiring::elicitation_present_hook not yet ported");
-}
-pub fn elicitation_ask_of<T0>(registry: T0) {
-    // RT-STUB: mcp_wiring::elicitation_ask_of body not yet ported; original copy-phase body preserved below.
-//match registry.elicitation_ask { /* RT-TODO: match arms/close */
-//  Some(ask) => Some(ask),
-//  None => (
-//      match (elicitation_present_hook, registry.form_state) { /* RT-TODO: match arms/close */
-//      Some(present), Some(state) => Some (present state),
-//      _ => option_map form_ask_of_state registry.form_state)
-//}}}
-    panic!("RT-STUB: mcp_wiring::elicitation_ask_of not yet ported");
-}
-pub fn elicitation_reply_of<T0, T1>(registry: T0, form_id: T1) {
-    // RT-STUB: mcp_wiring::elicitation_reply_of body not yet ported; original copy-phase body preserved below.
-//match registry.elicitation_reply { /* RT-TODO: match arms/close */
-//  Some(reply) => reply form_id,
-//  None =>       option_iter
-//        (|state|           let _ =
-//            (crate::session_deep::form_reply state form_id
-//               [ (crate::mcp::url_elicitation_field_key, crate::json::bool true) ]))
-//        registry.form_state
-//
-///* Interrupt a pending elicitation form (pool race losers). */
-//}}
-    panic!("RT-STUB: mcp_wiring::elicitation_reply_of not yet ported");
-}
-pub fn elicitation_cancel<T0, T1>(registry: T0, form_id: T1) {
-    // RT-STUB: mcp_wiring::elicitation_cancel body not yet ported; original copy-phase body preserved below.
-//option_iter
-//    (|state|       let _ = (crate::session_deep::form_cancel state form_id None))
-//    registry.form_state
-//}
-    panic!("RT-STUB: mcp_wiring::elicitation_cancel not yet ported");
-}
-pub fn elicitation_handler<T0>(registry: T0) {
-    // RT-STUB: mcp_wiring::elicitation_handler body not yet ported; original copy-phase body preserved below.
-//option_map
-//    (|ask|       {
-//        crate::mcp::ask =
-//          (|request|             (match
-//               ( request.crate::mcp::id,
-//                 crate::json::find "elicitationID" Request.metadata,
-//                 crate::json::find "Server" Request.metadata )
-//             with
-//            Some(form_id), Some (crate::json::String elicitation_id),
-//              Some (crate::json::String server) =>                 hashtbl_replace registry.url_elicitations
-//                  (server + "\x00" + elicitation_id) form_id
-//            _ => ());
-//            let state = ask request;
-//            (match
-//               ( crate::json::find "elicitationID" request.metadata,
-//                 crate::json::find "Server" Request.metadata )
-//             with
-//            Some (crate::json::String elicitation_id), Some (crate::json::String server) =>                 hashtbl_remove registry.url_elicitations
-//                  (server + "\x00" + elicitation_id)
-//            _ => ());
-//            state);
-//        complete =
-//          (|server elicitation_id|             match
-//              hashtbl_find_opt registry.url_elicitations
-//                (server + "\x00" + elicitation_id)
-//            with
-//            Some(form_id) => elicitation_reply_of registry form_id,
-//            None => ());
-//        new_form_id =
-//          (|()|             registry.form_counter = registry.form_counter + 1;
-//            "frm_mcp" + string_of_int registry.form_counter);
-//      })
-//    (elicitation_ask_of registry)
-//}
-    panic!("RT-STUB: mcp_wiring::elicitation_handler not yet ported");
-}
-pub fn catalog_timeout_of<T0, T1>(registry: T0, server: T1) {
-    // RT-STUB: mcp_wiring::catalog_timeout_of body not yet ported; original copy-phase body preserved below.
-//let server_timeout =
-//    match server.config { /* RT-TODO: match arms/close */
-//    crate::mcp::Local local => local.timeout,
-//    crate::mcp::Remote remote => remote.timeout;
-//  option_value crate::mcp::default_catalog_timeout
-//    (crate::mcp::resolve_timeout registry.global_timeout server_timeout).catalog
-///* ---------- pool (pool.ts) ---------- */
-//
-///* Canonical JSON: object keys sorted recursively. */
-//}}
-    panic!("RT-STUB: mcp_wiring::catalog_timeout_of not yet ported");
-}
-pub fn canonical_json() {
-    // RT-STUB: mcp_wiring::canonical_json body not yet ported; original copy-phase body preserved below.
-//match _arg { /* RT-TODO: function arms/close */
-//  crate::json::Array items =>       "[" + string_concat "," (list_map canonical_json items) + "]",
-//  crate::json::Object fields =>       let fields =
-//        list_sort (|(a, _) (b, _)| string_compare a b) fields;
-//      "{"
-//      + string_concat ","
-//          (list_map
-//             (|(key, value)|                crate::json::to_string (crate::json::String key) + ":" + canonical_json value)
-//             fields)
-//      + "}"
-//  value => crate::json::to_string value
-//}}
-    panic!("RT-STUB: mcp_wiring::canonical_json not yet ported");
-}
-pub fn fingerprint() {
-    // RT-STUB: mcp_wiring::fingerprint body not yet ported; original copy-phase body preserved below.
-//match _arg { /* RT-TODO: function arms/close */
-//  None => crate::json::Null,
-//  Some(Vec)::new() => crate::json::Null,
-//  Some(pairs) =>       crate::json::String
-//        (crate::shared_cache::fingerprint
-//           (canonical_json
-//              (crate::json::Object
-//                 (list_map (|(k, v)| (k, crate::json::String v)) pairs))))
-//}}
-    panic!("RT-STUB: mcp_wiring::fingerprint not yet ported");
-}
-pub fn fingerprint_string() {
-    // RT-STUB: mcp_wiring::fingerprint_string body not yet ported; original copy-phase body preserved below.
-//match _arg { /* RT-TODO: function arms/close */
-//  None => crate::json::Null,
-//  Some(secret) => crate::json::String (crate::shared_cache::fingerprint secret)
-//}}
-    panic!("RT-STUB: mcp_wiring::fingerprint_string not yet ported");
-}
-pub fn opt_string() {
-    // RT-STUB: mcp_wiring::opt_string body not yet ported; original copy-phase body preserved below.
-//match _arg { /* RT-TODO: function arms/close */ Some(text) => crate::json::String text | None => crate::json::Null
-//}}
-    panic!("RT-STUB: mcp_wiring::opt_string not yet ported");
-}
-pub fn opt_int() {
-    // RT-STUB: mcp_wiring::opt_int body not yet ported; original copy-phase body preserved below.
-//match _arg { /* RT-TODO: function arms/close */
-//  Some(value) => crate::json::Number (string_of_int value),
-//  None => crate::json::Null
-//
-///* Everything that could make two connections behave differently,
-//   so only identical ones are shared (pool.ts key). The server's
-//   name is left out; secrets appear only as fingerprints;
-//   disabled and pool decide whether a connection opens, not how
-//   it behaves. */
-//}
-//
-//}
-    panic!("RT-STUB: mcp_wiring::opt_int not yet ported");
+
+pub fn now_ms() -> i64 {
+    (std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+        * 1000.0) as i64
 }

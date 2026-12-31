@@ -22,7 +22,6 @@ fn tool_call_delta(item: &Json, function_fields: Vec<(String, Json)>, with_id: b
     let mut call = vec![(
         "index".to_string(),
         crate::json::find("index", item)
-            .cloned()
             .unwrap_or_else(|| Json::Number("0".to_string())),
     )];
     if with_id {
@@ -79,7 +78,6 @@ pub fn chunk_of(item: &Json) -> Json {
                     Json::String(
                         crate::json::to_string(
                             &crate::json::find("input", item)
-                                .cloned()
                                 .unwrap_or(Json::Null),
                         ),
                     ),
@@ -87,7 +85,7 @@ pub fn chunk_of(item: &Json) -> Json {
             ],
             true,
         ),
-        Some("raw") => crate::json::find("chunk", item).cloned().unwrap_or(Json::Null),
+        Some("raw") => crate::json::find("chunk", item).unwrap_or(Json::Null),
         _ => item.clone(),
     }
 }
@@ -193,7 +191,7 @@ pub fn stream_openai<F: FnMut(String) + Drop>(
     body_text: &str,
     on_chunk: F,
 ) -> Result<(), String> {
-    match crate::json::parse(body_text.to_string()) {
+    match crate::json::parse(body_text) {
         Err(_) => Err(
             "Simulation received an invalid OpenAI request body".to_string(),
         ),
@@ -429,11 +427,10 @@ pub fn handle(
         "tool.update" => {
             let id = string_field(params, "id").unwrap_or_default();
             let sequence = match crate::json::find("sequence", params) {
-                Some(value) => crate::json::as_int(value).unwrap_or(-1),
+                Some(value) => crate::json::as_int(&value).unwrap_or(-1),
                 None => -1,
             };
             let update = crate::json::find("update", params)
-                .cloned()
                 .unwrap_or_else(|| Json::Object(Vec::new()));
             let progress = {
                 let mut inner = t.inner.lock();
@@ -482,7 +479,6 @@ pub fn handle(
         "tool.finish" => {
             let id = string_field(params, "id").unwrap_or_default();
             let output = crate::json::find("output", params)
-                .cloned()
                 .unwrap_or_else(|| Json::Object(Vec::new()));
             settle_tool(
                 t,
@@ -553,15 +549,14 @@ pub fn dispatch(t: &SimulatedProvider, client: &Arc<Client>, input: &str) {
     // here they are dropped after the attempt because dispatch is
     // called from the socket loop which then cleans up on the next
     // read/write error. RT-TODO: propagate to serve_client.
-    match crate::json::parse(input.to_string()) {
+    match crate::json::parse(input) {
         Err(error) => {
             let _ = fail(&None, &error.message);
         }
         Ok(request) => {
-            let id = crate::json::find("id", &request).cloned();
+            let id = crate::json::find("id", &request);
             let method_ = string_field(&request, "method").unwrap_or_default();
             let params = crate::json::find("params", &request)
-                .cloned()
                 .unwrap_or_else(|| Json::Object(Vec::new()));
             match handle(t, client, &method_, &params) {
                 Ok(result) => {

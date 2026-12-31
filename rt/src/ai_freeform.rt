@@ -113,7 +113,7 @@ pub type custom = Custom; // OCaml type name alias
 pub const prefix: &str = "// @options:";
 
 pub fn encode(json: &Json) -> String {
-    crate::json::to_string(json.clone())
+    crate::json::to_string(&json)
 }
 
 pub fn properties(schema: &Json) -> Vec<(String, Json)> {
@@ -531,7 +531,7 @@ pub fn pick(fields: &[OptionField], input: &Json) -> Json {
 
 pub fn decode_line(header: &str) -> Option<Json> {
     let text = &header[prefix.len()..];
-    match crate::json::parse(text.to_string()) {
+    match crate::json::parse(text) {
         Ok(value @ Json::Object(_)) => Some(value),
         _ => None,
     }
@@ -726,7 +726,7 @@ pub fn close(
             Some(custom) => custom.field.clone(),
             None => "input".to_string(),
         };
-        let streamed = match crate::json::parse(format!("{}{}", pending.input, stream_end)) {
+        let streamed = match crate::json::parse(&format!("{}{}", pending.input, stream_end)) {
             Ok(value) => match json_find(&field, &value) {
                 Some(Json::String(text)) => Some(text.clone()),
                 _ => None,

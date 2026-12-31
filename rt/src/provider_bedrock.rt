@@ -9,3 +9,6 @@ pub use p02::*;
 pub use p03::*;
 pub use p04::*;
 pub use p05::*;
+// Cross-shard callers use PascalCase names (runner_routing).
+pub type AuthPlan = p01::Auth_plan;
+pub type AuthMode = p01::Auth_mode;

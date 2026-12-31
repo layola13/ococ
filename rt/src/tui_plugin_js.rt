@@ -4,3 +4,5 @@ pub mod p01;
 pub use p01::*;
 pub mod p02;
 pub use p02::*;
+// Cross-shard callers (tui_app) name the slot input after the module.
+pub type TuiPluginJs = SlotInput;

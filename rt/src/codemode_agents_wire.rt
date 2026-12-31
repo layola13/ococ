@@ -15,6 +15,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::Mutex;
 
 use crate::codemode_exec as ce;
@@ -27,9 +28,8 @@ pub fn json_of_message(value: &MessageJson) -> Json {
         MessageJson::Null => Json::Null,
         MessageJson::Bool(b) => Json::Bool(*b),
         MessageJson::Int(n) => Json::Number(n.to_string()),
-        // RT-TODO: OCaml Printf "%g"; Rust Display differs in
-        // exponent/trailing-zero spelling for some magnitudes.
-        MessageJson::Float(f) => Json::Number(format!("{}", f)),
+        MessageJson::Float(f) =>
+            Json::Number(crate::codemode_ocaml::format_g(*f)),
         MessageJson::String(s) => Json::String(s.clone()),
         MessageJson::Array(items) => {
             Json::Array(items.iter().map(json_of_message).collect())}
@@ -83,10 +83,10 @@ pub struct Env {
     pub catalog: crate::models_catalog::Catalog,
     pub parent_id: String,
     pub depth_limit: i64,
-    pub authorize: Box<dyn Fn(&str) -> bool + Drop>,
+    pub authorize: Box<dyn Fn(&str) -> bool + Send + Sync + Drop>,
     // Run one model turn for the session, appending its assistant
     // message(s) to history.
-    pub run_turn: Box<dyn Fn(&mut Session) -> Result<(), ce::CallError> + Drop>,
+    pub run_turn: Box<dyn Fn(&mut Session) -> Result<(), ce::CallError> + Send + Sync + Drop>,
     // One generate call, no history/tools; [output] asks for a value
     // matching the schema (the structured output tool).
     pub generate: Box<
@@ -95,12 +95,12 @@ pub struct Env {
             Option<&str>,
             &str,
             Option<&ce::OutputSchema>,
-        ) -> Result<MessageJson, ce::CallError> + Drop,
+        ) -> Result<MessageJson, ce::CallError> + Send + Sync + Drop,
     >,
-    pub persist: Box<dyn Fn(&Session) + Drop>,
-    pub stop: Box<dyn Fn(&str) + Drop>,}
-pub fn fail<T>(message: String) -> Result<T, ce::CallError> {
-    Err(ce::call_error(false, message))}
+    pub persist: Box<dyn Fn(&Session) + Send + Sync + Drop>,
+    pub stop: Box<dyn Fn(&str) + Send + Sync + Drop>,}
+pub fn fail<T: Drop>(message: String) -> Result<T, ce::CallError> {
+    Err(ce::CallError { message, limit: false })}
 pub fn marker_json(
     child_id: &str,
     kind: &str,
@@ -259,11 +259,11 @@ pub fn stop_marked(stop: &dyn Fn(&str), id: &str) {
     unmark_stopping(id);
     if let Err(payload) = result {
         std::panic::resume_unwind(payload);}}
-pub fn prepare<'a>(
-    env: &'a Env,
+pub fn prepare(
+    env: &Env,
     agent: Option<&str>,
     model: Option<&str>,
-) -> Result<(Session, &'a crate::agent::Info, Option<ModelRef>), ce::CallError> {
+) -> Result<(Session, crate::agent::Info, Option<ModelRef>), ce::CallError> {
     let parent = match crate::session_store::get(&env.store, &env.parent_id) {
         None => return fail(format!("Session not found: {}", env.parent_id)),
         Some(parent) => parent,
@@ -343,7 +343,7 @@ pub fn create_child(
             (env.persist)(&child);
             Ok(child)}}}
 pub fn last_assistant(child: &Session) -> Option<Message> {
-    crate::session::history(child)
+    crate::session::history(&mut child.clone())
         .into_iter()
         .rev()
         .find(|message| matches!(message, Message::Assistant { .. }))}
@@ -352,10 +352,10 @@ pub fn assistant_error(child: &Session) -> Option<ce::CallError> {
         Some(Message::Assistant {
             error: Some(error),
             ..
-        }) => Some(ce::call_error(
-            is_limit(&error.type_),
-            format!("{} (session {})", error.message, child.id),
-        )),
+        }) => Some(ce::CallError {
+            limit: is_limit(&error.type_),
+            message: format!("{} (session {})", error.message, child.id),
+        }),
         _ => None,}}
 // recordedOutput: latest completed structured_output call whose input
 // checks against the schema.
@@ -363,7 +363,7 @@ pub fn recorded_output(
     child: &Session,
     output: &ce::OutputSchema,
 ) -> Option<MessageJson> {
-    for message in crate::session::history(child).into_iter().rev() {
+    for message in crate::session::history(&mut child.clone()).into_iter().rev() {
         if let Message::Assistant { content, .. } = message {
             for part in content.into_iter().rev() {
                 if let crate::message::AssistantContent::Tool { name, state, .. } = part {
@@ -375,13 +375,13 @@ pub fn recorded_output(
                                 return Some(value);}}}}}}}
     None}
 pub fn schema_miss(child: &Session) -> ce::CallError {
-    ce::call_error(
-        false,
-        format!(
+    ce::CallError {
+        limit: false,
+        message: format!(
             "The agent finished without returning a result that matches the schema (session {}).",
             child.id
         ),
-    )}
+    }}
 // One child turn + result read, with the single structured reminder.
 pub fn drain(
     env: &Env,
@@ -389,7 +389,7 @@ pub fn drain(
     text: &str,
     output: Option<&ce::OutputSchema>,
 ) -> Result<MessageJson, ce::CallError> {
-    let _ = crate::session::add_message(child, crate::message::user(text));
+    let _ = crate::session::add_message(child, crate::message::user(None, None, None, None, None, None, text.to_string()));
     (env.persist)(child);
     (env.run_turn)(child)?;
     (env.persist)(child);
@@ -407,7 +407,8 @@ pub fn drain(
                 return Ok(value);}
             let _ = crate::session::add_message(
                 child,
-                crate::message::user(reminder_prompt),);
+                crate::message::user(None, None, None, None, None, None,
+                    reminder_prompt.to_string()),);
             (env.run_turn)(child)?;
             (env.persist)(child);
             if let Some(error) = assistant_error(child) {
@@ -475,7 +476,7 @@ pub fn agent_turn(
         Err(_) => {}}
     result}
 pub fn start_worker(
-    env: Rc<Env>,
+    env: Arc<Env>,
     input: &ce::StartInput,
 ) -> Result<(String, ce::WorkerOps), ce::CallError> {
     let (parent, info, model) =
@@ -491,9 +492,9 @@ pub fn start_worker(
     )?;
     let child_id = child.id.clone();
     open_workers.lock().push(child_id.clone());
-    let child = Rc::new(RefCell::new(child));
-    let closed = Rc::new(Cell::new(false));
-    let first = Rc::new(Cell::new(true));
+    let child = Arc::new(std::sync::Mutex::new(child));
+    let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let first = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let worker = ce::WorkerOps {
         ask: Box::new({
             let env = env.clone();
@@ -501,21 +502,21 @@ pub fn start_worker(
             let closed = closed.clone();
             let first = first.clone();
             move |ask: &ce::AskInput| {
-                let mut child = child.borrow_mut();
-                if closed.get() {
+                let mut child = child.lock();
+                if closed.load(std::sync::atomic::Ordering::SeqCst) {
                     return fail(format!("Worker {} is closed.", child.id));}
-                let text = if first.get() {
+                let text = if first.load(std::sync::atomic::Ordering::SeqCst) {
                     frame(&ask.message, ask.output.is_some())
                 } else {
                     match &ask.output {
                         None => ask.message.clone(),
                         Some(_) => follow_up_structured(&ask.message),}
                 };
-                first.set(false);
+                first.store(false, std::sync::atomic::Ordering::SeqCst);
                 if let Some(output) = &ask.output {
                     set_marker(&env, &mut child, "worker", Some(output), None);}
                 let result = drain(&env, &mut child, &text, ask.output.as_ref());
-                if ask.output.is_some() && !closed.get() {
+                if ask.output.is_some() && !closed.load(std::sync::atomic::Ordering::SeqCst) {
                     set_marker(&env, &mut child, "worker", None, None);}
                 result}
         }),
@@ -559,9 +560,9 @@ pub fn start_worker(
                 Ok(MessageJson::Null)}
         }),
         close: Box::new(move || {
-            if !closed.get() {
-                closed.set(true);
-                close_child(&env, &mut child.borrow_mut(), "worker");}
+            if !closed.load(std::sync::atomic::Ordering::SeqCst) {
+                closed.store(true, std::sync::atomic::Ordering::SeqCst);
+                close_child(&env, &mut child.lock(), "worker");}
         }),
     };
     Ok((child_id, worker))}
@@ -642,7 +643,7 @@ pub fn llm_turn(
                                 llm_attempts, issues
                             ))}}}}
             attempt(env, input, model.as_ref(), output, None, llm_attempts)}}}
-pub fn ops(env: Rc<Env>) -> ce::AgentsOps {
+pub fn ops(env: Arc<Env>) -> ce::AgentsOps {
     ce::AgentsOps {
         agent_turn: Box::new({
             let env = env.clone();
@@ -658,7 +659,7 @@ pub fn ops(env: Rc<Env>) -> ce::AgentsOps {
 // ({childSessionID}); wait reconnects to that child for the result
 // (again after a resume, without re-adding the framed prompt);
 // cancel only runs when the run is aborted for real.
-pub fn agent_durable(env: Rc<Env>) -> ce::AgentDurable {
+pub fn agent_durable(env: Arc<Env>) -> ce::AgentDurable {
     fn diagnostic_of(error: &ce::CallError) -> ce::Diagnostic {
         ce::diagnostic(None, None, None, "ToolFailure".to_string(), error.message.clone())}
     fn parse(args: &[MessageJson]) -> Result<ce::AgentInput, ce::Diagnostic> {
@@ -683,7 +684,7 @@ pub fn agent_durable(env: Rc<Env>) -> ce::AgentDurable {
                     Some(Ok(MessageJson::String(text)))}}
             Some(output) => recorded_output(child, output).map(Ok),}}
     ce::AgentDurable {
-        agent_start: Box::new({
+        agent_start: std::sync::Arc::new({
             let env = env.clone();
             move |args| {
                 let input = parse(&args)?;
@@ -709,7 +710,7 @@ pub fn agent_durable(env: Rc<Env>) -> ce::AgentDurable {
                     MessageJson::String(child.id),
                 )]))}
         }),
-        agent_wait: Box::new({
+        agent_wait: std::sync::Arc::new({
             let env = env.clone();
             move |data, args| {
                 let input = parse(&args)?;
@@ -741,7 +742,7 @@ pub fn agent_durable(env: Rc<Env>) -> ce::AgentDurable {
                     Some(child) => child,
                 };
                 let framed = frame(&input.prompt, input.output.is_some());
-                let already_prompted = crate::session::history(&child)
+                let already_prompted = crate::session::history(&mut child.clone())
                     .iter()
                     .any(|message| crate::message::text_of(message) == framed);
                 fn attempt(
@@ -770,7 +771,9 @@ pub fn agent_durable(env: Rc<Env>) -> ce::AgentDurable {
                                                         crate::session::add_message(
                                                             child,
                                                             crate::message::user(
-                                                                reminder_prompt,
+                                                                None, None, None, None,
+                                                                None, None,
+                                                                reminder_prompt.to_string(),
                                                             ),);
                                                     match (env.run_turn)(child) {
                                                         Err(error) => Err(error),
@@ -820,7 +823,7 @@ pub fn agent_durable(env: Rc<Env>) -> ce::AgentDurable {
                     Ok(value) => Ok(value),
                     Err(error) => Err(diagnostic_of(&error)),}}
         }),
-        agent_cancel: Box::new(move |data| {
+        agent_cancel: std::sync::Arc::new(move |data| {
             if let MessageJson::Object(fields) = data {
                 if let Some(MessageJson::String(id)) = fields
                     .iter()
@@ -831,7 +834,7 @@ pub fn agent_durable(env: Rc<Env>) -> ce::AgentDurable {
                         Some(mut child) => close_child(&env, &mut child, "agent"),
                         None => stop_marked(&|stop_id| (env.stop)(stop_id), id),}}}
         }),}}
-pub fn handler(env: Rc<Env>) -> ce::AgentsHandler {
+pub fn handler(env: Arc<Env>) -> ce::AgentsHandler {
     ce::agents_handler_of_ops(ops(env))}
 // ---------- job notice delivery (codemode/job.ts deliver) ----------
 
@@ -854,13 +857,13 @@ pub fn deliver_notice(
     };
     if is_closed_worker(&session) || is_stopping(session_id) {
         return false;}
-    let id = ce::notice_id(job_id);
-    let already = crate::session::history(&session)
+    let id = ce::notice_id(job_id.to_string());
+    let already = crate::session::history(&mut session.clone())
         .iter()
         .any(|message| crate::message::id(message) == id);
     if already {
         return false;}
-    let (description, text, metadata) = ce::notice(job_id, status, output, error);
+    let (description, text, metadata) = ce::notice(job_id.to_string(), status.to_string(), output.map(|s| s.to_string()), error.map(|s| s.to_string()));
     let metadata = match metadata {
         MessageJson::Object(fields) => Some(fields),
         _ => None,

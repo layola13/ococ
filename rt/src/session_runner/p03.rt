@@ -219,7 +219,7 @@ pub fn agent_of(
         .clone()
         .unwrap_or_else(|| crate::agent::default_id().to_string());
     match crate::agent::get(&runner.agents, &id) {
-        Some(agent) => Ok(clone_info(agent)),
+        Some(agent) => Ok(clone_info(&agent)),
         None => Err(format!("Agent not found: {}", id)),
     }
 }

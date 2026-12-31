@@ -75,9 +75,9 @@ pub struct ChannelState {
     pub remote_fin: bool,
     pub cs_closed: bool,
     pub deficit: i64,
-    pub outbound: std::collections::VecDeque<(String, i64, bool)>,
+    pub outbound: std::collections::VecDeque<(Vec<u8>, i64, bool)>,
     pub outbound_bytes: i64,
-    pub inbound: std::collections::VecDeque<String>,
+    pub inbound: std::collections::VecDeque<Vec<u8>>,
     pub inbound_error: Option<ChannelError>,
     pub ack_result: Option<Result<OpenAck, ChannelError>>,
     pub ack_waiting: bool,
@@ -121,7 +121,7 @@ pub struct SessionInner {
     pub budgets: Budgets,
     pub relayed: bool,
     pub supported: Vec<String>,
-    pub on_control: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
+    pub on_control: std::sync::Arc<dyn Fn(Vec<u8>) -> () + Send + Sync + Drop>,
     pub on_open:
         Option<std::sync::Arc<dyn Fn(Incoming) -> () + Send + Sync + Drop>>,
     pub on_close: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>,
@@ -141,8 +141,8 @@ pub struct SessionInner {
     pub control_recv_credit: i64,
     pub control_consumed: i64,
     pub control_window: i64,
-    pub control_outbound: std::collections::VecDeque<(String, i64, bool)>,
-    pub control_pending_in: Vec<String>,
+    pub control_outbound: std::collections::VecDeque<(Vec<u8>, i64, bool)>,
+    pub control_pending_in: Vec<Vec<u8>>,
     pub control_pending_bytes: i64,
     pub tier0: std::collections::VecDeque<Frame>,
     pub channels: std::collections::HashMap<i64, ChannelStateRef>,
@@ -414,7 +414,7 @@ pub fn make_channel(
 pub fn channel_send(
     channel: Channel,
     msg_end: bool,
-    bytes: String,
+    bytes: Vec<u8>,
 ) -> Result<(), ChannelError> {
     let session = channel.session.clone();
     let ch = channel.state.clone();
@@ -512,7 +512,7 @@ pub fn channel_reset(channel: Channel, code: i64, reason: Option<String>) {
 // OCaml raises Channel_error.
 pub fn channel_receive(
     channel: Channel,
-) -> Result<Option<String>, ChannelError> {
+) -> Result<Option<Vec<u8>>, ChannelError> {
     let session = channel.session.clone();
     let ch = channel.state.clone();
     loop {
@@ -538,11 +538,11 @@ pub fn channel_receive(
     }
 }
 
-pub fn channel_collect(channel: Channel) -> Result<String, ChannelError> {
-    let mut buf = String::new();
+pub fn channel_collect(channel: Channel) -> Result<Vec<u8>, ChannelError> {
+    let mut buf: Vec<u8> = vec![];
     loop {
         match channel_receive(channel.clone())? {
-            Some(chunk) => buf.push_str(&chunk),
+            Some(chunk) => buf.extend_from_slice(&chunk),
             None => return Ok(buf),
         }
     }

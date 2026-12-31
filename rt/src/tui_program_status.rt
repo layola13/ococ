@@ -1,30 +1,4 @@
 // Ported from lib/tui_program_status.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
-fn list_filter<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
-fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
-fn list_for_all<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.into_iter().all(|x| f(&x)) }
-fn list_iter<T: Drop, F: FnMut(T) + Drop>(mut f: F, xs: Vec<T>) { for x in xs { f(x); } }
-fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-fn option_map<T: Drop, U: Drop, F: FnOnce(T) -> U + Drop>(f: F, x: Option<T>) -> Option<U> { x.map(f) }
-fn list_assoc_opt<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(key, _)| *key == k).map(|(_, v)| v) }
-fn list_length<T: Drop>(xs: Vec<T>) -> i64 { xs.into_iter().count() as i64 }
-fn list_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool { xs.into_iter().any(|y| y == x) }
-fn list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.into_iter().any(|(key, _)| key == k) }
-fn list_remove_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> { xs.into_iter().filter(|(key, _)| *key != k).collect() }
-fn min<T: Ord + Drop>(a: T, b: T) -> T { std::cmp::min(a, b) }
-fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
-fn string_concat<S: AsRef<str> + Drop>(sep: &str, parts: Vec<S>) -> String { parts.iter().map(|p| p.as_ref()).collect::<Vec<_>>().join(sep) }
-fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
-fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
-
-fn buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
-fn buffer_add_string(b: &mut String, s: &str) { b.push_str(s); }
-fn buffer_contents(b: &str) -> String { b.to_string() }
-fn buffer_create(_n: i64) -> String { String::new() }
-fn buffer_length(b: &str) -> i64 { b.len() as i64 }
-fn char_code(c: u8) -> i64 { c as i64 }
-
 /* context/program-status.ts (2.6.6) + the session-tabs.tsx /
    mini/footer.ts session selection feeding it: OSC 7501 program
    status. One root summary record plus a record for each session
@@ -35,42 +9,52 @@ fn char_code(c: u8) -> i64 { c as i64 }
    "state=working:id=ses_mini:app=opencode",
    "state=blocked:kind=question:app=opencode", "state=clear:id=..",
    "state=clear", and a leading "?" support query). */
-#[derive(Drop)]
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Kind {
     Permission,
     Question,
 }
-pub fn kind_to_string<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */ Kind::Permission => "permission", Kind::Question => "question"
-}}
-#[derive(Drop)]
+
+pub fn kind_to_string(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Permission => "permission",
+        Kind::Question => "question",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum PendingState {
-    Blocked(Kind, Option<String> /* kind, message */),
+    /* kind, message */
+    Blocked(Kind, Option<String>),
     Working,
     Done,
     Error,
 }
-#[derive(Drop)]
+pub use PendingState::*;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Pending {
     pub session_id: String,
     pub pending_title: Option<String>,
     pub pending_state: PendingState,
-}/* One record as sent. [id] is None for the root summary and for a
+}
+
+/* One record as sent. [id] is None for the root summary and for a
    root clear; [app] is None only on clears. */
-#[derive(Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Record {
+    /* idle | working | blocked | done | error | clear */
     pub state: String,
-    /* RT-TODO: field / * idle | working | blocked | done | error | clear */
-  pub id: Option<String>,
+    pub id: Option<String>,
     pub kind: Option<String>,
     pub app: Option<String>,
     pub title: Option<String>,
     pub message: Option<String>,
 }
-pub fn app_name() {
-"opencode"
-}
-pub fn root_key() {
-""
+
+pub const app_name: &str = "opencode";
+pub const root_key: &str = "";
 
 /* clip: records reject control characters and oversized fields, so
    normalize to one line within the byte limit, leaving room for the
@@ -78,249 +62,389 @@ pub fn root_key() {
    JS \s also covers the Unicode spaces; the byte scan below folds
    the common ones (NBSP, U+2000..U+200A, U+2028/2029, U+202F,
    U+205F, U+3000, U+FEFF) the same way. */
-}
-pub fn clip<T0: Drop, T1: Drop>(input: T0, bytes: T1) {
-let text = option_value(input, "");
-  let buf = buffer_create((string_length(text)));
-  let mut pending_space = false;
-  let emit_space () =
-    if buffer_length(buf) > 0 { pending_space: true;
-  let emit = |chunk|
-    if pending_space { {
-      buffer_add_char(buf, ' ');
-      pending_space = false
+pub fn clip(input: Option<&str>, bytes: i64) -> Option<String> {
+    let text = input.unwrap_or("");
+    let raw = text.as_bytes();
+    let n = raw.len();
+    let mut buf: Vec<u8> = Vec::with_capacity(n);
+    let mut pending_space = false;
+    let mut emit_space = |buf: &Vec<u8>, pending: &mut bool| {
+        if !buf.is_empty() {
+            *pending = true;
+        }
     };
-    buffer_add_string(buf, chunk);
-  let n = string_length(text);
-  let /* RT-TODO: local rec fn */ go i =
-    if i < n { {
-      let c = char_code(text[i]);
-      if c < 0x80 { {
-        if c <= 0x1f || c == 0x7f { emit_space ()
-        } else { if
-          c = 0x20 || c = 0x09 || c = 0x0a || c = 0x0b || c = 0x0c
-          || c = 0x0d
-        { emit_space () }
-        else { emit (string_sub(text, i, 1));
-        go (i + 1)
-}
-      else { {
-        let len =
-          if c >= 0xf0 { 4 } else { if c >= 0xe0 { 3 } else { 2;
-        let len = min(len, (n - i));
-        let chunk = string_sub(text, i, len);
-        /* U+0080..U+009F controls are C2 80..C2 9F */
-        let control =
-          len = 2 && c = 0xc2
-          && char_code(text[i + 1]) >= 0x80
-          && char_code(text[i + 1]) <= 0x9f;
-        let space =
-          list_mem chunk
-            [
-              "\u{a0}", /* U+00A0 */
-              "\u{1680}", /* U+1680 */
-              "\u{2000}", "\u{2001}", "\u{2002}",
-              "\u{2003}", "\u{2004}", "\u{2005}",
-              "\u{2006}", "\u{2007}", "\u{2008}",
-              "\u{2009}", "\u{200a}", /* U+2000..U+200A */
-              "\u{2028}", "\u{2029}", /* U+2028/2029 */
-              "\u{202f}", /* U+202F */
-              "\u{205f}", /* U+205F */
-              "\u{3000}", /* U+3000 */
-              "\u{feff}", /* U+FEFF */
-            ];
-        if control || space { emit_space () } else { emit chunk;
-        go (i + len)
-}
-    };
-  go 0;
-  let text = buffer_contents(buf);
-  if text == "" { None
-  } else { if string_length(text) <= bytes { Some(text)
-  } else { {
-    let mut cut = (bytes - 3);
+    let mut i = 0usize;
+    while i < n {
+        let c = raw[i];
+        if c < 0x80 {
+            if c <= 0x1f || c == 0x7f || matches!(c, 0x20 | 0x09 | 0x0a | 0x0b | 0x0c | 0x0d) {
+                emit_space(&buf, &mut pending_space);
+            } else {
+                if pending_space {
+                    buf.push(b' ');
+                    pending_space = false;
+                }
+                buf.push(c);
+            }
+            i += 1;
+        } else {
+            let len = if c >= 0xf0 {
+                4
+            } else if c >= 0xe0 {
+                3
+            } else {
+                2
+            }
+            .min(n - i);
+            let chunk = &raw[i..i + len];
+            /* U+0080..U+009F controls are C2 80..C2 9F */
+            let control = len == 2
+                && c == 0xc2
+                && (0x80..=0x9f).contains(&raw[i + 1]);
+            let space = matches!(
+                chunk,
+                b"\xc2\xa0"
+                    | b"\xe1\x9a\x80"
+                    | b"\xe2\x80\x80"
+                    | b"\xe2\x80\x81"
+                    | b"\xe2\x80\x82"
+                    | b"\xe2\x80\x83"
+                    | b"\xe2\x80\x84"
+                    | b"\xe2\x80\x85"
+                    | b"\xe2\x80\x86"
+                    | b"\xe2\x80\x87"
+                    | b"\xe2\x80\x88"
+                    | b"\xe2\x80\x89"
+                    | b"\xe2\x80\x8a"
+                    | b"\xe2\x80\xa8"
+                    | b"\xe2\x80\xa9"
+                    | b"\xe2\x80\xaf"
+                    | b"\xe2\x81\x9f"
+                    | b"\xe3\x80\x80"
+                    | b"\xef\xbb\xbf"
+            );
+            if control || space {
+                emit_space(&buf, &mut pending_space);
+            } else {
+                if pending_space {
+                    buf.push(b' ');
+                    pending_space = false;
+                }
+                buf.extend_from_slice(chunk);
+            }
+            i += len;
+        }
+    }
+    if buf.is_empty() {
+        return None;
+    }
+    if buf.len() as i64 <= bytes {
+        return Some(String::from_utf8_lossy(&buf).into_owned());
+    }
+    let mut cut = (bytes - 3).max(0) as usize;
     /* back off a split code point: continuation bytes are 10xxxxxx */
-    while
-      cut > 0
-      && char_code(text[cut]) & 0xc0 = 0x80
-    {
-      cut -= 1
-    };
+    while cut > 0 && buf[cut] & 0xc0 == 0x80 {
+        cut -= 1;
+    }
     /* a truncated sequence at the cut (lead byte whose continuations
        fell off) decodes to U+FFFD in JS and is stripped */
-    let kept = string_sub(text, 0, cut);
-    let kept =
-      let len = string_length(kept);
-      let /* RT-TODO: local rec fn */ last_lead i =
-        if i < 0 { None
-        } else { if char_code(kept[i]) & 0xc0 = 0x80 { last_lead (i - 1)
-        } else { Some(i);
-      match last_lead (len - 1) { /* RT-TODO: match arms/close */
-      Some(i) if char_code(kept[i]) >= 0xc0 =>           let need =
-            if char_code(kept[i]) >= 0xf0 { 4
-            } else { if char_code(kept[i]) >= 0xe0 { 3
-            } else { 2;
-          if len - i < need { string_sub(kept, 0, i) } else { kept
-      _ => kept;
-    Some((kept + "\u{2026}" /* … */))
+    let mut kept = &buf[..cut];
+    let mut last_lead: Option<usize> = None;
+    let mut j = kept.len() as i64 - 1;
+    while j >= 0 {
+        if kept[j as usize] & 0xc0 == 0x80 {
+            j -= 1;
+        } else {
+            last_lead = Some(j as usize);
+            break;
+        }
+    }
+    if let Some(at) = last_lead {
+        if kept[at] >= 0xc0 {
+            let need = if kept[at] >= 0xf0 {
+                4
+            } else if kept[at] >= 0xe0 {
+                3
+            } else {
+                2
+            };
+            if kept.len() - at < need {
+                kept = &kept[..at];
+            }
+        }
+    }
+    Some(format!("{}…", String::from_utf8_lossy(kept)))
 }
 
 /* Record IDs must be 1-32 bytes of [A-Za-z0-9_.+-], but session IDs
    only need a "ses" prefix: anything else hashes to ses_<sha256[0:16]>. */
-}}}}}}}}}}}}}}}}
-}}}
-pub fn record_id<T0: Drop>(id: T0) {
-let valid =
-    let len = string_length(id);
-    len >= 1 && len <= 32
-    && string_for_all
-         (|c|            (c >= 'a' && c <= 'z')
-           || (c >= 'A' && c <= 'Z')
-           || (c >= '0' && c <= '9')
-           || c = '_' || c = '.' || c = '+' || c = '-')
-         id;
-  if valid { id
-  } else { "ses_" + string_sub((crate::provider_bedrock::sha256_hex(id)), 0, 16)
-}}
-pub fn record_of<T0: Drop, T1: Drop>(id: T0, session: T1) /* RT-TODO: labelled/optional params */ {
-let title = clip(session.pending_title, 192);
-  match session.pending_state { /* RT-TODO: match arms/close */
-  PendingState::Blocked (kind, message) =>       Record { state: "blocked", id: id, kind: Some((kind_to_string(kind))), app: Some(app_name()), title: title, message: clip(message, 2048) }
-  PendingState::Working =>       Record { state: "working", id: id, kind: None, app: Some(app_name()), title: title, message: None },
-  PendingState::Done =>       Record { state: "done", id: id, kind: None, app: Some(app_name()), title: title, message: None },
-  Err =>       Record { state: "error", id: id, kind: None, app: Some(app_name()), title: title, message: None }
-}}
-pub fn root_record<T0: Drop>(sessions: T0) {
-let blocked =
-    list_filter
-      (|(session : pending)|         match session.pending_state { /* RT-TODO: match arms/close */ PendingState::Blocked(_) => true, _ => false)
-      sessions;
-  match blocked { /* RT-TODO: match arms/close */
-  [ one ] => record_of one,
-  { let mut __v = vec![first]; __v.extend(_); __v }  /* cons */ +  _ =>       let kind_of (session : pending) =
-        match session.pending_state { /* RT-TODO: match arms/close */
-        PendingState::Blocked (kind, _) => Some(kind),
-        _ => None;
-      let first_kind = kind_of first;
-      {
-        state = "blocked";
-        id = None;
-        kind =
-          (if list_for_all((|s| kind_of s = first_kind), blocked) {
-             option_map(kind_to_string, first_kind)
-           } else { None);
-        app = Some(app_name());
-        title = None;
-        message =
-          Some
-            (format!("{} sessions need input", (list_length(blocked))));
+pub fn record_id(id: &str) -> String {
+    let valid = id.len() >= 1
+        && id.len() <= 32
+        && id.bytes().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'+' | b'-')
+        });
+    if valid {
+        id.to_string()
+    } else {
+        format!(
+            "ses_{}",
+            &crate::provider_bedrock::sha256_hex(id)[..16]
+        )
+    }
 }
-  Vec::new() =>       let /* RT-TODO: local rec fn */ pick = match _arg { /* RT-TODO: function arms/close */,
-        Vec::new() =>             Record { state: "idle", id: None, kind: None, app: Some(app_name()), title: None, message: None }
-        [(state, label), rest @ ..] => (
-            let matches =
-              list_filter((|(session : pending)| session.pending_state = state), sessions);
-            match matches { /* RT-TODO: match arms/close */
-            Vec::new() => pick rest,
-            [ one ] => record_of one,
-            _ =>                 {
-                  state =
-                    (match state { /* RT-TODO: match arms/close */
-                     PendingState::Working => "working",
-                     Err => "error",
-                     PendingState::Done => "done",
-                     PendingState::Blocked(_) => "blocked");
-                  id = None;
-                  kind = None;
-                  app = Some(app_name());
-                  title = None;
-                  message =
-                    Some
-                      (format!("{} sessions {}")
-                         (list_length(matches)) label);
-                });
-      /* unread results stay below work, failures before successes */
-      pick [ (PendingState::Working, "working"), (Err, "failed"), (PendingState::Done, "done") ]
+
+pub fn record_of(id: Option<String>, session: &Pending) -> Record {
+    let title = clip(session.pending_title.as_deref(), 192);
+    match &session.pending_state {
+        PendingState::Blocked(kind, message) => Record {
+            state: "blocked".to_string(),
+            id,
+            kind: Some(kind_to_string(*kind).to_string()),
+            app: Some(app_name.to_string()),
+            title,
+            message: clip(message.as_deref(), 2048),
+        },
+        PendingState::Working => Record {
+            state: "working".to_string(),
+            id,
+            kind: None,
+            app: Some(app_name.to_string()),
+            title,
+            message: None,
+        },
+        PendingState::Done => Record {
+            state: "done".to_string(),
+            id,
+            kind: None,
+            app: Some(app_name.to_string()),
+            title,
+            message: None,
+        },
+        PendingState::Error => Record {
+            state: "error".to_string(),
+            id,
+            kind: None,
+            app: Some(app_name.to_string()),
+            title,
+            message: None,
+        },
+    }
+}
+
+pub fn root_record(sessions: &[Pending]) -> Record {
+    let blocked: Vec<&Pending> = sessions
+        .iter()
+        .filter(|session| {
+            matches!(session.pending_state, PendingState::Blocked(_, _))
+        })
+        .collect();
+    match blocked.len() {
+        1 => record_of(None, blocked[0]),
+        n if n >= 2 => {
+            let kind_of = |session: &Pending| match session.pending_state {
+                PendingState::Blocked(kind, _) => Some(kind),
+                _ => None,
+            };
+            let first_kind = kind_of(blocked[0]);
+            Record {
+                state: "blocked".to_string(),
+                id: None,
+                kind: if blocked.iter().all(|s| kind_of(s) == first_kind) {
+                    first_kind.map(|kind| kind_to_string(kind).to_string())
+                } else {
+                    None
+                },
+                app: Some(app_name.to_string()),
+                title: None,
+                message: Some(format!("{} sessions need input", n)),
+            }
+        }
+        _ => {
+            /* unread results stay below work, failures before successes */
+            for (state, label) in [
+                (PendingState::Working, "working"),
+                (PendingState::Error, "failed"),
+                (PendingState::Done, "done"),
+            ] {
+                let matches: Vec<&Pending> = sessions
+                    .iter()
+                    .filter(|session| session.pending_state == state)
+                    .collect();
+                match matches.len() {
+                    0 => continue,
+                    1 => return record_of(None, matches[0]),
+                    n => {
+                        return Record {
+                            state: match state {
+                                PendingState::Working => "working",
+                                PendingState::Error => "error",
+                                PendingState::Done => "done",
+                                PendingState::Blocked(_, _) => "blocked",
+                            }
+                            .to_string(),
+                            id: None,
+                            kind: None,
+                            app: Some(app_name.to_string()),
+                            title: None,
+                            message: Some(format!("{} sessions {}", n, label)),
+                        };
+                    }
+                }
+            }
+            Record {
+                state: "idle".to_string(),
+                id: None,
+                kind: None,
+                app: Some(app_name.to_string()),
+                title: None,
+                message: None,
+            }
+        }
+    }
+}
 
 /* programStatusReports: root first, then one record per session in
    input order, keyed by record id. */
-}}}}}}}}
-pub fn reports<T0: Drop>(sessions: T0) {
-(root_key(), root_record(sessions))
-   /* cons */ +  list_map
-       (|session|          let id = record_id(session.session_id);
-         (id, record_of(id, session)))
-       sessions
+pub fn reports(sessions: &[Pending]) -> Vec<(String, Record)> {
+    let mut out = vec![(root_key.to_string(), root_record(sessions))];
+    for session in sessions {
+        let id = record_id(&session.session_id);
+        out.push((id.clone(), record_of(Some(id), session)));
+    }
+    out
 }
-pub fn clear_record<T0: Drop>(id: T0) {
-Record { state: "clear", id: (if id = root_key { None } else { Some(id));
-    kind = None;
-    app = None;
-    title = None;
-    message = None;
+
+pub fn clear_record(id: &str) -> Record {
+    Record {
+        state: "clear".to_string(),
+        id: if id == root_key {
+            None
+        } else {
+            Some(id.to_string())
+        },
+        kind: None,
+        app: None,
+        title: None,
+        message: None,
+    }
 }
 
 /* createProgramStatus effect: clear records of sessions no longer
    pending (in sent order), then send each report that differs from
    what was sent. [deliver] returns whether the terminal took the
    record; a refused record is not remembered, so the next sync
-   retries it. Returns the new sent list. */ }}
-pub fn sync<T0: Drop, T1: Drop, T2: Drop>(sent: T0, sessions: T1, deliver: T2) /* RT-TODO: labelled/optional params */ {
-let next_reports = reports(sessions);
-  let mut sent = sent;
-  let send = |key, record|
-    if deliver record {
-      if record.state == "clear" {
-        sent = list_remove_assoc(key, sent)
-      } else { if list_mem_assoc(key, sent) {
-        sent =
-          list_map
-            (|(k, v)| if k = key { (k, record) } else { (k, v) }
-            sent
-      } else { sent: sent + [ (key, record) ];
-  list_iter
-    (|(key, _)|       if key != root_key() && !(list_mem_assoc(key, next_reports)) {
-        send key (clear_record(key)))
-    sent;
-  list_iter
-    (|(key, record)|       if list_assoc_opt(key, sent) != Some(record) { send key record)
-    next_reports;
-  sent
+   retries it. Returns the new sent list. */
+pub fn sync<F: FnMut(&Record) -> bool + Drop>(
+    sent: Vec<(String, Record)>,
+    sessions: Vec<Pending>,
+    mut deliver: F,
+) -> Vec<(String, Record)> {
+    let next_reports = reports(&sessions);
+    let mut sent = sent;
+    let mut send = |sent: &mut Vec<(String, Record)>,
+                    deliver: &mut F,
+                    key: &str,
+                    record: Record| {
+        if deliver(&record) {
+            if record.state == "clear" {
+                sent.retain(|(k, _)| k != key);
+            } else if let Some(slot) = sent.iter_mut().find(|(k, _)| k == key)
+            {
+                slot.1 = record;
+            } else {
+                sent.push((key.to_string(), record));
+            }
+        }
+    };
+    let sent_keys: Vec<String> =
+        sent.iter().map(|(key, _)| key.clone()).collect();
+    for key in sent_keys {
+        if key != root_key
+            && !next_reports.iter().any(|(next_key, _)| *next_key == key)
+        {
+            let record = clear_record(&key);
+            send(&mut sent, &mut deliver, &key, record);
+        }
+    }
+    for (key, record) in next_reports {
+        let current = sent
+            .iter()
+            .find(|(sent_key, _)| *sent_key == key)
+            .map(|(_, value)| value.clone());
+        if current.as_ref() != Some(&record) {
+            send(&mut sent, &mut deliver, &key, record);
+        }
+    }
+    sent
+}
 
 /* onCleanup: clear the root (records die with it). */
-}}}}}}
-pub fn clear_root<T0: Drop, T1: Drop>(sent: T0, deliver: T1) /* RT-TODO: labelled/optional params */ {
-if deliver (clear_record(root_key())) {
-    list_remove_assoc(root_key(), sent)
-  } else { sent
+pub fn clear_root<F: FnMut(&Record) -> bool + Drop>(
+    sent: Vec<(String, Record)>,
+    mut deliver: F,
+) -> Vec<(String, Record)> {
+    if deliver(&clear_record(root_key)) {
+        sent.into_iter()
+            .filter(|(key, _)| key != root_key)
+            .collect()
+    } else {
+        sent
+    }
+}
 
 /* OSC 7501 wire form. Field order follows the mini footer reports
    (state, id, kind, app, then title/message). Values keep spaces
    ((I18n.tr "Permission needs input")); the field separators and the escape
    introducer itself are percent-encoded so a title cannot forge
    fields. */
-}}
-pub fn encode_value<T0: Drop>(value: T0) {
-let buf = buffer_create((string_length(value)));
-  string_iter
-    (|c|       match c { /* RT-TODO: match arms/close */
-      '%' | ':' | '=' | ';' | '\027' | '\007' =>           buffer_add_string(buf, (format!("%{:X}", (char_code c)))),
-      _ => buffer_add_char(buf, c))
-    value;
-  buffer_contents(buf)
-}}
-pub fn encode<T0: Drop>(record: T0) {
-let fields =
-    [ ("state", Some(record).state), ("id", record.id), ("kind", record.kind),
-      ("app", record.app), ("title", record.title),
-      ("message", record.message) ]
-    list_filter_map (|(key, value)|            option_map((|value| key + "=" + encode_value(value)), value));
-  "\027]7501;" + string_concat(":", fields) + "\027\\"
+pub fn encode_value(value: &str) -> String {
+    let mut buf = String::with_capacity(value.len());
+    for c in value.chars() {
+        if matches!(c, '%' | ':' | '=' | ';' | '\u{1b}' | '\u{7}') {
+            buf.push_str(&format!("%{:02X}", c as u32));
+        } else {
+            buf.push(c);
+        }
+    }
+    buf
+}
+
+/* Callers pass the record by value or by reference. */
+pub trait RecordArg: Drop {
+    fn as_record(&self) -> &Record;
+}
+impl RecordArg for Record {
+    fn as_record(&self) -> &Record {
+        self
+    }
+}
+impl RecordArg for &Record {
+    fn as_record(&self) -> &Record {
+        self
+    }
+}
+
+pub fn encode<R: RecordArg>(record: R) -> String {
+    let record = record.as_record();
+    let fields: Vec<String> = [
+        ("state", Some(record.state.as_str())),
+        ("id", record.id.as_deref()),
+        ("kind", record.kind.as_deref()),
+        ("app", record.app.as_deref()),
+        ("title", record.title.as_deref()),
+        ("message", record.message.as_deref()),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| {
+        value.map(|value| format!("{}={}", key, encode_value(value)))
+    })
+    .collect();
+    format!("\u{1b}]7501;{}\u{1b}\\", fields.join(":"))
+}
 
 /* Support query the renderer sends before the first report. */
-}
-pub fn query() {
-"\027]7501;?\027\\"
+pub const query: &str = "\u{1b}]7501;?\u{1b}\\";
 
 /* ---- session selection (session-tabs.tsx) ---- */
 
@@ -330,70 +454,135 @@ pub fn query() {
    reopens it, until it is viewed again. [previous] is the last
    visited set. Order: open tabs in strip order, then the viewed
    session if it was not among them. */
+pub fn local_sessions(
+    tabs_enabled: bool,
+    tab_ids: Vec<String>,
+    viewed: Option<String>,
+    previous: Vec<String>,
+) -> Vec<String> {
+    let tabs = if tabs_enabled { tab_ids } else { Vec::new() };
+    let mut kept: Vec<String> = tabs
+        .into_iter()
+        .filter(|id| Some(id) == viewed.as_ref() || previous.contains(id))
+        .collect();
+    if let Some(id) = viewed {
+        if !kept.contains(&id) {
+            kept.push(id);
+        }
+    }
+    kept
 }
-pub fn local_sessions<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(tabs_enabled: T0, tab_ids: T1, viewed: T2, previous: T3) /* RT-TODO: labelled/optional params */ {
-let tabs = if tabs_enabled { tab_ids } else { Vec::new();
-  let kept =
-    list_filter
-      (|id| Some(id) = viewed || list_mem(id, previous))
-      tabs;
-  match viewed { /* RT-TODO: match arms/close */
-  Some(id) if !(list_mem(id, kept)) => kept + [ id ],
-  _ => kept
-}}}
-#[derive(Drop)]
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct SessionStatus {
     pub status_id: String,
     pub status_title: Option<String>,
     pub attention: Option<Kind>,
     pub busy: bool,
     pub unread: bool,
+    /* succeeded | failed | interrupted */
     pub outcome: Option<String>,
+    /* a running job can wake the session again */
     pub has_jobs: bool,
-    /* RT-TODO: record field a running job can wake the session again */
-}/* The sessions() callback: blocked outranks working; an unread
+}
+
+/* The sessions() callback: blocked outranks working; an unread
    result reports only with the terminal-results experiment, never
    for the viewed session while this terminal is focused (reading it
    should not flash a badge while session.view is in flight), only
    for succeeded/failed outcomes, and not while a job can wake it. */
-pub fn pending_of<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(terminal_results: T0, focused: T1, viewed: T2, statuses: T3) /* RT-TODO: labelled/optional params */ {
-list_filter_map
-    (|status|       let make = |state|
-        Some
-        {
-          session_id = status.status_id;
-          pending_title = status.status_title;
-          pending_state = state;
-        };
-      match status.attention { /* RT-TODO: match arms/close */
-      Some(Kind::Permission) =>           make (PendingState::Blocked (Kind::Permission, Some((crate::i18n::tr("Permission needs input"))))),
-      Some(Kind::Question) =>           make (PendingState::Blocked (Kind::Question, Some("Input needs response"))),
-      None =>           if status.busy { make PendingState::Working
-          } else { if !terminal_results || !status.unread { None
-          } else { if Some(status).status_id = viewed && focused != Some(false) { None
-          } else { if status.has_jobs { None
-          } else {
-            match status.outcome { /* RT-TODO: match arms/close */
-            Some("succeeded") => make PendingState::Done,
-            Some("failed") => make Err,
-            _ => None)
+pub fn pending_of(
+    terminal_results: bool,
+    focused: Option<bool>,
+    viewed: Option<String>,
+    statuses: Vec<SessionStatus>,
+) -> Vec<Pending> {
     statuses
+        .into_iter()
+        .filter_map(|status| {
+            let make = |state: PendingState| {
+                Some(Pending {
+                    session_id: status.status_id.clone(),
+                    pending_title: status.status_title.clone(),
+                    pending_state: state,
+                })
+            };
+            match status.attention {
+                Some(Kind::Permission) => make(PendingState::Blocked(
+                    Kind::Permission,
+                    Some(crate::i18n::tr("Permission needs input")),
+                )),
+                Some(Kind::Question) => make(PendingState::Blocked(
+                    Kind::Question,
+                    Some("Input needs response".to_string()),
+                )),
+                None => {
+                    if status.busy {
+                        make(PendingState::Working)
+                    } else if !terminal_results || !status.unread {
+                        None
+                    } else if Some(&status.status_id) == viewed.as_ref()
+                        && focused != Some(false)
+                    {
+                        None
+                    } else if status.has_jobs {
+                        None
+                    } else {
+                        match status.outcome.as_deref() {
+                            Some("succeeded") => make(PendingState::Done),
+                            Some("failed") => make(PendingState::Error),
+                            _ => None,
+                        }
+                    }
+                }
+            }
+        })
+        .collect()
+}
 
 /* ---- mini footer selection (mini/footer.ts) ---- */
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub enum MiniView {
+    Permission,
+    Form,
+    Prompt,
+}
 
 /* The mini sessions() callback: one session, blocked on the
    permission/form footer first, then working while a turn runs,
    a prompt is sending/queued, or a subagent tab runs. No
    done/error reporting in mini. */
-}}}}}}}
-pub fn mini_pending<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop>(session_id: T0, title: T1, view: T2, running: T3, queued: T4, subagent_running: T5) /* RT-TODO: labelled/optional params */ {
-let make = |state|
-    [ Pending { session_id: session_id, pending_title: title, pending_state: state } ];
-  match view { /* RT-TODO: match arms/close */
-  `Kind::Permission =>       make (PendingState::Blocked (Kind::Permission, Some((crate::i18n::tr("Permission needs input"))))),
-  `Form => make (PendingState::Blocked (Kind::Question, Some("Input needs response"))),
-  `Prompt =>       if running || queued > 0 || subagent_running { make PendingState::Working
-      } else { Vec::new( }
-}
-
+pub fn mini_pending(
+    session_id: String,
+    title: Option<String>,
+    view: MiniView,
+    running: bool,
+    queued: i64,
+    subagent_running: bool,
+) -> Vec<Pending> {
+    let make = |state: PendingState| {
+        vec![Pending {
+            session_id: session_id.clone(),
+            pending_title: title.clone(),
+            pending_state: state,
+        }]
+    };
+    match view {
+        MiniView::Permission => make(PendingState::Blocked(
+            Kind::Permission,
+            Some(crate::i18n::tr("Permission needs input")),
+        )),
+        MiniView::Form => make(PendingState::Blocked(
+            Kind::Question,
+            Some("Input needs response".to_string()),
+        )),
+        MiniView::Prompt => {
+            if running || queued > 0 || subagent_running {
+                make(PendingState::Working)
+            } else {
+                Vec::new()
+            }
+        }
+    }
 }

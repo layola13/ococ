@@ -829,13 +829,13 @@ pub fn eval_call(env: &Env, callee: Expr, args: Vec<Expr>) -> Result<Value, Stri
             })),
             Expr::Var(ns) if ns == "JSON" && name == "stringify" => {
                 Ok(crate::message::Json::String(match argv.into_iter().next() {
-                    Some(v) => crate::json::to_string(json_of_value(v)),
+                    Some(v) => crate::json::to_string(&json_of_value(v)),
                     None => "undefined".to_string(),
                 }))
             }
             Expr::Var(ns) if ns == "JSON" && name == "parse" => {
                 match argv.into_iter().next() {
-                    Some(crate::message::Json::String(s)) => match crate::json::parse(s) {
+                    Some(crate::message::Json::String(s)) => match crate::json::parse(&s) {
                         Ok(json) => Ok(value_of_json(json)),
                         Err(e) => Err(format!("JSON.parse: {}", e.message)),
                     },

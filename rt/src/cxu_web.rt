@@ -171,9 +171,9 @@ pub fn rt_write_file(path: &str, contents: &str) -> Result<(), String> {
 }
 
 // RT-STUB: Unix.localtime / Unix.mktime have no std equivalent
-// (no local broken-down time in Rattle std); named stubs, loud,
-// never a fabricated UTC reading. Callers keep the original
-// day-boundary logic around them.
+// and crate::cshim has no localtime entry yet (rt/C-SHIM.md);
+// named stubs, loud, never a fabricated UTC reading. Callers
+// keep the original day-boundary logic around them.
 #[derive(Clone, Copy)]
 pub struct Tm {
     pub tm_year: i64,
@@ -185,10 +185,10 @@ pub struct Tm {
     pub tm_wday: i64,
 }
 pub fn rt_localtime(_t: f64) -> Tm {
-    panic!("RT-STUB: Unix.localtime (missing std local time)")
+    panic!("RT-STUB: Unix.localtime (crate::cshim localtime missing)")
 }
 pub fn rt_mktime(_tm: Tm) -> f64 {
-    panic!("RT-STUB: Unix.mktime (missing std local time)")
+    panic!("RT-STUB: Unix.mktime (crate::cshim localtime missing)")
 }
 
 // Digest.file + Digest.to_hex: MD5 is not in std, so the digest

@@ -20,12 +20,12 @@ pub type Listener = std::sync::Arc<dyn Fn(Vec<String>) -> () + Send + Sync + Dro
 
 #[derive(Clone, Drop)]
 pub struct LocationWatcherPolicy {
-  pub state: crate::plugin_transform::state::State<IgnoreRef, Editor>,
+  pub state: crate::plugin_transform::state::T<IgnoreRef, Editor>,
   pub listeners: std::sync::Arc<std::sync::Mutex<Vec<Listener>>>,
 }
 
 pub fn current(policy: LocationWatcherPolicy) -> Vec<String> {
-  crate::plugin_transform::state::get(policy.state.clone()).lock().clone()
+  crate::plugin_transform::state::get(&policy.state).lock().clone()
 }
 
 pub fn create() -> LocationWatcherPolicy {
@@ -36,9 +36,9 @@ pub fn create() -> LocationWatcherPolicy {
   let listeners_notify = listeners.clone();
   let self_notify = self_ref.clone();
   let state = crate::plugin_transform::state::create(
-    "location-watcher-policy",
-    || -> IgnoreRef { std::sync::Arc::new(std::sync::Mutex::new(vec![])) },
-    |ignore: IgnoreRef| {
+    Some("location-watcher-policy".to_string()),
+    std::rc::Rc::new(|| -> IgnoreRef { std::sync::Arc::new(std::sync::Mutex::new(vec![])) }),
+    std::rc::Rc::new(|ignore: IgnoreRef| {
       let ignore_add = ignore.clone();
       let ignore_list = ignore.clone();
       Editor {
@@ -47,8 +47,8 @@ pub fn create() -> LocationWatcherPolicy {
         }),
         list: std::sync::Arc::new(move |_: ()| ignore_list.lock().clone()),
       }
-    },
-    move |_state: IgnoreRef| {
+    }),
+    Some(std::rc::Rc::new(move |_state: IgnoreRef| {
       // Read per listener, as the original notify does.
       let policy = self_notify.lock().clone();
       if let Some(policy) = policy {
@@ -57,8 +57,7 @@ pub fn create() -> LocationWatcherPolicy {
           listener(current(policy.clone()));
         }
       }
-    },
-    (),
+    })),
   );
   let policy = LocationWatcherPolicy { state: state, listeners: listeners };
   *self_ref.lock() = Some(policy.clone());
@@ -69,11 +68,14 @@ pub fn transform(
   policy: LocationWatcherPolicy,
   update: std::sync::Arc<dyn Fn(Editor) -> () + Send + Sync + Drop>,
 ) {
-  crate::plugin_transform::state::transform(policy.state, update)
+  let _unregister = crate::plugin_transform::state::transform(
+    &policy.state,
+    std::rc::Rc::new(move |editor: Editor| update(editor)),
+  );
 }
 
 pub fn reload(policy: LocationWatcherPolicy) {
-  crate::plugin_transform::state::reload(policy.state)
+  crate::plugin_transform::state::reload(&policy.state)
 }
 
 // observe returns its dispose, the Scope finalizer of the

@@ -8,7 +8,7 @@ use super::p01::*;
 use crate::json::Json;
 
 // Interior-mutable cell for OCaml mutable record fields shared
-// across threads (the client record). get() clones.
+// across threads (the client record); get() clones.
 #[derive(Drop)]
 pub struct Mut<T>(Mutex<T>);
 
@@ -52,33 +52,42 @@ pub fn random_unit() -> f64 {
     (state >> 11) as f64 / (1u64 << 53) as f64
 }
 
-// Raw-fd Unix operations have no std equivalent yet; loud stubs,
-// never fake success (rt/C-SHIM.md: C shim route).
+// Raw-fd Unix operations through crate::cshim (rt/C-SHIM.md);
+// failures panic loud like Unix_error, except read/write.
 pub fn unix_pipe() -> (i64, i64) {
-    panic!("RT-STUB: Unix.pipe ~cloexec:true")
+    match crate::cshim::pipe() {
+        Ok((r, w)) => (r as i64, w as i64),
+        Err(e) => panic!("Unix.pipe: {}", e.message()),
+    }
 }
-
-pub fn unix_read(_fd: i64, _buf: &mut [u8]) -> Result<i64, String> {
-    panic!("RT-STUB: Unix.read")
+pub fn unix_read(fd: i64, buf: &mut [u8]) -> Result<i64, String> {
+    use std::io::Read as _;
+    use std::os::unix::io::FromRawFd as _;
+        let mut file = std::mem::ManuallyDrop::new(unsafe {
+        std::fs::File::from_raw_fd(fd as i32) });
+    file.read(buf).map(|n| n as i64).map_err(|e| e.to_string())
 }
-
-pub fn unix_write(_fd: i64, _buf: &[u8]) -> Result<i64, String> {
-    panic!("RT-STUB: Unix.write")
+pub fn unix_write(fd: i64, buf: &[u8]) -> Result<i64, String> {
+    use std::io::Write as _;
+    use std::os::unix::io::FromRawFd as _;
+    let mut file = std::mem::ManuallyDrop::new(unsafe {
+        std::fs::File::from_raw_fd(fd as i32) });
+    file.write(buf).map(|n| n as i64).map_err(|e| e.to_string())
 }
-
-pub fn unix_close(_fd: i64) {
-    panic!("RT-STUB: Unix.close")
-}
-
+pub fn unix_close(fd: i64) {
+    if let Err(e) = crate::cshim::close(fd as i32) {
+        panic!("Unix.close: {}", e.message()); } }
 pub fn try_unix_close(fd: i64) {
-    let _ = std::panic::catch_unwind(|| unix_close(fd));
-}
-
+    let _ = std::panic::catch_unwind(|| unix_close(fd)); }
 // Unix.waitpid [WNOHANG] pid: Some exit code, None still running.
-pub fn unix_waitpid_nohang(_pid: i64) -> Option<i64> {
-    panic!("RT-STUB: Unix.waitpid WNOHANG")
+pub fn unix_waitpid_nohang(pid: i64) -> Option<i64> {
+    match crate::cshim::wait_pid(pid as i32, 1) {
+        Ok(Some(crate::cshim::ExitStatus::Exited(c))) => Some(c as i64),
+        Ok(Some(crate::cshim::ExitStatus::Signaled(s))) => Some(128 + s as i64),
+        Ok(_) => None,
+        Err(e) => panic!("Unix.waitpid: {}", e.message()),
+    }
 }
-
 pub fn permission_request(server: &str, tool: &str, input: Json) -> PermissionRequest {
     PermissionRequest {
         action: tool_name(server, tool),
@@ -196,7 +205,7 @@ pub struct ResourceContent {
 pub const global_elicitation_session_id: &str = "global";
 pub const url_elicitation_field_key: &str = "elicitation";
 
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub struct FormRequest {
     pub id: Option<String>,
     pub session_id: String,
@@ -257,10 +266,11 @@ pub fn to_elicitation_field(key: &str, property: &Json, required: bool) -> crate
         _ => None,
     };
     let base = crate::auth_login::form_field(
-        key.to_string(),
         title,
         description,
-        required,
+        Some(required),
+        None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None,
+        key.to_string(),
         opt_string("type").unwrap_or_else(|| "string".to_string()),
     );
     let opt_int = |name: &str| match assoc(fields, name) {
@@ -403,10 +413,11 @@ pub fn handle_elicitation(server: &str, handler: &ElicitationHandler, params: &J
             }
             metadata.push(("message".to_string(), Json::String(message)));
             let mut field = crate::auth_login::form_field(
+                None,
+                None,
+                Some(false),
+                None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None,
                 url_elicitation_field_key.to_string(),
-                None,
-                None,
-                false,
                 "external".to_string(),
             );
             field.url = string_field(fields, "url");
@@ -667,15 +678,13 @@ pub fn drain_stderr(client: &Client) {
         // is a no-op there), so only read when
         // Platform.Process.select reports data or EOF ready; on
         // Unix this is the EAGAIN exit.
-        let ready = match crate::platform::process::select(
-            vec![client.stderr],
-            vec![],
-            vec![],
+        let (readable, _, _) = crate::platform::process::select(
+            &[client.stderr as i32],
+            &[],
+            &[],
             0.0,
-        ) {
-            Ok((readable, _, _)) => !readable.is_empty(),
-            Err(_) => false,
-        };
+        );
+        let ready = !readable.is_empty();
         if !ready {
             return;
         }

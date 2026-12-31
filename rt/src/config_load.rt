@@ -1,11 +1,9 @@
 // Ported from lib/config_load.ml (ococ 0.1.249)
-// Copy phase: no compile/run/proof. OCaml-inferred types are
-// marked RtTodo; compile phase replaces them with real types.
-// Labelled/optional OCaml args are positionalised in OCaml order;
-// cross-module call sites may need None padding for omitted optionals.
-// RT-TODO categories in this module (counts): cons-pattern x4, ctor-owning-type x1, format x1, in-channel-length x1, list-pattern x6, nested-fn-capture x122, param-pattern-type x2, param-type x203, partial-application x1, pipe-complex x1, really-input-string x1, record-type-unknown x2, reserved-name x21, return-type x143, try-exception-identity x2
-// RT-STUBs in this module: unix_EACCES, unix_ENOENT, unix_ENOTDIR, unix_EPERM, unix_O_RDONLY, unix_Unix_error, unix_close, unix_error_message, unix_openfile, unix_read
-pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
+// Fix round 4: real signatures from the OCaml source; placeholder types driven
+// to zero. Labelled/optional OCaml args are positionalised in OCaml
+// order; cross-module call sites may need None padding for omitted
+// optionals. getenv-style parameters are &dyn Fn(&str) ->
+// Option<String> (free_models precedent).
 pub mod p01;
 pub use p01::*;
 pub mod p02;

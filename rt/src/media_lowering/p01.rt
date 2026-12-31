@@ -101,10 +101,14 @@ pub fn rt_bytes_make(n: i64, c: u8) -> Vec<u8> { vec![c; n as usize] }
 pub fn rt_bytes_create(n: i64) -> Vec<u8> { vec![0; n as usize] }
 pub fn rt_bytes_set(b: &mut Vec<u8>, i: i64, c: u8) { b[i as usize] = c; }
 pub fn rt_bytes_get(b: &Vec<u8>, i: i64) -> u8 { b[i as usize] }
+// RT-TODO: OCaml Bytes.sub_string preserves arbitrary bytes;
+// String cannot, so this shim lossy-decodes. Byte-carrying
+// callers must stay on Vec<u8> (rt_bytes_sub) instead.
 pub fn rt_bytes_sub_string(b: &Vec<u8>, off: i64, len: i64) -> String { String::from_utf8_lossy(&b[off as usize..(off + len) as usize]).to_string() }
 pub fn rt_bytes_blit_string(s: &str, so: i64, b: &mut Vec<u8>, doff: i64, len: i64) { b[doff as usize..(doff + len) as usize].copy_from_slice(&s.as_bytes()[so as usize..(so + len) as usize]); }
 pub fn rt_bytes_unsafe_of_string(s: String) -> Vec<u8> { s.into_bytes() }
 pub fn rt_bytes_of_string(s: String) -> Vec<u8> { s.into_bytes() }
+// RT-TODO: same lossy shim as rt_bytes_sub_string above.
 pub fn rt_bytes_to_string(b: Vec<u8>) -> String { String::from_utf8_lossy(&b).to_string() }
 pub fn rt_bytes_length(b: &Vec<u8>) -> i64 { b.len() as i64 }
 pub fn rt_bytes_sub(b: &Vec<u8>, off: i64, len: i64) -> Vec<u8> { b[off as usize..(off + len) as usize].to_vec() }
@@ -268,11 +272,9 @@ pub fn stored_hash_of_uri(uri: &Option<String>) -> Option<String> {
 
 pub fn read_file_base64(path: &str) -> Option<String> {
     // OCaml: open_in_bin + really_input_string, any failure -> None.
-    // Raw bytes held in String, as elsewhere in this port.
+    // File bytes stay Vec<u8> until the base64 text boundary.
     match std::fs::read(path) {
-        Ok(bytes) => Some(crate::ai_core::media::base64_encode(
-            &String::from_utf8_lossy(&bytes),
-        )),
+        Ok(bytes) => Some(crate::provider_media::base64_encode(&bytes)),
         Err(_) => None,
     }
 }
@@ -401,9 +403,11 @@ pub fn can_inline(file: &Attachment) -> bool {
         || is_media_attachment(file)
 }
 
-// Buffer.from(data, "base64").toString("utf8")
+// Buffer.from(data, "base64").toString("utf8"): decoded bytes
+// stay Vec<u8>; lossy only at this true text boundary, as in JS.
 pub fn decode_text(data: &str) -> String {
-    crate::mime::base64_decode(data)
+    String::from_utf8_lossy(&crate::provider_media::base64_decode(data))
+        .into_owned()
 }
 
 pub fn attachment_location(file: &Attachment) -> Option<String> {

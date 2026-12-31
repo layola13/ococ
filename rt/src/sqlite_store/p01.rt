@@ -818,7 +818,7 @@ CREATE INDEX IF NOT EXISTS `space_tombstone_idx` ON `space` (`space`,`revision`,
    the session budget on a --mem tier (Gc_policy.tier) */
 pub fn cache_size_pragma() -> String {
     format!("PRAGMA cache_size = -{};\n",
-        crate::gc_policy::by_tier(64000, 8000, 2000, 512, 256))
+        crate::gc_policy::by_tier(64000, 8000, 2000, 512, 256, 256))
 }
 
 pub fn bootstrap_sql() -> String {
@@ -924,7 +924,7 @@ pub fn open_store(mut sqlite3: Option<String>, mut schema: Option<bool>, mut pat
 
 /* Platform.Paths.db already applies OPENCODE_DB / XDG rules. */
 pub fn open_default(mut sqlite3: Option<String>) -> Result<SqliteStore, Error> {
-    let paths: crate::platform::paths::Platform = crate::platform::paths::current();
+    let paths: crate::platform::paths::Paths = crate::platform::paths::current();
     open_store(sqlite3, None, paths.db)
 }
 

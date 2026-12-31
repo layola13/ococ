@@ -1,0 +1,588 @@
+// Ported from lib/models_catalog.ml (ococ 0.1.249), round 4:
+// apply_config, availability, default/small/resolve.
+use crate::json::Json;
+use super::*;
+
+pub fn apply_config(
+    catalog: Catalog,
+    config: &crate::config::Config,
+) -> (Catalog, Option<crate::model_ref::ModelRef>) {
+    let configured = config.providers.clone().unwrap_or_default();
+    let mut acc = catalog.clone();
+    for (provider_id, item) in configured {
+        let current = acc
+            .iter()
+            .find(|snapshot| snapshot.provider.id == provider_id)
+            .cloned();
+        let source_id = item.canonical.clone().unwrap_or_else(|| {
+            match &current {
+                Some(snapshot) => snapshot
+                    .provider
+                    .canonical
+                    .clone()
+                    .unwrap_or_else(|| provider_id.clone()),
+                None => provider_id.clone(),
+            }
+        });
+        let source = catalog
+            .iter()
+            .find(|snapshot| snapshot.provider.id == source_id)
+            .cloned();
+        let changed = match (&item.canonical, &current) {
+            (Some(canonical), Some(snapshot)) => {
+                Some(canonical.clone()) != snapshot.provider.canonical
+            }
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        let (base_provider, base_models, environment) =
+            match (changed, &source, &current) {
+                (true, Some(source), _) => (
+                    ProviderInfo {
+                        id: provider_id.clone(),
+                        ..source.provider.clone()
+                    },
+                    source.models.clone(),
+                    source.environment.clone(),
+                ),
+                (_, _, Some(current)) => (
+                    current.provider.clone(),
+                    current.models.clone(),
+                    current.environment.clone(),
+                ),
+                (_, Some(source), None) if source_id == provider_id => (
+                    source.provider.clone(),
+                    source.models.clone(),
+                    source.environment.clone(),
+                ),
+                _ => (
+                    empty_provider(provider_id.clone()),
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            };
+        let provider = ProviderInfo {
+            id: provider_id.clone(),
+            activation: Activation::Enabled,
+            canonical: match &item.canonical {
+                Some(value) => Some(value.clone()),
+                None => base_provider.canonical.clone(),
+            },
+            name: match &item.name {
+                Some(name) if !name.is_empty() => name.clone(),
+                _ => base_provider.name.clone(),
+            },
+            package: item
+                .package
+                .clone()
+                .unwrap_or_else(|| base_provider.package.clone()),
+            settings: with_prompt_cache_compatibility(
+                merge_overlay(
+                    base_provider.settings.clone(),
+                    item.settings.clone(),
+                ),
+                item.compatibility.clone(),
+            ),
+            headers: merge_headers(
+                base_provider.headers.clone(),
+                item.headers.clone(),
+            ),
+            body: merge_overlay(base_provider.body.clone(), item.body.clone()),
+            identity: match &item.identity {
+                Some(value) => Some(value.clone()),
+                None => base_provider.identity.clone(),
+            },
+            ..base_provider
+        };
+        let provider = rewrite_provider(provider);
+        let environment = match &item.env {
+            Some(env) => env.clone(),
+            None => environment,
+        };
+        let provider_base_url = item
+            .settings
+            .as_ref()
+            .and_then(|s| field_string("baseURL", s));
+        let provider_updates = item
+            .compatibility
+            .as_ref()
+            .and_then(|c| field_bool("supportsEffortUpdates", c));
+        let provider_binding = item.compatibility.as_ref().and_then(|c| {
+            field_bool("supportsThinkingBlockBinding", c)
+        });
+        let mut models: Vec<ModelInfo> = base_models
+            .into_iter()
+            .map(|model| {
+                let mut model = ModelInfo {
+                    provider_id: provider_id.clone(),
+                    ..model
+                };
+                if let Some(updates) = provider_updates {
+                    model.capabilities.reasoning_updates = Some(updates);
+                }
+                if let Some(binding) = provider_binding {
+                    model.capabilities.reasoning_block_binding =
+                        Some(binding);
+                }
+                if provider_base_url.is_some() {
+                    model.settings = remove_base_url(model.settings.clone());
+                }
+                model
+            })
+            .collect();
+        for (model_id, model_config) in
+            item.models.clone().unwrap_or_default()
+        {
+            let wanted = field_string("modelID", &model_config)
+                .unwrap_or_else(|| model_id.clone());
+            let base = match models.iter().find(|model| model.id == wanted)
+            {
+                Some(found) => Some(found.clone()),
+                None => source.as_ref().and_then(|source| {
+                    source
+                        .models
+                        .iter()
+                        .find(|model| {
+                            model.id == wanted || model.id == model_id
+                        })
+                        .cloned()
+                }),
+            };
+            let updated = rewrite_model(
+                provider.package.clone(),
+                provider.canonical.clone(),
+                overlay_model(
+                    Some(provider.package.clone()),
+                    provider_id.clone(),
+                    model_id.clone(),
+                    base,
+                    &model_config,
+                ),
+            );
+            models.retain(|model| model.id != model_id);
+            models.push(updated);
+        }
+        let snapshot = Snapshot {
+            provider,
+            models,
+            environment,
+        };
+        if acc.iter().any(|s| s.provider.id == provider_id) {
+            for slot in acc.iter_mut() {
+                if slot.provider.id == provider_id {
+                    *slot = snapshot.clone();
+                }
+            }
+        } else {
+            acc.push(snapshot);
+        }
+    }
+    (acc, config.model.clone())
+}
+
+pub fn configured_api_key(provider: &ProviderInfo) -> Option<String> {
+    match provider
+        .settings
+        .as_ref()
+        .and_then(|s| field_string("apiKey", s))
+    {
+        Some(key) if !key.is_empty() => Some(key),
+        _ => None,
+    }
+}
+
+pub type Getenv =
+    std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync + Drop>;
+
+pub fn provider_available(
+    getenv: Getenv,
+    connected_ids: Vec<String>,
+    snapshot: &Snapshot,
+) -> bool {
+    match snapshot.provider.activation {
+        Activation::Disabled => false,
+        Activation::Enabled => true,
+        Activation::Auto => {
+            connected_ids.contains(&snapshot.provider.id)
+                || match &snapshot.provider.integration_id {
+                    Some(integration_id) => {
+                        connected_ids.contains(integration_id)
+                    }
+                    None => false,
+                }
+                || configured_api_key(&snapshot.provider).is_some()
+                || crate::provider_env::lookup(
+                    |name: &str| getenv(name.to_string()),
+                    &crate::provider_env::credential_env_names(
+                        &snapshot.provider.id,
+                        snapshot.environment.clone(),
+                    ),
+                )
+                .is_some()
+        }
+    }
+}
+
+pub fn available_catalog(
+    getenv: Getenv,
+    connected_ids: Vec<String>,
+    catalog: Catalog,
+) -> Catalog {
+    catalog
+        .into_iter()
+        .filter(|snapshot| {
+            provider_available(
+                getenv.clone(),
+                connected_ids.clone(),
+                snapshot,
+            )
+        })
+        .collect()
+}
+
+pub fn all_models(catalog: &Catalog) -> Vec<ModelInfo> {
+    catalog
+        .iter()
+        .flat_map(|snapshot| snapshot.models.clone())
+        .collect()
+}
+
+pub fn find_model(
+    catalog: &Catalog,
+    provider_id: &str,
+    model_id: &str,
+) -> Option<ModelInfo> {
+    all_models(catalog)
+        .into_iter()
+        .find(|model| {
+            model.provider_id == provider_id && model.id == model_id
+        })
+}
+
+pub fn preferred_free() -> Vec<String> {
+    vec![
+        "big-pickle".to_string(),
+        "deepseek-v4.1-flash-free".to_string(),
+        "muse-spark-1.3-contributor-free".to_string(),
+    ]
+}
+
+pub fn prefer_free(models: Vec<ModelInfo>) -> Vec<ModelInfo> {
+    let free_only = !models.is_empty()
+        && models.iter().all(|model| {
+            model.provider_id == "opencode"
+                && !model.cost.iter().any(|cost| cost.input > 0.0)
+        });
+    if !free_only {
+        models
+    } else {
+        let picks: Vec<ModelInfo> = preferred_free()
+            .iter()
+            .filter_map(|id| {
+                models.iter().find(|model| &model.id == id).cloned()
+            })
+            .collect();
+        let mut out = picks.clone();
+        out.extend(
+            models
+                .into_iter()
+                .filter(|model| !picks.contains(model)),
+        );
+        out
+    }
+}
+
+pub fn provider_settings_keys() -> Vec<String> {
+    [
+        "timeout",
+        "headerTimeout",
+        "chunkTimeout",
+        "compaction",
+        "cache",
+        "transport",
+        "encoding",
+        "tls",
+    ]
+    .iter()
+    .map(|key| key.to_string())
+    .collect()
+}
+
+pub fn model_settings_keys() -> Vec<String> {
+    vec![
+        "compaction".to_string(),
+        "cache".to_string(),
+        "encoding".to_string(),
+    ]
+}
+
+pub fn omit_settings(
+    keys: Vec<String>,
+    settings: Option<Json>,
+) -> Option<Json> {
+    match settings {
+        Some(Json::Object(fields)) => Some(Json::Object(
+            fields
+                .into_iter()
+                .filter(|(name, _)| !keys.contains(name))
+                .collect(),
+        )),
+        other => other,
+    }
+}
+
+pub fn native_settings(settings: Option<Json>) -> Option<Json> {
+    omit_settings(provider_settings_keys(), settings)
+}
+
+pub fn model_settings(settings: Option<Json>) -> Option<Json> {
+    omit_settings(
+        provider_settings_keys()
+            .into_iter()
+            .filter(|key| !model_settings_keys().contains(key))
+            .collect(),
+        settings,
+    )
+}
+
+pub fn timeout_value(
+    settings: &Option<Json>,
+    name: &str,
+) -> Option<Option<i64>> {
+    match settings.as_ref().and_then(|s| field(name, s)) {
+        Some(Json::Bool(false)) => Some(None),
+        Some(value) => match crate::json::as_float(&value) {
+            Some(ms) if ms > 0.0 && ms.is_finite() => {
+                Some(Some(max(1, ms as i64)))
+            }
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+pub fn provider_timeouts(
+    settings: Option<Json>,
+    family: Option<String>,
+) -> (Option<i64>, Option<i64>, Option<i64>) {
+    let long_header = match &family {
+        Some(family) => {
+            family.starts_with("gemini") || family.starts_with("deepseek")
+        }
+        None => false,
+    };
+    (
+        timeout_value(&settings, "timeout").unwrap_or(None),
+        timeout_value(&settings, "headerTimeout").unwrap_or(Some(
+            if long_header { 600_000 } else { 300_000 },
+        )),
+        timeout_value(&settings, "chunkTimeout").unwrap_or(Some(900_000)),
+    )
+}
+
+pub fn speed_offered(catalog: &Catalog, model: &ModelInfo) -> bool {
+    match &model.speed {
+        None => true,
+        Some((base, _, _)) => {
+            match find_model(catalog, &model.provider_id, base) {
+                Some(base_model) => base_model.enabled,
+                None => false,
+            }
+        }
+    }
+}
+
+pub fn sort_by_released(models: &mut Vec<ModelInfo>) {
+    models.sort_by(|left, right| {
+        if right.released > left.released {
+            std::cmp::Ordering::Greater
+        } else if right.released < left.released {
+            std::cmp::Ordering::Less
+        } else {
+            std::cmp::Ordering::Equal
+        }
+    });
+}
+
+pub fn available_models(catalog: &Catalog) -> Vec<ModelInfo> {
+    let mut models: Vec<ModelInfo> = all_models(catalog)
+        .into_iter()
+        .filter(|model| {
+            model.enabled
+                && is_chat_model(model)
+                && speed_offered(catalog, model)
+        })
+        .collect();
+    sort_by_released(&mut models);
+    prefer_free(models)
+}
+
+pub fn available_of_types(
+    catalog: &Catalog,
+    types: Vec<String>,
+) -> Vec<ModelInfo> {
+    if types.is_empty() {
+        available_models(catalog)
+    } else {
+        let mut out: Vec<ModelInfo> = Vec::new();
+        for type_ in types {
+            if type_ == "chat" {
+                out.extend(available_models(catalog));
+            } else {
+                let mut models: Vec<ModelInfo> = all_models(catalog)
+                    .into_iter()
+                    .filter(|model| model.enabled && model.type_ == type_)
+                    .collect();
+                sort_by_released(&mut models);
+                out.extend(models);
+            }
+        }
+        out
+    }
+}
+
+pub fn default_model(
+    catalog: &Catalog,
+    configured: Option<crate::model_ref::ModelRef>,
+    recent: Option<(String, String)>,
+) -> Option<ModelInfo> {
+    let enabled = |provider_id: &str, model_id: &str| {
+        match find_model(catalog, provider_id, model_id) {
+            Some(model) if model.enabled && is_chat_model(&model) => {
+                Some(model)
+            }
+            _ => None,
+        }
+    };
+    let from_configured = configured
+        .as_ref()
+        .and_then(|ref_| enabled(&ref_.provider_id, &ref_.model_id));
+    let from_recent = recent
+        .as_ref()
+        .and_then(|(provider_id, model_id)| enabled(provider_id, model_id));
+    match from_configured {
+        Some(model) => Some(model),
+        None => match from_recent {
+            Some(model) => Some(model),
+            None => available_models(catalog)
+                .into_iter()
+                .find(|model| supports_text(model)),
+        },
+    }
+}
+
+pub fn small_model(
+    catalog: &Catalog,
+    provider_id: &str,
+) -> Option<ModelInfo> {
+    let models: Vec<ModelInfo> = available_models(catalog)
+        .into_iter()
+        .filter(|model| {
+            model.provider_id == provider_id
+                && model.status == "active"
+                && model
+                    .capabilities
+                    .input
+                    .iter()
+                    .any(|item| item.starts_with("text"))
+                && model
+                    .capabilities
+                    .output
+                    .iter()
+                    .any(|item| item.starts_with("text"))
+        })
+        .collect();
+    ["gpt-luna", "gemini-flash-lite", "gemini-flash", "claude-haiku"]
+        .iter()
+        .find_map(|family| {
+            models
+                .iter()
+                .find(|model| {
+                    model.family.as_deref() == Some(*family)
+                })
+                .cloned()
+        })
+}
+
+pub fn resolve_ref(
+    catalog: &Catalog,
+    input: &str,
+) -> Result<crate::model_ref::ModelRef, String> {
+    match crate::model_ref::parse(input) {
+        Err(_) => Err(format!(
+            "Invalid model {:?}. Use \"providerID/modelID\" or \"providerID/modelID#variant\".",
+            input
+        )),
+        Ok(ref_) => {
+            let model = available_models(catalog).into_iter().find(|model| {
+                model.provider_id == ref_.provider_id
+                    && model.id == ref_.model_id
+            });
+            match model {
+                None => {
+                    let other = available_of_types(
+                        catalog,
+                        vec![
+                            "image".to_string(),
+                            "video".to_string(),
+                            "decision".to_string(),
+                        ],
+                    )
+                    .into_iter()
+                    .find(|model| {
+                        model.provider_id == ref_.provider_id
+                            && model.id == ref_.model_id
+                    });
+                    Err(match other {
+                        Some(other) => format!(
+                            "Model \"{}/{}\" is {} model; subagents need a chat model. Use the models tool to find one.",
+                            ref_.provider_id,
+                            ref_.model_id,
+                            if other.type_ == "image" {
+                                "an image"
+                            } else if other.type_ == "video" {
+                                "a video"
+                            } else {
+                                "a decision"
+                            }
+                        ),
+                        None => format!(
+                            "Model \"{}/{}\" is not available. Use the models tool to see what is available.",
+                            ref_.provider_id, ref_.model_id
+                        ),
+                    })
+                }
+                Some(model) => match &ref_.variant {
+                    None => Ok(ref_),
+                    Some(variant) => {
+                        if model
+                            .variants
+                            .iter()
+                            .any(|v| &v.id == variant)
+                        {
+                            Ok(ref_)
+                        } else if model.variants.is_empty() {
+                            Err(format!(
+                                "Model \"{}/{}\" has no variants. Omit the variant.",
+                                ref_.provider_id, ref_.model_id
+                            ))
+                        } else {
+                            Err(format!(
+                                "Variant \"{}\" is not available for \"{}/{}\". Available: {}.",
+                                variant,
+                                ref_.provider_id,
+                                ref_.model_id,
+                                model
+                                    .variants
+                                    .iter()
+                                    .map(|v| v.id.clone())
+                                    .collect::<Vec<String>>()
+                                    .join(", ")
+                            ))
+                        }
+                    }
+                },
+            }
+        }
+    }
+}

@@ -1,0 +1,668 @@
+// Ported from lib/tui_feature.ml (ococ 0.1.249), part 6: embedded terminal: OSC palette, feed, styled lines
+use super::*;
+
+// OSC color spec: #rgb/#rrggbb/#rrrgggbbb, rgb:r/g/b with
+// 1-4 hex digits per channel
+pub fn vt_parse_color(spec: &str) -> Option<crate::tui_theme::Color> {
+    fn scale(value: i64, digits: i64) -> i64 {
+        let max = (1i64 << (4 * digits)) - 1;
+        value * 255 / max
+    }
+    fn hex(text: &str) -> Option<i64> {
+        i64::from_str_radix(text, 16).ok()
+    }
+    if spec.len() > 1 && spec.starts_with('#') {
+        let body = &spec[1..];
+        let n = body.len() as i64;
+        if n % 3 == 0 && n >= 3 && n <= 12 {
+            let digits = (n / 3) as usize;
+            match (
+                hex(&body[0..digits]),
+                hex(&body[digits..2 * digits]),
+                hex(&body[2 * digits..3 * digits]),
+            ) {
+                (Some(r), Some(g), Some(b)) => Some(crate::tui_theme::rgb(
+                    scale(r, digits as i64),
+                    scale(g, digits as i64),
+                    scale(b, digits as i64),
+                )),
+                _ => None,
+            }
+        } else {
+            None
+        }
+    } else if spec.len() > 4 && &spec[0..4] == "rgb:" {
+        let parts: Vec<&str> = spec[4..].split('/').collect();
+        if parts.len() == 3 {
+            match (hex(parts[0]), hex(parts[1]), hex(parts[2])) {
+                (Some(r), Some(g), Some(b)) => Some(crate::tui_theme::rgb(
+                    scale(r, parts[0].len() as i64),
+                    scale(g, parts[1].len() as i64),
+                    scale(b, parts[2].len() as i64),
+                )),
+                _ => None,
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
+pub fn vt_color_reply(
+    code: i64,
+    index: Option<i64>,
+    color: &crate::tui_theme::Color,
+) -> String {
+    format!(
+        "\u{1b}]{};{}rgb:{:02x}{:02x}/{:02x}{:02x}/{:02x}{:02x}\u{1b}\\",
+        code,
+        match index {
+            Some(i) => format!("{};", i),
+            None => String::new(),
+        },
+        crate::tui_theme::clamp_channel(color.r),
+        crate::tui_theme::clamp_channel(color.r),
+        crate::tui_theme::clamp_channel(color.g),
+        crate::tui_theme::clamp_channel(color.g),
+        crate::tui_theme::clamp_channel(color.b),
+        crate::tui_theme::clamp_channel(color.b)
+    )
+}
+
+// OSC 0/2 title; OSC 4 palette set/query (pairs), OSC 10/11
+// foreground/background set/query, OSC 104/110/111 reset
+pub fn vt_osc(vt: &mut Vt, body: &str) {
+    let parts: Vec<&str> = body.split(';').collect();
+    match parts.first().copied() {
+        Some("0") | Some("2") => {
+            let title = parts[1..].join(";");
+            vt.title = if title.is_empty() { None } else { Some(title) };
+        }
+        Some("4") => {
+            if vt.palette.is_none() {
+                vt.palette = Some(vec![crate::tui_theme::rgb(0, 0, 0); 16]);
+            }
+            let rest = &parts[1..];
+            let mut i = 0usize;
+            while i + 1 < rest.len() {
+                let index_text = rest[i];
+                let spec = rest[i + 1];
+                if let Ok(index) = index_text.parse::<i64>() {
+                    if index >= 0 && index < 16 {
+                        if spec == "?" {
+                            let color =
+                                vt.palette.as_ref().unwrap()[index as usize]
+                                    .clone();
+                            vt.responses
+                                .push(vt_color_reply(4, Some(index), &color));
+                        } else if let Some(color) = vt_parse_color(spec) {
+                            vt.palette.as_mut().unwrap()[index as usize] =
+                                color;
+                        }
+                    }
+                }
+                i += 2;
+            }
+        }
+        Some(code @ ("10" | "11")) if parts.len() >= 2 => {
+            let is_fg = code == "10";
+            let spec = parts[1];
+            if spec == "?" {
+                let color = if is_fg {
+                    vt.palette_fg.clone()
+                } else {
+                    vt.palette_bg.clone()
+                };
+                if let Some(color) = color {
+                    vt.responses.push(vt_color_reply(
+                        code.parse::<i64>().unwrap_or(0),
+                        None,
+                        &color,
+                    ));
+                }
+            } else if let Some(color) = vt_parse_color(spec) {
+                if is_fg {
+                    vt.palette_fg = Some(color);
+                } else {
+                    vt.palette_bg = Some(color);
+                }
+            }
+        }
+        Some("104") if parts.len() == 1 => {
+            vt.palette = None;
+        }
+        Some("104") => {
+            if let Some(palette) = vt.palette.as_mut() {
+                for index_text in &parts[1..] {
+                    if let Ok(index) = index_text.parse::<i64>() {
+                        if index >= 0 && index < 16 {
+                            palette[index as usize] =
+                                crate::tui_theme::rgb(0, 0, 0);
+                        }
+                    }
+                }
+            }
+        }
+        Some("110") if parts.len() == 1 => {
+            vt.palette_fg = None;
+        }
+        Some("111") if parts.len() == 1 => {
+            vt.palette_bg = None;
+        }
+        _ => {}
+    }
+}
+
+// Write the theme palette into the embedded terminal
+// (applyTerminalTheme): OSC bytes feed the VT, not the pty
+pub fn vt_apply_theme_palette(vt: &mut Vt, theme: &crate::tui_theme::T) {
+    let (palette, fg, bg) = crate::tui_theme::terminal_palette(theme);
+    vt.palette = Some(palette);
+    vt.palette_fg = Some(fg);
+    vt.palette_bg = Some(bg);
+}
+
+pub fn vt_palette(
+    vt: &Vt,
+) -> Option<(
+    Vec<crate::tui_theme::Color>,
+    crate::tui_theme::Color,
+    crate::tui_theme::Color,
+)> {
+    match (&vt.palette, &vt.palette_fg, &vt.palette_bg) {
+        (Some(palette), Some(fg), Some(bg)) => {
+            Some((palette.clone(), fg.clone(), bg.clone()))
+        }
+        _ => None,
+    }
+}
+
+pub fn vt_drain_responses(vt: &mut Vt) -> String {
+    let responses = std::mem::take(&mut vt.responses);
+    responses.join("")
+}
+
+pub fn vt_feed(vt: &mut Vt, input: String) {
+    vt.scrolled = 0;
+    let text = format!("{}{}", vt.pending, input);
+    vt.pending = String::new();
+    let bytes = text.as_bytes();
+    let n = bytes.len();
+    let mut i = 0usize;
+    while i < n {
+        let c = bytes[i];
+        if c == 0x1b {
+            if i + 1 >= n {
+                vt.pending = text[i..].to_string();
+                i = n;
+            } else {
+                match bytes[i + 1] {
+                    b'[' => {
+                        let mut j = i + 2;
+                        while j < n && !(b'@'..=b'~').contains(&bytes[j]) {
+                            j += 1;
+                        }
+                        if j >= n {
+                            vt.pending = text[i..].to_string();
+                            i = n;
+                        } else {
+                            let params = text[i + 2..j].to_string();
+                            let final_byte = bytes[j];
+                            vt_csi(vt, &params, final_byte);
+                            i = j + 1;
+                        }
+                    }
+                    b']' | b'P' | b'X' | b'^' | b'_' => {
+                        // string sequences end at BEL or ST
+                        let mut j = i + 2;
+                        let mut stop: Option<(usize, usize)> = None;
+                        while j < n && stop.is_none() {
+                            if bytes[j] == 0x07 {
+                                stop = Some((j, j + 1));
+                            } else if bytes[j] == 0x1b
+                                && j + 1 < n
+                                && bytes[j + 1] == b'\\'
+                            {
+                                stop = Some((j, j + 2));
+                            } else {
+                                j += 1;
+                            }
+                        }
+                        match stop {
+                            Some((body_end, next)) => {
+                                if bytes[i + 1] == b']' {
+                                    let body = text
+                                        [i + 2..body_end.max(i + 2)]
+                                        .to_string();
+                                    vt_osc(vt, &body);
+                                }
+                                i = next;
+                            }
+                            None => {
+                                vt.pending = text[i..].to_string();
+                                i = n;
+                            }
+                        }
+                    }
+                    b'(' | b')' | b'*' | b'+' | b'-' | b'.' | b'/' | b'#' => {
+                        if i + 2 >= n {
+                            vt.pending = text[i..].to_string();
+                            i = n;
+                        } else {
+                            i += 3;
+                        }
+                    }
+                    b'c' => {
+                        for y in 0..vt.rows {
+                            vt.grid[y as usize] =
+                                (0..vt.cols)
+                                    .map(|_| {
+                                        (" ".to_string(), String::new())
+                                    })
+                                    .collect();
+                        }
+                        vt.cx = 0;
+                        vt.cy = 0;
+                        vt.scrollback = Vec::new();
+                        vt.view_offset = 0;
+                        vt.alt_grid = None;
+                        vt.saved_cursor = None;
+                        vt.scroll_top = 0;
+                        vt.scroll_bottom = vt.rows - 1;
+                        vt.wrap_pending = false;
+                        vt.autowrap = true;
+                        vt.insert_mode = false;
+                        vt.origin_mode = false;
+                        vt.app_cursor = false;
+                        vt.bracketed_paste = false;
+                        vt.mouse_mode = 0;
+                        vt.mouse_sgr = false;
+                        vt.cursor_visible = true;
+                        vt.title = None;
+                        vt.sgr = String::new();
+                        vt.palette = None;
+                        vt.palette_fg = None;
+                        vt.palette_bg = None;
+                        i += 2;
+                    }
+                    b'7' => {
+                        vt_save_cursor(vt);
+                        i += 2;
+                    }
+                    b'8' => {
+                        vt_restore_cursor(vt);
+                        i += 2;
+                    }
+                    b'D' => {
+                        vt_newline(vt);
+                        i += 2;
+                    }
+                    b'E' => {
+                        vt.cx = 0;
+                        vt_newline(vt);
+                        i += 2;
+                    }
+                    b'M' => {
+                        vt_reverse_index(vt);
+                        i += 2;
+                    }
+                    _ => {
+                        i += 2;
+                    }
+                }
+            }
+        } else if c == b'\r' {
+            vt.cx = 0;
+            vt.wrap_pending = false;
+            i += 1;
+        } else if c == b'\n' || c == 0x0b || c == 0x0c {
+            vt_newline(vt);
+            i += 1;
+        } else if c == 0x08 {
+            vt.cx = 0.max(vt.cx - 1);
+            vt.wrap_pending = false;
+            i += 1;
+        } else if c == b'\t' {
+            vt.cx = (vt.cols - 1).min((vt.cx / 8 + 1) * 8);
+            vt.wrap_pending = false;
+            i += 1;
+        } else if c < 0x20 || c == 0x7f {
+            i += 1;
+        } else {
+            let length = utf8_length(c) as usize;
+            if i + length > n {
+                vt.pending = text[i..].to_string();
+                i = n;
+            } else {
+                let chunk = text[i..i + length].to_string();
+                vt_put(vt, &chunk);
+                i += length;
+            }
+        }
+    }
+    if vt.view_offset > 0 {
+        vt.view_offset =
+            (vt.scrollback.len() as i64).min(vt.view_offset + vt.scrolled);
+    }
+}
+
+// Rows the pane shows: the live grid, or a window ending
+// [view_offset] rows above its bottom (wheel scrollback;
+// output landing keeps a scrolled-back view on its rows).
+pub fn vt_view_rows(vt: &Vt) -> Vec<Vec<(String, String)>> {
+    let mut all = vt.scrollback.clone();
+    all.extend(vt.grid.clone());
+    let total = all.len() as i64;
+    let offset = vt.view_offset.min(0.max(total - vt.rows));
+    all.into_iter()
+        .enumerate()
+        .filter(|(i, _)| {
+            let i = *i as i64;
+            i >= total - offset - vt.rows && i < total - offset
+        })
+        .map(|(_, row)| row)
+        .collect()
+}
+
+pub fn vt_scroll_view(vt: &mut Vt, delta: i64) {
+    vt.view_offset =
+        0.max((vt.scrollback.len() as i64).min(vt.view_offset + delta));
+}
+
+pub fn vt_scroll_to_bottom(vt: &mut Vt) {
+    vt.view_offset = 0;
+}
+
+fn trim_end_spaces(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut i = bytes.len();
+    while i > 0 && bytes[i - 1] == b' ' {
+        i -= 1;
+    }
+    &line[..i]
+}
+
+pub fn vt_lines(vt: &Vt) -> Vec<String> {
+    vt_view_rows(vt)
+        .into_iter()
+        .map(|row| {
+            let line: String =
+                row.iter().map(|(text, _)| text.as_str()).collect();
+            trim_end_spaces(&line).to_string()
+        })
+        .collect()
+}
+
+pub fn vt_title(vt: &Vt) -> Option<String> {
+    vt.title.clone()
+}
+
+// Styled lines: SGR runs re-emitted as ANSI, reset at line end
+// when a run is open. Plain text equals vt_lines.
+pub fn vt_styled_lines(vt: &Vt) -> Vec<String> {
+    vt_view_rows(vt)
+        .into_iter()
+        .map(|row| {
+            let mut buf = String::new();
+            let mut current = String::new();
+            for (text, sgr) in &row {
+                if *sgr != current {
+                    buf.push_str(&if sgr.is_empty() {
+                        "\u{1b}[0m".to_string()
+                    } else {
+                        format!("\u{1b}[0;{}m", sgr)
+                    });
+                    current = sgr.clone();
+                }
+                buf.push_str(text);
+            }
+            if !current.is_empty() {
+                buf.push_str("\u{1b}[0m");
+            }
+            let plain: String =
+                row.iter().map(|(text, _)| text.as_str()).collect();
+            if trim_end_spaces(&plain).is_empty() {
+                String::new()
+            } else {
+                buf
+            }
+        })
+        .collect()
+}
+
+// SGR parameters recolored through the theme terminal palette
+// (terminalPalette OSC 4/10/11): ANSI 0-15 become truecolor,
+// default fg/bg become the palette foreground/background, other
+// attributes and 256/truecolor sequences pass through.
+pub fn sgr_through_palette(
+    palette: Vec<crate::tui_theme::Color>,
+    fg: crate::tui_theme::Color,
+    bg: crate::tui_theme::Color,
+    sgr: &str,
+) -> String {
+    fn truecolor(prefix: &str, c: &crate::tui_theme::Color) -> String {
+        format!(
+            "{};2;{};{};{}",
+            prefix,
+            crate::tui_theme::clamp_channel(c.r),
+            crate::tui_theme::clamp_channel(c.g),
+            crate::tui_theme::clamp_channel(c.b)
+        )
+    }
+    let params: Vec<Vec<Option<i64>>> = if sgr.is_empty() {
+        Vec::new()
+    } else {
+        sgr.split(';')
+            .map(|group| {
+                group
+                    .split(':')
+                    .map(|part| {
+                        if part.is_empty() {
+                            None
+                        } else {
+                            part.parse::<i64>().ok()
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
+    };
+    let single = |group: &Vec<Option<i64>>| -> Option<i64> {
+        if group.len() == 1 {
+            group[0]
+        } else {
+            None
+        }
+    };
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while i < params.len() {
+        // semicolon colour form spans groups: 38;5;n / 38;2;r;g;b
+        let prefix = single(&params[i]).filter(|n| *n == 38 || *n == 48);
+        if let Some(prefix) = prefix {
+            if i + 2 < params.len()
+                && single(&params[i + 1]) == Some(5)
+                && single(&params[i + 2]).is_some()
+            {
+                let n = single(&params[i + 2]).unwrap();
+                if n < 16 {
+                    out.push(truecolor(
+                        &prefix.to_string(),
+                        &palette[n as usize],
+                    ));
+                } else {
+                    out.push(format!("{};5;{}", prefix, n));
+                }
+                i += 3;
+                continue;
+            }
+            if i + 4 < params.len()
+                && single(&params[i + 1]) == Some(2)
+                && single(&params[i + 2]).is_some()
+                && single(&params[i + 3]).is_some()
+                && single(&params[i + 4]).is_some()
+            {
+                out.push(format!(
+                    "{};2;{};{};{}",
+                    prefix,
+                    crate::tui_theme::clamp_channel(
+                        single(&params[i + 2]).unwrap()
+                    ),
+                    crate::tui_theme::clamp_channel(
+                        single(&params[i + 3]).unwrap()
+                    ),
+                    crate::tui_theme::clamp_channel(
+                        single(&params[i + 4]).unwrap()
+                    )
+                ));
+                i += 5;
+                continue;
+            }
+        }
+        let group = &params[i];
+        let flat: Vec<i64> = group.iter().filter_map(|x| *x).collect();
+        if flat.len() == 1 && flat[0] >= 30 && flat[0] <= 37 {
+            out.push(truecolor("38", &palette[(flat[0] - 30) as usize]));
+        } else if flat.len() == 1 && flat[0] >= 90 && flat[0] <= 97 {
+            out.push(truecolor(
+                "38",
+                &palette[(flat[0] - 90 + 8) as usize],
+            ));
+        } else if flat.len() == 1 && flat[0] >= 40 && flat[0] <= 47 {
+            out.push(truecolor("48", &palette[(flat[0] - 40) as usize]));
+        } else if flat.len() == 1 && flat[0] >= 100 && flat[0] <= 107 {
+            out.push(truecolor(
+                "48",
+                &palette[(flat[0] - 100 + 8) as usize],
+            ));
+        } else if flat.len() >= 3
+            && (flat[0] == 38 || flat[0] == 48)
+            && flat[1] == 5
+        {
+            let n = flat[2];
+            if n < 16 {
+                out.push(truecolor(
+                    &flat[0].to_string(),
+                    &palette[n as usize],
+                ));
+            } else {
+                out.push(format!("{};5;{}", flat[0], n));
+            }
+        } else if flat.len() >= 2
+            && (flat[0] == 38 || flat[0] == 48)
+            && flat[1] == 2
+        {
+            // colon form may carry a colour-space id before rgb
+            let tail = &flat[2..];
+            let rgb = if tail.len() == 3 {
+                Some((tail[0], tail[1], tail[2]))
+            } else if tail.len() == 4 {
+                Some((tail[1], tail[2], tail[3]))
+            } else {
+                None
+            };
+            if let Some((r, g, b)) = rgb {
+                out.push(format!(
+                    "{};2;{};{};{}",
+                    flat[0],
+                    crate::tui_theme::clamp_channel(r),
+                    crate::tui_theme::clamp_channel(g),
+                    crate::tui_theme::clamp_channel(b)
+                ));
+            }
+            // None: group dropped, as in OCaml
+        } else if flat == vec![39] {
+            out.push(truecolor("38", &fg));
+        } else if flat == vec![49] {
+            out.push(truecolor("48", &bg));
+        } else {
+            // other attributes keep their colon subparameters
+            out.push(
+                group
+                    .iter()
+                    .map(|part| match part {
+                        None => String::new(),
+                        Some(n) => n.to_string(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(":"),
+            );
+        }
+        i += 1;
+    }
+    out.join(";")
+}
+
+pub fn vt_styled_lines_palette(
+    palette: Vec<crate::tui_theme::Color>,
+    fg: crate::tui_theme::Color,
+    bg: crate::tui_theme::Color,
+    vt: &Vt,
+) -> Vec<String> {
+    vt_view_rows(vt)
+        .into_iter()
+        .map(|row| {
+            let mut buf = String::new();
+            let mut current = String::new();
+            for (text, sgr) in &row {
+                if *sgr != current {
+                    buf.push_str(&if sgr.is_empty() {
+                        "\u{1b}[0m".to_string()
+                    } else {
+                        format!(
+                            "\u{1b}[0;{}m",
+                            sgr_through_palette(
+                                palette.clone(),
+                                fg.clone(),
+                                bg.clone(),
+                                sgr
+                            )
+                        )
+                    });
+                    current = sgr.clone();
+                }
+                buf.push_str(text);
+            }
+            if !current.is_empty() {
+                buf.push_str("\u{1b}[0m");
+            }
+            let plain: String =
+                row.iter().map(|(text, _)| text.as_str()).collect();
+            if trim_end_spaces(&plain).is_empty() {
+                String::new()
+            } else {
+                buf
+            }
+        })
+        .collect()
+}
+
+pub fn vt_cursor(vt: &Vt) -> (i64, i64) {
+    (vt.cx, vt.cy)
+}
+
+pub fn vt_cursor_visible(vt: &Vt) -> bool {
+    vt.cursor_visible && vt.view_offset == 0
+}
+
+pub fn vt_app_cursor(vt: &Vt) -> bool {
+    vt.app_cursor
+}
+
+pub fn vt_bracketed_paste(vt: &Vt) -> bool {
+    vt.bracketed_paste
+}
+
+pub fn vt_mouse_mode(vt: &Vt) -> i64 {
+    vt.mouse_mode
+}
+
+pub fn vt_alt_screen(vt: &Vt) -> bool {
+    vt.alt_grid.is_some()
+}
+
+pub fn vt_alt_scroll(vt: &Vt) -> bool {
+    vt.alt_scroll
+}

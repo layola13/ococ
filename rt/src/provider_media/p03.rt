@@ -169,7 +169,7 @@ pub fn interactions_images_body(r: &ImageRequest) -> Result<Json, Error> {
     };
     let has_base_tag = annotation_lists.iter().any(|list| match list {
         Json::Array(items) => items.iter().any(|item| {
-            crate::json::find("reference_type".to_string(), item.clone())
+            crate::json::find("reference_type", item)
                 == Some(Json::String("base_image".to_string()))
         }),
         _ => false,
@@ -224,14 +224,14 @@ pub fn interactions_images_body(r: &ImageRequest) -> Result<Json, Error> {
         Some(value @ Json::Object(_)) => {
             // Media asset object: data/uri/url plus mime/mediaType
             let value_string = match (
-                crate::json::find("data".to_string(), (*value).clone()),
-                crate::json::find("uri".to_string(), (*value).clone()),
-                crate::json::find("url".to_string(), (*value).clone()),
+                crate::json::find("data", value),
+                crate::json::find("uri", value),
+                crate::json::find("url", value),
             ) {
                 (Some(Json::String(data)), _, _) => {
                     let mime = match (
-                        crate::json::find("mime".to_string(), (*value).clone()),
-                        crate::json::find("mediaType".to_string(), (*value).clone()),
+                        crate::json::find("mime", value),
+                        crate::json::find("mediaType", value),
                     ) {
                         (Some(Json::String(mime)), _) => mime,
                         (_, Some(Json::String(mime))) => mime,
@@ -275,7 +275,7 @@ pub fn interactions_images_body(r: &ImageRequest) -> Result<Json, Error> {
             entries
                 .iter()
                 .map(|entry| {
-                    if crate::json::find("type".to_string(), entry.clone())
+                    if crate::json::find("type", &entry)
                         == Some(Json::String("image".to_string()))
                     {
                         merge(format_base.clone(), entry.clone())
@@ -310,7 +310,7 @@ pub fn interactions_images_body(r: &ImageRequest) -> Result<Json, Error> {
 /* InteractionsJob STATUS table (protocols/utils/interactions-job.ts);
    an unknown start status reads running, the next read decides. */
 pub fn interactions_status(body: &Json) -> String {
-    match crate::json::find("status".to_string(), body.clone()) {
+    match crate::json::find("status", body) {
         Some(Json::String(status)) => match status.as_str() {
             "queued" | "in_progress" | "requires_continuation" => "running",
             "requires_action" | "completed" | "incomplete" | "idle"
@@ -325,13 +325,13 @@ pub fn interactions_status(body: &Json) -> String {
 }
 
 pub fn interactions_errors(body: &Json) -> Vec<(String, String)> {
-    match crate::json::find("errors".to_string(), body.clone()) {
+    match crate::json::find("errors", body) {
         Some(Json::Array(errors)) => errors
             .iter()
             .filter_map(|error| {
                 match (
-                    crate::json::find("code".to_string(), error.clone()),
-                    crate::json::find("message".to_string(), error.clone()),
+                    crate::json::find("code", &error),
+                    crate::json::find("message", &error),
                 ) {
                     (Some(Json::String(code)), message) => {
                         let segment = code.rsplit('/').next().unwrap_or(&code);
@@ -371,14 +371,14 @@ pub fn decode_interactions_images(
     route: &Route,
     body: &Json,
 ) -> Result<InteractionsResult, Error> {
-    let contents: Vec<Json> = match crate::json::find("steps".to_string(), body.clone()) {
+    let contents: Vec<Json> = match crate::json::find("steps", body) {
         Some(Json::Array(steps)) => steps
             .iter()
             .flat_map(|step| {
-                if crate::json::find("type".to_string(), step.clone())
+                if crate::json::find("type", step)
                     == Some(Json::String("model_output".to_string()))
                 {
-                    match crate::json::find("content".to_string(), step.clone()) {
+                    match crate::json::find("content", step) {
                         Some(Json::Array(content)) => content.clone(),
                         _ => Vec::new(),
                     }
@@ -392,18 +392,18 @@ pub fn decode_interactions_images(
     let images: Vec<(String, String, Option<String>)> = contents
         .iter()
         .filter_map(|content| {
-            if crate::json::find("type".to_string(), content.clone())
+            if crate::json::find("type", content)
                 != Some(Json::String("image".to_string()))
             {
                 return None;
             }
-            let mime = match crate::json::find("mime_type".to_string(), content.clone()) {
+            let mime = match crate::json::find("mime_type", content) {
                 Some(Json::String(mime)) => Some(mime.clone()),
                 _ => None,
             };
             match (
-                crate::json::find("data".to_string(), content.clone()),
-                crate::json::find("uri".to_string(), content.clone()),
+                crate::json::find("data", content),
+                crate::json::find("uri", content),
             ) {
                 (Some(Json::String(data)), _) => {
                     Some(("b64".to_string(), data.clone(), mime))
@@ -425,10 +425,10 @@ pub fn decode_interactions_images(
     let text = contents
         .iter()
         .filter_map(|content| {
-            if crate::json::find("type".to_string(), content.clone())
+            if crate::json::find("type", content)
                 == Some(Json::String("text".to_string()))
             {
-                match crate::json::find("text".to_string(), content.clone()) {
+                match crate::json::find("text", content) {
                     Some(Json::String(text)) if text.trim() != "" => {
                         Some(text.trim().to_string())
                     }
@@ -484,7 +484,7 @@ pub fn decode_interactions_images(
                 ),
             });
         }
-        let status = match crate::json::find("status".to_string(), body.clone()) {
+        let status = match crate::json::find("status", body) {
             Some(Json::String(status)) => status.clone(),
             _ => "completed".to_string(),
         };
@@ -501,11 +501,11 @@ pub fn decode_interactions_images(
             ),
         );
     }
-    let usage = match crate::json::find("usage".to_string(), body.clone()) {
+    let usage = match crate::json::find("usage", body) {
         Some(usage @ Json::Object(_)) => {
             let num = |name: &str| -> Option<f64> {
-                match crate::json::find(name.to_string(), usage.clone()) {
-                    Some(value) => crate::json::as_float(value),
+                match crate::json::find(name, &usage) {
+                    Some(value) => crate::json::as_float(&value),
                     None => None,
                 }
             };
@@ -518,13 +518,13 @@ pub fn decode_interactions_images(
                 (None, thoughts) => thoughts,
             };
             let modality = |name: &str, kind: &str| -> Option<f64> {
-                match crate::json::find(name.to_string(), usage.clone()) {
+                match crate::json::find(name, &usage) {
                     Some(Json::Array(items)) => items.iter().find_map(|item| {
-                        if crate::json::find("modality".to_string(), item.clone())
+                        if crate::json::find("modality", item)
                             == Some(Json::String(kind.to_string()))
                         {
-                            match crate::json::find("tokens".to_string(), item.clone()) {
-                                Some(value) => crate::json::as_float(value),
+                            match crate::json::find("tokens", item) {
+                                Some(value) => crate::json::as_float(&value),
                                 None => None,
                             }
                         } else {
@@ -574,9 +574,9 @@ pub fn decode_interactions_images(
         native: obj(vec![kv(
             metadata_key,
             Some(obj(vec![
-                kv("interactionId", crate::json::find("id".to_string(), body.clone())),
-                kv("model", crate::json::find("model".to_string(), body.clone())),
-                kv("status", crate::json::find("status".to_string(), body.clone())),
+                kv("interactionId", crate::json::find("id", body)),
+                kv("model", crate::json::find("model", body)),
+                kv("status", crate::json::find("status", body)),
                 kv("text", opt_str(&text)),
             ])),
         )]),

@@ -59,8 +59,8 @@ let project_bad_segment =
                      request.path); 
 
            rt_list_exists(
-                       (std::sync::Arc::new(move |segment| { 
-                             ((segment != "") && (strict_decode_uri(segment) == None)) })), rt_split_on_char(b'/', path)) } 
+                       (move |segment| { 
+                             ((segment != "") && (strict_decode_uri(segment) == None)) }), rt_split_on_char(b'/', path)) } 
       _ => { false }  }; 
   // Integration query schema (LocationQuery,
 // protocol/groups/location.ts): location is an optional
@@ -111,7 +111,7 @@ let project_bad_segment =
 
                 ((rest == "") && (
                    ((inner == "") || rt_string_for_all(
-                        (std::sync::Arc::new(move |c| { ((c >= b'0') && (c <= b'9')) })), 
+                        (move |c| { ((c >= b'0') && (c <= b'9')) }), 
                         inner)))) { 
                    RtPoly::Object } else { 
                    if 
@@ -124,7 +124,7 @@ let project_bad_segment =
 
       if 
         rt_list_exists(
-          (std::sync::Arc::new(move |_rt_arg0| { let (key, _) = _rt_arg0; (location_shape(key) == RtPoly::Object) })), 
+          (move |_rt_arg0| { let (key, _) = _rt_arg0; (location_shape(key) == RtPoly::Object) }), 
           request.query) { 
 
         Some(
@@ -132,7 +132,7 @@ let project_bad_segment =
              "Expected object\n  at [\"location\"]"))) } else { 
            if 
         rt_list_exists(
-          (std::sync::Arc::new(move |_rt_arg0| { let (key, _) = _rt_arg0; (location_shape(key) == RtPoly::Directory) })), 
+          (move |_rt_arg0| { let (key, _) = _rt_arg0; (location_shape(key) == RtPoly::Directory) }), 
           request.query) { 
 
         Some(
@@ -174,7 +174,7 @@ let project_bad_segment =
       Some(id) if 
 
            ((rt_string_length(id) == 36) && rt_list_for_all(
-                (std::sync::Arc::new(move |i| { (rt_byte_at(&(id), i) == b'-') })), 
+                (move |i| { (rt_byte_at(&(id), i) == b'-') }), 
                 vec![8, 13, 18, 23])) => { 
         None } 
       Some(_) => { 
@@ -188,7 +188,7 @@ let project_bad_segment =
       let q = 
       std::sync::Arc::new(move |name| { crate::http_server::query_param(request, name) }); 
       let q_dup = std::sync::Arc::new(move |name| { 
-    if (rt_list_length((rt_list_filter((std::sync::Arc::new(move |_rt_arg0| { let (n, _) = _rt_arg0; (n == name) })), request.query))) > 1) { 
+    if (rt_list_length((rt_list_filter((move |_rt_arg0| { let (n, _) = _rt_arg0; (n == name) }), request.query))) > 1) { 
 
       Some(
         (pv_kind_error("Query", 
@@ -213,16 +213,16 @@ let project_bad_segment =
       let q_bracket = std::sync::Arc::new(move |name| { 
         let prefix = rt_concat(&(name), &("[")); 
     rt_list_exists(
-      (std::sync::Arc::new(move |_rt_arg0| { let (key, _) = _rt_arg0; 
+      (move |_rt_arg0| { let (key, _) = _rt_arg0; 
 
         (((rt_string_length(key) > rt_string_length(prefix)) && (rt_string_sub(key, 0, (rt_string_length(prefix))) == prefix)) && 
-                                (rt_byte_at(&(key), (rt_string_length(key) - 1)) == b']')) })), 
+                                (rt_byte_at(&(key), (rt_string_length(key) - 1)) == b']')) }), 
       request.query) }); 
 
       let q_scalar = std::sync::Arc::new(move |name, expected| { 
     if 
 
-      ((rt_list_length((rt_list_filter((std::sync::Arc::new(move |_rt_arg0| { let (n, _) = _rt_arg0; (n == name) })), request.query))) > 1) || q_bracket(name)) { 
+      ((rt_list_length((rt_list_filter((move |_rt_arg0| { let (n, _) = _rt_arg0; (n == name) }), request.query))) > 1) || q_bracket(name)) { 
 
       Some(
         (pv_kind_error("Query", 
@@ -288,7 +288,7 @@ Some(crate::http_server::Response { status: 404, headers: vec![], body: "" }) }
       { let body = crate::http_server::trim(request.body); 
             match if (body == "") { None } else { Some((crate::json::parse_strict(body))) } { 
         Some(Ok(payload @ crate::json::Json::Object(_))) => { pv_config_patch(payload) } 
-        Some(Error(_)) => { 
+        Some(Err(_)) => { 
           Some((payload_error("Expected a valid JSON body"))) } 
         _ => { Some((payload_error("Expected Config.Patch"))) }  } }) } 
     "credential.create" => { 
@@ -303,7 +303,7 @@ Some(crate::http_server::Response { status: 404, headers: vec![], body: "" }) }
       with_payload((std::sync::Arc::new(move |p| { 
           vec![pv_opt_string("AbsolutePath", false, vec![], None, p, "canonical"), 
             pv_opt_string("string", false, vec![], None, p, "name"), 
-            (match crate::json::find("icon", p) { 
+            (match crate::json::find("icon", &p) { 
                None => { None } 
                Some(icon @ crate::json::Json::Object(_)) => { 
                  pv_first(
@@ -311,7 +311,7 @@ Some(crate::http_server::Response { status: 404, headers: vec![], body: "" }) }
                      pv_opt_string("string", false, vec![pv_k("icon")], None, icon, "override"), 
                      pv_opt_string("string", false, vec![pv_k("icon")], None, icon, "color")]) } 
                Some(_) => { pv_expected("Project.Icon", vec![pv_k("icon")]) }  }), 
-            (match crate::json::find("commands", p) { 
+            (match crate::json::find("commands", &p) { 
                None => { None } 
                Some(commands @ crate::json::Json::Object(_)) => { 
                  pv_opt_string("string", false, vec![pv_k("commands")], None, commands, 
@@ -370,10 +370,10 @@ q_scalar("name", "string") {
         Some(name) if 
 
              ((name != "") && rt_string_for_all(
-                  (std::sync::Arc::new(move |c| { 
+                  (move |c| { 
 
                                 (
-                                ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) || (c == b'-')) })), 
+                                ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) || (c == b'-')) }), 
                   name)) => { 
           // mcp.client query (protocol/groups/mcp.ts) adds
 // optional ticket String after name; clientToken
@@ -499,7 +499,7 @@ pv_first(
 // whatever their type, never rejected.
 (if !(creating) { None } else { match 
 
-                     crate::json::find("sessionID", p) { 
+                     crate::json::find("sessionID", &p) { 
                  None => { None } 
                  Some(crate::json::Json::String(id)) if 
 
@@ -516,11 +516,11 @@ pv_first(
 pv_min_string(creating, vec![], p, "name"), 
             pv_automation_trigger(creating, p), 
             pv_automation_action(creating, p), 
-            (match crate::json::find("expires", p) { 
+            (match crate::json::find("expires", &p) { 
                None | Some(crate::json::Json::String(_)) => { None } 
                Some(crate::json::Json::Bool(false)) if !(creating) => { None } 
                Some(_) => { pv_expected("string", vec![pv_k("expires")]) }  }), 
-            (match crate::json::find("timeout", p) { 
+            (match crate::json::find("timeout", &p) { 
                None | Some(crate::json::Json::String(_)) => { None } 
                Some(crate::json::Json::Bool(false)) if !(creating) => { None } 
                Some(_) => { pv_expected("string", vec![pv_k("timeout")]) }  })] }))) } 
@@ -535,7 +535,7 @@ with_payload((std::sync::Arc::new(move |p| {
           vec![pv_req_string("string", vec![], None, p, "title"), 
             pv_record(true, p, "files"), 
             pv_opt_string("string", false, vec![], None, p, "entry"), 
-            (match crate::json::find("provider", p) { 
+            (match crate::json::find("provider", &p) { 
                None => { None } 
                Some(crate::json::Json::String(value)) if 
                                 (crate::http_server::trim(value) != "") => { None } 
@@ -577,23 +577,23 @@ with_payload((std::sync::Arc::new(move |p| {
           vec![(match pv_req_string("EnvSecret.Name", vec![], None, p, "name") { 
                          error @ Some(_) => { error } 
                None => { (match 
-                       string_field(p, "name") { 
+                       string_field(&p, "name") { 
                    Some(name) if 
 
                         (
                         (((rt_string_length(name) >= 1) && (rt_string_length(name) <= 128)) && ({ let c = rt_byte_at(&(name), 0); 
                                 ((((c >= b'A') && (c <= b'Z'))) || (c == b'_')) })) && 
                            rt_string_for_all(
-                             (std::sync::Arc::new(move |c| { 
+                             (move |c| { 
 
-                                (((((c >= b'A') && (c <= b'Z'))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) })), 
+                                (((((c >= b'A') && (c <= b'Z'))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) }), 
                              name)) => { 
                      None } 
                    _ => { pv_expected("EnvSecret.Name", vec![pv_k("name")]) }  }) }  }), 
             (match pv_req_string("string", vec![], None, p, "value") { 
                          error @ Some(_) => { error } 
                None => { (match 
-                       string_field(p, "value") { 
+                       string_field(&p, "value") { 
                    Some(value) if 
 
                         (((value != "") && (rt_string_length(value) <= 65536)) && !((rt_string_contains(value, b'\x00')))) => { 
@@ -622,9 +622,9 @@ pv_first(
                  ((((rt_string_length(name) >= 1) && (rt_string_length(name) <= 128)) && ({ let c = rt_byte_at(&(name), 0); 
                                 ((((c >= b'A') && (c <= b'Z'))) || (c == b'_')) })) && 
                     rt_string_for_all(
-                      (std::sync::Arc::new(move |c| { 
+                      (move |c| { 
 
-                                (((((c >= b'A') && (c <= b'Z'))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) })), 
+                                (((((c >= b'A') && (c <= b'Z'))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) }), 
                       name)); 
 
                if valid { None } else { 

@@ -404,12 +404,12 @@ pub mod extraction {
         fields: &[(String, Json)],
         envelope: &Json,
     ) -> Result<Response, Error> {
-        let result = match crate::json::find("result".to_string(), envelope.clone()) {
+        let result = match crate::json::find("result", &envelope) {
             Some(r @ Json::Object(_)) => r,
             _ => Json::Object(Vec::new()),
         };
         let answers_json: Vec<(String, Json)> =
-            match crate::json::find("answers".to_string(), result.clone()) {
+            match crate::json::find("answers", &result) {
                 Some(Json::Object(a)) => a,
                 _ => Vec::new(),
             };
@@ -424,7 +424,7 @@ pub mod extraction {
                     ));
                 }
                 Some((_, answer)) => {
-                    let type_ = match crate::json::find("type".to_string(), field.clone()) {
+                    let type_ = match crate::json::find("type", &field) {
                         Some(Json::String(t)) => t,
                         _ => "".to_string(),
                     };
@@ -447,12 +447,12 @@ pub mod extraction {
                 }
             }
         }
-        let usage_json = crate::json::find("usage".to_string(), result.clone());
+        let usage_json = crate::json::find("usage", &result);
         let usage = usage_json.as_ref().map(|usage| {
-            let input = crate::json::find("input_tokens".to_string(), usage.clone())
-                .and_then(|v| crate::json::as_float(v));
-            let output = crate::json::find("output_tokens".to_string(), usage.clone())
-                .and_then(|v| crate::json::as_float(v));
+            let input = crate::json::find("input_tokens", &usage)
+                .and_then(|v| crate::json::as_float(&v));
+            let output = crate::json::find("output_tokens", &usage)
+                .and_then(|v| crate::json::as_float(&v));
             let mut usage_out = crate::turn::empty_usage();
             usage_out.inputTokens = input;
             usage_out.outputTokens = output;
@@ -460,19 +460,19 @@ pub mod extraction {
             usage_out
         });
         let native = {
-            let model = match crate::json::find("model".to_string(), result.clone()) {
+            let model = match crate::json::find("model", &result) {
                 Some(Json::String(m)) => m,
                 _ => "".to_string(),
             };
             let mut entries =
                 vec![("model".to_string(), Json::String(model))];
             if let Some(v @ Json::Bool(_)) =
-                crate::json::find("truncated".to_string(), result.clone())
+                crate::json::find("truncated", &result)
             {
                 entries.push(("truncated".to_string(), v));
             }
             if let Some(v @ Json::String(_)) =
-                crate::json::find("state_text".to_string(), result.clone())
+                crate::json::find("state_text", &result)
             {
                 entries.push(("stateText".to_string(), v));
             }
@@ -657,7 +657,7 @@ pub mod compaction {
     // canCompact: endpoint mechanism is the default; trigger needs
     // the in-band trigger. Capability lives on the api object, not
     // the route name (openai and xai both name theirs "responses").
-    #[derive(Clone, Copy, PartialEq)]
+    #[derive(Clone, Copy, PartialEq, Drop)]
     pub struct ApiCompact {
         pub endpoint: bool,
         pub trigger: bool,

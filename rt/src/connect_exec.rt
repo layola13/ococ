@@ -72,7 +72,7 @@ pub fn polling(t: &ConnectExec) -> bool {
 }
 
 pub fn toast(state: crate::tui_app::State, variant: crate::tui_screens::ToastVariant, message: String) -> crate::tui_app::State {
-    crate::tui_app::show_toast(state, crate::tui_screens::toast_make(variant, message))
+    crate::tui_app::show_toast(None, state, crate::tui_screens::toast_make(variant, message))
 }
 
 pub fn toast_error(state: crate::tui_app::State, message: String) -> crate::tui_app::State {
@@ -176,9 +176,9 @@ pub fn attempt_of_auth(attempt: crate::auth_login::Attempt) -> crate::connect::A
         instructions: attempt.instructions,
         notice: attempt.notice,
         mode: if attempt.mode == "code" {
-            crate::connect::Mode::Code
+            crate::connect::AttemptMode::Code
         } else {
-            crate::connect::Mode::Auto
+            crate::connect::AttemptMode::Auto
         },
         paste: attempt.paste,
         expires_ms: attempt.expires_ms,

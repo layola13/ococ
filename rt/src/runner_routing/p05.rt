@@ -136,7 +136,7 @@ pub fn prepare_extended(
     let sigv4 = bedrock_route
         && matches!(
             resolved.bedrock_auth,
-            Some(crate::provider_bedrock::AuthPlan::Sigv4Auth(_))
+            Some(crate::provider_bedrock::Auth_plan::Sigv4_auth(_))
         );
     let requested_encoding = rp::encoding_of(
         config,
@@ -165,10 +165,10 @@ pub fn prepare_extended(
     };
     let (headers, auth) = if bedrock_route {
         match &resolved.bedrock_auth {
-            Some(crate::provider_bedrock::AuthPlan::BearerAuth(token)) => {
+            Some(crate::provider_bedrock::Auth_plan::Bearer_auth(token)) => {
                 (headers, transport::openai_auth(token))
             }
-            Some(crate::provider_bedrock::AuthPlan::Sigv4Auth(
+            Some(crate::provider_bedrock::Auth_plan::Sigv4_auth(
                 credentials,
             )) => {
                 let mut sign_headers = vec![(
@@ -178,22 +178,23 @@ pub fn prepare_extended(
                 sign_headers.extend(headers.iter().cloned());
                 (
                     crate::provider_bedrock::sign_request(
+                        "POST",
                         if resolved.route == Route::BedrockConverse {
                             "bedrock"
                         } else {
                             "bedrock-mantle"
                         },
                         &resolved.url,
-                        sign_headers,
+                        &sign_headers,
                         &body,
                         credentials,
                         &datetime_now(),
                     ),
-                    transport::Auth::NoAuth,
+                    transport::Auth::No_auth,
                 )
             }
-            Some(crate::provider_bedrock::AuthPlan::DefaultChain { .. }) => {
-                (headers, transport::Auth::NoAuth)
+            Some(crate::provider_bedrock::Auth_plan::Default_chain { .. }) => {
+                (headers, transport::Auth::No_auth)
             }
             None => (headers, resolved.auth.clone()),
         }
@@ -211,7 +212,7 @@ pub fn prepare_extended(
                     Some(headers),
                     Some(crate::provider_bedrock::vertex::auth_headers(plan)),
                 ]),
-                transport::Auth::NoAuth,
+                transport::Auth::No_auth,
             ),
             None => (headers, resolved.auth.clone()),
         }
@@ -270,7 +271,7 @@ pub fn prepare_inner(
     let mut resolved = super::p02::resolve(config, request)?;
     // Credential-chain plans that cannot produce auth fail here
     // instead of sending an unauthenticated request.
-    if let Some(crate::provider_bedrock::AuthPlan::DefaultChain {
+    if let Some(crate::provider_bedrock::Auth_plan::Default_chain {
         region,
         profile,
     }) = &resolved.bedrock_auth
@@ -282,7 +283,7 @@ pub fn prepare_inner(
         ) {
             Some(credentials) => {
                 resolved.bedrock_auth =
-                    Some(crate::provider_bedrock::AuthPlan::Sigv4Auth(
+                    Some(crate::provider_bedrock::Auth_plan::Sigv4_auth(
                         credentials,
                     ));
             }
@@ -296,13 +297,13 @@ pub fn prepare_inner(
     if matches!(
         resolved.vertex_auth,
         Some(
-            crate::provider_bedrock::vertex::AuthPlan::ApplicationDefaultCredentials
+            crate::provider_bedrock::vertex::Auth_plan::Application_default_credentials
         )
     ) {
         match crate::credential_chain::google_adc_token(&config.getenv) {
             Some(token) => {
                 resolved.vertex_auth = Some(
-                    crate::provider_bedrock::vertex::AuthPlan::OAuthBearer(
+                    crate::provider_bedrock::vertex::Auth_plan::OAuth_bearer(
                         token,
                     ),
                 );

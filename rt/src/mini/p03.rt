@@ -1,329 +1,342 @@
 // Ported from lib/mini.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn layout_entry_lines(width: super::RtTodo, mono: super::RtTodo, layout: super::RtTodo, entry: super::RtTodo) {
-    {
-        let raw = (clean_text)(entry.text);
-        {
-            let (prefix, body) = match entry.kind {
-                User => (layout.user_prefix, raw),
-                Assistant => (layout.assistant_prefix, raw),
-                Tool => (layout.tool_prefix, raw),
-                Reasoning => {
-                    let body = if (((raw.len() as i64) >= 9) && (raw[(0) as usize..((0) + (9)) as usize].to_string() == "Thinking:")) {
-                        (trim)(raw[(9) as usize..((9) + (((raw.len() as i64) - 9))) as usize].to_string())
-                    } else {
-                        raw
-                    };
-                    (layout.reasoning_prefix, body)
-                },
-                System => (layout.system_prefix, (trim)(raw)),
-                Error_entry => (layout.error_prefix, raw),
-                Summary => (layout.summary_prefix, (trim)(raw)),
-            };
-            if ((trim)(body) == "") {
-                Vec::new()
+use super::{p01::*, p02::*, p04::*, p05::*, p06::*};
+
+pub fn layout_entry_lines(width: i64, mono: bool,
+                          layout: FrontendLayout, entry: Entry)
+    -> Vec<String> {
+    let raw = clean_text(&entry.text);
+    let (prefix, body) = match entry.kind {
+        User => (&layout.user_prefix, raw),
+        Assistant => (&layout.assistant_prefix, raw),
+        Tool => (&layout.tool_prefix, raw),
+        Reasoning => {
+            let body = if raw.len() >= 9 && &raw[..9] == "Thinking:" {
+                trim(&raw[9..])
             } else {
-                {
-                    let enabled = ((!mono) && (std::env::var("NO_COLOR").ok() == None));
-                    {
-                        let fg = match entry.kind {
-                            Error_entry => mini_theme.text_feedback_error.base,
-                            Reasoning | System | Summary => mini_theme.text_muted,
-                            User | Assistant | Tool => mini_theme.text_base,
-                        };
-                        {
-                            let prefix_width = (text_width)(prefix);
-                            {
-                                let continuation = std::iter::repeat(b' ' as char).take((prefix_width) as usize).collect::<String>();
-                                {
-                                    let mut first = Box::new(true);
-                                    body.split(b'\n' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().flat_map(|line| if (line == "") {
-                                        vec![""]
-                                    } else {
-                                        crate::tui_util::wrap_rows(std::cmp::max(1, (width - prefix_width)), line).iter().cloned().map(|__p0| {
-                                            let (a, b) = __p0;
-                                            line[(a) as usize..((a) + ((b - a))) as usize].to_string()
-                                        }).collect::<Vec<_>>()
-                                    }).collect::<Vec<_>>().iter().cloned().map(|line| {
-                                        let lead = if (*first) {
-                                            prefix
-                                        } else {
-                                            continuation
-                                        };
-                                        {
-                                            { *first = false; };
-                                            (pad)(width, format!("{}{}", crate::tui_theme::style(enabled, layout.accent.unwrap_or(fg), (entry.kind == User), lead), crate::tui_theme::style(enabled, fg, line)))
-                                        }
-                                    }).collect::<Vec<_>>()
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+                raw
+            };
+            (&layout.reasoning_prefix, body)
         }
+        System => (&layout.system_prefix, trim(&raw)),
+        Error_entry => (&layout.error_prefix, raw),
+        Summary => (&layout.summary_prefix, trim(&raw)),
+    };
+    if trim(&body).is_empty() {
+        return Vec::new();
     }
+    let enabled = !mono && std::env::var_os("NO_COLOR").is_none();
+    let theme = mini_theme();
+    let fg = match entry.kind {
+        Error_entry => theme.text_feedback_error.base,
+        Reasoning | System | Summary => theme.text_muted,
+        _ => theme.text_base,
+    };
+    let accent = layout.accent.clone();
+    let prefix_width = text_width(prefix);
+    let continuation = " ".repeat(prefix_width as usize);
+    let mut first = true;
+    body.split('\n').flat_map(|line| {
+        if line.is_empty() {
+            vec![String::new()]
+        } else {
+            crate::tui_util::wrap_rows(
+                (width - prefix_width).max(1), line).into_iter()
+                .map(|(a, b)| line[a as usize..b as usize].to_string())
+                .collect()
+        }
+    }).map(|line| {
+        let lead = if first { prefix.clone() } else {
+            continuation.clone()
+        };
+        first = false;
+        pad(width, &format!(
+            "{}{}",
+            crate::tui_theme::style(
+                Some(enabled),
+                Some(accent.clone().unwrap_or_else(|| fg.clone())), None,
+                Some(entry.kind == User), None, None, None, None, &lead),
+            crate::tui_theme::style(
+                Some(enabled), Some(fg.clone()), None, None, None,
+                None, None, None, &line)))
+    }).collect()
 }
 
-pub fn layout_composer_line(width: super::RtTodo, layout: super::RtTodo, state: super::RtTodo) {
-    (pad)(width, format!("{}{}", crate::tui_theme::style((color_enabled)(state), layout.accent.unwrap_or(mini_theme.text_base), true, layout.composer_prompt), if (state.input == "") {
-        (styled)(state, mini_theme.text_muted, layout.placeholder)
-    } else {
-        state.input
-    }))
+pub fn layout_composer_line(width: i64, layout: FrontendLayout,
+                            state: State) -> String {
+    let theme = mini_theme();
+    pad(width, &format!(
+        "{}{}",
+        crate::tui_theme::style(
+            Some(color_enabled(&state)),
+            Some(layout.accent.unwrap_or(theme.text_base)), None,
+            Some(true), None, None, None, None,
+            &layout.composer_prompt),
+        if state.input.is_empty() {
+            styled(&state, theme.text_muted, &layout.placeholder)
+        } else {
+            state.input.clone()
+        }))
 }
 
-pub fn layout_footer_line(width: super::RtTodo, layout: super::RtTodo, model: super::RtTodo, provider: super::RtTodo, agent: super::RtTodo, directory: super::RtTodo, version: super::RtTodo, tokens: super::RtTodo) {
-    {
-        let subst = (layout_substitute)(model, provider, agent, directory, version, tokens);
-        {
-            let left = (subst)(layout.footer_left);
-            {
-                let right = (subst)(layout.footer_right);
-                {
-                    let gap = std::cmp::max(1, ((width - (text_width)(left)) - (text_width)(right)));
-                    (pad)(width, format!("{}{}", crate::tui_theme::style(mini_theme.text_muted, left), format!("{}{}", std::iter::repeat(b' ' as char).take((gap) as usize).collect::<String>(), crate::tui_theme::style(mini_theme.text_muted, right))))
-                }
-            }
-        }
-    }
+pub fn layout_footer_line(width: i64, layout: FrontendLayout,
+                          model: String, provider: String,
+                          agent: String, directory: String,
+                          version: String, tokens: String) -> String {
+    let left = layout_substitute(&model, &provider, &agent, &directory,
+                                 &version, &tokens, &layout.footer_left);
+    let right = layout_substitute(&model, &provider, &agent, &directory,
+                                  &version, &tokens, &layout.footer_right);
+    let gap = (width - text_width(&left) - text_width(&right)).max(1);
+    let muted = mini_theme().text_muted;
+    pad(width, &format!(
+        "{}{}{}",
+        crate::tui_theme::style(None, Some(muted.clone()), None,
+                                None, None, None, None, None, &left),
+        " ".repeat(gap as usize),
+        crate::tui_theme::style(None, Some(muted), None,
+                                None, None, None, None, None, &right)))
 }
 
 /* footerPromptLayout: padding 1 when height >= max rows + 4,
-   textarea 1..6 rows.  */
-pub fn prompt_padding(height: super::RtTodo) {
-    if (height >= ((textarea_max_rows + footer_menu_rows) + 4)) {
-        1
-    } else {
-        0
-    }
+   textarea 1..6 rows. */
+pub fn prompt_padding(height: i64) -> i64 {
+    if height >= textarea_max_rows + footer_menu_rows + 4 { 1 } else { 0 }
 }
 
-pub fn prompt_lines(width: super::RtTodo, height: super::RtTodo, state: super::RtTodo) {
-    {
-        let padding = (prompt_padding)(height);
-        {
-            let rail = if state.options.mono {
-                "|"
-            } else {
-                "┃"
-            };
-            {
-                let shown = if (state.input == "") {
-                    (placeholder_text)(state)
-                } else {
-                    state.input
-                };
-                {
-                    let lines = if (state.input == "") {
-                        vec![shown]
-                    } else {
-                        crate::tui_util::wrap_rows(std::cmp::max(1, (width - 2)), shown).iter().cloned().map(|__p0| {
-                            let (a, b) = __p0;
-                            shown[(a) as usize..((a) + ((b - a))) as usize].to_string()
-                        }).collect::<Vec<_>>()
-                    };
-                    {
-                        // textarea soft wrap within the footer prompt
-                        let lines = (take_last)(textarea_max_rows, lines);
-                        {
-                            let body = lines.iter().cloned().map(|line| {
-                                let fg = if (state.input == "") {
-                                    mini_theme.text_muted
-                                } else {
-                                    mini_theme.text_base
-                                };
-                                (pad)(width, format!("{}{}", (styled)(state, (agent_color)(state), rail), format!("{}{}", " ", (styled)(state, fg, line))))
-                            }).collect::<Vec<_>>();
-                            {
-                                let blank = (pad)(width, "");
-                                { let mut v = if (padding == 1) {
-                                    vec![blank]
-                                } else {
-                                    Vec::new()
-                                }.clone(); v.extend({ let mut v = body.clone(); v.extend(if (padding == 1) {
-                                    vec![blank]
-                                } else {
-                                    Vec::new()
-                                }); v }); v }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+pub fn prompt_lines(width: i64, height: i64, state: State)
+    -> Vec<String> {
+    let padding = prompt_padding(height);
+    let rail = if state.options.mono { "|" } else { "\u{2503}" };
+    let shown = if state.input.is_empty() {
+        placeholder_text(&state)
+    } else {
+        state.input.clone()
+    };
+    let lines: Vec<String> = if state.input.is_empty() {
+        vec![shown]
+    } else {
+        // textarea soft wrap within the footer prompt
+        crate::tui_util::wrap_rows((width - 2).max(1), &shown)
+            .into_iter()
+            .map(|(a, b)| shown[a as usize..b as usize].to_string())
+            .collect()
+    };
+    let lines = take_last(textarea_max_rows, lines);
+    let theme = mini_theme();
+    let text_muted = theme.text_muted.clone();
+    let text_base = theme.text_base.clone();
+    let mut out: Vec<String> = Vec::new();
+    if padding == 1 {
+        out.push(pad(width, ""));
     }
+    for line in &lines {
+        let fg = if state.input.is_empty() {
+            text_muted.clone()
+        } else {
+            text_base.clone()
+        };
+        out.push(pad(width, &format!(
+            "{} {}",
+            styled(&state, agent_color(&state), rail),
+            styled(&state, fg, line))));
+    }
+    if padding == 1 {
+        out.push(pad(width, ""));
+    }
+    out
 }
 
 /* ui/one-cell-motion.ts WORK_SPINNERS + oneCellFrame, and
-   ui/subcell.ts octantGlyph: the busy statusline spinner is a
-   one-cell animation chosen by the work_spinner setting (mono
-   is SEED_MONO), aged from the turn start. Frame levels only
-   modulate the glyph alpha in the original; the glyph itself
-   is what a cell renderer can show, so levels are not ported.  */
-#[derive(Clone, Debug, PartialEq)]
+   ui/subcell.ts octantGlyph (see OCaml). */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct OneCellMotion {
     pub motion_frames: Vec<String>,
-    pub motion_interval: i64,
+    pub motion_interval: i64, // ms per frame
     pub motion_intro: Option<(Vec<String>, i64)>,
     pub motion_once: bool,
+    // initial, final, after ms, duration ms
     pub motion_pace: Option<(f64, f64, f64, f64)>,
 }
 
-// ms per frame
-// initial, final, after ms, duration ms
-pub fn octant_glyph(mask: super::RtTodo) {
-    {
-        let reused = vec![(0x00, " "), (0x01, "\\u{1cea8}"), (0x02, "\\u{1ceab}"), (0x03, "\\u{1fb82}"), (0x05, "\\u{2598}"), (0x0a, "\\u{259d}"), (0x0f, "\\u{2580}"), (0x14, "\\u{1fbe6}"), (0x28, "\\u{1fbe7}"), (0x3f, "\\u{1fb85}"), (0x40, "\\u{1cea3}"), (0x50, "\\u{2596}"), (0x55, "\\u{258c}"), (0x5a, "\\u{259e}"), (0x5f, "\\u{259b}"), (0x80, "\\u{1cea0}"), (0xa0, "\\u{2597}"), (0xa5, "\\u{259a}"), (0xaa, "\\u{2590}"), (0xaf, "\\u{259c}"), (0xc0, "\\u{2582}"), (0xf0, "\\u{2584}"), (0xf5, "\\u{2599}"), (0xfa, "\\u{259f}"), (0xfc, "\\u{2586}"), (0xff, "\\u{2588}")];
-        match reused.iter().find(|(k, _)| *k == mask).map(|(_, v)| v.clone()) {
-            Some(glyph) => glyph,
-            None => {
-                let below = (reused.iter().cloned().filter(|x| (|__p0| {
-                    let (value, _) = __p0;
-                    (value < mask)
-                })(x.clone())).collect::<Vec<_>>().len() as i64);
-                {
-                    let mut buf = String::with_capacity((4) as usize);
-                    {
-                        { buf.push(char::from_u32((((0x1cd00 + mask) - below)) as u32).unwrap_or_else(|| panic!("Invalid_argument Uchar.of_int"))); };
-                        buf.clone()
-                    }
-                }
-            },
+pub fn octant_glyph(mask: i64) -> String {
+    let reused: [(i64, &str); 26] = [
+        (0x00, " "), (0x01, "\u{1cea8}"), (0x02, "\u{1ceab}"),
+        (0x03, "\u{1fb82}"), (0x05, "\u{2598}"), (0x0a, "\u{259d}"),
+        (0x0f, "\u{2580}"), (0x14, "\u{1fbe6}"), (0x28, "\u{1fbe7}"),
+        (0x3f, "\u{1fb85}"), (0x40, "\u{1cea3}"), (0x50, "\u{2596}"),
+        (0x55, "\u{258c}"), (0x5a, "\u{259e}"), (0x5f, "\u{259b}"),
+        (0x80, "\u{1cea0}"), (0xa0, "\u{2597}"), (0xa5, "\u{259a}"),
+        (0xaa, "\u{2590}"), (0xaf, "\u{259c}"), (0xc0, "\u{2582}"),
+        (0xf0, "\u{2584}"), (0xf5, "\u{2599}"), (0xfa, "\u{259f}"),
+        (0xfc, "\u{2586}"), (0xff, "\u{2588}"),
+    ];
+    match reused.iter().find(|(value, _)| *value == mask) {
+        Some((_, glyph)) => glyph.to_string(),
+        None => {
+            let below = reused.iter()
+                .filter(|(value, _)| *value < mask).count() as i64;
+            char::from_u32((0x1cd00 + mask - below) as u32)
+                .map(|c| c.to_string()).unwrap_or_default()
         }
     }
 }
 
-pub fn work_pace() {
-    Some(1.2, 0.96, 30_000.0, 30_000.0)
+pub fn work_pace() -> Option<(f64, f64, f64, f64)> {
+    Some((1.2, 0.96, 30_000.0, 30_000.0))
 }
 
-pub fn one_cell_motion_of_name(__arg: super::RtTodo) {
-    match __arg {
-        "block-soft-sweep" => OneCellMotion { motion_frames: vec![0x14, 0x14, 0x14, 0x1c, 0x3c, 0x38, 0x28, 0x28, 0x28, 0x38, 0x3c, 0x1c].iter().cloned().map(octant_glyph).collect::<Vec<_>>(), motion_interval: 100, motion_intro: None, motion_once: false, motion_pace: work_pace },
+pub fn one_cell_motion_of_name(name: &str) -> OneCellMotion {
+    fn motion(frames: Vec<String>, interval: i64,
+              pace: Option<(f64, f64, f64, f64)>) -> OneCellMotion {
+        OneCellMotion {
+            motion_frames: frames, motion_interval: interval,
+            motion_intro: None, motion_once: false, motion_pace: pace,
+        }
+    }
+    fn glyphs(masks: &[i64]) -> Vec<String> {
+        masks.iter().map(|m| octant_glyph(*m)).collect()
+    }
+    match name {
+        "block-soft-sweep" => motion(
+            glyphs(&[0x14, 0x14, 0x14, 0x1c, 0x3c, 0x38, 0x28, 0x28,
+                     0x28, 0x38, 0x3c, 0x1c]), 100, work_pace()),
         "block-low-comet" => {
-            let lower = vec![2, 3, 5, 7, 6, 4];
-            OneCellMotion { motion_frames: lower.iter().cloned().enumerate().map(|(i, x)| (|index, point| {
-                fn at(offset: super::RtTodo) {
-                    lower[(((index + offset) % 6)) as usize].clone()
-                }
-                {
-                    let leading = ((1 << point) | (1 << (at)(5)));
-                    {
-                        let full = (leading | (1 << (at)(4)));
-                        vec![full, full, full, leading, leading].iter().cloned().map(octant_glyph).collect::<Vec<_>>()
-                    }
-                }
-            })(i as i64, x)).collect::<Vec<_>>().concat(), motion_interval: 40, motion_intro: None, motion_once: false, motion_pace: work_pace }
-        },
+            let lower = [2i64, 3, 5, 7, 6, 4];
+            let mut frames = Vec::new();
+            for (index, point) in lower.iter().enumerate() {
+                let at = |offset: usize| lower[(index + offset) % 6];
+                let leading = (1 << point) | (1 << at(5));
+                let full = leading | (1 << at(4));
+                frames.extend(glyphs(
+                    &[full, full, full, leading, leading]));
+            }
+            motion(frames, 40, work_pace())
+        }
         "block-low-duet" => {
-            let lower = vec![2, 3, 5, 7, 6, 4];
-            OneCellMotion { motion_frames: vec![2, 3, 5].iter().cloned().enumerate().map(|(i, x)| (|index, point| {
-                let heads = ((1 << point) | (1 << lower[((index + 3)) as usize].clone()));
-                {
-                    let full = ((heads | (1 << lower[((index + 2)) as usize].clone())) | (1 << lower[((index + 5)) as usize].clone()));
-                    vec![full, full, full, heads].iter().cloned().map(octant_glyph).collect::<Vec<_>>()
-                }
-            })(i as i64, x)).collect::<Vec<_>>().concat(), motion_interval: 60, motion_intro: None, motion_once: false, motion_pace: None }
+            let lower = [2i64, 3, 5, 7, 6, 4];
+            let mut frames = Vec::new();
+            for (index, point) in [2i64, 3, 5].iter().enumerate() {
+                let heads = (1 << point) | (1 << lower[index + 3]);
+                let full = heads | (1 << lower[index + 2])
+                    | (1 << lower[index + 5]);
+                frames.extend(glyphs(&[full, full, full, heads]));
+            }
+            motion(frames, 60, None)
+        }
+        "block-shuttle" => motion(glyphs(&[0x14, 0x28]), 500, None),
+        "block-bridge" => motion(
+            glyphs(&[0x14, 0x14, 0x14, 0x3c, 0x28, 0x28, 0x28, 0x3c]),
+            120, None),
+        "block-squeeze" => motion(
+            glyphs(&[0x14, 0x14, 0x14, 0x10, 0x20, 0x28, 0x28, 0x28,
+                     0x20, 0x10]), 100, None),
+        "small-toggle" => motion(
+            vec!["\u{25ab}".to_string(), "\u{25aa}".to_string()],
+            320, None),
+        "square-toggle" => motion(
+            vec!["\u{25a1}".to_string(), "\u{25a0}".to_string()],
+            500, None),
+        "grow-shrink" => motion(
+            ["\u{25ab}", "\u{25ab}", "\u{25aa}", "\u{25a0}", "\u{25aa}"]
+                .iter().map(|s| s.to_string()).collect(), 180, None),
+        "quadrant-orbit" => motion(
+            ["\u{2598}", "\u{259d}", "\u{2597}", "\u{2596}"]
+                .iter().map(|s| s.to_string()).collect(), 160, None),
+        "crosshatch" => motion(
+            ["\u{25a7}", "\u{25a9}", "\u{25a8}", "\u{25a9}"]
+                .iter().map(|s| s.to_string()).collect(), 240, None),
+        "density-wave" => motion(
+            ["\u{2591}", "\u{2591}", "\u{2591}", "\u{2592}", "\u{2593}",
+             "\u{2588}", "\u{2593}", "\u{2592}"]
+                .iter().map(|s| s.to_string()).collect(), 160, None),
+        "seed" => OneCellMotion {
+            motion_frames: vec!["\u{25aa}".to_string(); 40],
+            motion_interval: 40,
+            motion_intro: Some((vec!["\u{25aa}".to_string(); 80], 40)),
+            motion_once: false,
+            motion_pace: Some((1.25, 0.5, 30_000.0, 30_000.0)),
         },
-        "block-shuttle" => OneCellMotion { motion_frames: vec![0x14, 0x28].iter().cloned().map(octant_glyph).collect::<Vec<_>>(), motion_interval: 500, motion_intro: None, motion_once: false, motion_pace: None },
-        "block-bridge" => OneCellMotion { motion_frames: vec![0x14, 0x14, 0x14, 0x3c, 0x28, 0x28, 0x28, 0x3c].iter().cloned().map(octant_glyph).collect::<Vec<_>>(), motion_interval: 120, motion_intro: None, motion_once: false, motion_pace: None },
-        "block-squeeze" => OneCellMotion { motion_frames: vec![0x14, 0x14, 0x14, 0x10, 0x20, 0x28, 0x28, 0x28, 0x20, 0x10].iter().cloned().map(octant_glyph).collect::<Vec<_>>(), motion_interval: 100, motion_intro: None, motion_once: false, motion_pace: None },
-        "small-toggle" => OneCellMotion { motion_frames: vec!["\\u{25ab}", "\\u{25aa}"], motion_interval: 320, motion_intro: None, motion_once: false, motion_pace: None },
-        "square-toggle" => OneCellMotion { motion_frames: vec!["\\u{25a1}", "\\u{25a0}"], motion_interval: 500, motion_intro: None, motion_once: false, motion_pace: None },
-        "grow-shrink" => OneCellMotion { motion_frames: vec!["\\u{25ab}", "\\u{25ab}", "\\u{25aa}", "\\u{25a0}", "\\u{25aa}"], motion_interval: 180, motion_intro: None, motion_once: false, motion_pace: None },
-        "quadrant-orbit" => OneCellMotion { motion_frames: vec!["\\u{2598}", "\\u{259d}", "\\u{2597}", "\\u{2596}"], motion_interval: 160, motion_intro: None, motion_once: false, motion_pace: None },
-        "crosshatch" => OneCellMotion { motion_frames: vec!["\\u{25a7}", "\\u{25a9}", "\\u{25a8}", "\\u{25a9}"], motion_interval: 240, motion_intro: None, motion_once: false, motion_pace: None },
-        "density-wave" => OneCellMotion { motion_frames: vec!["\\u{2591}", "\\u{2591}", "\\u{2591}", "\\u{2592}", "\\u{2593}", "\\u{2588}", "\\u{2593}", "\\u{2592}"], motion_interval: 160, motion_intro: None, motion_once: false, motion_pace: None },
-        "seed" => OneCellMotion { motion_frames: (0..(40)).map(|i| (|_| "\\u{25aa}")(i)).collect::<Vec<_>>(), motion_interval: 40, motion_intro: Some((0..(80)).map(|i| (|_| "\\u{25aa}")(i)).collect::<Vec<_>>(), 40), motion_once: false, motion_pace: Some(1.25, 0.5, 30_000.0, 30_000.0) },
-        _ => OneCellMotion { motion_frames: vec![0x14, 0x14, 0x14, 0x14, 0x14, 0x28, 0x28, 0x28, 0x28, 0x28].iter().cloned().map(octant_glyph).collect::<Vec<_>>(), motion_interval: 100, motion_intro: None, motion_once: false, motion_pace: None },
+        // block-soft-slide, the default
+        _ => motion(
+            glyphs(&[0x14, 0x14, 0x14, 0x14, 0x14, 0x28, 0x28, 0x28,
+                     0x28, 0x28]), 100, None),
     }
 }
 
-// block-soft-slide, the default
 /* oneCellFrame(animation, elapsed) glyph: intro clip first,
-   pace integrates the changing rate so slowing down does not
-   jump or restart the motion.  */
-pub fn one_cell_glyph(motion: super::RtTodo, elapsed_ms: super::RtTodo) {
-    {
-        let elapsed = std::cmp::max(0.0, elapsed_ms);
-        {
-            let intro_duration = match motion.motion_intro {
-                Some(frames, interval) => (((frames.len() as i64) * interval) as f64),
-                None => 0.0,
-            };
-            {
-                let intro = (elapsed < intro_duration);
-                {
-                    let (frames, interval) = if intro {
-                        motion.motion_intro.unwrap_or_else(|| panic!("Invalid_argument Option.get"))
-                    } else {
-                        (motion.motion_frames, motion.motion_interval)
-                    };
-                    {
-                        let time = if intro {
-                            elapsed
-                        } else {
-                            match motion.motion_pace {
-                                None => (elapsed - intro_duration),
-                                Some(initial, final, after, duration) => {
-                                    let progress = std::cmp::max(0.0, std::cmp::min(1.0, ((elapsed - after) / duration)));
-                                    (((elapsed - intro_duration) * initial) + ((final - initial) * ((duration * ((progress).powf(3.0) - ((progress).powf(4.0) / 2.0))) + std::cmp::max(0.0, ((elapsed - after) - duration)))))
-                                },
-                            }
-                        };
-                        {
-                            let count = (frames.len() as i64);
-                            {
-                                let frame = ((floor)(((time * (count as f64)) / ((interval as f64) * (count as f64)))) as i64);
-                                {
-                                    let index = if ((!intro) && motion.motion_once) {
-                                        std::cmp::min(frame, (count - 1))
-                                    } else {
-                                        (frame % count)
-                                    };
-                                    frames[(index) as usize].clone()
-                                }
-                            }
-                        }
-                    }
-                }
+   pace integrates the changing rate. */
+pub fn one_cell_glyph(motion: &OneCellMotion, elapsed_ms: f64)
+    -> String {
+    let elapsed = elapsed_ms.max(0.0);
+    let intro_duration = match &motion.motion_intro {
+        Some((frames, interval)) =>
+            (frames.len() as i64 * interval) as f64,
+        None => 0.0,
+    };
+    let intro = elapsed < intro_duration;
+    let (frames, interval) = if intro {
+        let (frames, interval) = motion.motion_intro.as_ref().unwrap();
+        (frames, *interval)
+    } else {
+        (&motion.motion_frames, motion.motion_interval)
+    };
+    let time = if intro {
+        elapsed
+    } else {
+        match motion.motion_pace {
+            None => elapsed - intro_duration,
+            Some((initial, final_, after, duration)) => {
+                let progress = ((elapsed - after) / duration)
+                    .clamp(0.0, 1.0);
+                ((elapsed - intro_duration) * initial)
+                    + ((final_ - initial)
+                       * ((duration
+                           * (progress.powi(3)
+                              - progress.powi(4) / 2.0))
+                          + (elapsed - after - duration).max(0.0)))
             }
         }
-    }
+    };
+    let count = frames.len() as i64;
+    let frame = (time * count as f64
+        / (interval as f64 * count as f64)).floor() as i64;
+    let index = if !intro && motion.motion_once {
+        frame.min(count - 1)
+    } else {
+        frame % count
+    };
+    frames[index as usize].clone()
 }
 
-pub fn work_spinner_glyph(name: super::RtTodo, mono: super::RtTodo, elapsed_ms: super::RtTodo) {
+pub fn work_spinner_glyph(name: String, mono: bool, elapsed_ms: i64)
+    -> String {
     if mono {
-        (one_cell_glyph)(OneCellMotion { motion_frames: vec!["-", "\\", "|", "/"], motion_interval: 120, motion_intro: None, motion_once: false, motion_pace: None }, elapsed_ms)
+        one_cell_glyph(&OneCellMotion {
+            motion_frames: ["-", "\\", "|", "/"].iter()
+                .map(|s| s.to_string()).collect(),
+            motion_interval: 120,
+            motion_intro: None,
+            motion_once: false,
+            motion_pace: None,
+        }, elapsed_ms as f64)
     } else {
-        (one_cell_glyph)((one_cell_motion_of_name)(name), elapsed_ms)
+        one_cell_glyph(&one_cell_motion_of_name(&name), elapsed_ms as f64)
     }
 }
 
 /* footer.view.tsx statusText + footer.width.ts
-   footerStatuslinePolicy (cli-rs mini prompt/status.rs is the
-   same policy): required groups (spinner, status, escape) take
-   space first and may wrap; optional groups are then admitted
-   in stage order -- work hints, model identity truncated to 8
-   cells, agent, compact context, identity 24, full context,
-   cost, provider, menu, full identity, expanded work labels,
-   expanded status -- stopping at the first stage that does not
-   fit (no backfilling shorter lower-priority groups, so
-   resizing is stable). Display order is spinner, status,
-   escape, queued, subagents, agent, model, context, provider,
-   cost, menu; the spinner is followed by one space, the rest
-   by the separator.  */
-#[derive(Clone, Debug, PartialEq)]
+   footerStatuslinePolicy (see OCaml for stage order). */
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum StatuslineTone {
     Tone_text,
     Tone_muted,
     Tone_agent,
     Tone_status,
 }
+pub use StatuslineTone::*;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum StatuslineGroupId {
     Group_spinner,
     Group_status,
@@ -337,22 +350,23 @@ pub enum StatuslineGroupId {
     Group_cost,
     Group_menu,
 }
+pub use StatuslineGroupId::*;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct StatuslineAction {
     pub action_key: String,
     pub action_label: String,
     pub action_expanded: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct StatuslineGroup {
     pub group_id: StatuslineGroupId,
     pub group_parts: Vec<(String, StatuslineTone)>,
 }
 
-pub fn statusline_group_rank(__arg: super::RtTodo) {
-    match __arg {
+pub fn statusline_group_rank(id: StatuslineGroupId) -> i64 {
+    match id {
         Group_spinner => 0,
         Group_status => 1,
         Group_escape => 2,
@@ -367,499 +381,414 @@ pub fn statusline_group_rank(__arg: super::RtTodo) {
     }
 }
 
-pub fn statusline_text(mono: super::RtTodo, groups: super::RtTodo) {
-    {
-        let separator = if mono {
-            " - "
-        } else {
-            " \\u{b7} "
-        };
-        {
-            fn go(previous: super::RtTodo, __arg: super::RtTodo) {
-                match __arg {
-                    [] => "",
-                    /* RT-TODO: cons pattern head/tail */ [group, ..] /* tail: rest */ => {
-                        let prefix = match previous {
-                            None => "",
-                            Some(Group_spinner) => " ",
-                            Some(_) => separator,
-                        };
-                        format!("{}{}", prefix, format!("{}{}", group.group_parts.iter().cloned().map(fst).collect::<Vec<_>>().join(&""), (go)(Some(group.group_id), rest)))
-                    },
-                }
-            }
-            (go)(None, groups)
+pub fn statusline_text(mono: bool, groups: &[StatuslineGroup])
+    -> String {
+    let separator = if mono { " - " } else { " \u{b7} " };
+    let mut out = String::new();
+    let mut previous: Option<StatuslineGroupId> = None;
+    for group in groups {
+        out.push_str(match previous {
+            None => "",
+            Some(Group_spinner) => " ",
+            Some(_) => separator,
+        });
+        for (text, _) in &group.group_parts {
+            out.push_str(text);
         }
+        previous = Some(group.group_id);
     }
+    out
 }
 
-pub fn footer_statusline_policy(width: super::RtTodo, mono: super::RtTodo, _unit: (), status: super::RtTodo, escape: super::RtTodo, work: super::RtTodo, model: super::RtTodo, agent: super::RtTodo, context: super::RtTodo, cost: super::RtTodo, provider: super::RtTodo, menu: super::RtTodo, spinner: super::RtTodo) {
-    let work = work.unwrap_or(Vec::new());
-    {
-        fn mk_group(id: super::RtTodo, text: super::RtTodo, tone: super::RtTodo) {
-            StatuslineGroup { group_id: id, group_parts: vec![(text, tone)] }
-        }
-        {
-            fn action(id: super::RtTodo, value: super::RtTodo, expanded: super::RtTodo) {
-                StatuslineGroup { group_id: id, group_parts: vec![(value.action_key, Tone_text), (format!("{}{}", " ", if expanded {
-                    value.action_expanded.unwrap_or(value.action_label)
+pub fn footer_statusline_policy(
+    width: i64, mono: bool,
+    status: Option<(String, Option<String>)>,
+    escape: Option<StatuslineAction>,
+    work: Vec<(StatuslineGroupId, StatuslineAction)>,
+    model: Option<(String, Option<String>)>,
+    agent: Option<String>,
+    context: Option<(String, String)>,
+    cost: Option<String>,
+    provider: Option<String>,
+    menu: Option<StatuslineAction>,
+    spinner: Option<String>,
+    _unit: (),
+) -> Vec<StatuslineGroup> {
+    fn mk_group(id: StatuslineGroupId, text: String,
+                tone: StatuslineTone) -> StatuslineGroup {
+        StatuslineGroup { group_id: id, group_parts: vec![(text, tone)] }
+    }
+    fn action(id: StatuslineGroupId, value: &StatuslineAction,
+              expanded: bool) -> StatuslineGroup {
+        StatuslineGroup {
+            group_id: id,
+            group_parts: vec![
+                (value.action_key.clone(), Tone_text),
+                (format!(" {}", if expanded {
+                    value.action_expanded.clone()
+                        .unwrap_or_else(|| value.action_label.clone())
                 } else {
-                    value.action_label
-                }), Tone_muted)] }
+                    value.action_label.clone()
+                }), Tone_muted),
+            ],
+        }
+    }
+    let identity = |cells: i64| -> Option<StatuslineGroup> {
+        let (name, variant) = model.as_ref()?;
+        let ellipsis = if mono { "..." } else { "\u{2026}" };
+        let text = if text_width(name) - text_width(ellipsis) > cells {
+            // take_width(name, cells).trim_end() + ellipsis, Rust
+            // White_Space trim set
+            let taken = crate::tui_util::take_width(name, cells);
+            let cps = crate::tui_util::codepoints(&taken);
+            let mut end = cps.len();
+            while end > 0
+                && crate::fuzzy::is_rust_whitespace(cps[end - 1].0) {
+                end -= 1;
             }
-            {
-                fn identity(cells: super::RtTodo) {
-                    match model {
-                        None => None,
-                        Some(name, variant) => {
-                            let ellipsis = if mono {
-                                "..."
-                            } else {
-                                "\\u{2026}"
-                            };
-                            {
-                                let text = if (((text_width)(name) - (text_width)(ellipsis)) > cells) {
-                                    {
-                                        /* take_width(name, cells).trim_end() + ellipsis:
-               cli-rs status.rs trims the Rust White_Space set
-               (NEL counts, FEFF does not), not the JS trimEnd
-               set footer.width.ts uses  */
-                                        let taken = crate::tui_util::take_width(name, cells);
-                                        {
-                                            fn drop(__arg: super::RtTodo) {
-                                                match __arg {
-                                                    /* RT-TODO: cons pattern head/tail */ [(cp, _), ..] /* tail: rest */ if crate::fuzzy::is_rust_whitespace(cp) => (drop)(rest),
-                                                    rest => rest,
-                                                }
-                                            }
-                                            format!("{}{}", { let mut v = (drop)({ let mut v = crate::tui_util::codepoints(taken).clone(); v.reverse(); v }).clone(); v.reverse(); v }.iter().cloned().map(snd).collect::<Vec<_>>().join(&""), ellipsis)
-                                        }
-                                    }
-                                } else {
-                                    name
-                                };
-                                Some((mk_group)(Group_model, format!("{}{}", text, match variant {
-                                    /* footer.width.ts identity: variant ? [variant]
-                  -- an empty variant is falsy, no brackets  */
-                                    Some(variant) if (variant != "") => format!("{}{}", " [", format!("{}{}", variant, "]")),
-                                    _ => "",
-                                }), Tone_text))
-                            }
-                        },
-                    }
-                }
-                {
-                    fn replace(selected: super::RtTodo, stage: super::RtTodo) {
-                        { let mut v = { let mut v = vec![stage]; v.extend(selected.iter().cloned().filter(|x| (|g| (g.group_id != stage.group_id))(x.clone())).collect::<Vec<_>>()); v }.clone(); v.sort_by(|a, b| match (|a, b| (compare)((statusline_group_rank)(a.group_id), (statusline_group_rank)(b.group_id)))(a.clone(), b.clone()) { n if n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); v }
-                    }
-                    {
-                        fn fits(selected: super::RtTodo) {
-                            {
-                                let text = (statusline_text)(mono, selected);
-                                (((text_width)(text) <= width) && (!text.contains(b'\n' as char)))
-                            }
-                        }
-                        {
-                            /* footer.width.ts: spinner/agent/cost/provider and the
-     expanded forms are truthiness-checked, so an empty string
-     (cost() is "" before any spend) admits no group at all --
-     an empty group would still spend its separator and could
-     stop later stages from fitting  */
-                            let nonempty = |__arg| match __arg {
-                                Some(text) if (text != "") => Some(text),
-                                _ => None,
-                            };
-                            {
-                                let selected = (|selected| match escape {
-                                    Some(escape) => (replace)(selected, (action)(Group_escape, escape, false)),
-                                    None => selected,
-                                })(|selected| match status {
-                                    Some(text, _) if (text != "") => (replace)(selected, (mk_group)(Group_status, text, Tone_status)),
-                                    _ => selected,
-                                }(|selected| match (nonempty)(spinner) {
-                                    Some(spinner) => (replace)(selected, (mk_group)(Group_spinner, spinner, Tone_text)),
-                                    None => selected,
-                                }(Vec::new())));
-                                if (!(fits)(selected)) {
-                                    selected
-                                } else {
-                                    {
-                                        let stages = { let mut v = work.iter().cloned().map(|__p0| {
-                                            let (id, item) = __p0;
-                                            Some((action)(id, item, false))
-                                        }).collect::<Vec<_>>().clone(); v.extend({ let mut v = vec![(identity)(8), (nonempty)(agent).map(|agent| (mk_group)(Group_agent, agent, Tone_agent)), context.map(|__p0| {
-                                            let (compact, _) = __p0;
-                                            (mk_group)(Group_context, compact, Tone_muted)
-                                        }), (identity)(24), context.map(|__p0| {
-                                            let (_, full) = __p0;
-                                            (mk_group)(Group_context, full, Tone_muted)
-                                        }), (nonempty)(cost).map(|cost| (mk_group)(Group_cost, cost, Tone_muted)), (nonempty)(provider).map(|provider| (mk_group)(Group_provider, provider, Tone_muted)), menu.map(|menu| (action)(Group_menu, menu, false)), (identity)(i64::MAX)].clone(); v.extend({ let mut v = work.iter().cloned().filter_map(|__p0| {
-                                            let (id, item) = __p0;
-                                            match (nonempty)(item.action_expanded) {
-                                                Some(_) => Some(Some((action)(id, item, true))),
-                                                None => None,
-                                            }
-                                        }).collect::<Vec<_>>().clone(); v.extend(vec![match status {
-                                            Some(_, Some(expanded)) if (expanded != "") => Some((mk_group)(Group_status, expanded, Tone_status)),
-                                            _ => None,
-                                        }]); v }); v }); v };
-                                        {
-                                            fn go(selected: super::RtTodo, __arg: super::RtTodo) {
-                                                match __arg {
-                                                    [] => selected,
-                                                    /* RT-TODO: cons pattern head/tail */ [None, ..] /* tail: rest */ => (go)(selected, rest),
-                                                    /* RT-TODO: cons pattern head/tail */ [Some(stage), ..] /* tail: rest */ => {
-                                                        let next = (replace)(selected, stage);
-                                                        if (fits)(next) {
-                                                            (go)(next, rest)
-                                                        } else {
-                                                            selected
-                                                        }
-                                                    },
-                                                }
-                                            }
-                                            (go)(selected, stages)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            format!("{}{}",
+                    cps[..end].iter().map(|(_, t)| t.as_str())
+                        .collect::<String>(),
+                    ellipsis)
+        } else {
+            name.clone()
+        };
+        // variant ? [variant]; empty variant is falsy
+        let text = match variant {
+            Some(variant) if !variant.is_empty() =>
+                format!("{} [{}]", text, variant),
+            _ => text,
+        };
+        Some(mk_group(Group_model, text, Tone_text))
+    };
+    fn replace(mut selected: Vec<StatuslineGroup>,
+               stage: StatuslineGroup) -> Vec<StatuslineGroup> {
+        selected.retain(|g| g.group_id != stage.group_id);
+        selected.push(stage);
+        selected.sort_by_key(|g| statusline_group_rank(g.group_id));
+        selected
+    }
+    let fits = |selected: &[StatuslineGroup]| {
+        let text = statusline_text(mono, selected);
+        text_width(&text) <= width && !text.contains('\n')
+    };
+    // truthiness-checked: empty string admits no group
+    fn nonempty(text: Option<String>) -> Option<String> {
+        match text {
+            Some(text) if !text.is_empty() => Some(text),
+            _ => None,
+        }
+    }
+    let mut selected: Vec<StatuslineGroup> = Vec::new();
+    if let Some(spinner) = nonempty(spinner) {
+        selected = replace(selected,
+                           mk_group(Group_spinner, spinner, Tone_text));
+    }
+    if let Some((text, _)) = &status {
+        if !text.is_empty() {
+            selected = replace(selected, mk_group(
+                Group_status, text.clone(), Tone_status));
+        }
+    }
+    if let Some(escape) = &escape {
+        selected = replace(selected,
+                           action(Group_escape, escape, false));
+    }
+    if !fits(&selected) {
+        return selected;
+    }
+    let mut stages: Vec<Option<StatuslineGroup>> = work.iter()
+        .map(|(id, item)| Some(action(*id, item, false))).collect();
+    stages.push(identity(8));
+    stages.push(nonempty(agent).map(|agent| {
+        mk_group(Group_agent, agent, Tone_agent)
+    }));
+    stages.push(context.as_ref().map(|(compact, _)| {
+        mk_group(Group_context, compact.clone(), Tone_muted)
+    }));
+    stages.push(identity(24));
+    stages.push(context.as_ref().map(|(_, full)| {
+        mk_group(Group_context, full.clone(), Tone_muted)
+    }));
+    stages.push(nonempty(cost).map(|cost| {
+        mk_group(Group_cost, cost, Tone_muted)
+    }));
+    stages.push(nonempty(provider).map(|provider| {
+        mk_group(Group_provider, provider, Tone_muted)
+    }));
+    stages.push(menu.as_ref().map(|menu| {
+        action(Group_menu, menu, false)
+    }));
+    stages.push(identity(i64::MAX));
+    for (id, item) in &work {
+        if nonempty(item.action_expanded.clone()).is_some() {
+            stages.push(Some(action(*id, item, true)));
+        }
+    }
+    stages.push(match &status {
+        Some((_, Some(expanded))) if !expanded.is_empty() =>
+            Some(mk_group(Group_status, expanded.clone(), Tone_status)),
+        _ => None,
+    });
+    for stage in stages {
+        if let Some(stage) = stage {
+            let next = replace(selected.clone(), stage);
+            if fits(&next) {
+                selected = next;
+            } else {
+                break;
             }
         }
     }
+    selected
 }
 
 /* replay.rs Usage + shell.rs apply_usage_percent /
-   usage_cache_label + prompt/status.rs context_usage / money:
-   the statusline context and cost groups. A step measurement
-   (session.step.ended) replaces the token total and freezes the
-   percent against the current model's context limit; a
-   session.usage.updated only moves the authoritative cost and
-   keeps the last step's tokens/percent/cache. Step costs sum
-   into a fallback that never adds onto the authoritative cost
-   (the shown cost is the larger of the two).  */
-#[derive(Clone, Debug, PartialEq)]
+   usage_cache_label + prompt/status.rs context_usage / money
+   (see OCaml). */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Usage {
     pub usage_tokens: i64,
     pub usage_percent: Option<i64>,
+    // locale format_percent's number, without the % sign
     pub usage_cache_hit: Option<String>,
     pub usage_cost: Option<f64>,
 }
 
-// locale format_percent's number, without the % sign
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct UsageTracker {
     pub tracker_session_cost: Option<f64>,
     pub tracker_fallback_cost: Option<f64>,
     pub tracker_last: Option<Usage>,
 }
 
-pub fn empty_usage_tracker() {
-    UsageTracker { tracker_session_cost: None, tracker_fallback_cost: None, tracker_last: None }
+pub fn empty_usage_tracker() -> UsageTracker {
+    UsageTracker {
+        tracker_session_cost: None,
+        tracker_fallback_cost: None,
+        tracker_last: None,
+    }
 }
 
-pub fn positive_finite(value: super::RtTodo) {
+pub fn positive_finite(value: Option<f64>) -> Option<f64> {
     match value {
-        Some(value) if ((value).is_finite() && (value > 0.0)) => Some(value),
+        Some(value) if value.is_finite() && value > 0.0 => Some(value),
         _ => None,
     }
 }
 
 /* session.usage.updated: with neither a step measurement nor a
-   positive session cost there is nothing to show yet.  */
-pub fn usage_updated(tracker: super::RtTodo, cost: super::RtTodo) {
-    {
-        let session_cost = (positive_finite)(cost);
-        {
-            let tracker = { tracker_session_cost: session_cost, ..tracker.clone() };
-            match tracker.tracker_last {
-                Some(last) => { tracker_last: Some({ usage_cost: session_cost, ..last.clone() }), ..tracker.clone() },
-                None => match session_cost {
-                    None => tracker,
-                    Some(_) => { tracker_last: Some(Usage { usage_tokens: 0, usage_percent: None, usage_cache_hit: None, usage_cost: session_cost }), ..tracker.clone() },
-                },
+   positive session cost there is nothing to show yet. */
+pub fn usage_updated(mut tracker: UsageTracker, cost: Option<f64>)
+    -> UsageTracker {
+    let session_cost = positive_finite(cost);
+    tracker.tracker_session_cost = session_cost;
+    match tracker.tracker_last {
+        Some(mut last) => {
+            last.usage_cost = session_cost;
+            tracker.tracker_last = Some(last);
+        }
+        None => {
+            if session_cost.is_some() {
+                tracker.tracker_last = Some(Usage {
+                    usage_tokens: 0,
+                    usage_percent: None,
+                    usage_cache_hit: None,
+                    usage_cost: session_cost,
+                });
             }
         }
     }
+    tracker
 }
 
 /* session.step.ended: total is the five token fields summed as
-   floats, truncated to an integer count; a non-finite or zero
-   total clears the step measurement (the cost may still show).
-   The cache hit is read only when cache.read > 0.  */
-pub fn usage_step(tracker: super::RtTodo, tokens: crate::message::Tokens, cost: super::RtTodo, limit: super::RtTodo) {
-    {
-        let total = ((((tokens.input + tokens.output) + tokens.reasoning) + tokens.cache_read) + tokens.cache_write);
-        {
-            let total_tokens = if ((total).is_finite() && (total > 0.0)) {
-                if (total >= (i64::MAX as f64)) {
-                    i64::MAX
-                } else {
-                    (total as i64)
-                }
+   floats, truncated; cache hit read only when cache.read > 0. */
+pub fn usage_step(mut tracker: UsageTracker,
+                  tokens: crate::message::Tokens,
+                  cost: Option<f64>, limit: Option<i64>)
+    -> UsageTracker {
+    let total = tokens.input + tokens.output + tokens.reasoning
+        + tokens.cache_read + tokens.cache_write;
+    let total_tokens = if total.is_finite() && total > 0.0 {
+        if total >= i64::MAX as f64 { i64::MAX } else { total as i64 }
+    } else {
+        0
+    };
+    let cache_hit = if tokens.cache_read > 0.0 {
+        crate::tui_util::cache_hit_percent(
+            tokens.input, tokens.cache_read, tokens.cache_write)
+    } else {
+        None
+    };
+    let fallback_cost = match positive_finite(cost) {
+        None => tracker.tracker_fallback_cost,
+        Some(step_cost) => {
+            let sum = tracker.tracker_fallback_cost.unwrap_or(0.0)
+                + step_cost;
+            if sum.is_finite() {
+                Some(sum)
             } else {
-                0
-            };
-            {
-                let cache_hit = if (tokens.cache_read > 0.0) {
-                    crate::tui_util::cache_hit_percent(tokens.input, tokens.cache_read, tokens.cache_write)
-                } else {
-                    None
-                };
-                {
-                    let fallback_cost = match (positive_finite)(cost) {
-                        None => tracker.tracker_fallback_cost,
-                        Some(step_cost) => {
-                            let sum = (tracker.tracker_fallback_cost.unwrap_or(0.0) + step_cost);
-                            if (sum).is_finite() {
-                                Some(sum)
-                            } else {
-                                tracker.tracker_fallback_cost
-                            }
-                        },
-                    };
-                    {
-                        let next_cost = (positive_finite)(match tracker.tracker_session_cost {
-                            Some(session_cost) => Some(std::cmp::max(session_cost, fallback_cost.unwrap_or(0.0))),
-                            None => fallback_cost,
-                        });
-                        {
-                            let percent = match limit {
-                                Some(limit) if ((total_tokens > 0) && (limit > 0)) => {
-                                    let value = (((((total_tokens as f64) / (limit as f64)) * 100.0) + 0.5)).floor();
-                                    Some(if (value >= (i64::MAX as f64)) {
-                                        i64::MAX
-                                    } else {
-                                        (value as i64)
-                                    })
-                                },
-                                _ => None,
-                            };
-                            {
-                                let last = if ((total_tokens > 0) || (next_cost != None)) {
-                                    Some(Usage { usage_tokens: total_tokens, usage_percent: percent, usage_cache_hit: if (total_tokens > 0) {
-                                        cache_hit
-                                    } else {
-                                        None
-                                    }, usage_cost: next_cost })
-                                } else {
-                                    None
-                                };
-                                { tracker_fallback_cost: fallback_cost, tracker_last: last, ..tracker.clone() }
-                            }
-                        }
-                    }
-                }
+                tracker.tracker_fallback_cost
             }
         }
-    }
+    };
+    let next_cost = positive_finite(match tracker.tracker_session_cost {
+        Some(session_cost) => Some(session_cost
+            .max(fallback_cost.unwrap_or(0.0))),
+        None => fallback_cost,
+    });
+    let percent = match limit {
+        Some(limit) if total_tokens > 0 && limit > 0 => {
+            let value = (total_tokens as f64 / limit as f64 * 100.0
+                + 0.5).floor();
+            Some(if value >= i64::MAX as f64 {
+                i64::MAX
+            } else {
+                value as i64
+            })
+        }
+        _ => None,
+    };
+    tracker.tracker_fallback_cost = fallback_cost;
+    tracker.tracker_last = if total_tokens > 0 || next_cost.is_some() {
+        Some(Usage {
+            usage_tokens: total_tokens,
+            usage_percent: percent,
+            usage_cache_hit: if total_tokens > 0 {
+                cache_hit
+            } else {
+                None
+            },
+            usage_cost: next_cost,
+        })
+    } else {
+        None
+    };
+    tracker
 }
 
-/* prompt/status.rs context_usage: Locale.number of the tokens,
-   then the percent.  */
-pub fn context_usage_text(tokens: super::RtTodo, percent: super::RtTodo) {
-    {
-        let value = if (tokens >= 999_950) {
-            format!("{:.1}M", ((tokens as f64) / 1_000_000.0))
-        } else {
-            if (tokens >= 1000) {
-                format!("{:.1}K", ((tokens as f64) / 1000.0))
-            } else {
-                (tokens).to_string()
-            }
-        };
-        match percent {
-            Some(percent) => format!("{} ({}%)", value, percent),
-            None => value,
-        }
+// prompt/status.rs context_usage
+pub fn context_usage_text(tokens: i64, percent: Option<i64>) -> String {
+    let value = if tokens >= 999_950 {
+        format!("{:.1}M", tokens as f64 / 1_000_000.0)
+    } else if tokens >= 1000 {
+        format!("{:.1}K", tokens as f64 / 1000.0)
+    } else {
+        tokens.to_string()
+    };
+    match percent {
+        Some(percent) => format!("{} ({}%)", value, percent),
+        None => value,
     }
 }
 
 /* prompt/status.rs money: Intl USD currency, cents rounded half
-   away from zero, a negative that rounds to zero loses its sign.  */
-pub fn money_text(value: super::RtTodo) {
-    {
-        let cents_float = (((value).abs() * 100.0)).round();
-        {
-            let cents = if (cents_float >= (i64::MAX as f64)) {
-                i64::MAX
-            } else {
-                (cents_float as i64)
-            };
-            {
-                let dollars = ((cents / 100)).to_string();
-                {
-                    let grouped = {
-                        let length = (dollars.len() as i64);
-                        {
-                            let first = if ((length % 3) == 0) {
-                                3
-                            } else {
-                                (length % 3)
-                            };
-                            {
-                                fn go(index: super::RtTodo, acc: super::RtTodo) {
-                                    if (index >= length) {
-                                        acc
-                                    } else {
-                                        {
-                                            let take = if (index == 0) {
-                                                first
-                                            } else {
-                                                3
-                                            };
-                                            (go)((index + take), format!("{}{}", acc, format!("{}{}", if (index == 0) {
-                                                ""
-                                            } else {
-                                                ","
-                                            }, dollars[(index) as usize..((index) + (take)) as usize].to_string())))
-                                        }
-                                    }
-                                }
-                                (go)(0, "")
-                            }
-                        }
-                    };
-                    {
-                        let sign = if ((value < 0.0) && (cents > 0)) {
-                            "-"
-                        } else {
-                            ""
-                        };
-                        format!("{}${}.{:02}", sign, grouped, (cents % 100))
-                    }
-                }
-            }
+   away from zero, a negative that rounds to zero loses its sign. */
+pub fn money_text(value: f64) -> String {
+    let cents_float = (value.abs() * 100.0).round();
+    let cents = if cents_float >= i64::MAX as f64 {
+        i64::MAX
+    } else {
+        cents_float as i64
+    };
+    let dollars = (cents / 100).to_string();
+    let length = dollars.len();
+    let first = if length % 3 == 0 { 3 } else { length % 3 };
+    let mut grouped = String::new();
+    let mut index = 0;
+    while index < length {
+        let take = if index == 0 { first } else { 3 };
+        if index != 0 {
+            grouped.push(',');
         }
+        grouped.push_str(&dollars[index..index + take]);
+        index += take;
     }
+    let sign = if value < 0.0 && cents > 0 { "-" } else { "" };
+    format!("{}${}.{:02}", sign, grouped, cents % 100)
 }
 
 /* shell.rs statusline context pair: compact is "N% ctx" when a
-   percent is known, else the full base; full appends the cache
-   label. Hidden at zero tokens.  */
-pub fn usage_context_pair(usage: super::RtTodo) {
-    if (usage.usage_tokens <= 0) {
-        None
-    } else {
-        {
-            let base = (context_usage_text)(usage.usage_tokens, usage.usage_percent);
-            {
-                let compact = match usage.usage_percent {
-                    Some(percent) => format!("{}% ctx", percent),
-                    None => base,
-                };
-                {
-                    let full = match usage.usage_cache_hit {
-                        Some(hit) => format!("{}{}", base, format!("{}{}", " \\u{b7} ", format!("{}{}", hit, "% cache"))),
-                        None => base,
-                    };
-                    Some(compact, full)
-                }
-            }
-        }
+   percent is known, else the full base. Hidden at zero tokens. */
+pub fn usage_context_pair(usage: Usage) -> Option<(String, String)> {
+    if usage.usage_tokens <= 0 {
+        return None;
     }
+    let base = context_usage_text(usage.usage_tokens,
+                                  usage.usage_percent);
+    let compact = match usage.usage_percent {
+        Some(percent) => format!("{}% ctx", percent),
+        None => base.clone(),
+    };
+    let full = match &usage.usage_cache_hit {
+        Some(hit) => format!("{} \u{b7} {}% cache", base, hit),
+        None => base,
+    };
+    Some((compact, full))
 }
 
-pub fn usage_cost_text(usage: super::RtTodo) {
-    (positive_finite)(usage.usage_cost).map(money_text)
+pub fn usage_cost_text(usage: Usage) -> Option<String> {
+    positive_finite(usage.usage_cost).map(money_text)
 }
 
-/* footer.view.tsx statusText: the armed exit/interrupt phrases
-   shrink to fit statusWidth (width less the busy spinner box
-   and its gap); a busy "reconnecting" status wins over the
-   interrupt hint. Shortcuts are the keybind.ts defaults
-   (prompt.clear ctrl+c, session.interrupt escape shown as esc),
-   as elsewhere in this frontend.  */
-pub fn status_text(state: super::RtTodo, width: super::RtTodo) {
+/* footer.view.tsx statusText: armed exit/interrupt phrases
+   shrink to fit statusWidth (see OCaml). */
+pub fn status_text(width: Option<i64>, state: &State) -> String {
     let width = width.unwrap_or(i64::MAX);
-    {
-        let busy = (state.phase == Running);
-        if (state.exit_armed || (busy && state.interrupt_armed)) {
-            {
-                let key = if state.exit_armed {
-                    "ctrl+c"
-                } else {
-                    "esc"
-                };
-                {
-                    let verb = if state.exit_armed {
-                        "exit"
-                    } else {
-                        "interrupt"
-                    };
-                    {
-                        let action = if state.exit_armed {
-                            "exit"
-                        } else {
-                            "stop"
-                        };
-                        {
-                            let status_width = std::cmp::max(1, (width - if busy {
-                                2
-                            } else {
-                                0
-                            }));
-                            {
-                                let phrases = vec![format!("{}{}", "Press ", format!("{}{}", key, format!("{}{}", " again to ", verb))), format!("{}{}", key, format!("{}{}", " again to ", verb)), format!("{}{}", key, format!("{}{}", " again: ", action)), format!("{}{}", key, format!("{}{}", " ", action))];
-                                match phrases.iter().cloned().find(|x| (|text| ((text_width)(text) <= status_width))(x.clone())) {
-                                    Some(text) => text,
-                                    None => format!("{}{}", key, format!("{}{}", " ", action)),
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            if (crate::tui_util::trim_js(state.notice) != "") {
-                crate::tui_util::trim_js(state.notice)
-            } else {
-                if (!state.options.footer_show) {
-                    if (state.mode == Shell) {
-                        "Shell"
-                    } else {
-                        ""
-                    }
-                } else {
-                    if busy {
-                        if (crate::tui_util::trim_js(state.status) == "reconnecting") {
-                            "reconnecting"
-                        } else {
-                            "esc stop"
-                        }
-                    } else {
-                        if (crate::tui_util::trim_js(state.status) != "") {
-                            crate::tui_util::trim_js(state.status)
-                        } else {
-                            if (state.mode == Shell) {
-                                "Shell"
-                            } else {
-                                ""
-                            }
-                        }
-                    }
-                }
-            }
+    let busy = state.phase == Running;
+    if state.exit_armed || (busy && state.interrupt_armed) {
+        let key = if state.exit_armed { "ctrl+c" } else { "esc" };
+        let verb = if state.exit_armed { "exit" } else { "interrupt" };
+        let action = if state.exit_armed { "exit" } else { "stop" };
+        let status_width = (width - if busy { 2 } else { 0 }).max(1);
+        let phrases = [
+            format!("Press {} again to {}", key, verb),
+            format!("{} again to {}", key, verb),
+            format!("{} again: {}", key, action),
+            format!("{} {}", key, action),
+        ];
+        match phrases.iter()
+            .find(|text| text_width(text) <= status_width) {
+            Some(text) => text.clone(),
+            None => format!("{} {}", key, action),
         }
+    } else if !crate::tui_util::trim_js(&state.notice).is_empty() {
+        crate::tui_util::trim_js(&state.notice)
+    } else if !state.options.footer_show {
+        if state.mode == Shell {
+            "Shell".to_string()
+        } else {
+            String::new()
+        }
+    } else if busy {
+        if crate::tui_util::trim_js(&state.status) == "reconnecting" {
+            "reconnecting".to_string()
+        } else {
+            "esc stop".to_string()
+        }
+    } else if !crate::tui_util::trim_js(&state.status).is_empty() {
+        crate::tui_util::trim_js(&state.status)
+    } else if state.mode == Shell {
+        "Shell".to_string()
+    } else {
+        String::new()
     }
 }
 
 /* footer.view.tsx statusColor: exit error, armed warning, busy /
-   notice / state status in text.base, otherwise muted.  */
-pub fn status_color(state: super::RtTodo) {
+   notice / state status in text.base, otherwise muted. */
+pub fn status_color(state: &State) -> crate::tui_theme::Color {
+    let theme = mini_theme();
     if state.exit_armed {
-        mini_theme.text_feedback_error.base
+        theme.text_feedback_error.base
+    } else if state.interrupt_armed {
+        theme.text_feedback_warning.base
+    } else if state.phase == Running
+        || !crate::tui_util::trim_js(&state.notice).is_empty()
+        || !crate::tui_util::trim_js(&state.status).is_empty() {
+        theme.text_base
     } else {
-        if state.interrupt_armed {
-            mini_theme.text_feedback_warning.base
-        } else {
-            if (((state.phase == Running) || (crate::tui_util::trim_js(state.notice) != "")) || (crate::tui_util::trim_js(state.status) != "")) {
-                mini_theme.text_base
-            } else {
-                mini_theme.text_muted
-            }
-        }
+        theme.text_muted
     }
 }

@@ -1,5 +1,6 @@
 // Ported from lib/shell_analysis.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+// Labelled/optional OCaml args are positionalised in OCaml order;
+// computed top-level values are fn() and need call-site `()`.
 
 use super::{p02::*,p03::*,p04::*,p05::*,p06::*,p07::*,p08::*};
 /* Shell static analysis for permission requests, mirroring opencode's
@@ -14,7 +15,7 @@ use super::{p02::*,p03::*,p04::*,p05::*,p06::*,p07::*,p08::*};
    deny rule could be bypassed.
 
    POSIX/bash/zsh plus PowerShell (scanPowerShell) below.  */
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Command {
     pub resource: String,
     pub words: Vec<String>,
@@ -26,222 +27,142 @@ pub struct Command {
     pub redirect_prefix_end: Option<i64>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ScanResult {
     Scanned(Vec<Command>),
     Opaque(String),
 }
 pub use ScanResult::*;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ParsedCommand {
     pub resource: String,
     pub save: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Parsed {
     pub commands: Vec<ParsedCommand>,
     pub directories: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ParseResult {
     Parsed(Parsed),
     Opaque_parse(String),
 }
 pub use ParseResult::*;
 
-pub fn max_input_length() {
+pub fn max_input_length() -> i64 {
     (64 * 1024)
 }
 
 pub const max_depth: i64 = 32;
 
-pub fn declarations() {
-    vec!["declare", "typeset", "export", "readonly", "local", "unset", "unsetenv"]
+pub fn declarations() -> Vec<String> {
+    vec!["declare", "typeset", "export", "readonly", "local", "unset",
+         "unsetenv"]
+        .into_iter().map(|s| s.to_string()).collect()
 }
 
-pub fn cwd_commands() {
+pub fn cwd_commands() -> Vec<String> {
     vec!["cd", "chdir", "popd", "pushd", "push-location", "set-location"]
+        .into_iter().map(|s| s.to_string()).collect()
 }
 
 // ---------- scanner ----------
-/* RT-TODO: exception Opaque_exn of String; raises panic with message */
+// OCaml exceptions Opaque_exn / Ps_opaque of string become
+// Err(reason) propagation (rattle panics abort; nothing catches).
 
-pub fn opaque(reason: super::RtTodo) {
-    panic!("{}", reason) /* raise Opaque_exn */
-}
-
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct State {
     pub input: String,
     pub n: i64,
     pub pos: i64,
-    pub commands: Vec<Command>,
-    pub heredocs: Vec<(String, bool)>,
+    pub commands: Vec<Command>, // reversed
+    pub heredocs: Vec<(String, bool)>, // delimiter, quoted
 }
 
-// reversed
-// delimiter, quoted
-pub fn peek(st: super::RtTodo) {
-    if (st.pos < st.n) {
-        Some(st.input[(st.pos) as usize])
-    } else {
-        None
+pub fn peek(st: &State) -> Option<u8> {
+    if st.pos < st.n {
+        Some(st.input.as_bytes()[st.pos as usize])
+    } else { None }
+}
+
+pub fn peek_at(st: &State, k: i64) -> Option<u8> {
+    if st.pos + k < st.n {
+        Some(st.input.as_bytes()[(st.pos + k) as usize])
+    } else { None }
+}
+
+pub fn starts_with(st: &State, s: &str) -> bool {
+    let m = s.len() as i64;
+    st.pos + m <= st.n
+        && &st.input[st.pos as usize..(st.pos + m) as usize] == s
+}
+
+pub fn is_blank(c: u8) -> bool {
+    c == b' ' || c == b'\t'
+}
+
+pub fn is_name_start(c: u8) -> bool {
+    c.is_ascii_alphabetic() || c == b'_'
+}
+
+pub fn is_name_char(c: u8) -> bool {
+    is_name_start(c) || c.is_ascii_digit()
+}
+
+pub fn trim(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let n = bytes.len();
+    let mut i = 0;
+    let mut j = n;
+    while i < n && (bytes[i] == b' ' || bytes[i] == b'\t' || bytes[i] == b'\n') {
+        i += 1;
     }
-}
-
-pub fn peek_at(st: super::RtTodo, k: super::RtTodo) {
-    if ((st.pos + k) < st.n) {
-        Some(st.input[((st.pos + k)) as usize])
-    } else {
-        None
+    while j > i && (bytes[j - 1] == b' ' || bytes[j - 1] == b'\t'
+                    || bytes[j - 1] == b'\n') {
+        j -= 1;
     }
-}
-
-pub fn starts_with(st: super::RtTodo, s: super::RtTodo) {
-    {
-        let m = (s.len() as i64);
-        (((st.pos + m) <= st.n) && (st.input[(st.pos) as usize..((st.pos) + (m)) as usize].to_string() == s))
-    }
-}
-
-pub fn is_blank(__arg: super::RtTodo) {
-    match __arg {
-        b' ' | b'\t' => true,
-        _ => false,
-    }
-}
-
-pub fn is_name_start(c: super::RtTodo) {
-    ((((c >= b'A') && (c <= b'Z')) || ((c >= b'a') && (c <= b'z'))) || (c == b'_'))
-}
-
-pub fn is_name_char(c: super::RtTodo) {
-    ((is_name_start)(c) || ((c >= b'0') && (c <= b'9')))
-}
-
-pub fn trim(s: super::RtTodo) {
-    {
-        let n = (s.len() as i64);
-        {
-            let mut i = Box::new(0);
-            let mut j = Box::new(n);
-            {
-                while (((*i) < n) && (((s[((*i)) as usize] == b' ') || (s[((*i)) as usize] == b'\t')) || (s[((*i)) as usize] == b'\n'))) {
-                    { *i += 1; };
-                };
-                {
-                    while (((*j) > (*i)) && (((s[(((*j) - 1)) as usize] == b' ') || (s[(((*j) - 1)) as usize] == b'\t')) || (s[(((*j) - 1)) as usize] == b'\n'))) {
-                        { *j -= 1; };
-                    };
-                    s[((*i)) as usize..(((*i)) + (((*j) - (*i)))) as usize].to_string()
-                }
-            }
-        }
-    }
+    s[i..j].to_string()
 }
 
 /* Find the matching close paren for a substitution starting just after
    the opening paren; returns index of the close. Quote/escape aware,
    nested parens counted.  */
-pub fn find_close_paren(st: super::RtTodo, start: super::RtTodo) {
-    {
-        let mut depth = Box::new(1);
-        {
-            let mut i = Box::new(start);
-            {
-                let mut quote = Box::new(None);
-                {
-                    while (((*i) < st.n) && ((*depth) > 0)) {
-                        {
-                            let c = st.input[((*i)) as usize];
-                            {
-                                match (*quote) {
-                                    Some(b'\'') => if (c == b'\'') {
-                                        { *quote = None; };
-                                    },
-                                    Some(b'"') => if (c == b'\\') {
-                                        { *i += 1; }
-                                    } else {
-                                        if (c == b'"') {
-                                            { *quote = None; };
-                                        }
-                                    },
-                                    _ => match c {
-                                        b'\\' => { *i += 1; },
-                                        b'\'' => { *quote = Some(b'\''); },
-                                        b'"' => { *quote = Some(b'"'); },
-                                        b'(' => { *depth += 1; },
-                                        b')' => { *depth -= 1; },
-                                        _ => (),
-                                    },
-                                };
-                                if ((*depth) > 0) {
-                                    { *i += 1; };
-                                }
-                            }
-                        };
-                    };
-                    {
-                        if ((*depth) > 0) {
-                            (opaque)("command-substitution");
-                        };
-                        (*i)
-                    }
-                }
-            }
-        }
-    }
+pub fn find_close_paren(st: &State, start: i64) -> Result<i64, String> {
+    find_close(st, start, b'(', b')', "command-substitution")
 }
 
-pub fn find_close_brace(st: super::RtTodo, start: super::RtTodo) {
-    {
-        let mut depth = Box::new(1);
-        {
-            let mut i = Box::new(start);
-            {
-                let mut quote = Box::new(None);
-                {
-                    while (((*i) < st.n) && ((*depth) > 0)) {
-                        {
-                            let c = st.input[((*i)) as usize];
-                            {
-                                match (*quote) {
-                                    Some(b'\'') => if (c == b'\'') {
-                                        { *quote = None; };
-                                    },
-                                    Some(b'"') => if (c == b'\\') {
-                                        { *i += 1; }
-                                    } else {
-                                        if (c == b'"') {
-                                            { *quote = None; };
-                                        }
-                                    },
-                                    _ => match c {
-                                        b'\\' => { *i += 1; },
-                                        b'\'' => { *quote = Some(b'\''); },
-                                        b'"' => { *quote = Some(b'"'); },
-                                        b'{' => { *depth += 1; },
-                                        b'}' => { *depth -= 1; },
-                                        _ => (),
-                                    },
-                                };
-                                if ((*depth) > 0) {
-                                    { *i += 1; };
-                                }
-                            }
-                        };
-                    };
-                    {
-                        if ((*depth) > 0) {
-                            (opaque)("invalid-structure");
-                        };
-                        (*i)
-                    }
-                }
+pub fn find_close_brace(st: &State, start: i64) -> Result<i64, String> {
+    find_close(st, start, b'{', b'}', "invalid-structure")
+}
+
+pub fn find_close(st: &State, start: i64, open: u8, close: u8,
+                  reason: &str) -> Result<i64, String> {
+    let mut depth = 1i64;
+    let mut i = start;
+    let mut quote: Option<u8> = None;
+    while i < st.n && depth > 0 {
+        let c = st.input.as_bytes()[i as usize];
+        match quote {
+            Some(b'\'') => if c == b'\'' { quote = None; },
+            Some(b'"') => {
+                if c == b'\\' { i += 1; }
+                else if c == b'"' { quote = None; }
             }
+            _ => match c {
+                b'\\' => i += 1,
+                b'\'' => quote = Some(b'\''),
+                b'"' => quote = Some(b'"'),
+                c if c == open => depth += 1,
+                c if c == close => depth -= 1,
+                _ => (),
+            },
         }
+        if depth > 0 { i += 1; }
     }
+    if depth > 0 { return Err(reason.to_string()); }
+    Ok(i)
 }

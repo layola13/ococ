@@ -228,7 +228,7 @@ pub fn format_totals(totals: Vec<(Currency, f64)>) -> String {
 
 //  --- persistence ---
 pub fn file_path() -> String {
-    format!("{}/{}", { let paths: crate::platform::paths::Platform = crate::platform::paths::current(); paths.config }, "token-prices.json")
+    format!("{}/{}", { let paths: crate::platform::paths::Paths = crate::platform::paths::current(); paths.config }, "token-prices.json")
 }
 
 pub fn rates_to_json(rates: Rates) -> Vec<(String, crate::json::Json)> {

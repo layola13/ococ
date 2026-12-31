@@ -6,12 +6,13 @@ use std::sync::{Arc, Mutex};
 
 // RT-TODO: context callbacks are OCaml functions; boxed Fn traits
 // here (call_tool/host_call also need Sync for `all` threads).
+#[derive(Drop)]
 pub struct Context {
-    pub call_tool: Box<dyn Fn(&str, &Json) -> Result<Json, String> + Send + Sync>,
-    pub search: Box<dyn Fn(&Json) -> Json + Send + Sync>,
+    pub call_tool: Box<dyn Fn(&str, &Json) -> Result<Json, String> + Send + Sync + Drop>,
+    pub search: Box<dyn Fn(&Json) -> Json + Send + Sync + Drop>,
     pub inputs: Vec<(String, String)>,
     pub session_id: String,
-    pub log: Box<dyn Fn(&str) + Send + Sync>,
+    pub log: Box<dyn Fn(&str) + Send + Sync + Drop>,
     // Extension globals present (Codemode.run_extensions): "fetch"
     // always, "agents" / "bun" / "path" by mode. A global whose
     // extension is absent is unbound, as in the original.
@@ -20,7 +21,7 @@ pub struct Context {
     // "agent_start" | "worker_ask" | "worker_jobs" | "worker_stop" |
     // "worker_close" | "bun_*") and its argument list, journaled by
     // the caller exactly like the original reverse calls.
-    pub host_call: Box<dyn Fn(&str, &[Json]) -> Result<Json, String> + Send + Sync>,
+    pub host_call: Box<dyn Fn(&str, &[Json]) -> Result<Json, String> + Send + Sync + Drop>,
     // Repl bindings carried in from earlier calls (empty when the
     // repl extension is off).
     pub bindings: Vec<(String, Value)>,

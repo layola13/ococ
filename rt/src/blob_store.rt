@@ -225,7 +225,7 @@ pub fn info_of_row(row: &Row) -> Json {
         base.push(("name".into(), Json::String(name.clone())));
     }
     if let Some(raw) = &row.metadata {
-        if let Ok(value) = crate::json::parse(raw.clone()) {
+        if let Ok(value) = crate::json::parse(raw) {
             base.push(("metadata".into(), value));
         }
     }
@@ -259,8 +259,8 @@ pub fn info_of_row(row: &Row) -> Json {
 }
 
 pub fn find_row(db: &mut Db, id: &str) -> Option<Row> {
-    match sqlite_store::query_one(db, columns(),
-        &format!("FROM blob_v2 WHERE id = {}", sqlite_store::sql_text(id))) {
+    match sqlite_store::query_one(db.clone(), columns(),
+        format!("FROM blob_v2 WHERE id = {}", sqlite_store::sql_text(id.to_string()))) {
         Ok(Some(fields)) => row_of(&fields),
         _ => None,
     }
@@ -288,7 +288,7 @@ pub fn write(db: &mut Db, dir: &str, session_id: Option<&str>,
         let head = &bytes[..std::cmp::min(64, bytes.len())];
         // The type read from the first bytes wins over the claimed.
         let mime = match crate::mime::detect_media_type(head) {
-            Some(detected) => detected,
+            Some(detected) => detected.to_string(),
             None => mime.unwrap_or("application/octet-stream").to_string(),
         };
         let now = sqlite_store::now_ms();
@@ -302,28 +302,31 @@ pub fn write(db: &mut Db, dir: &str, session_id: Option<&str>,
             created: now.to_string(), updated: now.to_string(),
         };
         // The row and the file land together.
-        let landed = sqlite_store::transaction(db, |db: &mut Db| {
-            match sqlite_store::exec(db, &format!(
-                "INSERT INTO blob_v2 (id, session_id, hash, mime, bytes, \
-                 name, width, height, duration_ms, metadata, time_created, \
-                 time_updated) VALUES ({});",
-                [sqlite_store::sql_text(id),
-                 sqlite_store::sql_text_opt(session_id),
-                 sqlite_store::sql_text(&hash),
-                 sqlite_store::sql_text(&mime),
-                 row.bytes.clone(),
-                 sqlite_store::sql_text_opt(name),
-                 "NULL".into(), "NULL".into(), "NULL".into(), "NULL".into(),
-                 row.created.clone(), row.updated.clone()].join(", "))) {
-                Ok(_) => publish(dir, part, &hash),
-                Err(e) => Err(sqlite_store::error_to_string(&e)),
+        let script = format!(
+            "INSERT INTO blob_v2 (id, session_id, hash, mime, bytes, \
+             name, width, height, duration_ms, metadata, time_created, \
+             time_updated) VALUES ({});",
+            [sqlite_store::sql_text(id.to_string()),
+             sqlite_store::sql_text_opt(session_id.map(|s| s.to_string())),
+             sqlite_store::sql_text(hash.clone()),
+             sqlite_store::sql_text(mime.clone()),
+             row.bytes.clone(),
+             sqlite_store::sql_text_opt(name.map(|s| s.to_string())),
+             "NULL".into(), "NULL".into(), "NULL".into(), "NULL".into(),
+             row.created.clone(), row.updated.clone()].join(", "));
+        let (db_in, dir_in, part_in, hash_in) =
+            (db.clone(), dir.to_string(), part.to_string(), hash.clone());
+        let landed = sqlite_store::transaction(db.clone(), Arc::new(move || {
+            match sqlite_store::exec(db_in.clone(), script.clone()) {
+                Ok(_) => publish(&dir_in, &part_in, &hash_in),
+                Err(e) => Err(sqlite_store::error_to_string(e)),
             }
-        });
+        }));
         match landed {
             Ok(Ok(())) => Ok(info_of_row(&row)),
             Ok(Err(message)) => { cleanup(part); Err(unavailable(id, &message)) }
             Err(error) => { cleanup(part);
-                Err(unavailable(id, &sqlite_store::error_to_string(&error))) }
+                Err(unavailable(id, &sqlite_store::error_to_string(error.clone()))) }
         }
     };
     // OCaml catches Unix_error/Sys_error around the whole body.
@@ -416,7 +419,7 @@ pub fn cursor_of_anchor(anchor: &Anchor) -> String {
 
 pub fn anchor_of_cursor(cursor: &str) -> Result<Anchor, Error> {
     let text = base64url_decode(cursor).ok_or(Error::Invalid_cursor)?;
-    let json = crate::json::parse(text).map_err(|_| Error::Invalid_cursor)?;
+    let json = crate::json::parse(&text).map_err(|_| Error::Invalid_cursor)?;
     let string_field = |name: &str| match crate::json::find(name, &json) {
         Some(Json::String(value)) => Some(value.clone()),
         _ => None,
@@ -454,15 +457,15 @@ pub fn list(db: &mut Db, session_id: Option<&str>, mime: Option<&str>,
     let mut conditions: Vec<String> = Vec::new();
     if let Some(session_id) = &session_id {
         conditions.push(format!("session_id = {}",
-            sqlite_store::sql_text(session_id)));
+            sqlite_store::sql_text(session_id.clone())));
     }
     if let Some(mime) = &mime {
         conditions.push(format!("substr(mime, 1, length({})) = {}",
-            sqlite_store::sql_text(mime), sqlite_store::sql_text(mime)));
+            sqlite_store::sql_text(mime.clone()), sqlite_store::sql_text(mime.clone())));
     }
     if let Some(anchor) = &anchor {
-        let time = sqlite_store::sql_text(&anchor.time);
-        let id = sqlite_store::sql_text(&anchor.id);
+        let time = sqlite_store::sql_text(anchor.time.clone());
+        let id = sqlite_store::sql_text(anchor.id.clone());
         if previous {
             conditions.push(format!(
                 "(time_created > CAST({} AS INTEGER) OR (time_created = \
@@ -477,10 +480,10 @@ pub fn list(db: &mut Db, session_id: Option<&str>, mime: Option<&str>,
         else { format!("WHERE {} ", conditions.join(" AND ")) };
     let order = if previous { "ORDER BY time_created ASC, id DESC" }
         else { "ORDER BY time_created DESC, id ASC" };
-    match sqlite_store::query(db, columns(),
-            &format!("FROM blob_v2 {}{} LIMIT {}", where_clause, order, limit)) {
+    match sqlite_store::query(db.clone(), columns(),
+            format!("FROM blob_v2 {}{} LIMIT {}", where_clause, order, limit)) {
         Err(error) => Err(Error::Unavailable(
-            sqlite_store::error_to_string(&error))),
+            sqlite_store::error_to_string(error.clone()))),
         Ok(rows) => {
             let mut rows: Vec<Row> = rows.iter().filter_map(|r| row_of(r)).collect();
             if previous { rows.reverse(); }
@@ -542,52 +545,56 @@ pub fn update(db: &mut Db, id: &str, name: Option<&str>,
     let now = sqlite_store::now_ms();
     let mut assignments: Vec<String> = Vec::new();
     if let Some(name) = name {
-        assignments.push(format!("name = {}", sqlite_store::sql_text(name)));
+        assignments.push(format!("name = {}", sqlite_store::sql_text(name.to_string())));
     }
     if let Some(metadata) = metadata {
         assignments.push(format!("metadata = {}",
-            sqlite_store::sql_text(&crate::json::to_string(metadata))));
+            sqlite_store::sql_text(crate::json::to_string(metadata))));
     }
     assignments.push(format!("time_updated = {}", now));
-    match sqlite_store::exec(db, &format!("UPDATE blob_v2 SET {} WHERE id = {};",
-            assignments.join(", "), sqlite_store::sql_text(id))) {
+    match sqlite_store::exec(db.clone(), format!("UPDATE blob_v2 SET {} WHERE id = {};",
+            assignments.join(", "), sqlite_store::sql_text(id.to_string()))) {
         Ok(_) => get(db, id),
         Err(error) => Err(Error::Unavailable(
-            sqlite_store::error_to_string(&error))),
+            sqlite_store::error_to_string(error.clone()))),
     }
 }
 
 // In one write transaction with the reference check, so a write
 // of the same bytes can't land between them and lose its file.
 pub fn remove(db: &mut Db, dir: &str, id: &str) -> Result<(), Error> {
-    let result = sqlite_store::transaction(db, |db: &mut Db| {
-        match sqlite_store::query_one(db, vec!["blob_id".to_string()],
-                &format!("FROM blob_ref_v2 WHERE blob_id = {} LIMIT 1",
-                    sqlite_store::sql_text(id))) {
-            Ok(Some(_)) => Err(Error::In_use(id.to_string())),
-            _ => match find_row(db, id) {
-                None => Err(Error::Not_found(id.to_string())),
+    let (db_in, dir_in, id_in) = (db.clone(), dir.to_string(), id.to_string());
+    let result = sqlite_store::transaction(db.clone(), Arc::new(move || {
+        let mut db = db_in.clone();
+        match sqlite_store::query_one(db.clone(), vec!["blob_id".to_string()],
+                format!("FROM blob_ref_v2 WHERE blob_id = {} LIMIT 1",
+                    sqlite_store::sql_text(id_in.clone()))) {
+            Ok(Some(_)) => Err(Error::In_use(id_in.clone())),
+            _ => match find_row(&mut db, &id_in) {
+                None => Err(Error::Not_found(id_in.clone())),
                 Some(row) => {
-                    let _ = sqlite_store::exec(db, &format!(
+                    let _ = sqlite_store::exec(db.clone(), format!(
                         "DELETE FROM blob_v2 WHERE id = {};",
-                        sqlite_store::sql_text(id)));
-                    match sqlite_store::query_one(db, vec!["id".to_string()],
-                            &format!("FROM blob_v2 WHERE hash = {} LIMIT 1",
-                                sqlite_store::sql_text(&row.hash))) {
+                        sqlite_store::sql_text(id_in.clone())));
+                    match sqlite_store::query_one(db.clone(), vec!["id".to_string()],
+                            format!("FROM blob_v2 WHERE hash = {} LIMIT 1",
+                                sqlite_store::sql_text(row.hash.clone()))) {
                         Ok(Some(_)) => Ok(()),
                         _ => {
-                            if is_hash(&row.hash) { unlink(&path(dir, &row.hash)); }
+                            if is_hash(&row.hash) {
+                                unlink(&path(&dir_in, &row.hash));
+                            }
                             Ok(())
                         }
                     }
                 }
             },
         }
-    });
+    }));
     match result {
         Ok(outcome) => outcome,
         Err(error) => Err(Error::Unavailable(
-            sqlite_store::error_to_string(&error))),
+            sqlite_store::error_to_string(error.clone()))),
     }
 }
 
@@ -607,17 +614,19 @@ pub fn reclaim(db: &mut Db, dir: &str) {
         if is_hash(&hash) {
             // OCaml raises Exit inside the transaction on query error
             // (rollback); here Err from the closure signals the same.
-            // RT-TODO: transaction closure error channel shape.
-            let result = sqlite_store::transaction(db, |db: &mut Db| {
-                match sqlite_store::query_one(db, vec!["id".to_string()],
-                        &format!("FROM blob_v2 WHERE hash = {} LIMIT 1",
-                            sqlite_store::sql_text(&hash))) {
+            let (db_in, dir_in, hash_in) =
+                (db.clone(), dir.to_string(), hash.clone());
+            let result = sqlite_store::transaction(db.clone(), Arc::new(move || {
+                match sqlite_store::query_one(db_in.clone(),
+                        vec!["id".to_string()],
+                        format!("FROM blob_v2 WHERE hash = {} LIMIT 1",
+                            sqlite_store::sql_text(hash_in.clone()))) {
                     Ok(Some(_)) => Ok(()),
-                    Ok(None) => { unlink(&path(dir, &hash)); Ok(()) }
+                    Ok(None) => { unlink(&path(&dir_in, &hash_in)); Ok(()) }
                     Err(_) => Err("Exit".to_string()),
                 }
-            });
-            if result.is_err() {
+            }));
+            if !matches!(result, Ok(Ok(()))) {
                 // Tried again on the next pass, such as when the
                 // database was busy.
                 let mut guard = RELEASED.lock();

@@ -1,747 +1,823 @@
-// Ported from lib/models_catalog.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// Ported from lib/models_catalog.ml (ococ 0.1.249), round 4:
+// date-scoped costs, promotions, mode costs, route decoding,
+// source model/provider decoding.
+use crate::json::Json;
 use super::*;
-pub fn bundled_tool_updates<T0: Clone + Drop>(provider_id: T0, model_id: String) {
-let all = vec![ "add", "remove", "replace" ];
-  let anthropic_models =
-    vec![
-      "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2",
-      "claude-haiku-5-5", "claude-opus-4-8", "claude-opus-5",
-      "claude-opus-5-5", "claude-sonnet-5-5",
-    ];
-  let openai_models =
-    vec![
-      "gpt-5.6", "gpt-5.6-cyber", "gpt-5.6-luna", "gpt-5.6-sol",
-      "gpt-5.6-terra", "gpt-6-astra", "gpt-6-astra-healthcare",
-      "gpt-6-cyber", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol",
-      "gpt-6.1-sol-healthcare", "gpt-6.1-terra", "gpt-6.2-astra",
-      "gpt-6.2-astra-healthcare", "gpt-6.2-sol",
-      "gpt-6.2-sol-healthcare", "gpt-6.3-astra",
-      "gpt-6.3-astra-healthcare", "gpt-daybreak-blue-latest",
-      "gpt-daybreak-red-latest",
-    ];
-  match provider_id { /* RT-TODO: match arms/close */
-  "anthropic" if list_mem( model_id,  anthropic_models) => all,
-  "openai" if list_mem( model_id,  openai_models) => all,
-  "opencode" =>       if model_id ==  "kimi-k3" { vec![ "add" ]
-      } else { if
-        list_mem( model_id,  anthropic_models)
-        || list_mem( model_id(
-             vec![
-               "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra",
-               "gpt-6-astra", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol",
-               "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra",
-               "gemini-4-argon", "gemini-4-carbon",
-               "gemini-4-hydrogen", "gemini-4-neon",
-             ]
-      { all }))
-      else { Vec::new( )}
-  _ => Vec::new()
-}}
+
+#[derive(Clone, Debug, PartialEq, Eq, Drop, Default)]
+pub struct DateRange {
+    pub lt: Option<String>,
+    pub lte: Option<String>,
+    pub gt: Option<String>,
+    pub gte: Option<String>,
 }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct DateCase {
+    pub date: Option<DateRange>,
+    pub case_cost: Vec<Cost>,
+    pub case_promotion: Option<(f64, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct DateCost {
+    pub provider_id: String,
+    pub model_id: String,
+    pub cases: Vec<DateCase>,
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct CompiledSnapshot {
+    pub base: String,
+    pub date_costs: Vec<DateCost>,
+}
+
+pub fn utc_day_of_ms(ms: f64) -> String {
+    let tm = unix_gmtime(ms / 1000.0);
+    format!("{:04}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)
+}
+
+pub fn utc_day() -> String { utc_day_of_ms(unix_gettimeofday() * 1000.0) }
+
+pub fn matches_date(date: &DateRange, today: &str) -> bool {
+    (match &date.lt {
+        None => true,
+        Some(lt) => today < lt.as_str(),
+    }) && (match &date.lte {
+        None => true,
+        Some(lte) => today <= lte.as_str(),
+    }) && (match &date.gt {
+        None => true,
+        Some(gt) => today > gt.as_str(),
+    }) && (match &date.gte {
+        None => true,
+        Some(gte) => today >= gte.as_str(),
+    })
+}
+
+pub fn next_day(day: &str) -> Option<String> {
+    let ms = released_ms(day);
+    if ms == 0.0 && day != "1970-01-01" {
+        None
+    } else {
+        let next = ms + 86_400_000.0;
+        if next > 8.64e15 {
+            None
+        } else {
+            Some(utc_day_of_ms(next))
+        }
+    }
+}
+
+pub fn date_range_of_json(value: &Json) -> Option<DateRange> {
+    match value {
+        Json::Object(_) => {
+            fn field_opt(
+                name: &str,
+                value: &Json,
+            ) -> Option<Option<String>> {
+                match field(name, value) {
+                    None => Some(None),
+                    Some(Json::String(text)) => Some(Some(text)),
+                    Some(_) => None,
+                }
+            }
+            match (
+                field_opt("lt", value),
+                field_opt("lte", value),
+                field_opt("gt", value),
+                field_opt("gte", value),
+            ) {
+                (Some(lt), Some(lte), Some(gt), Some(gte)) => {
+                    Some(DateRange { lt, lte, gt, gte })
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn date_range_to_json(date: &DateRange) -> Json {
+    let mut fields = Vec::new();
+    fields.extend(opt_field("lt", Json::String, date.lt.clone()));
+    fields.extend(opt_field("lte", Json::String, date.lte.clone()));
+    fields.extend(opt_field("gt", Json::String, date.gt.clone()));
+    fields.extend(opt_field("gte", Json::String, date.gte.clone()));
+    Json::Object(fields)
+}
+
+pub fn factor_at(factor: &Json, path: &[&str]) -> f64 {
+    match (factor, path.split_first()) {
+        (Json::Number(_), _) => {
+            crate::json::as_float(factor).unwrap_or(1.0)
+        }
+        (Json::Object(fields), Some((key, rest))) => {
+            match fields.iter().find(|(name, _)| name == key) {
+                Some((_, node)) => factor_at(node, rest),
+                None => 1.0,
+            }
+        }
+        (Json::Object(fields), None) => match fields.first() {
+            Some((_, first)) => {
+                crate::json::as_float(first).unwrap_or(1.0)
+            }
+            None => 1.0,
+        },
+        _ => 1.0,
+    }
+}
+
+pub fn valid_factor(factor: &Json) -> bool {
+    match factor {
+        Json::Number(_) => crate::json::as_float(factor).is_some(),
+        Json::Object(fields) => {
+            fields.iter().all(|(_, value)| valid_factor(value))
+        }
+        _ => false,
+    }
+}
+
+pub fn scale_mode_cost(base: Vec<Cost>, factor: &Json) -> Vec<Cost> {
+    match base.split_first() {
+        None => base,
+        Some((default, tiers)) => {
+            let scale = |price: f64, path: &[&str]| {
+                (price * factor_at(factor, path) * 1e10).round() / 1e10
+            };
+            let mut out = vec![Cost {
+                tier_size: None,
+                input: scale(default.input, &["text", "input", "price"]),
+                output: scale(default.output, &["text", "output", "price"]),
+                cache_read: scale(
+                    default.cache_read,
+                    &["text", "input", "cache", "read"],
+                ),
+                cache_write: scale(
+                    default.cache_write,
+                    &["text", "input", "cache", "write"],
+                ),
+            }];
+            out.extend(tiers.iter().copied());
+            out
+        }
+    }
+}
+
+pub fn with_promotions(cases: Vec<DateCase>) -> Vec<DateCase> {
+    fn price(item: Option<&DateCase>) -> Option<f64> {
+        item.and_then(|item| item.case_cost.first().map(|c| c.input))
+    }
+    cases
+        .iter()
+        .map(|item| {
+            let until = match &item.date {
+                None => None,
+                Some(date) => match &date.lt {
+                    Some(lt) => Some(lt.clone()),
+                    None => date.lte.as_deref().and_then(next_day),
+                },
+            };
+            let now = price(Some(item));
+            let after = until.as_ref().and_then(|until| {
+                price(cases.iter().find(|other| match &other.date {
+                    None => true,
+                    Some(date) => matches_date(date, until),
+                }))
+            });
+            match (until, now, after) {
+                (Some(until), Some(now), Some(after))
+                    if after != 0.0 && now < after =>
+                {
+                    DateCase {
+                        case_promotion: Some((
+                            (now / after * 100.0).round() / 100.0,
+                            until,
+                        )),
+                        ..item.clone()
+                    }
+                }
+                _ => item.clone(),
+            }
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Multiplier {
+    pub when_: Vec<(String, Json)>,
+    pub factor: Json,
+}
+
+pub fn multipliers_of_cost(value: &Option<Json>) -> Vec<Multiplier> {
+    match value.as_ref().and_then(|v| field("multipliers", v)) {
+        Some(Json::Array(entries)) => entries
+            .iter()
+            .filter_map(|entry| {
+                match (field("when", entry), field("factor", entry)) {
+                    (Some(Json::Object(when_)), Some(factor))
+                        if valid_factor(&factor) =>
+                    {
+                        Some(Multiplier { when_, factor })
+                    }
+                    _ => None,
+                }
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+pub fn base_promotion(
+    collect: bool,
+    today: String,
+    provider_id: String,
+    model_id: String,
+    source_cost: Option<Json>,
+    base: Vec<Cost>,
+) -> (Option<(f64, String)>, Option<DateCost>) {
+    let cases: Vec<DateCase> = multipliers_of_cost(&source_cost)
+        .into_iter()
+        .filter_map(|multiplier| match multiplier.when_.as_slice() {
+            [(key, date_json)] if key == "date" => {
+                date_range_of_json(date_json).map(|date| DateCase {
+                    date: Some(date),
+                    case_cost: scale_mode_cost(
+                        base.clone(),
+                        &multiplier.factor,
+                    ),
+                    case_promotion: None,
+                })
+            }
+            _ => None,
+        })
+        .collect();
+    if cases.is_empty() {
+        (None, None)
+    } else {
+        let mut all = cases;
+        all.push(DateCase {
+            date: None,
+            case_cost: base.clone(),
+            case_promotion: None,
+        });
+        let priced: Vec<DateCase> = with_promotions(all)
+            .into_iter()
+            .map(|item| DateCase {
+                case_cost: base.clone(),
+                ..item
+            })
+            .collect();
+        if collect {
+            (
+                None,
+                Some(DateCost {
+                    provider_id,
+                    model_id,
+                    cases: priced,
+                }),
+            )
+        } else {
+            let matched = priced.iter().find(|item| match &item.date {
+                None => true,
+                Some(date) => matches_date(date, &today),
+            });
+            (
+                matched.and_then(|item| item.case_promotion.clone()),
+                None,
+            )
+        }
+    }
+}
+
+pub fn tier_prices(
+    source_cost: &Option<Json>,
+    base: Cost,
+    tier: &str,
+) -> Cost {
+    let text_input = source_cost
+        .as_ref()
+        .and_then(|c| field("text", c))
+        .and_then(|t| field("input", &t));
+    let text_output = source_cost
+        .as_ref()
+        .and_then(|c| field("text", c))
+        .and_then(|t| field("output", &t));
+    fn per_token(entry: &Option<Json>) -> bool {
+        match entry.as_ref().and_then(|e| field_string("unit", e)) {
+            None => true,
+            Some(unit) => unit == "token",
+        }
+    }
+    if !(per_token(&text_input)
+        && per_token(&text_output)
+        && text_input
+            .as_ref()
+            .and_then(|e| field_float("price", e))
+            .is_some()
+        && text_output
+            .as_ref()
+            .and_then(|e| field_float("price", e))
+            .is_some())
+    {
+        return base;
+    }
+    let matches = |when_: &Vec<(String, Json)>| {
+        let context_size = match when_
+            .iter()
+            .find(|(key, _)| key == "context")
+        {
+            Some((_, context)) => match field_float("gt", context) {
+                Some(size) => Some(size),
+                None => field_float("gte", context),
+            },
+            None => None,
+        };
+        let service_tier = match when_
+            .iter()
+            .find(|(key, _)| key == "service_tier")
+        {
+            Some((_, value)) => field_string("equals", value),
+            None => None,
+        };
+        when_.len() == if base.tier_size.is_none() { 1 } else { 2 }
+            && service_tier.as_deref() == Some(tier)
+            && match base.tier_size {
+                None => true,
+                Some(size) => context_size == Some(size as f64),
+            }
+    };
+    let find_override = |entry: &Option<Json>| {
+        match entry.as_ref().and_then(|e| field("overrides", e)) {
+            Some(Json::Array(overrides)) => {
+                overrides.into_iter().find(|override_| {
+                    match field("when", override_) {
+                        Some(Json::Object(when_)) => matches(&when_),
+                        _ => false,
+                    }
+                })
+            }
+            _ => None,
+        }
+    };
+    let input = find_override(&text_input);
+    let output = find_override(&text_output);
+    let cache = input.as_ref().and_then(|i| field("cache", i));
+    Cost {
+        input: input
+            .as_ref()
+            .and_then(|i| field_float("price", i))
+            .unwrap_or(base.input),
+        output: output
+            .as_ref()
+            .and_then(|o| field_float("price", o))
+            .unwrap_or(base.output),
+        cache_read: cache
+            .as_ref()
+            .and_then(|c| field_float("read", c))
+            .unwrap_or(base.cache_read),
+        cache_write: cache
+            .as_ref()
+            .and_then(|c| cache_write_price(c))
+            .unwrap_or(base.cache_write),
+        ..base
+    }
+}
+
+pub fn mode_cost(
+    collect: bool,
+    today: String,
+    provider_id: String,
+    model_id: String,
+    source_cost: Option<Json>,
+    base: Vec<Cost>,
+    name: String,
+    service_tier: Option<String>,
+    mode_cost_json: Option<Json>,
+) -> (Vec<Cost>, Option<(f64, String)>, Option<DateCost>) {
+    match mode_cost_json {
+        Some(_) => {
+            let decoded = decode_cost(mode_cost_json);
+            match decoded.split_first() {
+                Some((first, _)) => {
+                    let mut out = vec![*first];
+                    out.extend(base.iter().skip(1).copied());
+                    (out, None, None)
+                }
+                None => (base, None, None),
+            }
+        }
+        None => {
+            if base.is_empty() {
+                return (base, None, None);
+            }
+            let tier = service_tier.unwrap_or_else(|| name.clone());
+            let mut dated = false;
+            let mut cases: Vec<DateCase> = Vec::new();
+            for multiplier in multipliers_of_cost(&source_cost) {
+                if !multiplier
+                    .when_
+                    .iter()
+                    .all(|(key, _)| key == "service_tier" || key == "date")
+                {
+                    continue;
+                }
+                let equals = match multiplier
+                    .when_
+                    .iter()
+                    .find(|(key, _)| key == "service_tier")
+                {
+                    Some((_, value)) => field_string("equals", value),
+                    None => None,
+                };
+                if equals.as_deref() != Some(tier.as_str()) {
+                    continue;
+                }
+                match multiplier
+                    .when_
+                    .iter()
+                    .find(|(key, _)| key == "date")
+                {
+                    None => {
+                        cases.push(DateCase {
+                            date: None,
+                            case_cost: scale_mode_cost(
+                                base.clone(),
+                                &multiplier.factor,
+                            ),
+                            case_promotion: None,
+                        });
+                        break;
+                    }
+                    Some((_, date_json)) => {
+                        match date_range_of_json(date_json) {
+                            None => continue,
+                            Some(date) => {
+                                dated = true;
+                                cases.push(DateCase {
+                                    date: Some(date),
+                                    case_cost: scale_mode_cost(
+                                        base.clone(),
+                                        &multiplier.factor,
+                                    ),
+                                    case_promotion: None,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            let last = cases.last().cloned();
+            let fallback = match &last {
+                Some(DateCase {
+                    date: None,
+                    case_cost,
+                    ..
+                }) => case_cost.clone(),
+                _ => base
+                    .iter()
+                    .map(|entry| {
+                        tier_prices(&source_cost, *entry, &tier)
+                    })
+                    .collect(),
+            };
+            let cases = match &last {
+                Some(DateCase { date: None, .. }) => cases,
+                _ => {
+                    let mut cases = cases;
+                    cases.push(DateCase {
+                        date: None,
+                        case_cost: fallback.clone(),
+                        case_promotion: None,
+                    });
+                    cases
+                }
+            };
+            let priced = with_promotions(cases);
+            if dated && collect {
+                (
+                    fallback,
+                    None,
+                    Some(DateCost {
+                        provider_id,
+                        model_id,
+                        cases: priced,
+                    }),
+                )
+            } else {
+                let now = priced.iter().find(|item| match &item.date {
+                    None => true,
+                    Some(date) => matches_date(date, &today),
+                });
+                (
+                    match now {
+                        Some(item) => item.case_cost.clone(),
+                        None => fallback,
+                    },
+                    now.and_then(|item| item.case_promotion.clone()),
+                    None,
+                )
+            }
+        }
+    }
+}
+
+pub fn bundled_tool_updates(
+    provider_id: &str,
+    model_id: &str,
+) -> Vec<String> {
+    let all = || {
+        vec![
+            "add".to_string(),
+            "remove".to_string(),
+            "replace".to_string(),
+        ]
+    };
+    let anthropic_models = [
+        "claude-fable-5",
+        "claude-fable-5-1",
+        "claude-fable-5-2",
+        "claude-haiku-5-5",
+        "claude-opus-4-8",
+        "claude-opus-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+    ];
+    let openai_models = [
+        "gpt-5.6",
+        "gpt-5.6-cyber",
+        "gpt-5.6-luna",
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-6-astra",
+        "gpt-6-astra-healthcare",
+        "gpt-6-cyber",
+        "gpt-6-luna",
+        "gpt-6-sol",
+        "gpt-6.1-sol",
+        "gpt-6.1-sol-healthcare",
+        "gpt-6.1-terra",
+        "gpt-6.2-astra",
+        "gpt-6.2-astra-healthcare",
+        "gpt-6.2-sol",
+        "gpt-6.2-sol-healthcare",
+        "gpt-6.3-astra",
+        "gpt-6.3-astra-healthcare",
+        "gpt-daybreak-blue-latest",
+        "gpt-daybreak-red-latest",
+    ];
+    match provider_id {
+        "anthropic" if anthropic_models.contains(&model_id) => all(),
+        "openai" if openai_models.contains(&model_id) => all(),
+        "opencode" => {
+            if model_id == "kimi-k3" {
+                vec!["add".to_string()]
+            } else if anthropic_models.contains(&model_id)
+                || [
+                    "gpt-5.6-luna",
+                    "gpt-5.6-sol",
+                    "gpt-5.6-terra",
+                    "gpt-6-astra",
+                    "gpt-6-luna",
+                    "gpt-6-sol",
+                    "gpt-6.1-sol",
+                    "gpt-6.2-astra",
+                    "gpt-6.2-sol",
+                    "gpt-6.3-astra",
+                    "gemini-4-argon",
+                    "gemini-4-carbon",
+                    "gemini-4-hydrogen",
+                    "gemini-4-neon",
+                ]
+                .contains(&model_id)
+            {
+                all()
+            } else {
+                Vec::new()
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Route {
     pub package: Option<String>,
     pub base_url: Option<String>,
     pub effort_updates: Option<bool>,
     pub system_updates: Option<bool>,
-    /* RT-TODO: field / * models-dev.ts route freeform: api.capabilities.tools.freeform
-     filtered to known formats. */
-  pub freeform: Option<Vec<String>>,
-    /* RT-TODO: field / * models-dev.ts route compatibility: api.compatibility
-     reasoning_field / max_tokens_field / media_input. */
-  pub compatibility: Option<crate::json::Json>,
+    pub freeform: Option<Vec<String>>,
+    pub compatibility: Option<Json>,
 }
-pub fn known_freeform_formats(formats: Vec<String>) {
-list_filter( (|f| list_mem( f [ "text", "lark", "regex" ])),  formats)
-}
-pub fn ends_with(suffix: String, value: String) {
-let len = string_length( value); let slen = string_length( suffix);
-  len >= slen && string_sub( value (len( - slen)),  slen) == suffix
 
-/* route() in models-dev.ts. loadable(): a newer catalog may name
-   @opencode/ai entrypoints this build does not ship; those count as
-   no package. The unknown-name set the original collects for its
-   warning is not surfaced here. */
+pub fn known_freeform_formats(formats: Vec<String>) -> Vec<String> {
+    formats
+        .into_iter()
+        .filter(|f| f == "text" || f == "lark" || f == "regex")
+        .collect()
 }
-pub fn decode_route<T1: Clone + Drop, T3: Clone + Drop>(provider_id: String, model_id: T1, type_: String, recommended: T3, model: crate::variant::Model) {
-match field( "api",  model,  { /* RT-TODO: match arms/close */
-  Some (crate::json::Json::Object( apis)) =>       let entries =
-        list_filter_map(
-          (|(protocol, entry)|             match entry { /* RT-TODO: match arms/close */
-            crate::json::Json::Object( _) => Some (protocol, entry), _ => None})
-          apis;
-      let sdk = |entry, name|
-        option_bind( (field( "sdk",  entry)),  (field_string( name)));
-      let loadable = |entry|
-        match sdk( entry,  "opencodeai") { /* RT-TODO: match arms/close */
-        None => None,
-        Some(name) =>{              let normalized =
-              if
-                string_length( name) >= 16
-                && string_sub( name,  0,  16) ==  "@opencode-ai/ai/"
-              { "@opencode/" + string_sub( name,  13,  (string_length( name,  - 13))) }
-              else { name;
-            if
-              string_length( normalized) >= 13
-              && string_sub( normalized,  0,  13) ==  "@opencode/ai/"
-              && !(crate::provider_packages::mem_all( normalized))
-            { None }
-            else { Some(name);
-      /* models-dev.ts route package: opencodeai ?? (aisdk &&
-         (AISDKNative.native(aisdk, {providerID, modelID, shape})
-         ?? aisdk(aisdk))). */
-      let package_of = |protocol, entry|
-        match loadable( entry,  { /* RT-TODO: match arms/close */
-        Some( _) as value => value,
-        None =>             option_map(
-              (|name|{                  let npm =
-                  if string_length( name) >= 7 && string_sub( name,  0,  7) == "aisdk:" { string_sub( name,  7,  (string_length( name,  - 7)))
-                  } else { name;
-                let shape =
-                  match protocol { /* RT-TODO: match arms/close */
-                  "responses" => Some(crate::aisdk_native::Shape::Responses),
-                  "chat-completions" => Some(crate::aisdk_native::Completions), _ => None;
-                match
-                  crate::aisdk_native::native
-                    {
-                      crate::aisdk_native::provider_id;
-                      canonical = None;
-                      model_id = Some(model_id);
-                      shape;
-}
-                    npm
-                with
-                Some(native) => native,
-                None => "aisdk:" + npm}}})
-              (sdk( entry,  "aisdk"));
-      let base_url = |entry|
-        match field_string( "base_url",  entry,  { /* RT-TODO: match arms/close */
-        Some("") , None => None,
-        Some( _) as value => value;
-      if type_ == "realtime" {
-        /* models-dev.ts voices: the first api key is the voice api
-           (live / realtime / bidi-generate-content); keep it in
-           package so voice offered() can match engines. */
-        match entries { /* RT-TODO: match arms/close */
-        list_append(vec![(protocol, entry)], _) =>             Some { package: Some(protocol), base_url: base_url( entry), effort_updates: None, system_updates: None, freeform: None, compatibility: None },
-        [] => None
-      } else {
-        let suffix = if type_ ==  "speech" { "/speech" } else { "/" + type_ + "s";
-        let eligible (protocol, entry) == if type_ == "chat" { package_of( protocol,  entry) != None
-          } else {
-            match loadable( entry,  { /* RT-TODO: match arms/close */
-            Some(name) => ends_with( suffix,  name),
-            None => false;
-        let preferred =
-          if provider_id == "google-vertex" { None
-          } else {
-            match recommended { /* RT-TODO: match arms/close */
-            Some(protocol) =>                 list_find_opt(
-                  (|entry| fst( entry) == protocol && eligible( entry)), 
-                  entries, 
-            None) => None;
-        let chosen =
-          match preferred { /* RT-TODO: match arms/close */
-          Some( _) as value => value,
-          None => (
-              match list_find_opt( eligible,  entries,  { /* RT-TODO: match arms/close */
-              Some( _) as value => value,
-              None if type_ ==  "transcription" =>                   /* Audio chat models (76c51c8a): a transcription
-                     model with no dedicated /transcriptions API
-                     falls back to its chat-completions API. */
-                  list_find_opt(
-                    (|(protocol, entry)|                       protocol = "chat-completions"
-                      && package_of( protocol,  entry) != None), 
-                    entries, 
-              None) => None});
-        option_map(
-          (|(protocol, entry)|             {
-              package = package_of( protocol,  entry);
-              base_url = base_url( entry);
-              /* models-dev.ts: only api.capabilities.effort_updates
-                 === true sets supportsEffortUpdates; unset/false
-                 keeps protocol model-id detection. */
-              effort_updates =
-                (match
-                   option_bind( (field( "capabilities",  entry)), 
-                     (field_bool( "effort_updates")))
-                 with
-                 Some(true) => Some(true), _ => None);
-              system_updates =
-                (match
-                   option_bind( (field( "capabilities",  entry)), 
-                     (field_bool( "system_updates")))
-                 with
-                 Some(true) => Some(true), _ => None);
-              freeform =
-                option_map( known_freeform_formats
-                  (option_bind(
-                     (option_bind( (field( "capabilities",  entry)), 
-                        (field( "tools")))), 
-                     (field_string_list( "freeform")))));
-              compatibility =
-                (let compat = field( "compatibility",  entry);
-                 let fields =
-                   (match option_bind( compat (field_string( "reasoning_field")),  { /* RT-TODO: match arms/close */
-                    Some(value) => vec![ ("reasoningField", crate::json::Json::String( value)) ],
-                    None => Vec::new()})
-                   + (match option_bind( compat (field_string( "max_tokens_field")),  { /* RT-TODO: match arms/close */
-                      Some ("max_completion_tokens" | "max_tokens" as value) =>                           vec![ ("maxTokensField", crate::json::Json::String( value)) ], _ => Vec::new()})
-                   + (match option_bind( compat (field_string( "media_input")),  { /* RT-TODO: match arms/close */
-                      Some ("assets" | "state" | "root" as value) =>                           vec![ ("mediaInput", crate::json::Json::String( value)) ], _ => Vec::new()});
-                 if fields.is_empty() { None } else { Some (crate::json::Json::Object( fields))});
-            )))})
-          chosen(
-  _) => None
-))}}}})}}}}}))})}}}})})}
 
-pub fn decode_source_model<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop>(collect: T0, today: T1, provider_id: T2, value: T3) /* RT-TODO: labelled/optional params */ {
-match
-    ( field_string( "id",  value),
-      field_string( "type",  value),
-      field_string( "name",  value),
-      field_string( "release_date",  value),
-      field( "modalities",  value),
-      field( "capabilities",  value),
-      field( "api",  value) )
-  with
-  Some(id), Some(type_), Some(name), Some(release_date), Some(modalities_json),
-    Some(capabilities_json), Some (crate::json::Json::Object( _)) =>       if (list_mem( type_,  model_types())) { None
-      } else {
-        let input = field_string_list( "input",  modalities_json);
-        let output = field_string_list( "output",  modalities_json);
-        let tools =
-          option_bind( (field( "tools",  capabilities_json)),  (field_bool( "supported")));
-        let reasoning = field( "reasoning",  capabilities_json);
-        (match (input, output, tools, reasoning) { /* RT-TODO: match arms/close */
-         Some(input), Some(output), Some(tools), Some(reasoning) =>{               let recommended =
-               match field( "recommended_api",  value,  { /* RT-TODO: match arms/close */
-               Some (crate::json::Json::String( protocol)) => Some(protocol), _ => None;
-             option_map(
-               (|route|{                   let limit = field( "limit",  value);
-                 /* models-dev.ts: variants are spelled for the
-                    route's package from the reasoning support. */
-                 let variants =
-                   crate::variant::resolve
-                     (crate::variant::supports( reasoning))
-                     {
-                       crate::variant::provider_id;
-                       id;
-                       model_id = Some(id);
-                       package = route.package;
-                       limit_output =
-                         option_value(
-                           (option_bind( limit (field_int( "output")))), 
-                           0);
+pub fn ends_with(suffix: &str, value: &str) -> bool {
+    value.ends_with(suffix)
 }
-                   list_map (|(v : crate::variant::Variant)|                           ({
-                             id = v.id;
-                             settings = v.settings;
-                             headers = None;
-                             body = v.body;
-}
-                            : variant));
-                 let status =
-                   match field_string(( "status",  value,  { /* RT-TODO: match arms/close */
-                   Some ("alpha" | "beta" | "deprecated" as status) => status, _ => "active";
-                 let base_cost = decode_cost (field( "cost",  value));
-                 let promotion, date_cost == base_promotion( collect,  today,  provider_id,  id
-                     (field( "cost",  value)),  base_cost);
-                 ( route,
-                   {
-                     id;
-                     model_id = id;
-                     provider_id;
-                     canonical = None;
-                     type_;
-                     family = field_string( "family",  value);
-                     name;
-                     package = route.package;
-                     settings =
-                       with_prompt_cache_compatibility(
-                         (option_map(
-                            (|url|                               crate::json::Json::Object( vec![ ("baseURL", crate::json::Json::String( url)) ])), 
-                            route.base_url)), 
-                         route.compatibility);
-                     headers = None;
-                     body = None;
-                     capabilities =
-                       Capabilities Capabilities Capabilities Capabilities Capabilities { tools: tools, input: modalities( input), output: modalities( output), temperature: field_bool( "temperature",  capabilities_json), reasoning_updates: route.effort_updates, reasoning_block_binding: None, tools_async: option_bind( (field( "tools",  capabilities_json)), 
-                             (field_bool( "async"))), tools_freeform: route.freeform, tools_updates: bundled_tool_updates( provider_id,  id), system_updates: route.system_updates };
-                     variants;
-                     released = released_ms( release_date);
-                     cost = base_cost;
-                     promotion;
-                     status;
-                     enabled = true;
-                     speed =
-                       (match
-                          option_bind( (field( "experimental",  value)), 
-                            (field( "speed")))
-                        with
-                        Some(speed) => (
-                            match
-                              ( field_string( "base",  speed),
-                                field_string( "id",  speed),
-                                field_bool( "faster",  speed) )
-                            with
-                            Some(base), Some(speed_id), Some(faster) =>                                 Some (base, speed_id, faster), _ => None),
-                        None => None);
-                     limit_context =
-                       option_value(
-                         (option_bind( limit (field_int( "context")))), 
-                         0);
-                     limit_input = option_bind( limit (field_int( "input")));
-                     limit_output =
-                       option_value(
-                         (option_bind( limit (field_int( "output")))), 
-                         0);
-                   }
-                   date_cost )}), 
-               (decode_route( provider_id,  id,  type_,  recommended,  value)), 
-         _) => None}), _ => None
-)}) }})}}
-pub fn most_common<T0: Clone + Drop>(values: T0) {
-let counts =
-    list_fold_left(
-      (|acc, value|         match list_assoc_opt(( value,  acc,  { /* RT-TODO: match arms/close */
-        Some(count) => list_append(vec![(value, count + 1)], list_remove_assoc( value,  acc)),
-        None => list_append(vec![(value, 1)], acc)}), 
-      Vec::new((),  values));
-  match
-    list_fold_left(
-      (|best (value, count)|         match best { /* RT-TODO: match arms/close */
-        Some (_, best_count) if best_count >= count => best, _ => Some (value, count)})
-      None counts
-  with
-  Some (value, _) => Some(value),
-  None => None
-)))}
-pub fn decode_source_provider<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(collect: T0, today: T1, value: T2) /* RT-TODO: labelled/optional params */ {
-match
-    ( field_string( "id",  value),
-      field_string( "name",  value),
-      field_string_list( "env",  value),
-      field( "models",  value) )
-  with
-  Some(id), Some(name), Some(environment), Some (crate::json::Json::Object( models)) =>       if id ==  "openai-codex" || id ==  "openai-chatgpt" { None
-      } else {
-        let decoded =
-          list_filter_map(
-            (|(_, model)|               decode_source_model( collect,  today,  id,  model)), 
-            models);
-        let sources = list_map( (|(route, model, _)| (route, model)),  decoded);
-        let date_costs = list_filter_map( (|(_, _, dc)| dc),  decoded);
-        if sources.is_empty() { None
-        } else {
-          let packaged =
-            list_filter_map( (|(route, _)| route.package),  sources);
-          (match most_common( packaged,  { /* RT-TODO: match arms/close */
-           None => None,
-           Some(package) =>                let urls =
-                 list_filter_map(
-                   (|(route, _)|                      option_map( (|_| route.base_url),  route.package)), 
-                   sources);
-               let base_url =
-                 if list_for_all( (|url| url.is_some()),  urls,  {
-                   most_common (list_filter_map( fun::id,  urls))
-                 }) else { None;
-               let models =
-                 list_map(
-                   (|(route, (model : model_info))|{                       /* models-dev.ts modelInfo: per-model settings
-                        are the differing baseURL plus, only for the
-                        compatible packages, the real host id so
-                        requests and saved provider state carry it.
-                        Other packages (openai/responses,
-                        openai-compatible/responses, ...) get no
-                        provider setting. */
-                     let settings =
-                       with_prompt_cache_compatibility((
-                         (let fields =
-                            match (route.base_url, base_url) { /* RT-TODO: match arms/close */
-                            Some(url), Some(provider_url)
-                              if url == provider_url =>                                 Vec::new(),
-                            Some(url), _ => vec![ ("baseURL", crate::json::Json::String( url)) ],
-                            None, _ => Vec::new();
-                          let fields =
-                            match route.package { /* RT-TODO: match arms/close */
-                            Some(package)
-                              if package ==  "@opencode/ai/providers/openai-compatible"
-                                   || package ==  "@opencode/ai/providers/anthropic-compatible"
-                              =>                                 fields + vec![ ("provider", crate::json::Json::String( id)) ], _ => fields;
-                          match fields { /* RT-TODO: match arms/close */
-                          [] => None, fields => Some (crate::json::Json::Object( fields))}}})
-                         route.compatibility;
-                     {
-                       model with
-                       package =
-                         (if route.package == Some(package) { None
-                          } else { route.package});
-                       settings;
-                     })
-                   sources;
-               Some
-                 ( Snapshot { provider: {
-                       (empty_provider( id)) with
-                       integration_id = Some(id);
-                       name;
-                       activation = Auto;
-                       package;
-                       settings =
-                         option_map(
-                           (|url|                              crate::json::Json::Object( vec![ ("baseURL", crate::json::Json::String( url)) ])), 
-                           base_url);
-                     }, models: models, environment: environment }
-                   date_costs ))})
-  _ => None
 
-/* --- v1 conversion (models-dev/v1.ts, simplified) --- */
-)}}))}}}
-pub fn is_v1_provider<T0: Clone + Drop>(value: T0) -> bool {
-field_string( "npm",  value) != None
-}
-pub fn convert_v1_provider<T0: Clone + Drop>(value: T0) {
-match
-    ( field_string( "id",  value),
-      field_string( "name",  value),
-      field_string_list( "env",  value),
-      field_string( "npm",  value),
-      field( "models",  value) )
-  with
-  Some(id), Some(name), Some(environment), Some(npm), Some (crate::json::Json::Object( models)) =>       let provider_api = field_string( "api",  value);
-      let convert (key, model) == match
-          ( field_string( "id",  model),
-            field_string( "name",  model),
-            field_string( "release_date",  model) )
-        with
-        Some(model_id), Some(model_name), Some(release_date) =>             let model_provider = field( "provider",  model);
-            let package =
-              option_value(
-                (option_bind( model_provider (field_string( "npm")))), 
-                npm);
-            let api_url =
-              match option_bind( model_provider (field_string( "api")),  { /* RT-TODO: match arms/close */
-              Some( _) as url => url,
-              None => provider_api;
-            let modalities_json = field( "modalities",  model);
-            let input =
-              option_value(
-                (option_bind( modalities_json (field_string_list( "input")))), 
-                vec![ "text" ]);
-            let output =
-              option_value(
-                (option_bind( modalities_json (field_string_list( "output")))), 
-                vec![ "text" ]);
-            let cost =
-              match field( "cost",  model,  { /* RT-TODO: match arms/close */
-              Some(cost) =>                   let cache =
-                    crate::json::Json::Object
-                      (opt_field( "read",  json_number
-                         (field_float( "cache_read",  cost)))
-                       + opt_field( "write",  json_number
-                           (field_float( "cache_write",  cost))));
-                  let input =
-                    crate::json::Json::Object
-                      (opt_field( "price",  json_number
-                         (field_float( "input",  cost)))
-                       + vec![ ("cache", cache) ]);
-                  let output =
-                    crate::json::Json::Object
-                      (opt_field( "price",  json_number
-                         (field_float( "output",  cost))));
-                  crate::json::Json::Object(
-                    vec![
-                      ( "text",
-                        crate::json::Json::Object( vec![ ("Input", input), ("Output", output) ])
-                      )
-                    ]
-              None) => crate::json::Json::Null;
-            let converted =
-              crate::json::Json::Object
-                (vec![
-                   ("id", crate::json::Json::String( model_id)),
-                   ( "type",
-                     crate::json::Json::String
-                       (option_value( (field_string( "type",  model)), 
-                          "chat")) ),
-                   ("name", crate::json::Json::String( model_name)),
-                   ("release_date", crate::json::Json::String( release_date)),
-                   ( "modalities",
-                     crate::json::Json::Object(
-                       vec![
-                         ( "input",
-                           crate::json::Json::Array (ListMap( (|S| crate::json::Json::String( S)), input))
-                         )
-                         ( "output",
-                           crate::json::Json::Array
-                             (list_map( (|s| crate::json::Json::String( s)),  output)) ),
-                       ]) )
-                   ( "capabilities",
-                     crate::json::Json::Object
-                       (vec![
-                         ( "tools",
-                           crate::json::Json::Object(
-                             vec![
-                               ( "supported",
-                                 crate::json::bool
-                                   (option_value
-                                      (field_bool( "tool_call",  model))
-                                      true) ),
-                             ]) )
-                         ( "reasoning",
-                           crate::json::Json::Object(
-                             vec![
-                               ( "supported",
-                                 crate::json::bool
-                                   (option_value
-                                      (field_bool( "reasoning",  model))
-                                      false) ),
-                             ]) )
-                        ]
-                        + opt_field( "temperature", 
-                            (|value| crate::json::bool( value)), 
-                            (field_bool( "temperature",  model)))) ),
-                   ( "api",
-                     crate::json::Json::Object(
-                       vec![
-                         ( "chat-completions",
-                           crate::json::Json::Object
-                             (opt_field( "base_url", 
-                                (|url| crate::json::Json::String( url)), 
-                                api_url)
-                              + vec![
-                                  ( "sdk",
-                                    crate::json::Json::Object(
-                                      vec![ ("aisdk", crate::json::Json::String( package)) ]) ),
-                                ]) )
-                       ]) )
-                 ]
-                 + opt_field( "family",  (|s| crate::json::Json::String( s)), 
-                     (field_string( "family",  model)))
-                 + opt_field( "status",  (|s| crate::json::Json::String( s)), 
-                     (field_string( "status",  model)))
-                 + opt_field( "limit",  fun::id (field( "limit",  model)))
-                 + (if cost == crate::json::Json::Null { Vec::new() } else { vec![ ("cost", cost) ]}));
-            Some( (key, converted), 
-        _) => None;
-      Some(
-        (crate::json::Json::Object(
-           vec![
-             ("id", crate::json::Json::String( id)),
-             ("name", crate::json::Json::String( name)),
-             ( "env",
-               crate::json::Json::Array (ListMap( (|S| crate::json::Json::String( S)),  Environment)) ),
-             ("models", crate::json::Json::Object (list_filter_map( convert,  models))),
-           ]))
-  _) => None
-
-/* decodeSnapshot: a catalog object keyed by provider id. Providers or
-   models that do not decode are skipped, never failing the catalog. */
-})})}
-pub fn decode_catalog_collect<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(collect: T0, today: T1, _arg: T2)                                         {
-match _arg { /* RT-TODO: function arms/close */
-  crate::json::Json::Object( providers) =>{        let decoded =
-        list_filter_map(
-          (|(_, value)|{              let value =
-              if is_v1_provider(value) { option_value( (convert_v1_provider( value)),  crate::json::Json::Null)
-               } else { value;
-            decode_source_provider( collect,  today,  value)}})
-          providers;
-      ( list_map( fst,  decoded),
-        list_concat_map( snd,  decoded) )
-  _ => (Vec::new(), Vec::new())
-
-/* decodeSnapshot: normalize without collecting date costs, so
-   promotions resolve for [today] (the current UTC day). */
-)} }}
-pub fn decode_catalog<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(today: T0, utc_day: T1, value: T2) /* RT-TODO: labelled/optional params */ {
-fst (decode_catalog_collect false today( value))
-
-/* decodeSnapshotForCompile: normalize collecting date costs; the
-   snapshots carry deterministic placeholder costs/promotions and
-   the runtime applies the cases for the current UTC day. */
-}
-pub fn decode_catalog_for_compile<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(today: T0, utc_day: T1, value: T2) /* RT-TODO: labelled/optional params */ {
-decode_catalog_collect true today( value)
-
-/* --- sharded catalog decode (memory red line) ---
-   The bundled catalog is 11MB of JSON; parsing it into one Json
-   tree before decoding peaked at ~96MB RSS (tree + decoded
-   catalog + heap slack), most of it garbage the moment decode
-   finished. Instead scan the top-level object for provider value
-   spans (string/comment aware, no allocation beyond the span
-   list) and parse+decode one provider at a time: the largest
-   provider is ~0.8MB of JSON, so peak tracks the live catalog
-   plus one small tree. Any scan/parse anomaly falls back to the
-   whole-tree parse, preserving errors and JSONC behavior. */
-}
-/* RT-TODO: exception */ pub struct Scan_fail(pub ());
-pub fn scan_spans<T0: Clone + Drop, T1: Clone + Drop>(text: T0, kind: T1) /* RT-TODO: labelled/optional params */ {
-let len = string_length( text);
-  let mut pos = 0;
-  let peek () == if pos < len { text(vec![pos]) } else { '\000';
-  fn skip_ws() { if pos < len {
-      match text(vec![pos],  { /* RT-TODO: match arms/close */
-      ' ' | '\t' | '\n' | '\r' =>           pos += 1;
-          skip_ws( (), 
-      '/') if pos + 1 < len && text(vec![pos + 1]) ==  '/' =>           while pos < len && text(vec![pos]) != '\n' {
-            pos += 1
-          };
-          skip_ws( (), 
-      '/') if pos + 1 < len && text(vec![pos + 1]) ==  '*' => pos = pos + 2;
-          fn close() { if pos + 1 >= len { return Err(String::from("Scan_fail")
-            )} else { if text(vec![pos]) ==  '*' && text(vec![pos + 1]) ==  '/' {
-              pos = pos + 2
-            } else { {
-              pos += 1;
-              close ()
-            };
-          close ();
-          skip_ws( (), 
-      _) => ();
-  let skip_string () ==  /* pos at opening quote */
-    pos += 1;
-    fn loop() { if pos >= len { return Err(String::from("Scan_fail")
-      )} else {
-        match text(vec![pos],  { /* RT-TODO: match arms/close */
-        '"' => pos += 1
-        '\\' => pos = pos + 2; loop ()
-        _ => pos += 1; loop ();
-    loop ();
-  fn skip_value() { skip_ws (); }
-    match peek () { /* RT-TODO: match arms/close */
-    '"' => skip_string (),
-    '{' | '[' as open_char =>{          let close_char = if open_char ==  '{' { '}' } else { ']';
-        pos += 1;
-        skip_ws ();
-        if peek () == close_char { pos += 1
-        } else { {
-          fn elements() { if open_char == '{' { {
-              skip_ws ();
-              if peek () != '"' { return Err(String::from("Scan_fail");
-              skip_string ();
-              skip_ws ();
-              if peek () != ':' { return Err(String::from("Scan_fail");
-              pos += 1
-            )};
-            skip_value ();
-            skip_ws ();
-            match peek () { /* RT-TODO: match arms/close */
-            ',' =>                 pos += 1;
-                skip_ws ();
-                if peek () == close_char { pos += 1 } else { elements ( )}
-            c if c == close_char => pos += 1, _ => return Err(String::from("Scan_fail");
-          elements ()
-        )}
-    '\000' => return Err(String::from("Scan_fail")
-    _ =>         /* number / true / false / null: up to a delimiter */
-        while
-          pos < len
-          &&
-          match text.vec![pos] { /* RT-TODO: match arms/close */
-          ',' | '}' | ']' | ' ' | '\t' | '\n' | '\r' => false, _ => true, 
-        do
-          pos += 1
+pub fn decode_route(
+    provider_id: String,
+    model_id: String,
+    type_: String,
+    recommended: Option<String>,
+    model: &Json,
+) -> Option<Route> {
+    let apis = match field("api", model) {
+        Some(Json::Object(apis)) => apis,
+        _ => return None,
+    };
+    let entries: Vec<(String, Json)> = apis
+        .into_iter()
+        .filter(|(_, entry)| matches!(entry, Json::Object(_)))
+        .collect();
+    fn sdk(entry: &Json, name: &str) -> Option<String> {
+        field("sdk", entry).and_then(|s| field_string(name, &s))
+    }
+    fn loadable(entry: &Json) -> Option<String> {
+        match sdk(entry, "opencodeai") {
+            None => None,
+            Some(name) => {
+                let normalized =
+                    if name.starts_with("@opencode-ai/ai/") {
+                        format!("@opencode/{}", &name[13..])
+                    } else {
+                        name.clone()
+                    };
+                if normalized.starts_with("@opencode/ai/")
+                    && !crate::provider_packages::mem_all(&normalized)
+                {
+                    None
+                } else {
+                    Some(name)
+                }
+            }
+        }
+    }
+    let package_of = |protocol: &str, entry: &Json| -> Option<String> {
+        match loadable(entry) {
+            Some(value) => Some(value),
+            None => sdk(entry, "aisdk").map(|name| {
+                let npm = if name.starts_with("aisdk:") {
+                    name[7..].to_string()
+                } else {
+                    name
+                };
+                let shape = match protocol {
+                    "responses" => {
+                        Some(crate::aisdk_native::Shape::Responses)
+                    }
+                    "chat-completions" => {
+                        Some(crate::aisdk_native::Shape::Completions)
+                    }
+                    _ => None,
+                };
+                match crate::aisdk_native::native(
+                    None,
+                    crate::aisdk_native::Context {
+                        provider_id: provider_id.clone(),
+                        canonical: None,
+                        model_id: Some(model_id.clone()),
+                        shape,
+                    },
+                    npm.clone(),
+                ) {
+                    Some(native) => native,
+                    None => format!("aisdk:{}", npm),
+                }
+            }),
+        }
+    };
+    fn base_url(entry: &Json) -> Option<String> {
+        match field_string("base_url", entry) {
+            Some(url) if !url.is_empty() => Some(url),
+            _ => None,
+        }
+    }
+    if type_ == "realtime" {
+        return match entries.first() {
+            Some((protocol, entry)) => Some(Route {
+                package: Some(protocol.clone()),
+                base_url: base_url(entry),
+                effort_updates: None,
+                system_updates: None,
+                freeform: None,
+                compatibility: None,
+            }),
+            None => None,
         };
-  /* RT-TODO: try/exception => Result match */ {
-    skip_ws ();
-    let open_char, close_char == match kind { /* RT-TODO: match arms/close */ `Object => ('{', '}') | `, Array => ('[', ']');
-    if peek () != open_char { return Err(String::from("Scan_fail");
-    pos += 1;
-    skip_ws ();
-    let mut spans = Vec::new();
-    if peek () == close_char { pos += 1
-    } else { {
-      fn elements() -> String { if kind == `Object { {
-          skip_ws ();
-          if peek () != '"' { return Err(String::from("Scan_fail");
-          skip_string ();
-          skip_ws ();
-          if peek () != ':' { return Err(String::from("Scan_fail");
-          pos += 1
-        )};
-        skip_ws ();
-        let start = pos;
-        skip_value ();
-        spans = list_append(vec![(start, pos)], spans);
-        skip_ws ();
-        match peek () { /* RT-TODO: match arms/close */
-        ',' =>             pos += 1;
-            skip_ws ();
-            if peek () == close_char { pos += 1 } else { elements ( )}
-        c if c == close_char => pos += 1, _ => return Err(String::from("Scan_fail");
-      elements ()
-    )};
-    skip_ws ();
-    if pos != len { return Err(String::from("Scan_fail");
-    Some (list_rev( spans))
-  with Scan_fail => None
-)})}}} }}})}}}))}}} }}}}}}
-})} }}} }})} }}
+    }
+    let suffix = if type_ == "speech" {
+        "/speech".to_string()
+    } else {
+        format!("/{}s", type_)
+    };
+    let eligible = |protocol: &str, entry: &Json| {
+        if type_ == "chat" {
+            package_of(protocol, entry).is_some()
+        } else {
+            match loadable(entry) {
+                Some(name) => ends_with(&suffix, &name),
+                None => false,
+            }
+        }
+    };
+    let preferred = if provider_id == "google-vertex" {
+        None
+    } else {
+        recommended.as_ref().and_then(|protocol| {
+            entries
+                .iter()
+                .find(|(name, entry)| {
+                    name == protocol && eligible(name, entry)
+                })
+                .cloned()
+        })
+    };
+    let chosen = match preferred {
+        Some(value) => Some(value),
+        None => match entries
+            .iter()
+            .find(|(name, entry)| eligible(name, entry))
+            .cloned()
+        {
+            Some(value) => Some(value),
+            None if type_ == "transcription" => entries
+                .iter()
+                .find(|(name, entry)| {
+                    name == "chat-completions"
+                        && package_of(name, entry).is_some()
+                })
+                .cloned(),
+            None => None,
+        },
+    };
+    chosen.map(|(protocol, entry)| Route {
+        package: package_of(&protocol, &entry),
+        base_url: base_url(&entry),
+        effort_updates: match field("capabilities", &entry)
+            .and_then(|c| field_bool("effort_updates", &c))
+        {
+            Some(true) => Some(true),
+            _ => None,
+        },
+        system_updates: match field("capabilities", &entry)
+            .and_then(|c| field_bool("system_updates", &c))
+        {
+            Some(true) => Some(true),
+            _ => None,
+        },
+        freeform: field("capabilities", &entry)
+            .and_then(|c| field("tools", &c))
+            .and_then(|t| field_string_list("freeform", &t))
+            .map(known_freeform_formats),
+        compatibility: {
+            let compat = field("compatibility", &entry);
+            let mut fields: Vec<(String, Json)> = Vec::new();
+            if let Some(value) = compat
+                .as_ref()
+                .and_then(|c| field_string("reasoning_field", c))
+            {
+                fields.push((
+                    "reasoningField".to_string(),
+                    Json::String(value),
+                ));
+            }
+            if let Some(value) = compat
+                .as_ref()
+                .and_then(|c| field_string("max_tokens_field", c))
+            {
+                if value == "max_completion_tokens"
+                    || value == "max_tokens"
+                {
+                    fields.push((
+                        "maxTokensField".to_string(),
+                        Json::String(value),
+                    ));
+                }
+            }
+            if let Some(value) = compat
+                .as_ref()
+                .and_then(|c| field_string("media_input", c))
+            {
+                if value == "assets" || value == "state" || value == "root"
+                {
+                    fields.push((
+                        "mediaInput".to_string(),
+                        Json::String(value),
+                    ));
+                }
+            }
+            if fields.is_empty() {
+                None
+            } else {
+                Some(Json::Object(fields))
+            }
+        },
+    })
 }
-pub fn decode_catalog_text_collect<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T4: Clone + Drop>(today: T0, utc_day: T1, collect: T2, text: String, _arg: T4) {
-let whole () == match crate::json::parse( text,  { /* RT-TODO: match arms/close */
-    Ok (crate::json::Json::Object( providers) as value) =>         let catalog, date_costs == decode_catalog_collect( collect,  today,  value);
-        Ok( (catalog, date_costs, list_length( providers)), 
-    Ok(_)) => Ok (Vec::new(), Vec::new(), -1),
-    Err(error) => Err(error);
-  match scan_spans( text) `Object { /* RT-TODO: match arms/close */
-  None => whole (),
-  Some(spans) =>       /* Decode provider by provider so each Json tree is garbage
-         before the next one is parsed. A minor collection after
-         large providers keeps their trees out of the major heap. */
-      fn loop<T2: Clone + Drop>(catalog: Vec<String>, date_costs: Vec<String>, _arg: T2) { match _arg { /* RT-TODO: function arms/close */
-        [] => Some (list_rev( catalog), list_concat (list_rev( date_costs))),
-        list_append(vec![(start, stop)], rest) => (
-            match crate::json::parse (string_sub( text,  start (stop( - start)))) { /* RT-TODO: match arms/close */
-            Err(_) => None,
-            Ok(value) =>                 let value =
-                  if is_v1_provider(value) { option_value( (convert_v1_provider( value)), 
-                      crate::json::Json::Null)
-                   } else { value;
-                let decoded = decode_source_provider( collect,  today,  value);
-                if stop( - start) > 262144 { gc_minor ();
-                match decoded { /* RT-TODO: match arms/close */
-                Some (snapshot, costs) =>                     loop (list_append(vec![snapshot], catalog)) (list_append(vec![costs], date_costs)),  rest,
-                None => loop,  catalog date_costs rest}}}});
-      (match loop Vec::new((),  Vec::new(),  spans,  { /* RT-TODO: match arms/close */
-       Some (catalog, date_costs) =>            Ok (catalog, date_costs, list_length( spans)),
-       None => whole ()})
-)} }}})}
-pub fn decode_catalog_text<T0: Clone + Drop>(text: T0) {
-match decode_catalog_text_collect false text { /* RT-TODO: match arms/close */
-  /* runtime catalogs stay resident: share repeated substructure
-     (Hashcons_obj; ~12.7 -> ~2.9 MB for the bundled snapshot) */
-  Ok (catalog, _, _) => Ok (crate::hashcons_obj::share( catalog)),
-  Err(error) => Err(error)
-
-/* --- streamed catalog decode (--mem 64 and below) ---
-   [decode_catalog_text] still needs the whole 11 MB JSON text
-   resident, and shares only after the ~12.7 MB unshared catalog
-   exists: A ~34 MB Heap High-Water Mark On A Cold Start, Which By
-   itself breaks a 64 MB budget. Reading the members of the top
-   level object/array straight from a channel (gzip's stdout, a
-   cache file) and sharing each provider as it is decoded keeps
-   only one provider's text and tree plus the shared catalog live.
-   [None] on anything unusual (comments, truncation, a member that
-   does not parse); callers then fall back to the text path. */
-}}
-#[derive(Clone, Debug, PartialEq, Drop)]
-pub struct Stream_fail(String);
-
-/* --mem 32 and below (set by Cli before the catalog loads): keep
-   only providers the user can actually use -- configured,
-   connected, or with an environment key set -- instead of all
-   ~330. Applied as each provider is decoded, so the dropped ones
-   are never resident. The decoded-catalog cache is not written
-   while a filter is set (it must stay complete for other tiers). */
-
-pub fn snapshot_filter<T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop>(snapshot: Snapshot, bool: T1, option_arg2: T2, ref_arg3: T3) {
-std::sync::Arc::new(std::sync::Mutex::new(None))
-}
-pub fn keep_snapshot<T0: Clone + Drop>(s: T0) {
-match snapshot_filter { /* RT-TODO: match arms/close */ None => true , Some(f) => f( s)
-}
-
-}      

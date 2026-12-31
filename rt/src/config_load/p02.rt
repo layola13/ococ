@@ -1,362 +1,391 @@
 // Ported from lib/config_load.ml (ococ 0.1.249) (part p02)
-// Copy phase: no compile/run/proof. OCaml-inferred types are
-// marked RtTodo; compile phase replaces them with real types.
-// Labelled/optional OCaml args are positionalised in OCaml order;
-// cross-module call sites may need None padding for omitted optionals.
-// RT-TODO categories in this module (counts): cons-pattern x4, ctor-owning-type x1, format x1, in-channel-length x1, list-pattern x6, nested-fn-capture x122, param-pattern-type x2, param-type x203, partial-application x1, pipe-complex x1, really-input-string x1, record-type-unknown x2, reserved-name x21, return-type x143, try-exception-identity x2
-// RT-STUBs in this module: unix_EACCES, unix_ENOENT, unix_ENOTDIR, unix_EPERM, unix_O_RDONLY, unix_Unix_error, unix_close, unix_error_message, unix_openfile, unix_read
+// Round 4: real signatures from the OCaml source; the OCaml refs
+// (diagnostics, fields) and the closures over them become
+// Rc<RefCell<..>> + Rc<dyn Fn..> so the macro fragments p03-p07
+// can call them through $ident parameters. Fragment shape kept.
 use crate::json::Json;
 use super::p01::*;
 use super::p08::*;
+use std::cell::RefCell;
+use std::rc::Rc;
 
-pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
+pub type DiagnoseFn = Rc<dyn Fn(crate::config::DiagnosticKind, Vec<String>, &str) + Drop>;
+pub type GetFn = Rc<dyn Fn(&str) -> Option<Json> + Drop>;
+pub type SetFn = Rc<dyn Fn(&str, Json) + Drop>;
+pub type RemoveFn = Rc<dyn Fn(&str) + Drop>;
+pub type MergeMapFn = Rc<dyn Fn(Option<&dyn Fn(&Json) -> bool>, &str, &str, &dyn Fn(Vec<(String, Json)>) -> Vec<(String, Json)>) + Drop>;
+
+pub fn normalize_legacy(value: Json) -> (Json, Vec<crate::config::Diagnostic>) {
     match value {
-        Json::Object(fields) => {
-            let mut diagnostics = Box::new(Vec::new());
-            fn diagnose(kind: super::RtTodo, path: super::RtTodo, message: super::RtTodo) {
-                *diagnostics = super::p01::rt_cons(crate::config::Diagnostic { kind, path, message }, *diagnostics)
-            }
-            let mut fields = Box::new(fields);
-            fn get(name: super::RtTodo) -> super::RtTodo {
-                super::p01::rt_assoc_opt(name, *fields)
-            }
-            fn set(name: super::RtTodo, value: super::RtTodo) {
-                *fields = super::p01::rt_cons(((name, value)), super::p01::rt_remove_assoc(name, *fields))
-            }
-            fn remove(name: super::RtTodo) {
-                *fields = super::p01::rt_remove_assoc(name, *fields)
-            }
-            fn prefer(name: super::RtTodo, legacy: super::RtTodo) -> super::RtTodo {
-                match ((legacy, get(name))) {
-                    (None, _) => (),
+        Json::Object(object_fields) => {
+            let diagnostics: Rc<RefCell<Vec<crate::config::Diagnostic>>> = Rc::new(RefCell::new(Vec::new()));
+            let diagnose: DiagnoseFn = {
+                let diagnostics = diagnostics.clone();
+                Rc::new(move |kind, path, message: &str| {
+                    diagnostics.borrow_mut().push(crate::config::Diagnostic {
+                        kind,
+                        path,
+                        message: message.to_string(),
+                    });
+                })
+            };
+            let fields: Rc<RefCell<Vec<(String, Json)>>> = Rc::new(RefCell::new(object_fields));
+            let get: GetFn = {
+                let fields = fields.clone();
+                Rc::new(move |name: &str| rt_assoc_opt(name, &fields.borrow()))
+            };
+            let set: SetFn = {
+                let fields = fields.clone();
+                Rc::new(move |name: &str, value: Json| {
+                    let mut current = fields.borrow_mut();
+                    let rest = rt_remove_assoc(name, std::mem::take(&mut *current));
+                    *current = rt_cons((name.to_string(), value), rest);
+                })
+            };
+            let remove: RemoveFn = {
+                let fields = fields.clone();
+                Rc::new(move |name: &str| {
+                    let mut current = fields.borrow_mut();
+                    *current = rt_remove_assoc(name, std::mem::take(&mut *current));
+                })
+            };
+            let prefer: Rc<dyn Fn(&str, Option<Json>) + Drop> = {
+                let diagnose = diagnose.clone();
+                let get = get.clone();
+                let set = set.clone();
+                Rc::new(move |name: &str, legacy: Option<Json>| match (legacy, get(name)) {
+                    (None, _) => {}
                     (Some(value), None) => set(name, value),
                     (Some(value), Some(native)) => {
-                        if !(crate::json::equal(value, native)) {
-                            diagnose(Conflict, vec![name], "retained native value over legacy value")
+                        if !crate::json::equal(&value, &native) {
+                            diagnose(
+                                crate::config::DiagnosticKind::Conflict,
+                                vec![name.to_string()],
+                                "retained native value over legacy value",
+                            );
                         }
                     }
+                })
+            };
+            for key in ["logLevel", "server", "subagent_depth", "layout"] {
+                if get(key).is_some() {
+                    diagnose(
+                        crate::config::DiagnosticKind::Unsupported,
+                        vec![key.to_string()],
+                        "omitted unsupported legacy setting",
+                    );
                 }
+                remove(key);
             }
-            super::p01::rt_iter(|key| {
-                if get(key) != None { diagnose(Unsupported, vec![key], "omitted unsupported legacy setting"); };
-                remove(key)
-            }, vec!["logLevel", "server", "subagent_depth", "layout"]);
             // Unsupported legacy leaves diagnose (normalize.ts
             // diagnoseProviderUnsupported / diagnoseAgentUnsupported /
             // diagnoseSelectionMap); values still migrate.
-            fn diagnose_selection(path: super::RtTodo, entry: super::RtTodo) -> super::RtTodo {
-                let model_valid = match super::p01::rt_assoc_opt("model", entry) {
-                    Some(Json::String(text)) => {
-                        {
-                            match crate::model_ref::parse(text) {
-                            Ok(_) => true,
-                            Error(_) => false,
-                        }
+            let diagnose_selection: Rc<dyn Fn(Vec<String>, &[(String, Json)]) + Drop> = {
+                let diagnose = diagnose.clone();
+                Rc::new(move |path: Vec<String>, entry: &[(String, Json)]| {
+                    let model_valid = match rt_assoc_opt("model", entry) {
+                        Some(Json::String(text)) => crate::model_ref::parse(&text).is_ok(),
+                        _ => false,
+                    };
+                    if let Some(Json::String(_)) = rt_assoc_opt("model", entry) {
+                        if !model_valid {
+                            let mut path = path.clone();
+                            path.push("model".to_string());
+                            diagnose(
+                                crate::config::DiagnosticKind::Unsupported,
+                                path,
+                                "omitted unsupported legacy model reference",
+                            );
                         }
                     }
-                    _ => false,
-                };
-                {
-                    match super::p01::rt_assoc_opt("model", entry) {
-                    Some(Json::String(_)) if !model_valid => {
-                        diagnose(
-                            Unsupported, (super::p01::rt_append(path, vec!["model"])), "omitted unsupported legacy model reference"
-                        )
-                    }
-                    _ => (),
-                }
-                };
-                match super::p01::rt_assoc_opt("variant", entry) {
-                    Some(Json::String(variant)) if ((!model_valid) || (variant == "")) ||
-                        (variant).contains((b'#') as char) => {
-                        diagnose(
-                            Unsupported, (super::p01::rt_append(path, vec!["variant"])), "omitted unsupported legacy model variant"
-                        )
-                    }
-                    _ => (),
-                }
-            }
-            super::p01::rt_iter(|map_name| match get(map_name) {
-                Some(Json::Object(entries)) => {
-                    super::p01::rt_iter(|(name, entry)| match entry {
-                        Json::Object(fields) => {
-                            if (map_name != "command") && super::p01::rt_mem_assoc("name", fields) {
-                                diagnose(Unsupported, vec![map_name, name, "name"], "omitted unsupported legacy setting")
-                            };
-                            diagnose_selection(vec![map_name, name], fields)
+                    if let Some(Json::String(variant)) = rt_assoc_opt("variant", entry) {
+                        if !model_valid || variant.is_empty() || variant.contains('#') {
+                            let mut path = path;
+                            path.push("variant".to_string());
+                            diagnose(
+                                crate::config::DiagnosticKind::Unsupported,
+                                path,
+                                "omitted unsupported legacy model variant",
+                            );
                         }
-                        _ => (),
-                    }, entries)
-                }
-                _ => (),
-            }, vec!["agent", "mode", "command"]);
-            {
-                match get("provider") {
-                Some(Json::Object(entries)) => {
-                    super::p01::rt_iter(|(name, entry)| match entry {
-                        Json::Object(fields) => {
-                            super::p01::rt_iter(|key| if super::p01::rt_mem_assoc(key, fields) {
-                                diagnose(Unsupported, vec!["provider", name, key], "omitted unsupported legacy setting")
-                            }, vec!["id", "whitelist", "blacklist"]);
-                            {
-                                match super::p01::rt_assoc_opt("models", fields) {
-                                Some(Json::Object(models)) => {
-                                    super::p01::rt_iter(|(model_name, model)| match model {
-                                        Json::Object(model_fields) => {
-                                            super::p01::rt_iter(|key| if super::p01::rt_mem_assoc(key, model_fields) {
-                                                diagnose(
-                                                    Unsupported, vec!["provider", name, "models", model_name, key],
-                                                    "omitted unsupported legacy setting"
-                                                )
-                                            }, vec!["release_date", "attachment", "reasoning", "temperature", "experimental"]);
-                                            {
-                                                match super::p01::rt_assoc_opt("status", model_fields) {
-                                                Some(Json::String("deprecated")) => (),
-                                                Some(_) => diagnose(
-                                                    Unsupported, vec!["provider", name, "models", model_name, "status"],
-                                                    "omitted unsupported legacy setting"
-                                                ),
-                                                None => (),
-                                            }
-                                            };
-                                            {
-                                                match super::p01::rt_assoc_opt("interleaved", model_fields) {
-                                                Some(Json::Bool(_)) => {
-                                                    diagnose(
-                                                        Unsupported,
-                                                        vec!["provider", name, "models", model_name, "interleaved"],
-                                                        "omitted unsupported legacy setting"
-                                                    )
-                                                }
-                                                _ => (),
-                                            }
-                                            }
-                                        }
-                                        _ => (),
-                                    }, models)
-                                }
-                                _ => (),
-                            }
-                            }
-                        }
-                        _ => (),
-                    }, entries)
-                }
-                _ => (),
-            }
+                    }
+                })
             };
+            for map_name in ["agent", "mode", "command"] {
+                if let Some(Json::Object(entries)) = get(map_name) {
+                    for (name, entry) in entries {
+                        if let Json::Object(entry_fields) = entry {
+                            if map_name != "command" && rt_mem_assoc("name", &entry_fields) {
+                                diagnose(
+                                    crate::config::DiagnosticKind::Unsupported,
+                                    vec![map_name.to_string(), name.clone(), "name".to_string()],
+                                    "omitted unsupported legacy setting",
+                                );
+                            }
+                            diagnose_selection(vec![map_name.to_string(), name], &entry_fields);
+                        }
+                    }
+                }
+            }
+            if let Some(Json::Object(entries)) = get("provider") {
+                for (name, entry) in entries {
+                    if let Json::Object(provider_fields) = entry {
+                        for key in ["id", "whitelist", "blacklist"] {
+                            if rt_mem_assoc(key, &provider_fields) {
+                                diagnose(
+                                    crate::config::DiagnosticKind::Unsupported,
+                                    vec!["provider".to_string(), name.clone(), key.to_string()],
+                                    "omitted unsupported legacy setting",
+                                );
+                            }
+                        }
+                        if let Some(Json::Object(models)) = rt_assoc_opt("models", &provider_fields) {
+                            for (model_name, model) in models {
+                                if let Json::Object(model_fields) = model {
+                                    for key in ["release_date", "attachment", "reasoning", "temperature", "experimental"] {
+                                        if rt_mem_assoc(key, &model_fields) {
+                                            diagnose(
+                                                crate::config::DiagnosticKind::Unsupported,
+                                                vec!["provider".to_string(), name.clone(), "models".to_string(), model_name.clone(), key.to_string()],
+                                                "omitted unsupported legacy setting",
+                                            );
+                                        }
+                                    }
+                                    match rt_assoc_opt("status", &model_fields) {
+                                        Some(Json::String(status)) if status == "deprecated" => {}
+                                        Some(_) => diagnose(
+                                            crate::config::DiagnosticKind::Unsupported,
+                                            vec!["provider".to_string(), name.clone(), "models".to_string(), model_name.clone(), "status".to_string()],
+                                            "omitted unsupported legacy setting",
+                                        ),
+                                        None => {}
+                                    }
+                                    if let Some(Json::Bool(_)) = rt_assoc_opt("interleaved", &model_fields) {
+                                        diagnose(
+                                            crate::config::DiagnosticKind::Unsupported,
+                                            vec!["provider".to_string(), name.clone(), "models".to_string(), model_name.clone(), "interleaved".to_string()],
+                                            "omitted unsupported legacy setting",
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             // Native atomic values decode first; an invalid native
             // value is diagnosed and dropped, so a legacy value can
             // still apply (normalize.ts overlay/prefer).
-            fn validate_native(name: super::RtTodo, valid: super::RtTodo) -> super::RtTodo {
-                match get(name) {
-                    Some(value) if !(valid(value)) => {
-                        diagnose(Invalid, vec![name], "skipped malformed recognized value"); remove(name)
+            let validate_native: Rc<dyn Fn(&str, &dyn Fn(&Json) -> bool) + Drop> = {
+                let diagnose = diagnose.clone();
+                let get = get.clone();
+                let remove = remove.clone();
+                Rc::new(move |name: &str, valid: &dyn Fn(&Json) -> bool| match get(name) {
+                    Some(value) if !valid(&value) => {
+                        diagnose(
+                            crate::config::DiagnosticKind::Invalid,
+                            vec![name.to_string()],
+                            "skipped malformed recognized value",
+                        );
+                        remove(name);
                     }
-                    _ => (),
-                }
-            }
-            validate_native("snapshots", {
-                |__rt_arg| match __rt_arg {
-                Json::Bool(_) => true,
-                _ => false,
-            }
-            });
-            validate_native("update", {
-                |__rt_arg| match __rt_arg {
-                Json::String("disable" | "notify" | "auto") => true,
-                _ => false,
-            }
-            });
-            validate_native("share", {
-                |__rt_arg| match __rt_arg {
-                Json::String("manual" | "auto" | "disabled") => true,
-                _ => false,
-            }
-            });
-            validate_native("media", {
-                |__rt_arg| match __rt_arg {
-                Json::Object(media) => {
-                    {
-                        match super::p01::rt_assoc_opt("image", media) {
-                        None => true,
-                        Some(Json::Object(image)) => {
-                            super::p01::rt_for_all(|(key, value)| match key {
-                                "auto_resize" => {
-                                    {
-                                        match value {
-                                        Json::Bool(_) => true,
-                                        _ => false,
-                                    }
-                                    }
-                                }
-                                "max_width" | "max_height" | "max_base64_bytes" => {
-                                    {
-                                        match value {
-                                        Json::Number(text) => {
-                                            {
-                                                match (text).parse::<f64>().ok() {
-                                                Some(n) => (n >= 1.0) && ((n).fract() == 0.0),
-                                                None => false,
-                                            }
-                                            }
-                                        }
-                                        _ => false,
-                                    }
-                                    }
-                                }
-                                _ => true,
-                            }, image)
-                        }
-                        Some(_) => false,
-                    }
-                    }
-                }
-                _ => false,
-            }
-            });
-            {
-                match get("snapshot") {
-                Some(value @ Json::Bool(_)) => prefer("snapshots", (Some(value))),
-                Some(_) => diagnose(Invalid, vec!["snapshot"], "skipped malformed recognized value"),
-                None => (),
-            }
+                    _ => {}
+                })
             };
+            validate_native("snapshots", &|value| matches!(value, Json::Bool(_)));
+            validate_native("update", &|value| match value {
+                Json::String(text) => matches!(text.as_str(), "disable" | "notify" | "auto"),
+                _ => false,
+            });
+            validate_native("share", &|value| match value {
+                Json::String(text) => matches!(text.as_str(), "manual" | "auto" | "disabled"),
+                _ => false,
+            });
+            validate_native("media", &|value| match value {
+                Json::Object(media) => match rt_assoc_opt("image", media) {
+                    None => true,
+                    Some(Json::Object(image)) => image.iter().all(|(key, value)| match key.as_str() {
+                        "auto_resize" => matches!(value, Json::Bool(_)),
+                        "max_width" | "max_height" | "max_base64_bytes" => match value {
+                            Json::Number(text) => match text.parse::<f64>() {
+                                Ok(n) => n >= 1.0 && n.fract() == 0.0,
+                                Err(_) => false,
+                            },
+                            _ => false,
+                        },
+                        _ => true,
+                    }),
+                    Some(_) => false,
+                },
+                _ => false,
+            });
+            match get("snapshot") {
+                Some(value @ Json::Bool(_)) => prefer("snapshots", Some(value)),
+                Some(_) => diagnose(
+                    crate::config::DiagnosticKind::Invalid,
+                    vec!["snapshot".to_string()],
+                    "skipped malformed recognized value",
+                ),
+                None => {}
+            }
             remove("snapshot");
-            {
-                match get("autoupdate") {
-                Some(Json::Bool(false)) => prefer("update", (Some((Json::String("disable"))))),
-                Some(Json::Bool(true)) => prefer("update", (Some((Json::String("auto"))))),
-                Some(Json::String("notify")) => prefer("update", (Some((Json::String("notify"))))),
-                Some(_) => diagnose(Invalid, vec!["autoupdate"], "skipped malformed recognized value"),
-                None => (),
+            match get("autoupdate") {
+                Some(Json::Bool(false)) => prefer("update", Some(Json::String("disable".to_string()))),
+                Some(Json::Bool(true)) => prefer("update", Some(Json::String("auto".to_string()))),
+                Some(Json::String(text)) if text == "notify" => {
+                    prefer("update", Some(Json::String("notify".to_string())))
+                }
+                Some(_) => diagnose(
+                    crate::config::DiagnosticKind::Invalid,
+                    vec!["autoupdate".to_string()],
+                    "skipped malformed recognized value",
+                ),
+                None => {}
             }
-            };
             remove("autoupdate");
-            {
-                match get("autoshare") {
-                Some(Json::Bool(true)) => prefer("share", (Some((Json::String("auto"))))),
-                Some(Json::Bool(false)) => (),
-                Some(_) => diagnose(Invalid, vec!["autoshare"], "skipped malformed recognized value"),
-                None => (),
+            match get("autoshare") {
+                Some(Json::Bool(true)) => prefer("share", Some(Json::String("auto".to_string()))),
+                Some(Json::Bool(false)) => {}
+                Some(_) => diagnose(
+                    crate::config::DiagnosticKind::Invalid,
+                    vec!["autoshare".to_string()],
+                    "skipped malformed recognized value",
+                ),
+                None => {}
             }
-            };
             remove("autoshare");
-            {
-                match get("attachment") {
-                Some(value) => if get("media") == None { set("media", value) } else { prefer("media", (Some(value))) },
-                None => (),
+            match get("attachment") {
+                Some(value) => {
+                    if get("media").is_none() {
+                        set("media", value);
+                    } else {
+                        prefer("media", Some(value));
+                    }
+                }
+                None => {}
             }
-            };
             remove("attachment");
-            fn merge_map(
-                native_valid: Option<super::RtTodo>, legacy_name: super::RtTodo, native_name: super::RtTodo,
-                transform: super::RtTodo
-            ) -> super::RtTodo {
-                let legacy = match get(legacy_name) {
-                    Some(Json::Object(entries)) => transform(entries),
-                    Some(_) => { diagnose(Invalid, vec![legacy_name], "skipped malformed recognized value"); Vec::new() }
-                    None => Vec::new(),
-                };
-                let native = match get(native_name) {
-                    Some(Json::Object(entries)) => {
-                        super::p01::rt_filter(|(name, value)| if native_valid(value) {
-                            true
-                        } else {
-                            {
-                                diagnose(Invalid, vec![native_name, name], "skipped malformed recognized value");
+            let merge_map: MergeMapFn = {
+                let diagnose = diagnose.clone();
+                let get = get.clone();
+                let set = set.clone();
+                let remove = remove.clone();
+                Rc::new(move |native_valid: Option<&dyn Fn(&Json) -> bool>, legacy_name: &str, native_name: &str,
+                              transform: &dyn Fn(Vec<(String, Json)>) -> Vec<(String, Json)>| {
+                    let legacy = match get(legacy_name) {
+                        Some(Json::Object(entries)) => transform(entries),
+                        Some(_) => {
+                            diagnose(
+                                crate::config::DiagnosticKind::Invalid,
+                                vec![legacy_name.to_string()],
+                                "skipped malformed recognized value",
+                            );
+                            Vec::new()
+                        }
+                        None => Vec::new(),
+                    };
+                    let native = match get(native_name) {
+                        Some(Json::Object(entries)) => entries.into_iter().filter(|(name, value)| {
+                            let valid = match native_valid {
+                                Some(valid) => valid(value),
+                                None => true,
+                            };
+                            if valid {
+                                true
+                            } else {
+                                diagnose(
+                                    crate::config::DiagnosticKind::Invalid,
+                                    vec![native_name.to_string(), name.clone()],
+                                    "skipped malformed recognized value",
+                                );
                                 false
                             }
-                        }, entries)
-                    }
-                    Some(_) => { diagnose(Invalid, vec![native_name], "skipped malformed recognized value"); Vec::new() }
-                    None => Vec::new(),
-                };
-                let present = {
-                    match get(legacy_name) {
-                    Some(Json::Object(_)) => true,
-                    _ => false,
-                }
-                } || (match get(native_name) {
-                    Some(Json::Object(_)) => true,
-                    _ => false,
-                });
-                if ((legacy != Vec::new()) || (native != Vec::new())) || present {
-                    {
-                        let merged = super::p01::rt_fold_left(|acc, (name, value)| {
-                            {
-                                match super::p01::rt_assoc_opt(name, acc) {
-                                Some(existing) if !(crate::json::equal(existing, value)) => {
-                                    diagnose(Conflict, vec![native_name, name], "retained native value over legacy value")
+                        }).collect::<Vec<(String, Json)>>(),
+                        Some(_) => {
+                            diagnose(
+                                crate::config::DiagnosticKind::Invalid,
+                                vec![native_name.to_string()],
+                                "skipped malformed recognized value",
+                            );
+                            Vec::new()
+                        }
+                        None => Vec::new(),
+                    };
+                    let present = matches!(get(legacy_name), Some(Json::Object(_)))
+                        || matches!(get(native_name), Some(Json::Object(_)));
+                    if !legacy.is_empty() || !native.is_empty() || present {
+                        let mut merged = legacy;
+                        for (name, value) in native {
+                            if let Some(existing) = rt_assoc_opt(&name, &merged) {
+                                if !crate::json::equal(&existing, &value) {
+                                    diagnose(
+                                        crate::config::DiagnosticKind::Conflict,
+                                        vec![native_name.to_string(), name.clone()],
+                                        "retained native value over legacy value",
+                                    );
                                 }
-                                _ => (),
                             }
-                            };
-                            if super::p01::rt_mem_assoc(name, acc) {
-                                super::p01::rt_map(
-                                    (|(key, item)| if key == name { ((key, value)) } else { ((key, item)) }), acc
-                                )
+                            if rt_mem_assoc(&name, &merged) {
+                                merged = merged.into_iter().map(|(key, item)| {
+                                    if key == name { (key, value.clone()) } else { (key, item) }
+                                }).collect();
                             } else {
-                                super::p01::rt_append(acc, vec![((name, value))])
+                                merged.push((name, value));
                             }
-                        }, legacy, native);
-                        set(native_name, (Json::Object(merged)))
+                        }
+                        set(native_name, Json::Object(merged));
                     }
-                };
-                remove(legacy_name)
-            }
-            merge_map("reference", "references", (|entries| entries));
-            let legacy_command_names = match get("command") {
-                Some(Json::Object(entries)) => super::p01::rt_map(fst, entries),
+                    remove(legacy_name);
+                })
+            };
+            merge_map(None, "reference", "references", &|entries| entries);
+            let legacy_command_names: Vec<String> = match get("command") {
+                Some(Json::Object(entries)) => rt_map(fst, entries),
                 _ => Vec::new(),
             };
-            let native_command_names = match get("commands") {
-                Some(Json::Object(entries)) => super::p01::rt_map(fst, entries),
+            let native_command_names: Vec<String> = match get("commands") {
+                Some(Json::Object(entries)) => rt_map(fst, entries),
                 _ => Vec::new(),
             };
             // Legacy command migration: [subtask] becomes [subagent]
             // (winning over a legacy [subagent]); a legacy [subagent]
             // alone is an unknown key and drops. Native [commands]
             // entries keep both keys verbatim.
-            {
-                match get("command") {
-                Some(Json::Object(entries)) => {
-                    set("command", (Json::Object((super::p01::rt_map(|(name, entry)| match entry {
-                        Json::Object(fields) => {
-                            {
-                                match super::p01::rt_assoc_opt("subtask", fields) {
-                                Some(value) => {
-                                    if super::p01::rt_mem_assoc("subagent", fields) {
-                                        ((name, Json::Object((super::p01::rt_filter_map(|(key, item)| if key == "subtask" {
-                                            None
-                                        } else if key == "subagent" { Some(((key, value))) } else { Some(((key, item))) }, fields)))))
+            if let Some(Json::Object(entries)) = get("command") {
+                let migrated = entries.into_iter().map(|(name, entry)| match entry {
+                    Json::Object(entry_fields) => match rt_assoc_opt("subtask", &entry_fields) {
+                        Some(value) => {
+                            if rt_mem_assoc("subagent", &entry_fields) {
+                                (name, Json::Object(entry_fields.into_iter().filter_map(|(key, item)| {
+                                    if key == "subtask" {
+                                        None
+                                    } else if key == "subagent" {
+                                        Some((key, value.clone()))
                                     } else {
-                                        ((name, Json::Object((super::p01::rt_map(|(key, item)| if key == "subtask" { (("subagent", value)) } else { ((key, item)) }, fields)))))
+                                        Some((key, item))
                                     }
-                                }
-                                None => ((name, Json::Object((super::p01::rt_remove_assoc("subagent", fields))))),
-                            }
+                                }).collect()))
+                            } else {
+                                (name, Json::Object(entry_fields.into_iter().map(|(key, item)| {
+                                    if key == "subtask" { ("subagent".to_string(), value.clone()) } else { (key, item) }
+                                }).collect()))
                             }
                         }
-                        _ => ((name, entry)),
-                    }, entries)))))
-                }
-                _ => (),
+                        None => (name, Json::Object(rt_remove_assoc("subagent", entry_fields))),
+                    },
+                    entry => (name, entry),
+                }).collect();
+                set("command", Json::Object(migrated));
             }
-            };
-            merge_map({
-                |__rt_arg| match __rt_arg {
-                Json::Object(fields) => {
-                    {
-                        match super::p01::rt_assoc_opt("template", fields) {
-                        Some(Json::String(_)) => true,
-                        _ => false,
-                    }
-                    }
-                }
-                _ => false,
-            }
-            }, "command", "commands", (|entries| entries));
+            merge_map(
+                Some(&|value: &Json| match value {
+                    Json::Object(entry_fields) => matches!(rt_assoc_opt("template", entry_fields), Some(Json::String(_))),
+                    _ => false,
+                }),
+                "command",
+                "commands",
+                &|entries| entries,
+            );
             // normalize_legacy continuation fragments p03-p07, stitched as
             // macro_rules fragments (rattle has no include!): each macro
             // expands to the next statement sequence of this arm;
@@ -385,16 +414,26 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
             // Encoded output carries only Config.Info fields
             // (schema/config.ts); unknown top-level keys are stripped
             // silently, like onExcessProperty: "ignore".
-            let info_fields = vec![
+            let info_fields: Vec<String> = [
                 "$schema", "shell", "model", "default_agent", "update", "share", "enterprise", "username", "timezone",
                 "automations", "permissions", "policies", "agents", "snapshots", "watcher", "formatter", "lsp", "media",
                 "tool_output", "mcp", "compaction", "skills", "commands", "instructions", "references", "websearch", "plugins",
-                "worktree", "warming", "providers", "identities", "experimental"
-            ];
-            ((Json::Object((super::p01::rt_filter((|(key, _)| super::p01::rt_mem(key, info_fields)), *fields))), (*diagnostics).into_iter().rev().collect::<Vec<_>>()))
+                "worktree", "warming", "providers", "identities", "experimental",
+            ].iter().map(|s| s.to_string()).collect();
+            let current = fields.borrow().clone();
+            let diagnostics = diagnostics.borrow().iter().rev().cloned().collect();
+            (
+                Json::Object(current.into_iter().filter(|(key, _)| info_fields.contains(key)).collect()),
+                diagnostics,
+            )
         }
-        _ => {
-            ((Json::Object(Vec::new()), vec![crate::config::Diagnostic { kind: Invalid, path: vec!["$"], message: "rejected configuration because its root is not an object" }]))
-        }
+        _ => (
+            Json::Object(Vec::new()),
+            vec![crate::config::Diagnostic {
+                kind: crate::config::DiagnosticKind::Invalid,
+                path: vec!["$".to_string()],
+                message: "rejected configuration because its root is not an object".to_string(),
+            }],
+        ),
     }
 }

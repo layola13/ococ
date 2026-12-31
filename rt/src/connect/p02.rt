@@ -38,20 +38,11 @@ pub fn accounts_dialog(
     });
     let mut options: Vec<crate::tui_dialog::Item> = vec![];
     if adding {
-        options.push(crate::tui_dialog::make_item(
-            "add".to_string(),
-            add_account_title.to_string(),
-            None::<String>,
-            None::<String>,
-            None::<String>,
-            None::<String>,
-            false,
-            false,
-            false,
-            None::<String>,
-            None::<String>,
-            None::<String>,
-        ));
+        options.push(crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
+            value: "add".to_string(),
+            title: add_account_title.to_string(),
+            ..Default::default()
+        }));
     }
     for account in sorted_accounts(members.clone()) {
         let confirming = deleting.as_deref() == Some(account.credential_id.as_str());
@@ -71,24 +62,21 @@ pub fn accounts_dialog(
         } else {
             (None, None)
         };
-        options.push(crate::tui_dialog::make_item(
-            account.credential_id.clone(),
+        options.push(crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
+            value: account.credential_id.clone(),
             title,
-            Some(connected_accounts_category.to_string()),
-            None::<String>,
-            if account.status.is_some() {
+            category: Some(connected_accounts_category.to_string()),
+            footer: if account.status.is_some() {
                 Some(sign_in_required.to_string())
             } else {
                 None
             },
-            None::<String>,
-            false,
-            account.status.is_some(),
-            account.active,
-            None::<String>,
+            footer_warning: account.status.is_some(),
+            current: account.active,
             row_bg,
             row_fg,
-        ));
+            ..Default::default()
+        }));
     }
     // focusCurrent=false: selected is the focus, not the current
     // marker (that is the active account's ~current item flag).
@@ -96,21 +84,20 @@ pub fn accounts_dialog(
     // scroll across option changes, reselects by value, and when
     // the row is gone (deleted) reconciles to the clamped index
     // (dialog-select.tsx + select-controller reconcileSelection).
-    let mut dialog = crate::tui_dialog::create(
+    let mut dialog = crate::tui_dialog::create(crate::tui_dialog::CreateDialog {
         theme,
         color_enabled,
-        new_designs,
-        crate::tui_dialog::Kind::Commands,
-        integration.name.clone(),
-        "Search".to_string(),
-        None::<String>,
-        None::<String>,
-        true,
-        false,
-        true,
-        active_accounts(members.clone()),
+        new_designs: Some(new_designs),
+        kind: Some(crate::tui_dialog::Kind::Commands),
+        title: integration.name.clone(),
+        title_placeholder: Some("Search".to_string()),
+        render_filter: Some(true),
+        focus_current: Some(false),
+        preserve_selection: true,
+        connect_active_accounts: active_accounts(members.clone()),
         options,
-    );
+        ..Default::default()
+    });
     dialog.filter = filter;
     let visible = crate::tui_dialog::visible_options(dialog.clone());
     let index = match visible.iter().position(|item| item.value == selected) {
@@ -173,37 +160,26 @@ pub fn method_dialog(
         .into_iter()
         .zip(values)
         .map(|(choice, value)| {
-            crate::tui_dialog::make_item(
+            crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
                 value,
-                method_title(choice.method_),
-                None::<String>,
-                None::<String>,
-                None::<String>,
-                None::<String>,
-                false,
-                false,
-                false,
-                None::<String>,
-                None::<String>,
-                None::<String>,
-            )
+                title: method_title(choice.method_),
+                ..Default::default()
+            })
         })
         .collect();
-    crate::tui_dialog::create(
+    crate::tui_dialog::create(crate::tui_dialog::CreateDialog {
         theme,
         color_enabled,
-        new_designs,
-        crate::tui_dialog::Kind::Commands,
+        new_designs: Some(new_designs),
+        kind: Some(crate::tui_dialog::Kind::Commands),
         title,
-        "Search".to_string(),
-        None::<String>,
-        None::<String>,
-        !new_designs,
-        true,
-        false,
-        Vec::<String>::new(),
+        title_placeholder: Some("Search".to_string()),
+        render_filter: Some(!new_designs),
+        focus_current: Some(true),
+        preserve_selection: false,
         options,
-    )
+        ..Default::default()
+    })
 }
 
 #[derive(Clone, Drop)]
@@ -521,7 +497,7 @@ pub fn link_rows(terminal_width: i64, url: String) -> Vec<String> {
         std::cmp::min(
             crate::tui_dialog::dialog_width(crate::tui_dialog::Size::Medium),
             std::cmp::max(0, terminal_width - 2),
-        ) - (crate::tui_dialog::dialog_inset * 2),
+        ) - (crate::tui_dialog::dialog_inset() * 2),
     );
     let chars = crate::fuzzy::codepoints(url.clone());
     let count = chars.len() as i64;
@@ -676,7 +652,7 @@ pub fn form_field_active(
                 }
             }
             crate::json::Json::String(_) | crate::json::Json::Bool(_) => {
-                crate::json::equal(value, expected)
+                crate::json::equal(&value, &expected)
             }
             _ => false, // form.rs: other shapes never match
         };

@@ -626,12 +626,12 @@ pub fn yaml_alias_key(text: &str) -> Option<String> {
     }
 }
 // OCaml: if Float.is_integer n then string_of_int (int_of_float n)
-// else Printf "%g" n. RT-TODO: %g spelling vs Rust Display.
+// else Printf "%g" n.
 pub fn number_text(value: f64) -> String {
     if value.fract() == 0.0 && value.is_finite() {
         format!("{}", value as i64)
     } else {
-        format!("{}", value)
+        crate::codemode_ocaml::format_g(value)
     }
 }
 pub fn yaml_verbatim_known(token: &str) -> bool {

@@ -10,3 +10,485 @@ pub mod p04;
 pub use p04::*;
 pub mod p05;
 pub use p05::*;
+
+// Local Notty shim until a crate::notty module lands (main.rt owner).
+// A/I reuse crate::tui_pixel's real cell-grid notty_attr/notty_image
+// (same shapes tui_app/tui_pixel callers assume); Cap/Render/Unescape
+// are defined here. Render is real (dumb = plain rows, ansi = SGR
+// runs); Unescape input parsing is a loud RT-STUB (the decoder in
+// p04 parses CSI itself and only falls back to Unescape), never
+// fake input.
+pub mod notty {
+    pub mod a {
+        pub use crate::tui_pixel::notty_attr::{Attr, Color, Style};
+        pub use crate::tui_pixel::notty_attr::{bg, bold, combine, empty, fg, rgb_888, st};
+        // Notty.A style bits beyond tui_pixel's bold (same bit layout:
+        // style is a bitmask, combine ORs it).
+        pub const italic: Style = Style(2);
+        pub const underline: Style = Style(4);
+        pub const blink: Style = Style(8);
+        pub const reverse: Style = Style(16);
+    }
+    pub mod i {
+        pub use crate::tui_pixel::notty_image::{
+            Align, Cell, Image, char, hcat, hcrop, height, hsnap, overlay, pad, string, uchar,
+            vcrop, vcat, void, vsnap, width,
+        };
+        pub type I = Image;
+        pub fn empty() -> Image { void(0, 0) }
+        // Notty.I.(<|>) / (<->): binary hcat/vcat.
+        pub fn hcat2(left: Image, right: Image) -> Image { hcat(vec![left, right]) }
+        pub fn vcat2(top: Image, bottom: Image) -> Image { vcat(vec![top, bottom]) }
+    }
+    pub mod cap {
+        #[derive(Clone, Copy, Debug, PartialEq, Drop)]
+        pub enum Cap { Dumb, Ansi }
+        pub const dumb: Cap = Cap::Dumb;
+        pub const ansi: Cap = Cap::Ansi;
+    }
+    pub mod render {
+        use super::a::Attr;
+        use super::cap::Cap;
+        use super::i::Image;
+
+        fn sgr(attr: Attr) -> String {
+            let mut codes: Vec<String> = vec!["0".to_string()];
+            if attr.style & 1 != 0 { codes.push("1".to_string()); }
+            if attr.style & 2 != 0 { codes.push("3".to_string()); }
+            if attr.style & 4 != 0 { codes.push("4".to_string()); }
+            if attr.style & 8 != 0 { codes.push("5".to_string()); }
+            if attr.style & 16 != 0 { codes.push("7".to_string()); }
+            if let Some(c) = attr.fg {
+                codes.push(format!("38;2;{};{};{}", c.r, c.g, c.b));
+            }
+            if let Some(c) = attr.bg {
+                codes.push(format!("48;2;{};{};{}", c.r, c.g, c.b));
+            }
+            format!("\u{1b}[{}m", codes.join(";"))
+        }
+
+        // Notty.Render.to_buffer: paint the (x, y, w, h) window of
+        // image into buf, rows separated by '\n' with no trailing
+        // newline after the last row. Ansi rows start with an SGR
+        // run and end reset + erase-to-EOL (strip_erase removes
+        // the erase where the frame diff paints full width).
+        pub fn to_buffer(buf: &mut String, cap: Cap, origin: (i64, i64), size: (i64, i64), image: &Image) {
+            let (ox, oy) = origin;
+            let (w, h) = size;
+            for row in 0..h.max(0) {
+                if row > 0 { buf.push('\n'); }
+                let y = oy + row;
+                let mut current: Option<Attr> = None;
+                for col in 0..w.max(0) {
+                    let x = ox + col;
+                    let cell = if x >= 0 && y >= 0 && x < image.width && y < image.height {
+                        Some(&image.cells[(y * image.width + x) as usize])
+                    } else {
+                        None
+                    };
+                    let (text, attr) = match cell {
+                        Some(cell) if !cell.text.is_empty() => (cell.text.as_str(), cell.attr),
+                        Some(cell) => ("", cell.attr),
+                        None => (" ", super::a::empty),
+                    };
+                    if cap == Cap::Ansi && current != Some(attr) {
+                        buf.push_str(&sgr(attr));
+                        current = Some(attr);
+                    }
+                    buf.push_str(text);
+                }
+                if cap == Cap::Ansi {
+                    buf.push_str("\u{1b}[0m\u{1b}[K");
+                }
+            }
+        }
+    }
+    pub mod unescape {
+        // Notty.Unescape.event / key / mods (OCaml polymorphic
+        // variants `Key (`ASCII c, mods) etc.), shapes tui_live and
+        // tui_app patterns assume: Key(Key, Vec<Mod>),
+        // Mouse(MouseKind, (x, y), Vec<Mod>), Paste(PasteKind).
+        #[derive(Clone, Copy, Debug, PartialEq, Drop)]
+        pub enum Direction { Up, Down, Left, Right }
+        pub type Arrow = Direction;
+        #[derive(Clone, Copy, Debug, PartialEq, Drop)]
+        pub enum Mod { Meta, Shift, Ctrl }
+        #[derive(Clone, Copy, Debug, PartialEq, Drop)]
+        pub enum Key {
+            ASCII(u8), Uchar(char), Enter, Tab, Backspace, Delete, Insert, Home, End,
+            Escape, Arrow(Direction), Page(Direction), Function(i64),
+        }
+        #[derive(Clone, Copy, Debug, PartialEq, Drop)]
+        pub enum MouseKind { Press(Direction), Drag, Release }
+        #[derive(Clone, Copy, Debug, PartialEq, Drop)]
+        pub enum PasteKind { Start, End }
+        #[derive(Clone, Debug, PartialEq, Drop)]
+        pub enum Event {
+            Key(Key, Vec<Mod>),
+            Mouse(MouseKind, (i64, i64), Vec<Mod>),
+            Paste(PasteKind),
+        }
+        #[derive(Clone, Debug, PartialEq, Drop)]
+        pub struct Unescape { pub pending: String }
+        pub fn create(_unit: ()) -> Unescape {
+            Unescape { pending: String::new() }
+        }
+        // Notty.Unescape: legacy byte-stream parsing (keys, SGR
+        // mouse, bracketed paste). Kitty CSI-u and capability
+        // replies are intercepted by the p04 decoder before bytes
+        // reach this filter. Incomplete sequences stay pending.
+        pub fn input(filter: &mut Unescape, bytes: Vec<u8>, off: i64,
+                     len: i64) {
+            let start = off.max(0) as usize;
+            let stop = (off + len).max(0) as usize;
+            let chunk = &bytes[start.min(bytes.len())..stop.min(bytes.len())];
+            filter.pending.push_str(&String::from_utf8_lossy(chunk));
+        }
+        pub fn pending(filter: &Unescape) -> bool {
+            !filter.pending.is_empty()
+        }
+        fn mods_of(wire: i64) -> Vec<Mod> {
+            let bits = (wire - 1).max(0);
+            let mut mods = Vec::new();
+            if bits & 1 != 0 { mods.push(Mod::Shift); }
+            if bits & 2 != 0 { mods.push(Mod::Meta); }
+            if bits & 4 != 0 { mods.push(Mod::Ctrl); }
+            mods
+        }
+        pub fn next(filter: &mut Unescape) -> Option<Event> {
+            let text = filter.pending.clone();
+            let bytes = text.as_bytes();
+            if bytes.is_empty() {
+                return None;
+            }
+            let (event, consumed) = parse_one(bytes)?;
+            filter.pending = text[consumed..].to_string();
+            Some(event)
+        }
+        fn parse_one(bytes: &[u8]) -> Option<(Event, usize)> {
+            let c = bytes[0];
+            match c {
+                b'\r' => Some((Event::Key(Key::ASCII(b'M'),
+                    vec![Mod::Ctrl]), 1)),
+                b'\n' => Some((Event::Key(Key::Enter, Vec::new()), 1)),
+                b'\t' => Some((Event::Key(Key::Tab, Vec::new()), 1)),
+                0x7f | 0x08 => Some((Event::Key(Key::Backspace,
+                    Vec::new()), 1)),
+                0x1b => parse_escape(bytes),
+                0x01..=0x1a => Some((Event::Key(
+                    Key::ASCII(b'A' + c - 1), vec![Mod::Ctrl]), 1)),
+                0x00 => Some((Event::Key(Key::ASCII(0),
+                    vec![Mod::Ctrl]), 1)),
+                _ if c < 0x80 => Some((Event::Key(Key::ASCII(c),
+                    Vec::new()), 1)),
+                _ => {
+                    let len = if c >= 0xf0 { 4 } else if c >= 0xe0 { 3 }
+                        else { 2 };
+                    if bytes.len() < len {
+                        return None;
+                    }
+                    let s = std::str::from_utf8(&bytes[..len]).ok()?;
+                    let ch = s.chars().next()?;
+                    Some((Event::Key(Key::Uchar(ch), Vec::new()), len))
+                }
+            }
+        }
+        fn parse_escape(bytes: &[u8]) -> Option<(Event, usize)> {
+            if bytes.len() < 2 {
+                return None;
+            }
+            match bytes[1] {
+                b'[' => parse_csi(bytes),
+                b'O' => {
+                    if bytes.len() < 3 {
+                        return None;
+                    }
+                    let key = match bytes[2] {
+                        b'A' => Key::Arrow(Direction::Up),
+                        b'B' => Key::Arrow(Direction::Down),
+                        b'C' => Key::Arrow(Direction::Right),
+                        b'D' => Key::Arrow(Direction::Left),
+                        b'H' => Key::Home,
+                        b'F' => Key::End,
+                        b'P' => Key::Function(1),
+                        b'Q' => Key::Function(2),
+                        b'R' => Key::Function(3),
+                        b'S' => Key::Function(4),
+                        _ => return Some((Event::Key(Key::Escape,
+                            Vec::new()), 1)),
+                    };
+                    Some((Event::Key(key, Vec::new()), 3))
+                }
+                0x1b => Some((Event::Key(Key::Escape, vec![Mod::Meta]), 2)),
+                c if c < 0x80 => Some((Event::Key(Key::ASCII(c),
+                    vec![Mod::Meta]), 2)),
+                _ => {
+                    let (event, consumed) = parse_one(&bytes[1..])?;
+                    match event {
+                        Event::Key(key, _) => Some((Event::Key(key,
+                            vec![Mod::Meta]), consumed + 1)),
+                        _ => Some((event, consumed + 1)),
+                    }
+                }
+            }
+        }
+        fn parse_csi(bytes: &[u8]) -> Option<(Event, usize)> {
+            let mut j = 2usize;
+            while j < bytes.len() && !(0x40..=0x7e).contains(&bytes[j]) {
+                j += 1;
+            }
+            if j >= bytes.len() {
+                return None;
+            }
+            let body = std::str::from_utf8(&bytes[2..j]).unwrap_or("");
+            let final_byte = bytes[j];
+            let consumed = j + 1;
+            if let Some(rest) = body.strip_prefix('<') {
+                // SGR mouse: CSI < button ; x ; y M/m
+                let fields: Vec<i64> = rest.split(';')
+                    .map(|p| p.parse().unwrap_or(0)).collect();
+                if fields.len() == 3 {
+                    let (button, x, y) = (fields[0], fields[1] - 1,
+                        fields[2] - 1);
+                    let mut mods = Vec::new();
+                    if button & 4 != 0 { mods.push(Mod::Shift); }
+                    if button & 8 != 0 { mods.push(Mod::Meta); }
+                    if button & 16 != 0 { mods.push(Mod::Ctrl); }
+                    let kind = if final_byte == b'm' {
+                        MouseKind::Release
+                    } else if button & 32 != 0 {
+                        MouseKind::Drag
+                    } else {
+                        MouseKind::Press(match button & 3 {
+                            0 => Direction::Up,
+                            1 => Direction::Down,
+                            2 => Direction::Right,
+                            _ => Direction::Left,
+                        })
+                    };
+                    return Some((Event::Mouse(kind, (x, y), mods),
+                        consumed));
+                }
+                return Some((Event::Key(Key::Escape, Vec::new()), consumed));
+            }
+            let fields: Vec<i64> = body.split(';')
+                .map(|p| p.parse().unwrap_or(0)).collect();
+            let mods = if fields.len() > 1 && fields[1] > 0 {
+                mods_of(fields[1])
+            } else {
+                Vec::new()
+            };
+            let key = match final_byte {
+                b'A' => Key::Arrow(Direction::Up),
+                b'B' => Key::Arrow(Direction::Down),
+                b'C' => Key::Arrow(Direction::Right),
+                b'D' => Key::Arrow(Direction::Left),
+                b'H' => Key::Home,
+                b'F' => Key::End,
+                b'Z' => return Some((Event::Key(Key::Tab,
+                    vec![Mod::Shift]), consumed)),
+                b'P' => Key::Function(1),
+                b'Q' => Key::Function(2),
+                b'R' => Key::Function(3),
+                b'S' => Key::Function(4),
+                b'~' => match fields.first().copied().unwrap_or(0) {
+                    1 | 7 => Key::Home,
+                    2 => Key::Insert,
+                    3 => Key::Delete,
+                    4 | 8 => Key::End,
+                    5 => Key::Page(Direction::Up),
+                    6 => Key::Page(Direction::Down),
+                    11 => Key::Function(1),
+                    12 => Key::Function(2),
+                    13 => Key::Function(3),
+                    14 => Key::Function(4),
+                    15 => Key::Function(5),
+                    17 => Key::Function(6),
+                    18 => Key::Function(7),
+                    19 => Key::Function(8),
+                    20 => Key::Function(9),
+                    21 => Key::Function(10),
+                    23 => Key::Function(11),
+                    24 => Key::Function(12),
+                    200 => return Some((Event::Paste(PasteKind::Start),
+                        consumed)),
+                    201 => return Some((Event::Paste(PasteKind::End),
+                        consumed)),
+                    _ => Key::Escape,
+                },
+                _ => Key::Escape,
+            };
+            Some((Event::Key(key, mods), consumed))
+        }
+    }
+}
+
+// Event key shapes at the tui_notty level (callers pattern-match
+// crate::tui_notty::TermEvent::Key(Key::Escape, mods) and compare
+// mods against crate::tui_notty::Mod::Meta).
+pub use notty::unescape::{Arrow, Direction, Key, Mod, MouseKind, PasteKind};
+
+// Terminal handle (Notty_unix.Term.t): raw-mode/alt-screen state is
+// owned by create_term/release_term; termios itself is RT-STUB
+// until the C shim lands in main.rt.
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Term {
+    pub mouse: bool,
+}
+
+// Local shims for modules that do not exist in the tree yet
+// (crate::unix / crate::ocaml_std / crate::notty_unix have no
+// main.rt entry). RT-TODO: unify when those modules land; fd
+// numbers and queue/uchar semantics are real, termios/pty ops are
+// loud RT-STUBs, never fake success.
+pub mod unix {
+    pub type FileDescr = i64;
+    pub const stdin: FileDescr = 0;
+    pub const stdout: FileDescr = 1;
+    pub const stderr: FileDescr = 2;
+    #[derive(Clone, Copy, Debug, PartialEq, Drop)]
+    pub enum Error { EINTR, EAGAIN, EIO, ENOTTY, Other(i64) }
+    pub const EINTR: Error = Error::EINTR;
+    #[derive(Clone, Debug, PartialEq, Drop)]
+    pub struct UnixError(pub Error, pub String, pub String);
+}
+pub mod ocaml_std {
+    pub mod queue {
+        pub fn create<T: Drop>(_unit: ()) -> std::collections::VecDeque<T> {
+            std::collections::VecDeque::new()
+        }
+        pub fn push<T: Drop>(value: T, queue: &mut std::collections::VecDeque<T>) {
+            queue.push_back(value)
+        }
+        pub fn pop<T: Drop>(queue: &mut std::collections::VecDeque<T>) -> Option<T> {
+            queue.pop_front()
+        }
+        pub fn is_empty<T: Drop>(queue: &std::collections::VecDeque<T>) -> bool {
+            queue.is_empty()
+        }
+        pub fn length<T: Drop>(queue: &std::collections::VecDeque<T>) -> i64 {
+            queue.len() as i64
+        }
+        pub fn clear<T: Drop>(queue: &mut std::collections::VecDeque<T>) {
+            queue.clear()
+        }
+    }
+    pub mod uchar {
+        pub fn is_valid(codepoint: i64) -> bool {
+            codepoint >= 0 && char::from_u32(codepoint as u32).is_some()
+        }
+    }
+    pub mod hashtbl {
+        pub fn filter_map_inplace<K: Clone + Drop + std::hash::Hash + Eq, V: Drop>(
+            f: impl Fn(&K, V) -> Option<V> + Drop,
+            table: &mut std::collections::HashMap<K, V>,
+        ) {
+            let keys: Vec<K> = table.keys().cloned().collect();
+            for key in keys {
+                if let Some(value) = table.remove(&key) {
+                    if let Some(value) = f(&key, value) {
+                        table.insert(key, value);
+                    }
+                }
+            }
+        }
+    }
+}
+pub mod notty_unix {
+    // Notty_unix.Term over the C shim (crate::cshim, landed in
+    // main.rt): term_raw/winsize are real; SIGWINCH registration
+    // stays a loud RT-STUB (reader polls size instead).
+    fn saved_termios() -> &'static std::sync::Mutex<
+        Option<crate::cshim::SavedTermios>> {
+        static SAVED: std::sync::OnceLock<std::sync::Mutex<
+            Option<crate::cshim::SavedTermios>>> = std::sync::OnceLock::new();
+        SAVED.get_or_init(|| std::sync::Mutex::new(None))
+    }
+    pub mod term {
+        use super::super::notty::i::Image;
+        use super::super::{Term, TermEvent};
+        pub fn create(mouse: bool, bpaste: bool, _unit: ()) -> Term {
+            // Notty_unix.Term.create: raw mode, alternate screen,
+            // hide cursor, mouse + bracketed paste when asked.
+            match crate::cshim::term_raw(0) {
+                Ok(saved) => *super::saved_termios().lock() = Some(saved),
+                Err(error) => panic!(
+                    "RT-STUB: Notty_unix.Term.create term_raw failed: {:?}",
+                    error),
+            }
+            let mut seq = String::from("\u{1b}[?1049h\u{1b}[?25l");
+            if mouse {
+                seq.push_str("\u{1b}[?1000;1002;1006h");
+            }
+            if bpaste {
+                seq.push_str("\u{1b}[?2004h");
+            }
+            super::super::write_stdout_early(&seq);
+            Term { mouse }
+        }
+        pub fn release(_term: Term) {
+            super::super::write_stdout_early(
+                "\u{1b}[?2004l\u{1b}[?1000;1002;1003;1006l\u{1b}[?1049l\u{1b}[?25h");
+            if let Some(saved) = super::saved_termios().lock().take() {
+                let _ = crate::cshim::term_restore(0, &saved);
+            }
+        }
+        pub fn refresh(_term: &Term) {
+            // Force the next frame diff to repaint in full.
+            super::super::caps_state().lock().focus_repaint_pending = true;
+        }
+        pub fn image(term: &Term, image: Image) {
+            let (width, height) = size(term);
+            let rows = super::super::frame_rows(width, height, &image);
+            let mut out = String::from("\u{1b}[H");
+            out.push_str(&rows.join("\r\n"));
+            super::super::write_stdout_early(&out);
+        }
+        pub fn cursor(_term: &Term, pos: Option<(i64, i64)>) {
+            match pos {
+                Some((x, y)) => super::super::write_stdout_early(
+                    &format!("\u{1b}[{};{}H\u{1b}[?25h", y + 1, x + 1)),
+                None => super::super::write_stdout_early("\u{1b}[?25l"),
+            }
+        }
+        pub fn event(_term: &mut Term) -> TermEvent {
+            // The real input path is create_input_reader/reader_event
+            // (p05); Term.event has no decoder state to read from.
+            panic!("RT-STUB: Notty_unix.Term.event (use reader_event)")
+        }
+        pub fn size(_term: &Term) -> (i64, i64) {
+            match crate::cshim::winsize_get(1) {
+                Ok((cols, rows)) if cols > 0 && rows > 0 =>
+                    (cols as i64, rows as i64),
+                _ => {
+                    let cols = std::env::var("COLUMNS").ok()
+                        .and_then(|v| v.parse::<i64>().ok()).unwrap_or(80);
+                    let rows = std::env::var("LINES").ok()
+                        .and_then(|v| v.parse::<i64>().ok()).unwrap_or(24);
+                    (cols.max(1), rows.max(1))
+                }
+            }
+        }
+        pub mod winch {
+            // RT-STUB: SIGWINCH handler registration (signal via C
+            // shim has no handler-install entry); reader_event
+            // polls winsize on its timeout instead.
+            pub fn add<F: Fn((i64, i64)) + Drop>(_fd: i64, _handler: F)
+                -> Winch {
+                panic!("RT-STUB: Notty_unix.Term.Winch.add (signals)")
+            }
+            #[derive(Clone, Copy, Debug, PartialEq, Drop)]
+            pub struct Winch;
+            pub fn remove(_winch: Winch) {
+                panic!("RT-STUB: Notty_unix.Term.Winch.remove (signals)")
+            }
+        }
+    }
+    pub fn winsize(fd: i64) -> Option<(i64, i64)> {
+        match crate::cshim::winsize_get(fd as i32) {
+            Ok((cols, rows)) if cols > 0 && rows > 0 =>
+                Some((cols as i64, rows as i64)),
+            _ => None,
+        }
+    }
+}

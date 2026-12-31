@@ -323,7 +323,7 @@ pub fn body_of( config: &Config, request: &Request, resolved: &Resolved, ) -> Re
         }
         Route::BedrockConverse => {
             let thinking = gen_int(&["thinkingBudget"]).map(|budget| {
-                crate::provider_bedrock::Thinking::ThinkingEnabled(budget)
+                crate::provider_bedrock::Thinking::Thinking_enabled(budget)
             });
             let mut req = crate::provider_bedrock::default_request( &resolved.model.model_id,
                 bedrock_messages(paths.as_ref(), request)?, );

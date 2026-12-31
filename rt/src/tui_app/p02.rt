@@ -557,27 +557,27 @@ pub fn take_tui_events() -> Vec<(Option<String>, TuiEvent)> {
 // error variant with duration defaulting to 5000, session.
 // select a sessionID. Anything else is not a tui.* event.
 pub fn decode_tui_event(json: crate::json::Json) -> Option<(Option<String>, TuiEvent)> {
-    let mut directory = match crate::json::find("location".to_string(), json.clone()) {
+    let mut directory = match crate::json::find("location", &json) {
         Some(location) => {
-            (match crate::json::find("directory".to_string(), location) {
+            (match crate::json::find("directory", &location) {
                 Some(crate::json::Json::String(directory)) => Some(directory),
                 _ => None,
             })
         },
         None => None,
     };
-    let mut data = ((crate::json::find("data".to_string(), json.clone()))).unwrap_or(crate::json::Json::Null);
+    let mut data = ((crate::json::find("data", &json))).unwrap_or(crate::json::Json::Null);
     let string_field = |name| {
-        match crate::json::find(name, data.clone()) {
+        match crate::json::find(name, &data) {
             Some(crate::json::Json::String(value)) => Some(value),
             _ => None,
         }
     };
-    match crate::json::find("type".to_string(), json) {
-        Some(crate::json::Json::String(__s)) if __s == "tui.prompt.append" => ((string_field("text".to_string()))).map((|text| (directory, TuiEvent::Tui_prompt_append(text)))),
-        Some(crate::json::Json::String(__s)) if __s == "tui.command.execute" => ((string_field("command".to_string()))).map((|command| (directory, TuiEvent::Tui_command_execute(command)))),
+    match crate::json::find("type", &json) {
+        Some(crate::json::Json::String(__s)) if __s == "tui.prompt.append" => ((string_field("text"))).map((|text| (directory, TuiEvent::Tui_prompt_append(text)))),
+        Some(crate::json::Json::String(__s)) if __s == "tui.command.execute" => ((string_field("command"))).map((|command| (directory, TuiEvent::Tui_command_execute(command)))),
         Some(crate::json::Json::String(__s)) if __s == "tui.toast.show" => {
-            { match (string_field("message".to_string()), string_field("variant".to_string())) {
+            { match (string_field("message"), string_field("variant")) {
                 (Some(message), Some(variant)) => {
                     let mut variant = match (variant).as_str() {
                         "info" => Some(crate::tui_screens::ToastVariant::Toast_info),
@@ -587,22 +587,22 @@ pub fn decode_tui_event(json: crate::json::Json) -> Option<(Option<String>, TuiE
                         _ => None,
                     };
                     (variant).map({ |variant| {
-                        let mut duration_ms = match crate::json::find("duration".to_string(), data) {
+                        let mut duration_ms = match crate::json::find("duration", &data) {
                             Some(value) => {
-                                (match crate::json::as_int(value) {
+                                (match crate::json::as_int(&value) {
                                     Some(duration) if (duration > 0) => duration,
                                     _ => 5000,
                                 })
                             },
                             None => 5000,
                         };
-                        (directory, TuiEvent::Tui_toast_show { title: string_field("title".to_string()), message: message, variant: variant, duration_ms: duration_ms })
+                        (directory, TuiEvent::Tui_toast_show { title: string_field("title"), message: message, variant: variant, duration_ms: duration_ms })
                     } })
                 },
                 _ => None,
             } }
         },
-        Some(crate::json::Json::String(__s)) if __s == "tui.session.select" => ((string_field("sessionID".to_string()))).map((|session_id| (directory, TuiEvent::Tui_session_select(session_id)))),
+        Some(crate::json::Json::String(__s)) if __s == "tui.session.select" => ((string_field("sessionID"))).map((|session_id| (directory, TuiEvent::Tui_session_select(session_id)))),
         _ => None,
     }
 }
@@ -827,7 +827,7 @@ pub fn tab_detail_of(state: State, tab: crate::tui_sidebar::Tab) -> String {
             "".to_string()
         } else {
             let mut now = unix_gettimeofday();
-            let mut key = format!("{}{}", format!("{}{}", directory, "\n".to_string()), project_id);
+            let mut key = format!("{}\n{}", directory, project_id);
             match list_find_opt({ |__arg0| {
                 let (cached_key, _, at, _) = __arg0;;
                 ((cached_key == key) && ((now - at) < 5.0))
@@ -842,15 +842,15 @@ pub fn tab_detail_of(state: State, tab: crate::tui_sidebar::Tab) -> String {
                             }
                             up_path(depth, directory.clone())
                         },
-                        _ => directory,
+                        _ => directory.clone(),
                     };
                     let mut project = list_find_opt((|project: crate::tui_screens::OpenProject| (project.project_id == Some(project_id.clone()))), state.screens.open_projects.clone());
                     let mut canonical = match project {
                         Some(ref project) => project.canonical.clone(),
-                        None => root,
+                        None => root.clone(),
                     };
                     let mut project_name = if (canonical == "/".to_string()) {
-                        filename_basename(&directory)
+                        filename_basename(&directory.clone())
                     } else {
                         match project {
                             Some(crate::tui_screens::OpenProject { name: Some(name), .. }) if (name != "".to_string()) => name,
@@ -873,7 +873,7 @@ match (|| -> Result<_, String> { Ok({ let mut ic = std::fs::File::open(&path).ex
                                 Err(_ /* _ */) => None,
                             }
                         };
-                        let mut git = filename_concat(&root, &".git".to_string());
+                        let mut git = filename_concat(&root.clone(), &".git".to_string());
                         let mut gitdir = if sys_is_directory(&git) {
                             Some(git)
                         } else {
@@ -905,7 +905,7 @@ match (|| -> Result<_, String> { Ok({ let mut ic = std::fs::File::open(&path).ex
                         }
                     };
                     let mut detail = crate::tui_sidebar::tab_detail(project_name, current_branch, default_branch, worktree);
-                    *tab_detail_cache().lock() = list_cons((key.clone(), directory, now, detail.clone()), list_filter({ |__arg0| {
+                    *tab_detail_cache().lock() = list_cons((key.clone(), directory.clone(), now, detail.clone()), list_filter({ |__arg0| {
                         let (cached_key, _, _, _) = __arg0;;
                         (cached_key != key)
                     } }, (*tab_detail_cache().lock()).clone()));

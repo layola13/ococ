@@ -1,313 +1,821 @@
-// Ported from lib/console_watch.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// Ported from lib/console_watch.ml (ococ 0.1.249), part 3:
+// host services, Console calls, wake/deliver/forget, tidy
+// hooks, the event connection.
 use super::*;
-pub fn poll<T0>(member: T0) {
-    // RT-STUB: console_watch::poll body not yet ported; original copy-phase body preserved below.
-//let started = unix_gettimeofday ();
-//  let settler =
-//    make_settler
-//      (|events|         let acked = deliver member events;
-//        list_iter
-//          (|chunk|             match
-//              call_ok member "POST" "/api/event-watches/ack"
-//
-//                  (crate::json::Object
-//                     [
-//                       ( "ids",
-//                         crate::json::Array
-//                           (list_map (|id| crate::json::String id) chunk) ),
-//                     ])
-//                ()
-//            with
-//            Ok () => (),
-//            Err(failure) => return Err(/* RT-TODO: return Err(/ * RT-TODO: raise */ Failure */ failure.message))
-//          (chunks acked))
-//      (|()| alive member)
-//      unix_gettimeofday ();
-//  let mut = |cursor| None;
-//  let mut = |polled| false;
-//  let /* RT-TODO: local rec fn */ loop () =
-//    if !(alive member) { Failed
-//    } else { if
-//      polled
-//      && unix_gettimeofday () - started >= poll_retry_websocket_seconds
-//    { Websocket }
-//    else {
-//      let query =
-//        "?wait=" + string_of_int poll_wait
-//        +         match cursor { /* RT-TODO: match arms/close */
-//        Some(cursor) => "&cursor=" + url_encode cursor,
-//        None => "";
-//      match
-//        call_json member "GET"
-//          ("/api/event-watches/events" + query)
-//          (float_of_int (poll_wait + 10))
-//          decode_poll
-//      with
-//      Err(_) => if polled { Polled } else { Failed,
-//      Ok (next_cursor, events) => (
-//          polled = true;
-//          match (/* RT-TODO: try/exception => Result match */ { Ok (settle_handle settler events) { /* RT-TODO: match arms/close */ exn => Err(exn))
-//          with
-//          Err(_) => Polled,
-//          Ok () =>               /* A full page means more is waiting: the next poll
-//                 after its cursor answers at once. */
-//              cursor = Some(next_cursor);
-//              loop ());
-//  loop ()
-//
-///* Holds the workspace's event connection: WebSocket first, long
-//   polls when the upgrade fails, with backoff. */
-//}}}}}}
-//}
-    panic!("RT-STUB: console_watch::poll not yet ported");
+
+// ---------- host services (plugin context) ----------
+
+#[derive(Clone, Drop)]
+pub struct Host {
+    pub storage_get: std::sync::Arc<
+        dyn Fn(String) -> Option<crate::json::Json> + Send + Sync + Drop,
+    >,
+    pub storage_set: std::sync::Arc<
+        dyn Fn(String, crate::json::Json) + Send + Sync + Drop,
+    >,
+    pub storage_remove:
+        std::sync::Arc<dyn Fn(String) + Send + Sync + Drop>,
+    pub storage_scan: std::sync::Arc<
+        dyn Fn(String, i64) -> Vec<(String, crate::json::Json)>
+            + Send
+            + Sync
+            + Drop,
+    >,
+    // [None] when the session never lived here; otherwise whether
+    // it is mid-run and its parent, for the root walk.
+    pub session: std::sync::Arc<
+        dyn Fn(String) -> Option<(bool, Option<String>)> + Send + Sync + Drop,
+    >,
+    // Admit a synthetic steer; [false] when the id already made a
+    // message (SyntheticConflictError). [resume] wakes an idle
+    // session; held updates are admitted without it.
+    // (session_id, id, text, description, metadata, delivery,
+    // resume)
+    pub synthetic: std::sync::Arc<
+        dyn Fn(
+                String,
+                String,
+                String,
+                Option<String>,
+                crate::json::Json,
+                String,
+                bool,
+            ) -> bool
+            + Send
+            + Sync
+            + Drop,
+    >,
+    // One Console request: status + headers + body, or a
+    // transport error. (method, url, headers, body, timeout)
+    pub http: std::sync::Arc<
+        dyn Fn(
+                String,
+                String,
+                Vec<(String, String)>,
+                Option<String>,
+                f64,
+            ) -> Result<(i64, Vec<(String, String)>, String), String>
+            + Send
+            + Sync
+            + Drop,
+    >,
 }
-pub fn run<T0>(member: T0) {
-    // RT-STUB: console_watch::run body not yet ported; original copy-phase body preserved below.
-//let mut = |failures| 0;
-//  let /* RT-TODO: local rec fn */ loop () =
-//    if alive member { {
-//      let outcome =
-//        /* RT-TODO: try/exception => Result match */ { stream member { /* RT-TODO: match arms/close */ exn =>           crate::logging::warn
-//            ("the event connection failed: " + printexc_to_string exn);
-//          Failed;
-//      let continue =
-//        match outcome { /* RT-TODO: match arms/close */
-//        Lease =>             failures = 0;
-//            true
-//        Closed =>             failures = 0;
-//            false
-//        Refused => (
-//            let polled =
-//              /* RT-TODO: try/exception => Result match */ { poll member { /* RT-TODO: match arms/close */ exn =>                 crate::logging::warn
-//                  ("the event connection failed: " + printexc_to_string exn);
-//                Failed;
-//            match polled { /* RT-TODO: match arms/close */
-//            Websocket =>                 failures = 0;
-//                true
-//            Polled =>                 failures = 0;
-//                false
-//            _ => false),
-//        _ => false;
-//      if !continue { {
-//        failures += 1;
-//        let backoff =
-//          min (1000. * (2. ** float_of_int (failures - 1))) 60_000.
-//          / 1000.;
-//        let /* RT-TODO: local rec fn */ sleep remaining =
-//          if remaining > 0. && alive member { {
-//            thread_delay (min remaining 0.25);
-//            sleep (remaining - 0.25)
-//          };
-//        sleep backoff
-//      };
-//      loop ()
-//    };
-//  loop ()
-//
-///** Starts watching for [next], or stops when it is [None]; a
-//    new workspace replaces the old one. Every Location the
-//    server loads shares one connection per Console workspace;
-//    this process carries one member, so a same-key sync only
-//    refreshes the sign-in. */
-//}}}}}}}}}}
-    panic!("RT-STUB: console_watch::run not yet ported");
+
+static HOST: std::sync::Mutex<Option<Host>> = std::sync::Mutex::new(None);
+
+pub fn install_host(host: Host) {
+    *HOST.lock().unwrap() = Some(host);
 }
-pub fn sync<T0>(next: T0) {
-    // RT-STUB: console_watch::sync body not yet ported; original copy-phase body preserved below.
-//mutex_lock state_mutex;
-//  let start =
-//    match (current, next) { /* RT-TODO: match arms/close */
-//    Some(member), Some(console) if member.console.key = console.key =>         member.console = console;
-//        None
-//    None, None => None,
-//    _, None =>         current = None;
-//        None
-//    _, Some(console) =>         generation_counter += 1;
-//        let member = { console, generation: generation_counter };
-//        current = Some(member);
-//        Some(member);
-//  mutex_unlock state_mutex;
-//  match start { /* RT-TODO: match arms/close */
-//  Some(member) => let _ = (thread_create run member),
-//  None => ()
-//
-///* ---------- the tools ---------- */
-//}}}
-    panic!("RT-STUB: console_watch::sync not yet ported");
+
+pub fn host() -> Option<Host> {
+    HOST.lock().unwrap().clone()
 }
-pub type ToolOutcome = Result<(String, Option<crate::message::Json>), String>;
-pub fn message_of_json<T0>(json: T0) {
-    // RT-STUB: console_watch::message_of_json body not yet ported; original copy-phase body preserved below.
-//let /* RT-TODO: local rec fn */ go = match _arg { /* RT-TODO: function arms/close */
-//    crate::json::Null => crate::message::Null,
-//    crate::json::bool value => crate::message::bool value,
-//    crate::json::Number text => (
-//        match int_of_string_opt text { /* RT-TODO: match arms/close */
-//        Some(value) => crate::message::Int value,
-//        None => (
-//            match float_of_string_opt text { /* RT-TODO: match arms/close */
-//            Some(value) => crate::message::Float value,
-//            None => crate::message::String text)),
-//    crate::json::String text => crate::message::String text,
-//    crate::json::Array items => crate::message::Array (list_map go items),
-//    crate::json::Object fields =>         crate::message::Object (list_map (|(k, v)| (k, go v)) fields);
-//  go json
-//}}}}
-    panic!("RT-STUB: console_watch::message_of_json not yet ported");
+
+// One Console workspace's sign-in, as the plugin resolved it.
+// [key] names the workspace. [headers] is resolved on every
+// use, so a refreshed token is the one sent; [None] when the
+// sign-in is gone.
+#[derive(Clone, Drop)]
+pub struct Console {
+    pub key: String,
+    pub server: String,
+    pub headers: std::sync::Arc<
+        dyn Fn() -> Option<Vec<(String, String)>> + Send + Sync + Drop,
+    >,
 }
-pub fn execute<T0, T1, T2>(session_id: T0, path: T1, input: T2) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: console_watch::execute body not yet ported; original copy-phase body preserved below.
-//match current { /* RT-TODO: match arms/close */
-//  None =>       Err
-//        (printf_sprintf
-//           "Unable to run %s: no host service is available in this \
-//            session."
-//           path)
-//  Some(member) => (
-//      let input_json =
-//        match crate::json::parse (crate::provider_openai::json_to_string input) { /* RT-TODO: match arms/close */
-//        Ok(json) => json,
-//        Err(_) => crate::json::Null;
-//      match path { /* RT-TODO: match arms/close */
-//      "console_watch.watch" => (
-//          match watch_body input_json { /* RT-TODO: match arms/close */
-//          None => Err(watch_body_error),
-//          Some(body) =>               let minutes =
-//                match crate::json::find "minutes" input_json { /* RT-TODO: match arms/close */
-//                Some (crate::json::Number _ as value) => Some(value),
-//                _ => None;
-//              let watched =
-//                body
-//                + match minutes { /* RT-TODO: match arms/close */
-//                  Some(minutes) => [ ("minutes", minutes) ],
-//                  None => Vec::new();
-//              (match create member session_id watched { /* RT-TODO: match arms/close */
-//              Err(failure) => Err(failure).message,
-//              Ok(watch) =>                   /* Wake policy is the client's, so Console never
-//                     hears of it; the mark goes quiet with the
-//                     watch. */
-//                  if crate::json::find "unattended" input_json == Some (crate::json::bool true) {
-//                    (match host_ref { /* RT-TODO: match arms/close */
-//                    Some(host) =>                         host.storage_set (unattended_key watch.id)
-//                          (crate::json::bool true)
-//                    None => ());
-//                  Ok
-//                    ( printf_sprintf
-//                        "Watching %s until %s (%s). This session wakes \
-//                         when it changes."
-//                        (label watch) watch.expires_at watch.id,
-//                      Some (message_of_json watch.raw) )))
-//      "console_watch.unwatch" => (
-//          let id =
-//            option_value (string_field input_json "id") "";
-//          match list member { /* RT-TODO: match arms/close */
-//          Err(failure) => Err(failure).message,
-//          Ok(watches) =>               let owned =
-//                list_exists
-//                  (|(watch : watch)|                     watch.id = id && watch.session_id = session_id)
-//                  watches;
-//              if !owned {
-//                Err (printf_sprintf "This session has no watch %s" id)
-//              } else {
-//                (match
-//                   call_json member "DELETE"
-//                     ("/api/event-watches/" + url_encode id)
-//                     (|json| Some(json))
-//                 with
-//                Err(failure) => Err(failure).message,
-//                Ok(_) =>                     Ok
-//                      ( printf_sprintf "Stopped watch %s." id,
-//                        Some
-//                          (crate::message::Object
-//                             [
-//                               ("id", crate::message::String id),
-//                               ("removed", crate::message::bool true),
-//                             ]) )))
-//      "console_watch.watches" => (
-//          match list member { /* RT-TODO: match arms/close */
-//          Err(failure) => Err(failure).message,
-//          Ok(watches) =>               let mine =
-//                list_filter
-//                  (|(watch : watch)| watch.session_id = session_id)
-//                  watches;
-//              Ok
-//                ( (if mine = Vec::new() { "This session watches nothing."
-//                   } else {
-//                     string_concat "\n"
-//                       (list_map
-//                          (|(watch : watch)|                             printf_sprintf "%s: %s until %s" watch.id
-//                              (label watch) watch.expires_at)
-//                          mine)),
-//                  Some
-//                    (crate::message::Object
-//                       [
-//                         ( "watches",
-//                           crate::message::Array
-//                             (list_map
-//                                (|(watch : watch)| message_of_json watch.raw)
-//                                mine) ),
-//                       ]) ))
-//      "console_watch.events" => (
-//          match
-//            call_json member "GET"
-//              "/api/event-watches/types" decode_event_types
-//          with
-//          Err(failure) => Err(failure).message,
-//          Ok(types) =>               let types = shape_event_types types;
-//              Ok
-//                ( event_types_content types,
-//                  Some
-//                    (message_of_json
-//                       (crate::json::Object
-//                          [
-//                            ( "types",
-//                              crate::json::Array (ListMap EventTypeJson Types) ),
-//                          ])) ))
-//      _ => Err ("Unknown namespace tool: " + path))
-//
-///* Generic method/body transport over Http_engine (sqrequest,
-//   curl fallback), as the Console artifact calls use: headers on
-//   stdin/config pipe, body on stdin, status + headers + body
-//   out. */
-//}}}}}}}}}}}}}}
-    panic!("RT-STUB: console_watch::execute not yet ported");
+
+#[derive(Clone, Drop)]
+pub struct Member {
+    pub console: std::sync::Arc<std::sync::Mutex<Console>>,
+    pub generation: i64,
 }
-pub fn http_transport<T0, T1, T2, T3, T4>(method_: T0, url: T1, headers: T2, body: T3, timeout: T4) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: console_watch::http_transport body not yet ported; original copy-phase body preserved below.
-//let body_text = option_value body "";
-//  let curl_argv = |config|
-//    [
-//      "curl",
-//      "-sS",
-//      "-i",
-//      "--max-time",
-//      string_of_int (int_of_float (ceil timeout)),
-//      "-K",
-//      config,
-//      "-X",
-//      method_,
-//      "--data-binary",
-//      "@-",
-//      url,
-//    ];
-//  match
-//    crate::http_engine::request Method Url Headers (Some(BodyText))
-//      0 curl_argv
-//      (unix_gettimeofday () + timeout)
-//      ()
-//  with
-//  Err(message) => Err(message),
-//  Ok(collected) => (
-//      match collected.status { /* RT-TODO: match arms/close */
-//      unix_WEXITED 0 => (
-//          match crate::http_engine::split_head collected.raw { /* RT-TODO: match arms/close */
-//          Some (status, headers, body) => Ok (status, headers, body),
-//          None => Ok (0, Vec::new(), collected.raw)),
-//      unix_WEXITED code =>           Err (printf_sprintf "Console request failed (curl exit %d)" code),
-//      _ => Err("Console request failed"))
-//}
+
+static CURRENT: std::sync::Mutex<Option<Member>> =
+    std::sync::Mutex::new(None);
+static GENERATION_COUNTER: std::sync::Mutex<i64> =
+    std::sync::Mutex::new(0);
+
+pub fn current() -> Option<Member> {
+    CURRENT.lock().unwrap().clone()
+}
+
+pub fn is_active() -> bool {
+    CURRENT.lock().unwrap().is_some()
+}
+
+pub fn streak_key(session_id: &str) -> String {
+    format!("watch-streak:{}", session_id)
+}
+
+pub fn deleted_key(session_id: &str) -> String {
+    format!("watch-deleted:{}", session_id)
+}
+
+pub fn unattended_key(watch_id: &str) -> String {
+    format!("watch-unattended:{}", watch_id)
+}
+
+pub fn gettimeofday() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+pub fn now_ms() -> f64 {
+    gettimeofday() * 1000.0
+}
+
+// ---------- Console calls ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Failure {
+    pub message: String,
+    pub status: Option<i64>,
+}
+
+pub fn no_answer(cause: &str) -> Failure {
+    crate::logging::debug(format!("console watch call failed: {}", cause));
+    Failure {
+        message: "OpenCode Console didn't answer".to_string(),
+        status: None,
+    }
+}
+
+pub fn call(
+    member: &Member,
+    method_: &str,
+    path: &str,
+    body: Option<crate::json::Json>,
+    timeout: f64,
+) -> Result<(i64, String), Failure> {
+    match host() {
+        None => Err(no_answer("no host")),
+        Some(host) => {
+            let console = member.console.lock().unwrap().clone();
+            match (console.headers)() {
+                None => Err(no_answer("OpenCode Console is not connected")),
+                Some(headers) => match (host.http)(
+                    method_.to_string(),
+                    format!("{}{}", console.server, path),
+                    headers,
+                    body.as_ref().map(|b| crate::json::to_string(b)),
+                    timeout,
+                ) {
+                    Err(cause) => Err(no_answer(&cause)),
+                    Ok((status, _headers, text)) => Ok((status, text)),
+                },
+            }
+        }
+    }
+}
+
+// expectOk + schemaBodyJson, as one step.
+pub fn call_json<T: Drop>(
+    member: &Member,
+    method_: &str,
+    path: &str,
+    body: Option<crate::json::Json>,
+    timeout: f64,
+    decode: &dyn Fn(&crate::json::Json) -> Option<T>,
+) -> Result<T, Failure> {
+    match call(member, method_, path, body, timeout) {
+        Err(failure) => Err(failure),
+        Ok((status, text)) => {
+            if status >= 200 && status < 300 {
+                match crate::json::parse(&text) {
+                    Ok(json) => match decode(&json) {
+                        Some(value) => Ok(value),
+                        None => Err(no_answer("unreadable Console answer")),
+                    },
+                    Err(_) => Err(no_answer("unreadable Console answer")),
+                }
+            } else {
+                let problem = crate::json::parse(&text).ok();
+                Err(Failure {
+                    message: problem_message(status, problem),
+                    status: Some(status),
+                })
+            }
+        }
+    }
+}
+
+// filterStatusOk: any non-2xx is a plain failure.
+pub fn call_ok(
+    member: &Member,
+    method_: &str,
+    path: &str,
+    body: Option<crate::json::Json>,
+    timeout: f64,
+) -> Result<(), Failure> {
+    match call(member, method_, path, body, timeout) {
+        Err(failure) => Err(failure),
+        Ok((status, _)) => {
+            if status >= 200 && status < 300 {
+                Ok(())
+            } else {
+                Err(Failure {
+                    message: format!("OpenCode Console answered {}", status),
+                    status: Some(status),
+                })
+            }
+        }
+    }
+}
+
+// Watches a link, shorthand or target ([{ target }]), or one
+// event type of a server ([{ server, event, arguments }]).
+pub fn create(
+    member: &Member,
+    session_id: &str,
+    watched: Vec<(String, crate::json::Json)>,
+) -> Result<Watch, Failure> {
+    let mut fields = vec![(
+        "sessionID".to_string(),
+        crate::json::Json::String(session_id.to_string()),
+    )];
+    fields.extend(watched);
+    call_json(
+        member,
+        "POST",
+        "/api/event-watches",
+        Some(crate::json::Json::Object(fields)),
+        25.0,
+        &decode_watch,
+    )
+}
+
+pub fn list(member: &Member) -> Result<Vec<Watch>, Failure> {
+    call_json(
+        member,
+        "GET",
+        "/api/event-watches",
+        None,
+        25.0,
+        &decode_watch_list,
+    )
+}
+
+pub fn cancel_session(
+    member: &Member,
+    session_id: &str,
+) -> Result<(), Failure> {
+    call_ok(
+        member,
+        "DELETE",
+        &format!("/api/event-watches?sessionID={}", url_encode(session_id)),
+        None,
+        25.0,
+    )
+}
+
+// ---------- wake / deliver / forget ----------
+
+pub fn wake(
+    member: &Member,
+    session_id: &str,
+    events: &[Event],
+) -> Vec<String> {
+    let ids: Vec<String> = events.iter().map(|e| e.id.clone()).collect();
+    match host() {
+        None => Vec::new(),
+        Some(host) => match (host.session)(session_id.to_string()) {
+            None => {
+                // A session that never lived here belongs to the
+                // member's other machine, which acknowledges its
+                // events.
+                if (host.storage_get)(deleted_key(session_id)).is_none() {
+                    Vec::new()
+                } else {
+                    let _ = cancel_session(member, session_id);
+                    ids
+                }
+            }
+            Some((running, _parent)) => {
+                let now = now_ms();
+                let own = events.iter().any(|event| {
+                    event.actor_self == Some(true) && !event.actor_bot
+                });
+                let stored = decode_streak(
+                    (host.storage_get)(streak_key(session_id)),
+                );
+                let watch_ids = unique(
+                    events.iter().map(|e| e.watch_id.clone()).collect(),
+                );
+                let unattended = watch_ids.iter().all(|id| {
+                    (host.storage_get)(unattended_key(id))
+                        == Some(crate::json::Json::Bool(true))
+                });
+                let decision = decide_wake(
+                    now, stored, own, unattended, running, events,
+                );
+                // The same events delivered again, after a lost
+                // acknowledgement, conflict with the message they
+                // already made: they were delivered, so they're
+                // acknowledged without another wake.
+                let delivered = (host.synthetic)(
+                    session_id.to_string(),
+                    synthetic_id(&ids),
+                    if decision.paused {
+                        format!("{}\n\n{}", wake_text(events), paused_text())
+                    } else {
+                        wake_text(events)
+                    },
+                    Some(wake_description(decision.paused, events)),
+                    crate::json::Json::Object(vec![
+                        (
+                            "source".to_string(),
+                            crate::json::Json::String(
+                                "console.watch".to_string(),
+                            ),
+                        ),
+                        (
+                            "events".to_string(),
+                            crate::json::Json::Array(
+                                ids.iter()
+                                    .map(|id| {
+                                        crate::json::Json::String(id.clone())
+                                    })
+                                    .collect(),
+                            ),
+                        ),
+                    ]),
+                    "steer".to_string(),
+                    decision.resume,
+                );
+                // A held update counts toward the 30 minutes too; a
+                // replay conflicts above and counts toward nothing.
+                if delivered && !running {
+                    (host.storage_set)(
+                        streak_key(session_id),
+                        encode_streak(&decision.next_streak),
+                    );
+                }
+                ids
+            }
+        },
+    }
+}
+
+pub fn deliver(member: &Member, events: Vec<Event>) -> Vec<String> {
+    let mut acked = Vec::new();
+    for (session_id, batch) in group_by_session(&events) {
+        // Left unacknowledged, so Console delivers it again.
+        let member = member.clone();
+        let result = std::panic::catch_unwind(
+            std::panic::AssertUnwindSafe(|| {
+                wake(&member, &session_id, &batch)
+            }),
+        );
+        match result {
+            Ok(ids) => acked.extend(ids),
+            Err(payload) => {
+                crate::logging::warn(format!(
+                    "failed to wake a session for watched events ({}): {}",
+                    session_id,
+                    panic_message(&payload)
+                ));
+            }
+        }
+    }
+    acked
+}
+
+pub fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "panic".to_string())
+}
+
+pub fn forget(member: &Member, session_id: &str) {
+    if let Some(host) = host() {
+        let now = now_ms();
+        // Later events for it are acknowledged, not left for
+        // another machine; marks outlive Console's inbox, then
+        // go.
+        let marks =
+            (host.storage_scan)("watch-deleted:".to_string(), 200);
+        for (key, value) in marks {
+            if let crate::json::Json::Number(text) = value {
+                if let Ok(marked) = text.parse::<f64>() {
+                    if now - marked > deleted_retention_seconds() * 1000.0 {
+                        (host.storage_remove)(key);
+                    }
+                }
+            }
+        }
+        (host.storage_set)(
+            deleted_key(session_id),
+            crate::json::Json::Number(format!("{:.0}", now)),
+        );
+        (host.storage_remove)(streak_key(session_id));
+        match cancel_session(member, session_id) {
+            Ok(()) => {}
+            Err(failure) => panic!("{}", failure.message),
+        }
+    }
+}
+
+// The session a person talks to: a subagent's root. Readers'
+// comments on an artifact are for that person, so the watch a
+// share makes wakes it, not a subagent that has finished.
+pub fn root_session(session_id: String) -> String {
+    match host() {
+        None => session_id,
+        Some(host) => match (host.session)(session_id.clone()) {
+            Some((_running, Some(parent))) => root_session(parent),
+            _ => session_id,
+        },
+    }
+}
+
+// ---------- tidy hooks ----------
+
+// session.hook("prompt"): the user's prompt resets the streak.
+pub fn on_prompt(session_id: String) {
+    if is_active() {
+        if let Some(host) = host() {
+            (host.storage_remove)(streak_key(&session_id));
+        }
+    }
+}
+
+// session.deleted: every Location hears every deletion; the
+// connection's first member alone cleans up (here, the one
+// member).
+pub fn on_session_deleted(session_id: String) {
+    if let Some(member) = current() {
+        std::thread::spawn(move || {
+            let result = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    forget(&member, &session_id)
+                }),
+            );
+            if let Err(payload) = result {
+                crate::logging::warn(format!(
+                    "failed to cancel a deleted session's watches \
+                     ({}): {}",
+                    session_id,
+                    panic_message(&payload)
+                ));
+            }
+        });
+    }
+}
+
+// tool.hook("execute.after") for shell: watch what the command
+// started, off the tool call's path. A refusal, such as a
+// GitHub sign-in the member hasn't made, is told once per
+// reason: the ID repeats with it.
+pub fn on_shell(
+    session_id: String,
+    command: String,
+    exit_code: Option<i64>,
+    output: String,
+) {
+    if let Some(member) = current() {
+        if let Some(target) = shell_target(&command, exit_code, &output) {
+            std::thread::spawn(move || {
+                let result = std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| {
+                        let watch_session = match &target {
+                            ShellTarget::Artifact_comments(_) => {
+                                root_session(session_id.clone())
+                            }
+                            _ => session_id.clone(),
+                        };
+                        match create(
+                            &member,
+                            &watch_session,
+                            vec![(
+                                "target".to_string(),
+                                shell_target_json(&target),
+                            )],
+                        ) {
+                            Ok(_watch) => {}
+                            Err(failure)
+                                if failure.status == Some(403) =>
+                            {
+                                if let Some(host) = host() {
+                                    let _ = (host.synthetic)(
+                                        session_id.clone(),
+                                        refusal_synthetic_id(
+                                            &session_id,
+                                            &failure.message,
+                                        ),
+                                        format!(
+                                            "OpenCode Console didn't watch a \
+                                             pull request or push from this \
+                                             session, so its updates won't \
+                                             wake the session: {}",
+                                            failure.message
+                                        ),
+                                        None,
+                                        crate::json::Json::Object(vec![(
+                                            "source".to_string(),
+                                            crate::json::Json::String(
+                                                "console.watch".to_string(),
+                                            ),
+                                        )]),
+                                        "steer".to_string(),
+                                        false,
+                                    );
+                                }
+                            }
+                            Err(failure) => {
+                                crate::logging::debug(format!(
+                                    "skipped watching a shell command's work: {}",
+                                    failure.message
+                                ));
+                            }
+                        }
+                    }),
+                );
+                if let Err(payload) = result {
+                    crate::logging::debug(format!(
+                        "skipped watching a shell command's work: {}",
+                        panic_message(&payload)
+                    ));
+                }
+            });
+        }
+    }
+}
+
+// ---------- the event connection ----------
+
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
+pub enum Outcome {
+    Lease,
+    Closed,
+    Refused,
+    Failed,
+    Polled,
+    Websocket,
+}
+
+pub fn alive(member: &Member) -> bool {
+    match current() {
+        Some(current) => current.generation == member.generation,
+        None => false,
+    }
+}
+
+pub fn ack_chunks(
+    send: &dyn Fn(crate::json::Json),
+    ids: Vec<String>,
+) {
+    for chunk in chunks(ids) {
+        send(crate::json::Json::Object(vec![
+            (
+                "type".to_string(),
+                crate::json::Json::String("ack".to_string()),
+            ),
+            (
+                "ids".to_string(),
+                crate::json::Json::Array(
+                    chunk
+                        .into_iter()
+                        .map(crate::json::Json::String)
+                        .collect(),
+                ),
+            ),
+        ]));
+    }
+}
+
+// WebSocket first, through sqrequest --ws (NDJSON: init, ready,
+// message out, frame/closed/error in). No sqrequest is the
+// refused upgrade: the caller long-polls.
 //
-//}}
-    panic!("RT-STUB: console_watch::http_transport not yet ported");
+// RT-STUB: spawning sqrequest --ws and carrying its pipes needs
+// the subprocess C shim (rt/C-SHIM.md); until it lands the
+// upgrade reads as refused -- the same outcome as no sqrequest
+// or a WebSocket constructor rejecting header options -- and
+// the caller long-polls for real. Logged loudly, never silent.
+pub fn stream(member: &Member) -> Outcome {
+    let console = member.console.lock().unwrap().clone();
+    match (console.headers)() {
+        None => Outcome::Failed,
+        Some(_headers) => match crate::sqrequest::find() {
+            None => Outcome::Refused,
+            Some(_sqrequest) => {
+                crate::logging::warn(
+                    "RT-STUB: console watch websocket needs the \
+                     subprocess C shim (rt/C-SHIM.md); long-polling",
+                );
+                Outcome::Refused
+            }
+        },
+    }
+}
+
+// Long polls until a request fails, or until it's time to try
+// the WebSocket again.
+pub fn poll(member: &Member) -> Outcome {
+    let started = gettimeofday();
+    let member_owned = member.clone();
+    let settler = make_settler(
+        settle_seconds(),
+        max_settle_seconds(),
+        std::sync::Arc::new(move |events: Vec<Event>| {
+            let acked = deliver(&member_owned, events);
+            for chunk in chunks(acked) {
+                match call_ok(
+                    &member_owned,
+                    "POST",
+                    "/api/event-watches/ack",
+                    Some(crate::json::Json::Object(vec![(
+                        "ids".to_string(),
+                        crate::json::Json::Array(
+                            chunk
+                                .into_iter()
+                                .map(crate::json::Json::String)
+                                .collect(),
+                        ),
+                    )])),
+                    25.0,
+                ) {
+                    Ok(()) => {}
+                    Err(failure) => panic!("{}", failure.message),
+                }
+            }
+        }),
+        {
+            let member = member.clone();
+            std::sync::Arc::new(move || alive(&member))
+        },
+        std::sync::Arc::new(gettimeofday),
+    );
+    let mut cursor: Option<String> = None;
+    let mut polled = false;
+    loop {
+        if !alive(member) {
+            return Outcome::Failed;
+        }
+        if polled
+            && gettimeofday() - started >= poll_retry_websocket_seconds()
+        {
+            return Outcome::Websocket;
+        }
+        let query = format!(
+            "?wait={}{}",
+            poll_wait(),
+            match &cursor {
+                Some(cursor) => format!("&cursor={}", url_encode(cursor)),
+                None => String::new(),
+            }
+        );
+        match call_json(
+            member,
+            "GET",
+            &format!("/api/event-watches/events{}", query),
+            None,
+            (poll_wait() + 10) as f64,
+            &decode_poll,
+        ) {
+            Err(_) => {
+                return if polled {
+                    Outcome::Polled
+                } else {
+                    Outcome::Failed
+                }
+            }
+            Ok((next_cursor, events)) => {
+                polled = true;
+                let settler = settler.clone();
+                let result = std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| {
+                        settle_handle(&settler, events)
+                    }),
+                );
+                match result {
+                    Err(_) => return Outcome::Polled,
+                    Ok(()) => {
+                        // A full page means more is waiting: the next
+                        // poll after its cursor answers at once.
+                        cursor = Some(next_cursor);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Holds the workspace's event connection: WebSocket first, long
+// polls when the upgrade fails, with backoff.
+pub fn run(member: Member) {
+    let mut failures: i64 = 0;
+    while alive(&member) {
+        let outcome = {
+            let member = member.clone();
+            match std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| stream(&member)),
+            ) {
+                Ok(outcome) => outcome,
+                Err(payload) => {
+                    crate::logging::warn(format!(
+                        "the event connection failed: {}",
+                        panic_message(&payload)
+                    ));
+                    Outcome::Failed
+                }
+            }
+        };
+        let continue_ = match outcome {
+            Outcome::Lease => {
+                failures = 0;
+                true
+            }
+            Outcome::Closed => {
+                failures = 0;
+                false
+            }
+            Outcome::Refused => {
+                let polled = {
+                    let member = member.clone();
+                    match std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| poll(&member)),
+                    ) {
+                        Ok(outcome) => outcome,
+                        Err(payload) => {
+                            crate::logging::warn(format!(
+                                "the event connection failed: {}",
+                                panic_message(&payload)
+                            ));
+                            Outcome::Failed
+                        }
+                    }
+                };
+                match polled {
+                    Outcome::Websocket => {
+                        failures = 0;
+                        true
+                    }
+                    Outcome::Polled => {
+                        failures = 0;
+                        false
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        };
+        if !continue_ {
+            failures += 1;
+            let backoff = (1000.0
+                * 2f64.powi((failures - 1) as i32))
+            .min(60_000.0)
+                / 1000.0;
+            let mut remaining = backoff;
+            while remaining > 0.0 && alive(&member) {
+                std::thread::sleep(std::time::Duration::from_secs_f64(
+                    remaining.min(0.25),
+                ));
+                remaining -= 0.25;
+            }
+        }
+    }
+}
+
+// Starts watching for [next], or stops when it is [None]; a
+// new workspace replaces the old one. Every Location the
+// server loads shares one connection per Console workspace;
+// this process carries one member, so a same-key sync only
+// refreshes the sign-in.
+pub fn sync(next: Option<Console>) {
+    let start = {
+        let mut current = CURRENT.lock().unwrap();
+        match (&*current, next) {
+            (Some(member), Some(console))
+                if member.console.lock().unwrap().key == console.key =>
+            {
+                *member.console.lock().unwrap() = console;
+                None
+            }
+            (None, None) => None,
+            (_, None) => {
+                *current = None;
+                None
+            }
+            (_, Some(console)) => {
+                let mut counter = GENERATION_COUNTER.lock().unwrap();
+                *counter += 1;
+                let member = Member {
+                    console: std::sync::Arc::new(
+                        std::sync::Mutex::new(console),
+                    ),
+                    generation: *counter,
+                };
+                *current = Some(member.clone());
+                Some(member)
+            }
+        }
+    };
+    if let Some(member) = start {
+        std::thread::spawn(move || run(member));
+    }
 }

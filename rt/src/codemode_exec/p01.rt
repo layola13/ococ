@@ -57,7 +57,7 @@ pub fn diagnostic(line: Option<i64>, column: Option<i64>, suggestions: Option<Ve
 #[derive(Drop, Clone)]
 pub struct ToolCallRecord { pub name: String, pub status: String, pub input: Option<crate::message::Json> }
     
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 pub enum Outcome {
     Success { value: crate::message::Json,
     warnings: Vec<Diagnostic>,
@@ -101,22 +101,22 @@ pub struct DiffCollector {
      as the program runs (tool.ts publish: progress metadata
      {toolCalls, files?}, at most one per 100 ms). The callback
      receives the files snapshot and the live tool-call rows. */
-    pub diff_changed: Option<fn(Vec<DiffEntry>, Vec<ToolCallRecord>)>,
+    pub diff_changed: Option<Box<dyn Fn(Vec<DiffEntry>, Vec<ToolCallRecord>) + Send + Sync + Drop>>,
     /* Live rows of the run owning this collector, installed by
      execute/run_program_started where the host is known. */
-    pub diff_calls: Option<fn() -> Vec<ToolCallRecord>>,
+    pub diff_calls: Option<Box<dyn Fn() -> Vec<ToolCallRecord> + Send + Sync + Drop>>,
     /* tool.ts shown.chars: row input/metadata budget across a run */
     pub diff_shown: i64,
 
 }
-pub fn make_diff_collector(on_changed: Option<fn(Vec<DiffEntry>, Vec<ToolCallRecord>)>) -> DiffCollector {
+pub fn make_diff_collector(on_changed: Option<Box<dyn Fn(Vec<DiffEntry>, Vec<ToolCallRecord>) + Send + Sync + Drop>>) -> DiffCollector {
   DiffCollector {
       diff_entries: Vec::new(), diff_budget: diff_max_patch_bytes(),
       diff_mutex: crate::codemode_exec::rt_mutex_create(),
       diff_changed: on_changed, diff_calls: None, diff_shown: 0,
   }
 }
-pub fn set_diff_changed(collector: &mut DiffCollector, on_changed: Option<fn(Vec<DiffEntry>, Vec<ToolCallRecord>)>) {
+pub fn set_diff_changed(collector: &mut DiffCollector, on_changed: Option<Box<dyn Fn(Vec<DiffEntry>, Vec<ToolCallRecord>) + Send + Sync + Drop>>) {
   collector.diff_changed = on_changed
 }
 pub fn diff_snapshot(collector: &DiffCollector) -> Vec<DiffEntry> {
@@ -126,8 +126,8 @@ pub fn diff_snapshot(collector: &DiffCollector) -> Vec<DiffEntry> {
   entries
 }
 pub fn notify_diff_changed(collector: &DiffCollector) {
-  if let Some(changed) = collector.diff_changed {
-      let calls = match collector.diff_calls {
+  if let Some(changed) = &collector.diff_changed {
+      let calls = match &collector.diff_calls {
           Some(provider) => provider(),
           None => Vec::new(),
       };
@@ -159,7 +159,7 @@ pub fn record_diff(collector: &mut DiffCollector, entry: DiffEntry) {
 }
 pub fn record_diffs(collector: &mut DiffCollector, entries: Vec<DiffEntry>) {
   let any = !entries.is_empty();
-  for entry in entries { record_diff_quiet(collector, entry); })
+  for entry in entries { record_diff_quiet(collector, entry); }
   if any { notify_diff_changed(collector) }
 }
 pub fn diff_files(collector: &DiffCollector) -> Vec<DiffEntry> {
@@ -175,20 +175,30 @@ pub fn restore_diff_collector(entries: Vec<DiffEntry>, budget: i64) -> DiffColle
       diff_changed: None, diff_calls: None, diff_shown: 0,
   }
 }
-pub fn thread_collectors() -> std::collections::HashMap<String, DiffCollector> {
-    std::collections::HashMap::new()
+pub fn collector_registry(
+) -> &'static std::sync::Mutex<
+    std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<DiffCollector>>>,
+> {
+    static COLLECTORS: std::sync::OnceLock<
+        std::sync::Mutex<
+            std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<DiffCollector>>>,
+        >,
+    > = std::sync::OnceLock::new();
+    COLLECTORS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
-pub fn thread_collectors_mutex() -> crate::codemode_exec::RtMutex {
-    crate::codemode_exec::rt_mutex_create()
+pub fn with_collector<R: Drop, F: FnOnce() -> R + Send + Sync + Drop>(
+    collector: &std::sync::Arc<std::sync::Mutex<DiffCollector>>,
+    f: F,
+) -> R {
+    let key = format!("{:?}", std::thread::current().id());
+    collector_registry().lock().insert(key.clone(), collector.clone());
+    let result = f();
+    collector_registry().lock().remove(&key);
+    result
 }
-pub fn with_collector<R: Drop, F: FnOnce() -> R + Drop>(_collector: &mut DiffCollector, f: F) -> R {
-  // RT-TODO: per-thread collector binding (thread_collectors map) not yet
-  // installed; current_collector() returns None until it lands.
-  f()
-}
-pub fn current_collector() -> Option<DiffCollector> {
-  // RT-TODO: see with_collector
-  None
+pub fn current_collector() -> Option<std::sync::Arc<std::sync::Mutex<DiffCollector>>> {
+    let key = format!("{:?}", std::thread::current().id());
+    collector_registry().lock().get(&key).cloned()
 }
 pub fn diff_entry_json(entry: &DiffEntry) -> crate::message::Json {
   let mut fields = vec![
@@ -200,12 +210,10 @@ pub fn diff_entry_json(entry: &DiffEntry) -> crate::message::Json {
   if let Some(patch) = &entry.patch { fields.push(("patch".to_string(), crate::message::Json::String(patch.clone()))); }
   crate::message::Json::Object(fields)
 }
-pub fn with_mutation_lock(path: String, f: RtAny) -> RtAny /*RT-TODO: return type*/ {
-    crate::file_mutation::with_path(path,f)
-
-
+pub fn with_mutation_lock<T: Drop, F: FnOnce() -> T + Send + Sync + Drop>(path: &str, f: F) -> T {
+    crate::file_mutation::with_path(path, f)
 }
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 pub struct Limits {
     pub timeout_ms: Option<i64>,
     pub max_tool_calls: Option<i64>,
@@ -217,22 +225,20 @@ pub fn no_limits() -> Limits /*RT-TODO: return type*/ {
 
 
 }
-pub fn validate_limits(limits: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let check = |name, Value, minimum| {  };
-    match value {
-    Some((v)) if v < minimum => 
-        return Err((String::from(format!( "{} must be a safe integer greater than or equal to {}.",name,minimum)),
-    _ => ()
-  check "timeoutMs" limits.timeout_ms 1;
-  check("maxToolCalls",limits.max_tool_calls,0);
-  check("maxOutputBytes",limits.max_output_bytes,0)
+pub fn validate_limits(limits: &Limits) {
+  let check = |name: &str, value: Option<i64>, minimum: i64| {
+      if let Some(v) = value {
+          if v < minimum {
+              panic!("{} must be a safe integer greater than or equal to {}.", name, minimum);
+          }
+      }
+  };
+  check("timeoutMs", limits.timeout_ms, 1);
+  check("maxToolCalls", limits.max_tool_calls, 0);
+  check("maxOutputBytes", limits.max_output_bytes, 0);
+}
 
-/* ---------- tools / search (tool-runtime.ts) ---------- */
-
-
-
-}}
-#[derive(Drop, Clone)]
+#[derive(Drop, Clone, PartialEq)]
 pub struct ToolEntry {
     pub path: String, /* dotted canonical path */
     pub description: String,
@@ -251,36 +257,46 @@ pub struct ToolEntry {
 /* Build an entry; the signature is generated from the input/output
    JSON Schemas (tool-schema describeTool) unless given. */
 }
-pub fn entry(path: String, description: RtAny, signature: Option<RtAny>, freeform: Option<RtAny>, parameters: Option<RtAny>, namespace_description: Option<RtAny>, input_schema: Option<RtAny>, output_schema: Option<RtAny>, pinned: Option<RtAny>) -> RtAny /*RT-TODO: return type*/ {
-    // RT-TODO: signature spill: ?(signature = "") ?(freeform) ?parameters ?(namespace_description) ?input_schema ?output_schema ?(pinned) () =
-  let mut parameters = 
-    match parameters {
-    Some(parameters) => parameters,
-    None => (
-        match input_schema {
-        Some(schema) => 
-            crate::codemode_exec::rt_list_map(,property : crate::codemode_schema::input_property, property.name,crate::codemode_schema::input_properties(schema)),
-        None => [])
-  let mut signature = 
-    if signature != "" ToolEntry{ signature } else {
-      crate::codemode_schema::signature(path,freeform, (crate::codemode_exec::rt_option_value(input_schema, (crate::message::Json::Object [])) output_schema({ path, description, signature, freeform, parameters, namespace_description, input_schema, output_schema, pinned })
-
-
-
-}}}}
-#[derive(Drop)]
+pub fn entry(path: String, description: String, signature: Option<String>, freeform: Option<bool>, parameters: Option<Vec<String>>, namespace_description: Option<Vec<String>>, input_schema: Option<crate::message::Json>, output_schema: Option<crate::message::Json>, pinned: Option<bool>) -> ToolEntry {
+  let parameters = match parameters {
+      Some(parameters) => parameters,
+      None => match &input_schema {
+          Some(schema) => crate::codemode_schema::input_properties(schema.clone())
+              .into_iter().map(|property| property.name).collect(),
+          None => Vec::new(),
+      },
+  };
+  let signature = match signature {
+      Some(signature) if !signature.is_empty() => signature,
+      _ => crate::codemode_schema::signature(
+          path.clone(),
+          freeform.unwrap_or(false),
+          input_schema.clone().unwrap_or_else(|| crate::message::Json::Object(Vec::new())),
+          output_schema.clone(),
+      ),
+  };
+  ToolEntry {
+      path, description, signature,
+      freeform: freeform.unwrap_or(false),
+      parameters,
+      namespace_description: namespace_description.unwrap_or_default(),
+      input_schema, output_schema,
+      pinned: pinned.unwrap_or(false),
+  }
+}
+#[derive(Drop, Clone)]
 pub struct AgentsHandler {
-    pub agent: RtAny,
-    pub llm: RtAny,
-    pub agent_start: RtAny,
-    pub worker: RtAny,
+    pub agent: std::sync::Arc<dyn Fn(Vec<crate::message::Json>) -> Result<crate::message::Json, String> + Send + Sync + Drop>,
+    pub llm: std::sync::Arc<dyn Fn(Vec<crate::message::Json>) -> Result<crate::message::Json, String> + Send + Sync + Drop>,
+    pub agent_start: std::sync::Arc<dyn Fn(Vec<crate::message::Json>) -> Result<crate::message::Json, String> + Send + Sync + Drop>,
+    pub worker: std::sync::Arc<dyn Fn(String, Vec<crate::message::Json>) -> Result<crate::message::Json, String> + Send + Sync + Drop>,
 
 }
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 pub struct Handler {
     /* path -> input -> output; Error diagnostic is ToolFailure unless
      the handler sets another kind */
-    pub call_tool: RtAny,
+    pub call_tool: std::sync::Arc<dyn Fn(String, crate::message::Json) -> Result<crate::message::Json, Diagnostic> + Send + Sync + Drop>,
     pub agents: Option<AgentsHandler>,
 
 /* ---------- call hooks (tool-runtime.ts Hooks) ----------
@@ -313,12 +329,12 @@ pub struct ExtensionInvocation {
     pub key: String,
 
 }
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 pub struct Hooks {
-    pub tool_before: Option<fn(&ToolInvocation) -> Result<(), String>>,
-    pub tool_after: Option<fn(&ToolInvocation, &CallResult)>,
-    pub extension_before: Option<fn(&ExtensionInvocation) -> Result<(), String>>,
-    pub extension_after: Option<fn(&ExtensionInvocation, &CallResult)>,
+    pub tool_before: Option<std::sync::Arc<dyn Fn(&ToolInvocation) -> Result<(), String> + Send + Sync + Drop>>,
+    pub tool_after: Option<std::sync::Arc<dyn Fn(&ToolInvocation, &CallResult) + Send + Sync + Drop>>,
+    pub extension_before: Option<std::sync::Arc<dyn Fn(&ExtensionInvocation) -> Result<(), String> + Send + Sync + Drop>>,
+    pub extension_after: Option<std::sync::Arc<dyn Fn(&ExtensionInvocation, &CallResult) + Send + Sync + Drop>>,
 }
 pub fn no_hooks() -> Hooks /*RT-TODO: return type*/ {
   Hooks{ tool_before: None, tool_after: None, extension_before: None, extension_after: None }
@@ -339,10 +355,10 @@ pub enum SnapshotEncodeError {
     
 
 }
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 pub struct SnapshotHook {
-    pub encode: RtAny,
-    pub decode: RtAny,
+    pub encode: std::sync::Arc<dyn Fn(crate::message::Json) -> Result<crate::message::Json, SnapshotEncodeError> + Send + Sync + Drop>,
+    pub decode: std::sync::Arc<dyn Fn(crate::message::Json) -> Result<crate::message::Json, String> + Send + Sync + Drop>,
 
 /* agent() as a durable call (agents.ts Host.durableFn): [start]
    creates the child session and returns its AgentData JSON
@@ -350,11 +366,11 @@ pub struct SnapshotHook {
    (again after a resume), [cancel] only runs when the run is
    aborted for real, never when it is suspended. */
 }
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 pub struct AgentDurable {
-    pub agent_start: RtAny,
-    pub agent_wait: RtAny,
-    pub agent_cancel: RtAny,
+    pub agent_start: std::sync::Arc<dyn Fn(Vec<crate::message::Json>) -> Result<crate::message::Json, Diagnostic> + Send + Sync + Drop>,
+    pub agent_wait: std::sync::Arc<dyn Fn(crate::message::Json, Vec<crate::message::Json>) -> Result<crate::message::Json, Diagnostic> + Send + Sync + Drop>,
+    pub agent_cancel: std::sync::Arc<dyn Fn(crate::message::Json) + Send + Sync + Drop>,
 
 /* ---------- suspend / resume (codemode.ts Program) ----------
 
@@ -367,14 +383,14 @@ pub struct AgentDurable {
    idempotent, fetch GET/HEAD is idempotent, search/agent/agent.start
    and other fetch methods block. */
 }
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 pub struct DurablePhases {
-    pub start: RtAny,
-    pub wait: RtAny,
-    pub cancel: RtAny,
+    pub start: std::sync::Arc<dyn Fn(String, crate::message::Json) -> Result<crate::message::Json, Diagnostic> + Send + Sync + Drop>,
+    pub wait: std::sync::Arc<dyn Fn(String, crate::message::Json) -> Result<crate::message::Json, Diagnostic> + Send + Sync + Drop>,
+    pub cancel: std::sync::Arc<dyn Fn(crate::message::Json) + Send + Sync + Drop>,
 
 }
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 pub enum CallKind {
     Plain,
     Idempotent,
@@ -383,21 +399,21 @@ pub enum CallKind {
 /* SuspendError: running names each blocking call by key and path
    (tools.x.y, search, fetch). */
 }
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 pub struct SuspendError { pub message: String, pub running: Vec<(String , String)>  }
     
     /* SnapshotError: a saved state this runtime cannot resume. */
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 pub struct SnapshotError {
      pub message: String }
     
     /* The build a saved state is pinned to; another build refuses it. */
 pub fn snapshot_build() -> String /*RT-TODO: return type*/ {
-    "ocaml-codemode/1"
+    "ocaml-codemode/1".to_string()
 
 }
 pub fn run_state_format() -> String /*RT-TODO: return type*/ {
-    "run-state/1"
+    "run-state/1".to_string()
 
 }
 pub fn snapshot_max_bytes() -> i64 /*RT-TODO: return type*/ {
@@ -525,7 +541,7 @@ pub fn search_words(text: &str) -> Vec<String> {
   all.extend(camel_whole);
   all.iter().map(|w| stem(w)).collect()
 }
-#[derive(Drop, Clone)]
+#[derive(Drop, Clone, PartialEq)]
 pub struct SearchEntry {
     pub entry: ToolEntry,
     pub position: i64,
@@ -542,7 +558,7 @@ pub fn search_entries(entries: &[ToolEntry]) -> Vec<SearchEntry> {
       let namespace: Vec<String> = if segments.is_empty() {
           Vec::new()
       } else {
-          segments([..segments.len() - 1].to_vec())
+          segments[..segments.len() - 1].to_vec()
       };
       let words_of = |texts: &[String]| -> Vec<String> {
           texts.iter().flat_map(|t| search_words(t)).collect()
@@ -573,7 +589,7 @@ pub fn build_word_index(index: &[SearchEntry]) -> WordIndex {
               .map(|(_, words)| words.len() as i64).unwrap_or(0)
       }).sum();
       let average = total as f64 / (documents.max(1)) as f64;
-      if average = 0.0 { 1.0 } else { average }
+      if average == 0.0 { 1.0 } else { average }
   };
   let mut postings: std::collections::HashMap<String, Vec<(i64, f64)>> =
       std::collections::HashMap::new();
@@ -594,7 +610,7 @@ pub fn build_word_index(index: &[SearchEntry]) -> WordIndex {
       for (word, weight) in weights {
           postings.entry(word).or_default().push((entry.position, weight));
       }
-  })
+  }
   let mut words: Vec<String> = postings.keys().cloned().collect();
   words.sort();
   WordIndex { postings, documents, words }
@@ -606,20 +622,21 @@ pub fn prefix_matches(index: &WordIndex, term: &str) -> Vec<(String, f64)> {
       let words = &index.words;
       let mut low = 0usize;
       let mut high = words.len();
-      while low < high({
+      while low < high {
           let middle = (low + high) / 2;
           if words[middle].as_str() < term { low = middle + 1; } else { high = middle; }
-      })
+      }
       let mut matches = Vec::new();
       let mut i = low;
       while i < words.len()
           && words[i].len() >= term.len()
-          && &words[i][..term.len()] == term({
+          && &words[i][..term.len()] == term {
           if words[i] != term {
               matches.push((words[i].clone(), prefix_weight()));
           }
           i += 1;
-      },matches)
+      }
+      matches
   }
 }
 pub fn rank(index: &[SearchEntry], scoped: &[SearchEntry], query: &str) -> Vec<SearchEntry> {
@@ -644,7 +661,7 @@ pub fn rank(index: &[SearchEntry], scoped: &[SearchEntry], query: &str) -> Vec<S
               std::collections::HashMap::new();
           let mut candidates = vec![(term.clone(), 1.0)];
           candidates.extend(prefix_matches(&words, term));
-          for (word, factor) in candidates({
+          for (word, factor) in candidates {
               if let Some(posting) = words.postings.get(&word) {
                   let df = posting.len() as f64;
                   let idf = (1.0
@@ -664,24 +681,68 @@ pub fn rank(index: &[SearchEntry], scoped: &[SearchEntry], query: &str) -> Vec<S
                       }
                   }
               }
-          })
-          for (position, score) in best({
+          }
+          for (position, score) in best {
               *scores.entry(position).or_insert(0.0) += score;
-          })
+          }
       }
       let mut ranked: Vec<(SearchEntry, f64)> = scores.into_iter().map(|(position, score)| {
-          let entry = index([position as usize].clone());
+          let entry = index[position as usize].clone();
           let boosted = score
               * (1.0 + brevity_boost() / (entry.name_length.max(1)) as f64);
           (entry, boosted)
       }).collect();
       ranked.sort_by(|(a, score_a), (b, score_b)| {
-          if score_a != score_b({
+          if score_a != score_b {
               score_b.partial_cmp(score_a).unwrap_or(std::cmp::Ordering::Equal)
-          }) else {
+          } else {
               a.entry.path.cmp(&b.entry.path)
           }
       });
       ranked.into_iter().map(|(entry, _)| entry).collect()
   }
+}
+
+/* RT-TODO: cross-shard types without Drop/Send bounds
+   (tool_loop::Context, shell_registry::Registry,
+   tool_namespace::Definition, job_recovery::ShellRecovery) cannot
+   be dropped or sent between threads in rattle yet. Shared/leak_ref
+   keep them alive by leaking one reference; remove once those
+   modules derive Drop and bound their callbacks Send + Sync. */
+pub struct Shared<T> {
+    ptr: usize,
+    marker: std::marker::PhantomData<T>,
+}
+unsafe impl<T> Send for Shared<T> {}
+unsafe impl<T> Sync for Shared<T> {}
+impl<T: 'static> Shared<T> {
+    pub fn new(value: std::sync::Arc<T>) -> Self {
+        Shared {
+            ptr: leak_ref(value) as *const std::sync::Arc<T> as usize,
+            marker: std::marker::PhantomData,
+        }
+    }
+}
+impl<T> Shared<T> {
+    pub fn arc(&self) -> &std::sync::Arc<T> {
+        unsafe { &*(self.ptr as *const std::sync::Arc<T>) }
+    }
+}
+impl<T: 'static> Clone for Shared<T> {
+    fn clone(&self) -> Self {
+        Shared::new(self.arc().clone())
+    }
+}
+impl<T> Drop for Shared<T> {
+    fn drop(&mut self) {}
+}
+pub fn leak_ref<T: 'static>(value: T) -> &'static T {
+    let words = (std::mem::size_of::<T>() + 7) / 8;
+    let mut buffer = vec![0usize; words.max(1)];
+    let ptr = buffer.as_mut_ptr() as *mut T;
+    std::mem::forget(buffer);
+    unsafe {
+        std::ptr::write(ptr, value);
+        &*ptr
+    }
 }

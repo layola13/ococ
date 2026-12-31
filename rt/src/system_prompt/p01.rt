@@ -10,7 +10,7 @@
 // - initial instructions: instructions/builtins.ts (date +
 // environment), in session/context.ts source order.
 // Prompt texts are transcribed verbatim from the original tree.  */
-pub fn prompt_baseline() {
+pub fn prompt_baseline() -> String {
     r#"You are an AI agent running in OpenCode, a coding agent harness. Help the user accomplish their goals using the tools you have available.
 
 # Harness
@@ -30,7 +30,7 @@ ${OPENCODE_TOOL_GUIDANCE}
 "#.to_string()
 }
 
-pub fn prompt_gpt() {
+pub fn prompt_gpt() -> String {
     r#"You are an AI agent running in OpenCode, a coding agent harness. Help the user accomplish their goals using the tools you have available.
 
 # Harness
@@ -74,7 +74,7 @@ Do not infer authorization for work beyond the user's request. Assumptions that 
 "#.to_string()
 }
 
-pub fn prompt_gpt_6_2() {
+pub fn prompt_gpt_6_2() -> String {
     r#"You are an AI agent running in OpenCode, a coding agent harness. Help the user accomplish their goals using the tools you have available.
 
 # Harness
@@ -149,7 +149,7 @@ Do not revert, reset, or discard changes you did not make. Never run destructive
 "#.to_string()
 }
 
-pub fn prompt_gpt_astra() {
+pub fn prompt_gpt_astra() -> String {
     r#"You are an AI agent running in OpenCode, a coding agent harness. Help the user accomplish their goals using the tools you have available.
 
 # Harness
@@ -199,7 +199,7 @@ Do not spawn subagents unless the user or applicable AGENTS.md/skill instruction
 "#.to_string()
 }
 
-pub fn prompt_gpt_astra_6_3() {
+pub fn prompt_gpt_astra_6_3() -> String {
     r###"You are an AI agent running in OpenCode, a coding agent harness. You and the user share a workspace, and your job is to collaborate with them until their intended goal is completely handled.
 
 # Harness
@@ -270,7 +270,7 @@ Do not spawn subagents unless the user or applicable AGENTS.md/skill instruction
 "###.to_string()
 }
 
-pub fn prompt_meta() {
+pub fn prompt_meta() -> String {
     r#"# Behavior - Truthfulness
 - Focus on facts and problem-solving, providing direct, objective technical info without any unnecessary superlatives, praise, or emotional validation.
 - Avoid using emojis in all communication unless requested by the user or required by the task.
@@ -300,12 +300,12 @@ pub fn prompt_meta() {
 "#.to_string()
 }
 
-pub fn prompt_kimi() {
+pub fn prompt_kimi() -> String {
     r#"Handle known lookups and brief checks yourself unless asked to use a subagent. Once you start a subagent, wait for its result instead of repeating the same work yourself. When unsure whether to delegate, do the work directly.
 "#.to_string()
 }
 
-pub fn prompt_trinity() {
+pub fn prompt_trinity() -> String {
     r#"You are opencode, an interactive CLI tool that helps users with software engineering tasks. Use the instructions below and the tools available to you to assist the user.
 
 # Tone and style
@@ -407,7 +407,7 @@ assistant: Clients are marked as failed in the `connectToServer` function in src
 "#.to_string()
 }
 
-pub fn prompt_anthropic() {
+pub fn prompt_anthropic() -> String {
     r#"# Code comments
 By default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not obvious from the code itself. Instructions from the user or the project take precedence over this guidance.
 "#.to_string()
@@ -415,361 +415,308 @@ By default, match the surrounding comment density: where the code has none, add 
 
 pub const parallel_tools_line: &str = "- Run independent tool calls in parallel. They run at the same time, so they can't depend on each other.";
 
-pub fn codemode_parallel_line() {
-    vec!["- In Code Mode, every call is a full model turn, so don't spend one on a single read, search, or shell command. Batch everything a decision needs into one script: run independent calls concurrently with `Promise.allSettled` (one failure won't cancel the rest), and run dependent steps sequentially in the same script. Start a new call only when the next step depends on inspecting the result first:", "  ```js", "  const [first, second] = await Promise.allSettled([readOneThing(), searchAnother()])", "  ```"].join(&"\n")
+pub fn codemode_parallel_line() -> String {
+    vec!["- In Code Mode, every call is a full model turn, so don't spend one on a single read, search, or shell command. Batch everything a decision needs into one script: run independent calls concurrently with `Promise.allSettled` (one failure won't cancel the rest), and run dependent steps sequentially in the same script. Start a new call only when the next step depends on inspecting the result first:", "  ```js", "  const [first, second] = await Promise.allSettled([readOneThing(), searchAnother()])", "  ```"].join("\n")
 }
 
 /* session/system-prompt.ts render: guidance lines depend only on
    which tool names are advertised.  */
-pub fn render(prompt: super::RtTodo, tools: super::RtTodo) {
-    {
-        let mut instructions = Box::new(Vec::new());
-        {
-            fn push(line: super::RtTodo) {
-                { *instructions = { let mut v = (*instructions).clone(); v.extend(vec![line]); v }; }
-            }
-            {
-                if tools.contains(&"shell") {
-                    {
-                        (push)("- Prefer dedicated tools over shell commands; fall back to the shell when a tool cannot do what you need.");
-                        (push)("- Do not chain shell commands with separators like `echo \"====\";` or `printf '---'`; the output becomes noisy in a way that makes the user's side of the conversation worse.")
-                    };
-                };
-                {
-                    if tools.contains(&"write") {
-                        (push)("- Use the write tool to create files or completely replace their content. Prefer using the edit tool for targeted changes.");
-                    };
-                    {
-                        if tools.contains(&"edit") {
-                            (push)("- Use the edit tool for targeted changes to existing text files. It replaces the exact text in `oldString` with `newString`, and the values must differ. By default, `oldString` must occur exactly once. If it occurs multiple times, include more surrounding context to make it unique or set `replaceAll` to true to replace every occurrence.");
-                        };
-                        {
-                            if tools.contains(&"question") {
-                                (push)("- When a decision or clarification genuinely needs the user's input, including at the end of a turn (such as choosing a direction, picking between plan options, or confirming an action that needs approval), use the `question` tool instead of asking in plain text. Do not ask unnecessary questions that you can resolve from the codebase or context.");
-                            };
-                            {
-                                let guidance = (*instructions).join(&"\n");
-                                {
-                                    let placeholder = "${OPENCODE_TOOL_GUIDANCE}";
-                                    match {
-                                        fn find(i: super::RtTodo) {
-                                            if ((i + (placeholder.len() as i64)) > (prompt.len() as i64)) {
-                                                None
-                                            } else {
-                                                if (prompt[(i) as usize..((i) + ((placeholder.len() as i64))) as usize].to_string() == placeholder) {
-                                                    Some(i)
-                                                } else {
-                                                    (find)((i + 1))
-                                                }
-                                            }
-                                        }
-                                        (find)(0)
-                                    } {
-                                        None => prompt,
-                                        Some(i) => format!("{}{}", prompt[(0) as usize..((0) + (i)) as usize].to_string(), format!("{}{}", guidance, prompt[((i + (placeholder.len() as i64))) as usize..(((i + (placeholder.len() as i64))) + ((((prompt.len() as i64) - i) - (placeholder.len() as i64)))) as usize].to_string())),
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+pub fn render(prompt: &str, tools: &[String]) -> String {
+    let mut instructions: Vec<&str> = Vec::new();
+    if tools.iter().any(|t| t == "shell") {
+        instructions.push("- Prefer dedicated tools over shell commands; fall back to the shell when a tool cannot do what you need.");
+        instructions.push("- Do not chain shell commands with separators like `echo \"====\";` or `printf '---'`; the output becomes noisy in a way that makes the user's side of the conversation worse.");
+    }
+    if tools.iter().any(|t| t == "write") {
+        instructions.push("- Use the write tool to create files or completely replace their content. Prefer using the edit tool for targeted changes.");
+    }
+    if tools.iter().any(|t| t == "edit") {
+        instructions.push("- Use the edit tool for targeted changes to existing text files. It replaces the exact text in `oldString` with `newString`, and the values must differ. By default, `oldString` must occur exactly once. If it occurs multiple times, include more surrounding context to make it unique or set `replaceAll` to true to replace every occurrence.");
+    }
+    if tools.iter().any(|t| t == "question") {
+        instructions.push("- When a decision or clarification genuinely needs the user's input, including at the end of a turn (such as choosing a direction, picking between plan options, or confirming an action that needs approval), use the `question` tool instead of asking in plain text. Do not ask unnecessary questions that you can resolve from the codebase or context.");
+    }
+    let guidance = instructions.join("\n");
+    let placeholder = "${OPENCODE_TOOL_GUIDANCE}";
+    match prompt.find(placeholder) {
+        None => prompt.to_string(),
+        Some(i) => format!("{}{}{}", &prompt[..i], guidance,
+                           &prompt[i + placeholder.len()..]),
     }
 }
 
-pub fn make(tools: super::RtTodo) {
-    (render)(prompt_baseline, tools)
+pub fn make(tools: &[String]) -> String {
+    render(&prompt_baseline(), tools)
 }
 
 // ---------- provider prompt optimization (plugin/optimize.ts) ----------
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Mode {
     Override,
     Append,
     After_first_line,
 }
 
-pub fn contains(haystack: super::RtTodo, needle: super::RtTodo) {
-    {
-        let n = (needle.len() as i64);
-        let h = (haystack.len() as i64);
-        {
-            fn go(i: super::RtTodo) {
-                (((i + n) <= h) && ((haystack[(i) as usize..((i) + (n)) as usize].to_string() == needle) || (go)((i + 1))))
-            }
-            ((n == 0) || (go)(0))
-        }
-    }
+pub fn contains(haystack: &str, needle: &str) -> bool {
+    needle.is_empty() || haystack.contains(needle)
 }
 
-pub fn trim_end(text: super::RtTodo) {
-    {
-        fn go(i: super::RtTodo) {
-            if ((i > 0) && ((((text[((i - 1)) as usize] == b'\n') || (text[((i - 1)) as usize] == b'\r')) || (text[((i - 1)) as usize] == b' ')) || (text[((i - 1)) as usize] == b'\t'))) {
-                (go)((i - 1))
-            } else {
-                i
-            }
-        }
-        text[(0) as usize..((0) + ((go)((text.len() as i64)))) as usize].to_string()
-    }
+pub fn trim_end(text: &str) -> String {
+    text.trim_end_matches(|c| c == '\n' || c == '\r' || c == ' ' || c == '\t')
+        .to_string()
 }
 
-pub fn combine(text: super::RtTodo, rendered: super::RtTodo, __arg: super::RtTodo) {
-    match __arg {
-        Override => rendered,
-        Append => format!("{}{}", text, format!("{}{}", "\n\n", rendered)),
-        After_first_line => match text.find(b'\n' as char).map(|i| i as i64) {
-            None => format!("{}{}", text, format!("{}{}", "\n\n", rendered)),
+pub fn combine(text: &str, rendered: &str, mode: Mode) -> String {
+    match mode {
+        Mode::Override => rendered.to_string(),
+        Mode::Append => format!("{}\n\n{}", text, rendered),
+        Mode::After_first_line => match text.find('\n') {
+            None => format!("{}\n\n{}", text, rendered),
             Some(newline) => {
-                let head = text[(0) as usize..((0) + (newline)) as usize].to_string();
-                {
-                    let tail = text[((newline + 1)) as usize..(((newline + 1)) + ((((text.len() as i64) - newline) - 1))) as usize].to_string();
-                    {
-                        fn strip(i: super::RtTodo) {
-                            if ((i < (tail.len() as i64)) && (tail[(i) as usize] == b'\n')) {
-                                (strip)((i + 1))
-                            } else {
-                                i
-                            }
-                        }
-                        {
-                            let tail = tail[((strip)(0)) as usize..(((strip)(0)) + (((tail.len() as i64) - (strip)(0)))) as usize].to_string();
-                            if (tail == "") {
-                                format!("{}{}", head, format!("{}{}", "\n\n", rendered))
-                            } else {
-                                format!("{}{}", head, format!("{}{}", "\n\n", format!("{}{}", (trim_end)(rendered), format!("{}{}", "\n\n", tail))))
-                            }
-                        }
-                    }
+                let head = &text[..newline];
+                let tail = text[newline + 1..].trim_start_matches('\n');
+                if tail.is_empty() {
+                    format!("{}\n\n{}", head, rendered)
+                } else {
+                    format!("{}\n\n{}\n\n{}", head, trim_end(rendered), tail)
                 }
-            },
+            }
         },
     }
 }
 
-pub fn gpt_6_2_prefixes() {
-    vec!["gpt-6.2", "gpt-6-2", "gpt-62", "gpt-latest", "gpt-sol-latest", "gpt-terra-latest"]
+pub fn gpt_6_2_prefixes() -> Vec<String> {
+    vec!["gpt-6.2", "gpt-6-2", "gpt-62", "gpt-latest", "gpt-sol-latest",
+         "gpt-terra-latest"]
+        .into_iter().map(|s| s.to_string()).collect()
 }
 
 // gpt-(major)([.-]minor)?-astra with word boundary after astra.
-pub fn astra_version(id: super::RtTodo) {
-    {
-        let marker = "gpt-";
-        {
-            fn find(i: super::RtTodo) {
-                if ((i + (marker.len() as i64)) > (id.len() as i64)) {
-                    None
-                } else {
-                    if (id[(i) as usize..((i) + ((marker.len() as i64))) as usize].to_string() == marker) {
-                        Some(i)
-                    } else {
-                        (find)((i + 1))
-                    }
-                }
-            }
-            match (find)(0) {
-                None => None,
-                Some(start) => {
-                    let rest = id[((start + 4)) as usize..(((start + 4)) + ((((id.len() as i64) - start) - 4))) as usize].to_string();
-                    if ((((rest.len() as i64) == 0) || (rest[(0) as usize] < b'0')) || (rest[(0) as usize] > b'9')) {
-                        None
-                    } else {
-                        {
-                            let major = ((rest[(0) as usize] as i64) - (b'0' as i64));
-                            {
-                                let mut idx = Box::new(1);
-                                {
-                                    let mut minor = Box::new(0);
-                                    {
-                                        if ((((((*idx) < (rest.len() as i64)) && ((rest[((*idx)) as usize] == b'.') || (rest[((*idx)) as usize] == b'-'))) && (((*idx) + 1) < (rest.len() as i64))) && (rest[(((*idx) + 1)) as usize] >= b'0')) && (rest[(((*idx) + 1)) as usize] <= b'9')) {
-                                            {
-                                                { *minor = ((rest[(((*idx) + 1)) as usize] as i64) - (b'0' as i64)); };
-                                                { *idx = ((*idx) + 2); }
-                                            };
-                                        };
-                                        if (((((rest.len() as i64) - (*idx)) >= 6) && (rest[((*idx)) as usize..(((*idx)) + (6)) as usize].to_string() == "-astra")) && {
-                                            /* regex \b after astra: next char, if any, is not a word
-             character [A-Za-z0-9_]  */
-                                            let after = ((*idx) + 6);
-                                            ((after >= (rest.len() as i64)) || (!{
-                                                let c = rest[(after) as usize];
-                                                (((((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'_'))
-                                            }))
-                                        }) {
-                                            Some(major, (*minor))
-                                        } else {
-                                            None
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-            }
+pub fn astra_version(id: &str) -> Option<(i64, i64)> {
+    let start = id.find("gpt-")?;
+    let rest = &id[start + 4..];
+    let bytes = rest.as_bytes();
+    if bytes.is_empty() || !bytes[0].is_ascii_digit() { return None; }
+    let major = (bytes[0] - b'0') as i64;
+    let mut idx = 1usize;
+    let mut minor = 0i64;
+    if idx < bytes.len() && (bytes[idx] == b'.' || bytes[idx] == b'-')
+        && idx + 1 < bytes.len() && bytes[idx + 1].is_ascii_digit() {
+        minor = (bytes[idx + 1] - b'0') as i64;
+        idx += 2;
+    }
+    if rest.len() - idx >= 6 && &rest[idx..idx + 6] == "-astra" {
+        /* regex \b after astra: next char, if any, is not a word
+           character [A-Za-z0-9_]  */
+        let after = idx + 6;
+        if after >= rest.len()
+            || !(bytes[after].is_ascii_alphanumeric() || bytes[after] == b'_') {
+            return Some((major, minor));
         }
     }
+    None
 }
 
-pub fn openai_prompt(id: super::RtTodo) {
-    if (contains)(id, "gpt-astra-latest") {
-        Some(prompt_gpt_astra_6_3)
+pub fn openai_prompt(id: &str) -> Option<String> {
+    if contains(id, "gpt-astra-latest") {
+        Some(prompt_gpt_astra_6_3())
+    } else if gpt_6_2_prefixes().iter().any(|p| contains(id, p)) {
+        Some(prompt_gpt_6_2())
+    } else if !contains(id, "gpt") {
+        None
+    } else if !contains(id, "astra") {
+        Some(prompt_gpt())
     } else {
-        if gpt_6_2_prefixes.iter().cloned().any((contains)(id)) {
-            Some(prompt_gpt_6_2)
-        } else {
-            if (!(contains)(id, "gpt")) {
-                None
-            } else {
-                if (!(contains)(id, "astra")) {
-                    Some(prompt_gpt)
+        match astra_version(id) {
+            None => Some(prompt_gpt_astra()),
+            Some((major, minor)) =>
+                if major > 6 || (major == 6 && minor >= 3) {
+                    Some(prompt_gpt_astra_6_3())
                 } else {
-                    match (astra_version)(id) {
-                        None => Some(prompt_gpt_astra),
-                        Some(major, minor) => if ((major > 6) || ((major == 6) && (minor >= 3))) {
-                            Some(prompt_gpt_astra_6_3)
-                        } else {
-                            Some(prompt_gpt_astra)
-                        },
-                    }
-                }
-            }
+                    Some(prompt_gpt_astra())
+                },
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Drop)]
 pub struct Rule {
     pub optimize: fn(String, Option<String>, Option<String>) -> Option<String>,
     pub mode: Mode,
 }
 
-pub fn rules() {
-    vec![Rule { optimize: |id, name, family| (openai_prompt)(id), mode: Override }, Rule { optimize: |id, name, family| if (contains)(id, "claude") {
-        Some(prompt_anthropic)
-    } else {
-        None
-    }, mode: Append }, Rule { optimize: |id, name, family| if (contains)(id, "trinity") {
-        Some(prompt_trinity)
-    } else {
-        None
-    }, mode: Override }, Rule { optimize: |id, name, family| if (contains)(id, "muse") {
-        Some(prompt_meta)
-    } else {
-        None
-    }, mode: Append }, Rule { optimize: |id, name, family| match family {
-        Some(family) if (family != "") => {
-            let family = family.to_ascii_lowercase();
-            if (((family.len() as i64) >= 4) && (family[(0) as usize..((0) + (4)) as usize].to_string() == "kimi")) {
-                Some(prompt_kimi)
-            } else {
-                None
-            }
-        },
-        _ => {
-            let text = format!("{}{}", id, format!("{}{}", " ", name.unwrap_or(""))).to_ascii_lowercase();
-            if (contains)(text, "kimi") {
-                Some(prompt_kimi)
-            } else {
-                None
-            }
-        },
-    }, mode: Append }]
+pub fn rules() -> Vec<Rule> {
+    vec![
+        Rule { optimize: |id, _name, _family| openai_prompt(&id),
+               mode: Mode::Override },
+        Rule { optimize: |id, _name, _family|
+                   if contains(&id, "claude") { Some(prompt_anthropic()) }
+                   else { None },
+               mode: Mode::Append },
+        Rule { optimize: |id, _name, _family|
+                   if contains(&id, "trinity") { Some(prompt_trinity()) }
+                   else { None },
+               mode: Mode::Override },
+        Rule { optimize: |id, _name, _family|
+                   if contains(&id, "muse") { Some(prompt_meta()) }
+                   else { None },
+               mode: Mode::Append },
+        Rule { optimize: |id, name, family| match family {
+                   Some(family) if !family.is_empty() => {
+                       let family = family.to_ascii_lowercase();
+                       if family.len() >= 4 && &family[..4] == "kimi" {
+                           Some(prompt_kimi())
+                       } else { None }
+                   }
+                   _ => {
+                       let text = format!("{} {}", id,
+                           name.as_deref().unwrap_or("")).to_ascii_lowercase();
+                       if contains(&text, "kimi") { Some(prompt_kimi()) }
+                       else { None }
+                   }
+               },
+               mode: Mode::Append },
+    ]
 }
 
 /* OptimizePlugin.apply: rules run in registration order over the
    first system part; the caller skips this entirely when the agent
-   sets its own system prompt.  */
-pub fn apply_optimize(base: super::RtTodo, model_id: super::RtTodo, tools: super::RtTodo, name: super::RtTodo, family: super::RtTodo) {
-    {
-        let id = model_id.to_ascii_lowercase();
-        rules.iter().cloned().fold(base, |acc, x| (|text, rule| match (rule.optimize)(id, name, family) {
+   sets its own system prompt.  Argument order follows the existing
+   .rt call sites (base, model_id, tools, name, family); OCaml is
+   apply_optimize base ~model_id ?name ?family tools.  */
+pub fn apply_optimize(
+    base: &str, model_id: &str, tools: &[String],
+    name: &str, family: &Option<String>,
+) -> String {
+    let id = model_id.to_ascii_lowercase();
+    let name = Some(name.to_string());
+    rules().into_iter().fold(base.to_string(), |text, rule| {
+        match (rule.optimize)(id.clone(), name.clone(), family.clone()) {
             None => text,
-            Some(template) => (combine)(text, (render)(template, tools), rule.mode),
-        })(acc, x))
-    }
+            Some(template) => combine(&text, &render(&template, tools), rule.mode),
+        }
+    })
 }
 
 // ---------- built-in initial instructions ----------
 // JS Date.toDateString: "Wed Dec 16 2026" in local time.
-pub fn date_string(_unit: (), time: super::RtTodo) {
-    let time = time.unwrap_or((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)));
-    {
-        let tm = stub_unix_localtime(time);
-        {
-            let weekdays = vec!["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-            {
-                let months = vec!["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-                format!("{} {} {:02} {:04}", weekdays[(tm.tm_wday) as usize], months[(tm.tm_mon) as usize], tm.tm_mday, (tm.tm_year + 1900))
-            }
-        }
-    }
+pub fn date_string(time: Option<f64>) -> String {
+    let time = time.unwrap_or_else(||
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64()).unwrap_or(0.0));
+    let tm = stub_unix_localtime(time);
+    let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    format!("{} {} {:02} {:04}", weekdays[tm.tm_wday as usize],
+            months[tm.tm_mon as usize], tm.tm_mday, tm.tm_year + 1900)
 }
 
-pub fn platform() {
-    crate::platform::node_platform
+pub fn platform() -> &'static str {
+    crate::platform::node_platform()
 }
 
-pub fn environment_block(directory: super::RtTodo, project_directory: super::RtTodo, git: super::RtTodo, platform: super::RtTodo, tmp: super::RtTodo) {
-    vec!["<env>", format!("{}{}", "  Working directory: ", directory), format!("{}{}", "  Workspace root folder: ", project_directory), format!("{}{}", "  Is directory a git repo: ", if git {
-        "yes"
-    } else {
-        "no"
-    }), format!("{}{}", "  Platform: ", platform), format!("{}{}", "  Prefer ", format!("{}{}", tmp, " over generic system temporary directories such as /tmp; it is pre-created and approved for external access.")), "</env>"].join(&"\n")
+pub fn environment_block(
+    directory: &str, project_directory: &str, git: bool,
+    platform: &str, tmp: &str,
+) -> String {
+    vec![
+        "<env>".to_string(),
+        format!("  Working directory: {}", directory),
+        format!("  Workspace root folder: {}", project_directory),
+        format!("  Is directory a git repo: {}",
+                if git { "yes" } else { "no" }),
+        format!("  Platform: {}", platform),
+        format!("  Prefer {} over generic system temporary directories such as /tmp; it is pre-created and approved for external access.", tmp),
+        "</env>".to_string(),
+    ].join("\n")
 }
 
 // instructions/builtins.ts initial renders, in order.
-pub fn builtin_instructions(directory: super::RtTodo, project_directory: super::RtTodo, git: super::RtTodo, tmp: super::RtTodo) {
-    vec![format!("{}{}", "Today's date: ", (date_string)(())), format!("{}{}", "Here is some useful information about the environment you are running in:\n", (environment_block)(directory, project_directory, git, platform, tmp))]
+pub fn builtin_instructions(
+    directory: &str, project_directory: &str, git: bool, tmp: &str,
+) -> Vec<String> {
+    vec![
+        format!("Today's date: {}", date_string(None)),
+        format!("Here is some useful information about the environment you are running in:\n{}",
+                environment_block(directory, project_directory, git,
+                                  platform(), tmp)),
+    ]
 }
 
-pub fn is_git_directory(directory: super::RtTodo) {
-    {
-        fn up(dir: super::RtTodo) {
-            (std::path::Path::new(&format!("{}/{}", dir, ".git")).exists() || {
-                let parent = std::path::Path::new(&dir).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string());
-                ((parent != dir) && (up)(parent))
-            })
+pub fn is_git_directory(directory: &str) -> bool {
+    let mut dir = directory.to_string();
+    loop {
+        if std::path::Path::new(&format!("{}/.git", dir)).exists() {
+            return true;
         }
-        (up)(directory)
+        let parent = std::path::Path::new(&dir).parent()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| ".".to_string());
+        if parent == dir { return false; }
+        dir = parent;
     }
 }
 
 /* project.ts resolve: first ancestor (starting at [directory])
    holding a .git or .hg marker is the project directory; no
    marker means the directory itself (scratch project).  */
-pub fn project_directory(directory: super::RtTodo) {
-    {
-        fn up(dir: super::RtTodo) {
-            if (std::path::Path::new(&format!("{}/{}", dir, ".git")).exists() || std::path::Path::new(&format!("{}/{}", dir, ".hg")).exists()) {
-                dir
-            } else {
-                {
-                    let parent = std::path::Path::new(&dir).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string());
-                    if (parent == dir) {
-                        directory
-                    } else {
-                        (up)(parent)
-                    }
-                }
-            }
+pub fn project_directory(directory: &str) -> String {
+    let mut dir = directory.to_string();
+    loop {
+        if std::path::Path::new(&format!("{}/.git", dir)).exists()
+            || std::path::Path::new(&format!("{}/.hg", dir)).exists() {
+            return dir;
         }
-        (up)(directory)
+        let parent = std::path::Path::new(&dir).parent()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| ".".to_string());
+        if parent == dir { return directory.to_string(); }
+        dir = parent;
     }
 }
 
 /* Built-in instruction sources (instructions/builtins.ts): date and
    environment, each updating independently.  */
-pub fn builtin_sources(date: super::RtTodo, directory: super::RtTodo, project_directory: super::RtTodo, git: super::RtTodo, platform: super::RtTodo, tmp: super::RtTodo) {
-    crate::instructions::combine_sources(vec![vec![crate::instructions::make_source("core/date", |value| crate::json::Json::String(value), |__arg| match __arg {
-        crate::json::Json::String(value) => Some(value),
-        _ => None,
-    }, |()| crate::instructions::Input_value(date), |date| format!("{}{}", "Today's date: ", date), |_previous, date| Some(format!("{}{}", "Today's date is now: ", date)), ())], vec![crate::instructions::make_source("core/environment", |value| crate::json::Json::String(value), |__arg| match __arg {
-        crate::json::Json::String(value) => Some(value),
-        _ => None,
-    }, |()| crate::instructions::Input_value((environment_block)(directory, project_directory, git, platform, tmp)), |environment| format!("{}{}", "Here is some useful information about the environment you are running in:\n", environment), |_previous, environment| Some(format!("{}{}", "The environment you are running in is now:\n", environment)), ())]])
+pub fn builtin_sources(
+    date: String, directory: String, project_directory: String,
+    git: bool, platform: String, tmp: String,
+) -> Result<Vec<crate::instructions::InstructionSource>,
+            crate::instructions::InstructionError> {
+    crate::instructions::combine_sources(vec![
+        vec![crate::instructions::make_source(
+            "core/date",
+            Box::new(|value: &String| crate::json::Json::String(value.clone())),
+            Box::new(|value: &crate::json::Json| match value {
+                crate::json::Json::String(value) => Some(value.clone()),
+                _ => None,
+            }),
+            Box::new(move || crate::instructions::ObservedInput::Input_value(
+                date.clone())),
+            Box::new(|date: &String| format!("Today's date: {}", date)),
+            Box::new(|_previous: &String, date: &String|
+                Some(format!("Today's date is now: {}", date))),
+            None,
+        )],
+        vec![crate::instructions::make_source(
+            "core/environment",
+            Box::new(|value: &String| crate::json::Json::String(value.clone())),
+            Box::new(|value: &crate::json::Json| match value {
+                crate::json::Json::String(value) => Some(value.clone()),
+                _ => None,
+            }),
+            Box::new(move || crate::instructions::ObservedInput::Input_value(
+                environment_block(&directory, &project_directory, git,
+                                  &platform, &tmp))),
+            Box::new(|environment: &String| format!(
+                "Here is some useful information about the environment you are running in:\n{}",
+                environment)),
+            Box::new(|_previous: &String, environment: &String| Some(format!(
+                "The environment you are running in is now:\n{}", environment))),
+            None,
+        )],
+    ])
 }
 
 /* ---------- identity / codemode catalog / skills / worktree ----------
@@ -780,17 +727,22 @@ pub fn builtin_sources(date: super::RtTodo, directory: super::RtTodo, project_di
    worktree session.move hint trails the environment block
    (tool/plugin/opencode.ts). Shapes transcribed from the
    v2.5.1 request body.  */
-pub fn identity(name: super::RtTodo, provider_id: super::RtTodo, model_id: super::RtTodo) {
-    vec!["# Your Model", format!("{}{}", "- Name: ", name), format!("{}{}", "- Provider ID: ", provider_id), format!("{}{}", "- Model ID: ", model_id)].join(&"\n")
+pub fn identity(name: &str, provider_id: &str, model_id: &str) -> String {
+    vec![
+        "# Your Model".to_string(),
+        format!("- Name: {}", name),
+        format!("- Provider ID: {}", provider_id),
+        format!("- Model ID: {}", model_id),
+    ].join("\n")
 }
 
 pub const worktree_hint: &str = "When you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session.move` and make the worktree the session's working directory.";
 
-pub fn skills_guidance() {
+pub fn skills_guidance() -> String {
     vec!["Skills provide specialized instructions and workflows for specific tasks.", "Use the skill tool to load a skill when a task matches its description.", "The user may also invoke a skill directly. When that happens, its instructions appear in the conversation as a <skill_content> block, the same shape the skill tool returns. A skill that is already present this way does not need to be invoked again.", "<available_skills>", "  <skill>", "    <id>opencode</id>", "    <name>OpenCode</name>", "    <description>Use this skill for any question about OpenCode itself, including how OpenCode works, using or configuring it, migrating from V1 to V2, troubleshooting it, developing plugins or integrations, using the OpenCode SDK, clients, server, or API, and contributing to the OpenCode codebase. Also use it for OpenCode agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the CLI, TUI, desktop app, and web app.</description>", "  </skill>", "  <skill>", "    <id>report</id>", "    <name>Report</name>", "    <description>Use when the user wants to report an opencode issue or bug. Collect standard diagnostics, add user-specific reproduction context, and publish the issue with GitHub CLI.</description>", "  </skill>", "</available_skills>"].join(&"\n")
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct CatalogEntry {
     pub path: String,
     pub description: String,
@@ -799,73 +751,67 @@ pub struct CatalogEntry {
     pub namespace_description: Vec<String>,
 }
 
-pub fn codemode_catalog(entries: super::RtTodo) {
-    {
-        fn namespace_of(path: super::RtTodo) {
-            match path.find(b'.' as char).map(|i| i as i64) {
-                Some(i) => path[(0) as usize..((0) + (i)) as usize].to_string(),
-                None => path,
-            }
-        }
-        {
-            let namespaces = /* RT-TODO: stdlib List.sort_uniq */ crate::ocaml_std::list::sort_uniq(|a, b| a.cmp(&b) as i64, entries.iter().cloned().map(|e| (namespace_of)(e.path)).collect::<Vec<_>>());
-            {
-                let header = vec!["# Code Mode", "", "The tools listed below, and `search`, cannot be called directly: they only work as OCaml inside the `execute` tool (a confined OCaml subset; JavaScript/TypeScript programs are rejected). Every other tool you have is a normal tool call: call it directly, never inside `execute`.", "", "The catalog is partial. Before calling a tool that is not listed below, find it with the global `search` function. Do not guess tool names. Each result's `path` is the complete call expression: write it out as OCaml code, for example `let r = tools.ns.tool_name { field = value } in return r` (no `await`, no call parentheses; input is a record `{ field = value }`, a JSON literal `{|...|}`, or a plain value). Do not use it as a key such as `tools[path]`. Signatures below describe input/output fields in type notation only; they are not call syntax.", "", "- search \"query\"", "- search { query = \"...\"; namespace = \"...\"; limit = 10; offset = 0 }  (* every field optional; limit > 0, offset >= 0 *)", "  Both return a record: result.items holds { path; description; signature } entries, result.remaining is how many more matched, and result.next is null or { offset } for the next page.", "", "## Code Mode tools (call only inside `execute`)", ""].join(&"\n");
-                {
-                    fn first_sentence(text: super::RtTodo) {
-                        {
-                            let text = (trim_end)(text);
-                            match text.find(b'\n' as char).map(|i| i as i64) {
-                                Some(i) => text[(0) as usize..((0) + (i)) as usize].to_string(),
-                                None => text,
-                            }
-                        }
-                    }
-                    {
-                        let blocks = namespaces.iter().cloned().map(|ns| {
-                            let tools = entries.iter().cloned().filter(|x| (|e| ((namespace_of)(e.path) == ns))(x.clone())).collect::<Vec<_>>();
-                            {
-                                let shown = tools.iter().cloned().filter(|x| (|e| e.pinned)(x.clone())).collect::<Vec<_>>();
-                                {
-                                    let description = match tools {
-                                        /* RT-TODO: cons pattern head/tail */ [e, ..] /* tail: _ */ => match e.namespace_description {
-                                            /* RT-TODO: cons pattern head/tail */ [d, ..] /* tail: _ */ => format!("{}{}", " // ", (first_sentence)(d)),
-                                            [] => "",
-                                        },
-                                        [] => "",
-                                    };
-                                    {
-                                        let summary = format!("- {} ({} tool{}, {} shown){}", ns, (tools.len() as i64), if ((tools.len() as i64) == 1) {
-                                            ""
-                                        } else {
-                                            "s"
-                                        }, if (shown == Vec::new()) {
-                                            "none"
-                                        } else {
-                                            ((shown.len() as i64)).to_string()
-                                        }, description);
-                                        {
-                                            let shown_lines = shown.iter().cloned().map(|e| {
-                                                let signature = if "tools.".starts_with(&e.signature) {
-                                                    e.signature
-                                                } else {
-                                                    format!("{}{}", "tools.", format!("{}{}", e.path, e.signature))
-                                                };
-                                                format!("{}{}", "  - ", format!("{}{}", signature, format!("{}{}", " // ", (first_sentence)(e.description))))
-                                            }).collect::<Vec<_>>();
-                                            { let mut v = vec![summary]; v.extend(shown_lines); v }.join(&"\n")
-                                        }
-                                    }
-                                }
-                            }
-                        }).collect::<Vec<_>>();
-                        format!("{}{}", header, format!("{}{}", "\n", blocks.join(&"\n")))
-                    }
-                }
-            }
+pub fn codemode_catalog(entries: Vec<CatalogEntry>) -> String {
+    fn namespace_of(path: &str) -> String {
+        match path.find('.') {
+            Some(i) => path[..i].to_string(),
+            None => path.to_string(),
         }
     }
+    let mut namespaces: Vec<String> =
+        entries.iter().map(|e| namespace_of(&e.path)).collect();
+    namespaces.sort();
+    namespaces.dedup();
+    let header: String = vec!["# Code Mode", "", "The tools listed below, and `search`, cannot be called directly: they only work as OCaml inside the `execute` tool (a confined OCaml subset; JavaScript/TypeScript programs are rejected). Every other tool you have is a normal tool call: call it directly, never inside `execute`.", "", "The catalog is partial. Before calling a tool that is not listed below, find it with the global `search` function. Do not guess tool names. Each result's `path` is the complete call expression: write it out as OCaml code, for example `let r = tools.ns.tool_name { field = value } in return r` (no `await`, no call parentheses; input is a record `{ field = value }`, a JSON literal `{|...|}`, or a plain value). Do not use it as a key such as `tools[path]`. Signatures below describe input/output fields in type notation only; they are not call syntax.", "", "- search \"query\"", "- search { query = \"...\"; namespace = \"...\"; limit = 10; offset = 0 }  (* every field optional; limit > 0, offset >= 0 *)", "  Both return a record: result.items holds { path; description; signature } entries, result.remaining is how many more matched, and result.next is null or { offset } for the next page.", "", "## Code Mode tools (call only inside `execute`)", ""].join(&"\n");
+    fn first_sentence(text: &str) -> String {
+        let text = trim_end(text);
+        match text.find('\n') {
+            Some(i) => text[..i].to_string(),
+            None => text,
+        }
+    }
+    let blocks: Vec<String> = namespaces.iter().map(|ns| {
+        let tools: Vec<&CatalogEntry> = entries.iter()
+            .filter(|e| namespace_of(&e.path) == *ns).collect();
+        let shown: Vec<&CatalogEntry> =
+            tools.iter().cloned().filter(|e| e.pinned).collect();
+        let description = match tools.first() {
+            Some(e) => match e.namespace_description.first() {
+                Some(d) => format!(" // {}", first_sentence(d)),
+                None => String::new(),
+            },
+            None => String::new(),
+        };
+        let summary = format!("- {} ({} tool{}, {} shown){}", ns,
+            tools.len(), if tools.len() == 1 { "" } else { "s" },
+            if shown.is_empty() { "none".to_string() }
+            else { shown.len().to_string() },
+            description);
+        let mut lines = vec![summary];
+        lines.extend(shown.iter().map(|e| {
+            let signature = if e.signature.starts_with("tools.") {
+                e.signature.clone()
+            } else {
+                format!("tools.{}{}", e.path, e.signature)
+            };
+            format!("  - {} // {}", signature, first_sentence(&e.description))
+        }));
+        lines.join("\n")
+    }).collect();
+    format!("{}\n{}", header, blocks.join("\n"))
+}
+
+// Unix.tm shape (fields used here); localtime itself is a loud stub
+// until the C shim is wired into main.rt.
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Tm {
+    pub tm_wday: i64,
+    pub tm_mon: i64,
+    pub tm_mday: i64,
+    pub tm_year: i64,
 }
 
 // RT-STUB: Unix.localtime
-pub fn stub_unix_localtime(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.localtime") }
+pub fn stub_unix_localtime(_time: f64) -> Tm {
+    panic!("RT-STUB: Unix.localtime")
+}

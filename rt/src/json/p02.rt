@@ -492,8 +492,8 @@ pub fn parse_object(p: &mut Parser, depth: i64) -> Result<Json, Error> {
     }
 }
 
-pub fn parse_gen(strict: bool, input: String) -> Result<Json, Error> {
-    let mut p = Parser { input: input, pos: 0, strict: strict, values: 0 };
+pub fn parse_gen(strict: bool, input: &str) -> Result<Json, Error> {
+    let mut p = Parser { input: input.to_string(), pos: 0, strict: strict, values: 0 };
     let value = parse_value(&mut p, 0)?;
     parse_skip_space_and_comments(&mut p)?;
     if p.pos != (p.input.len() as i64) {
@@ -502,7 +502,7 @@ pub fn parse_gen(strict: bool, input: String) -> Result<Json, Error> {
     Ok(value)
 }
 
-pub fn parse(input: String) -> Result<Json, Error> {
+pub fn parse(input: &str) -> Result<Json, Error> {
     parse_gen(false, input)
 }
 
@@ -610,16 +610,16 @@ pub fn normalize_js_numbers(value: Json) -> Json {
     }
 }
 
-pub fn parse_strict(input: String) -> Result<Json, Error> {
+pub fn parse_strict(input: &str) -> Result<Json, Error> {
     match parse_gen(true, input) {
         Ok(value) => Ok(normalize_js_numbers(value)),
         Err(e) => Err(e),
     }
 }
 
-pub fn parse_exn(input: String) -> Json {
+pub fn parse_exn(input: &str) -> Json {
     match parse(input) {
         Ok(value) => value,
-        Err(e) => panic!("{}", error_to_string(e)),
+        Err(e) => panic!("{}", error_to_string(&e)),
     }
 }

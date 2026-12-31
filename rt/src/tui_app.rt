@@ -91,29 +91,29 @@ pub use p44::*;
 // RT-TODO: local notty event/image types (OCaml Notty/Notty_unescape);
 // unify with crate::tui_notty when that shard lands its event type.
 pub mod notty {
-    #[derive(Clone, Copy, PartialEq, Debug)]
+    #[derive(Clone, Copy, PartialEq, Debug, Drop)]
     pub enum Direction { Up, Down, Left, Right }
-    #[derive(Clone, Copy, PartialEq, Debug)]
+    #[derive(Clone, Copy, PartialEq, Debug, Drop)]
     pub enum Mod { Meta, Shift, Ctrl }
-    #[derive(Clone, Copy, PartialEq, Debug)]
+    #[derive(Clone, Copy, PartialEq, Debug, Drop)]
     pub enum Key {
         ASCII(u8), Uchar(char), Enter, Tab, Backspace, Delete, Home, End,
         Escape, Arrow(Direction), Page(Direction), Function(i64),
     }
-    #[derive(Clone, PartialEq, Debug)]
+    #[derive(Clone, PartialEq, Debug, Drop)]
     pub enum Event {
         Key((Key, Vec<Mod>)),
         Mouse((MouseKind, (i64, i64), Vec<Mod>)),
         Paste(String),
         Resize((i64, i64)),
     }
-    #[derive(Clone, Copy, PartialEq, Debug)]
+    #[derive(Clone, Copy, PartialEq, Debug, Drop)]
     pub enum MouseKind { Press(Direction), Drag, Release }
     pub mod unescape {
         pub use super::Event;
     }
     pub mod i {
-        #[derive(Clone, PartialEq, Debug)]
+        #[derive(Clone, PartialEq, Debug, Drop)]
         pub struct Image;
         pub const empty: Image = Image;
     }

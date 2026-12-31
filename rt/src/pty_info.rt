@@ -16,9 +16,9 @@ pub fn decode(value: &Json) -> Result<crate::pty::Info, String> {
             _ => None,
         }
     };
-    let non_negative_int = |v: Option<&Json>| -> Option<i64> {
+    let non_negative_int = |v: Option<Json>| -> Option<i64> {
         match v {
-            Some(json) => match crate::json::as_int(json) {
+            Some(json) => match crate::json::as_int(&json) {
                 Some(n) if n >= 0 => Some(n),
                 _ => None,
             },

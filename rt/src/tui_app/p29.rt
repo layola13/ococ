@@ -12,7 +12,7 @@ pub fn pad_line(width: i64, line: String) -> String {
     if missing <= 0 {
         line
     } else {
-        format!("{}{}", line, std::iter::repeat(b' ' as char).take(missing as usize).collect::<String>())
+        format!("{}{}", line.clone(), std::iter::repeat(b' ' as char).take(missing as usize).collect::<String>())
     }
 }
 
@@ -39,18 +39,18 @@ pub static diff_tree_rows_cache: std::sync::LazyLock<super::RtRef<Option<(Vec<cr
     std::sync::LazyLock::new(|| super::rt_ref(None));
 
 pub fn diff_visible_files(state: super::State) -> Vec<i64> {
-    let files = state.screens.diff_files;
+    let files = state.screens.diff_files.clone();
     // patchFileIndexes ignores tree collapse
     let ordered = match (*super::diff_visible_cache.lock()).clone() {
-        Some((cached_files, ordered)) if cached_files == files => ordered,
+        Some((cached_files, ordered)) if cached_files == files.clone() => ordered.clone(),
         _ => {
-            let ordered = crate::tui_feature::patch_file_indexes(files);
-            *super::diff_visible_cache.lock() = Some((files, ordered));
-            ordered
+            let ordered = crate::tui_feature::patch_file_indexes(files.clone());
+            *super::diff_visible_cache.lock() = Some((files.clone(), ordered.clone()));
+            ordered.clone()
         }
     };
     if !state.diff_single {
-        ordered
+        ordered.clone()
     } else {
         match crate::tui_feature::single_patch_file_index(state.diff_selected, None, ordered.get(0 as usize).cloned()) {
             Some(index) => vec![index],
@@ -74,38 +74,38 @@ pub static diff_body_cache: std::sync::LazyLock<super::RtRef<Option<(Vec<crate::
 // viewer.rs compact(): docked, or narrower than the full
 //   layout; the docked view width is the right pane's
 pub fn diff_is_compact(w: i64, state: super::State) -> bool {
-    super::diff_docked_at(super::width(state), state) || crate::tui_feature::diff_compact(w)
+    super::diff_docked_at(super::width(state.clone()), state.clone()) || crate::tui_feature::diff_compact(w)
 }
 
 pub fn diff_view_width(state: super::State) -> i64 {
-    if super::diff_docked_at(super::width(state), state) {
-        super::right_pane_width_at(super::width(state), state)
+    if super::diff_docked_at(super::width(state.clone()), state.clone()) {
+        super::right_pane_width_at(super::width(state.clone()), state.clone())
     } else {
-        super::width(state)
+        super::width(state.clone())
     }
 }
 
 pub fn diff_body(width: i64, state: super::State) -> (Vec<String>, Vec<(i64, i64)>, Vec<(i64, i64, i64)>) {
-    let files = state.screens.diff_files;
-    let visible = super::diff_visible_files(state);
-    let reviewed = state.diff_reviewed;
-    let tui = super::tui(state);
+    let files = state.screens.diff_files.clone();
+    let visible = super::diff_visible_files(state.clone());
+    let reviewed = state.diff_reviewed.clone();
+    let tui = super::tui(state.clone());
     match (*super::diff_body_cache.lock()).clone() {
-        Some((cached_files, cached_visible, cached_reviewed, cached_width, cached_view, cached_color, cached_theme, body)) if cached_files == files && cached_visible == visible && cached_reviewed == reviewed && cached_width == width
-            && cached_view == format!("{}{}{}{}{}{}{}{}{}", state.diff_view, "/", super::diff_wrap_setting(state), "/", state.screens.diff_source, "/", super::height(state).to_string(), "/", state.diff_previews.clone()
+        Some((cached_files, cached_visible, cached_reviewed, cached_width, cached_view, cached_color, cached_theme, body)) if cached_files == files.clone() && cached_visible == visible.clone() && cached_reviewed == reviewed.clone() && cached_width == width
+            && cached_view == format!("{}{}{}{}{}{}{}{}{}", state.diff_view.clone(), "/", super::diff_wrap_setting(state.clone()), "/", state.screens.diff_source.clone(), "/", super::height(state.clone()).to_string(), "/", state.diff_previews.clone()
         .into_iter().map(|(name, preview)| format!("{}{}{}", name, ":", match preview {
                 crate::tui_feature::DiffPreview::Diff_preview_ready((w, h)) => format!("{}x{}", w, h),
-                Diff_preview_loading => "loading".to_string(),
-                Diff_preview_failed => "failed".to_string(),
-                Diff_preview_undecodable => "undecodable".to_string(),
+                crate::tui_feature::DiffPreview::Diff_preview_loading => "loading".to_string(),
+                crate::tui_feature::DiffPreview::Diff_preview_failed => "failed".to_string(),
+                crate::tui_feature::DiffPreview::Diff_preview_undecodable => "undecodable".to_string(),
             }))
             .collect::<Vec<_>>().join(","))
             && cached_color == tui.color_enabled
-            && cached_theme == tui.theme => body,
+            && cached_theme == tui.theme.clone() => body.clone(),
         _ => {
             let show_tree = crate::tui_feature::show_file_tree(state.diff_tree, (files.len() as i64))
-                && !super::diff_is_compact(width, state);
-            let pane = (1).max(if super::diff_is_compact(width, state) {
+                && !super::diff_is_compact(width, state.clone());
+            let pane = super::rt_max(1, if super::diff_is_compact(width, state.clone()) {
                 width
             } else {
                 crate::tui_feature::diff_patch_pane_width(width, show_tree)
@@ -114,13 +114,17 @@ pub fn diff_body(width: i64, state: super::State) -> (Vec<String>, Vec<(i64, i64
             let line_count = super::rt_ref(0);
             let file_anchors = super::rt_ref(Vec::new());
             let hunk_anchors = super::rt_ref(Vec::new());
-            let push = |line| {
-                *lines.lock() = super::rt_cons(line, (*lines.lock()).clone());
-                *(line_count).lock() += 1
+            let push = {
+                let lines = lines.clone();
+                let line_count = line_count.clone();
+                move |line: String| {
+                    *lines.lock() = super::rt_cons(line.clone(), (*lines.lock()).clone());
+                    *(line_count).lock() += 1
+                }
             };
             // array lookup: List.nth_opt per visible file was O(n^2)
             //         on a 10k+ file diff
-            let files_by_index = files;
+            let files_by_index = files.clone();
             for __rt_item in visible.clone() { (|file_index| match if file_index >= 0 && file_index < (files_by_index.len() as i64) {
                     Some(files_by_index[file_index as usize].clone())
                 } else {
@@ -129,18 +133,18 @@ pub fn diff_body(width: i64, state: super::State) -> (Vec<String>, Vec<(i64, i64
                     None => (),
                     Some(file) => {
                         *file_anchors.lock() = super::rt_cons((file_index, (*line_count.lock()).clone()), (*file_anchors.lock()).clone());
-                        let is_reviewed = reviewed.contains(&file.file);
+                        let is_reviewed = reviewed.clone().contains(&file.file.clone());
                         push(
                             crate::tui_feature::diff_heading_line(
                             width - (if show_tree { crate::tui_feature::diff_file_tree_width(width) } else { 0 }),
-                            super::diff_is_compact(width, state),
+                            super::diff_is_compact(width, state.clone()),
                             is_reviewed,
-                            file,
+                            file.clone(),
                         ),
                         );
-                        let view = if file.status != "modified" {
+                        let view = if file.status != "modified".to_string() {
                             crate::tui_message::DiffView::Unified
-                        } else if state.diff_view == "split" && pane >= 100 {
+                        } else if state.diff_view == "split".to_string() && pane >= 100 {
                             crate::tui_message::DiffView::Split
                         } else {
                             crate::tui_message::DiffView::Unified
@@ -151,46 +155,47 @@ pub fn diff_body(width: i64, state: super::State) -> (Vec<String>, Vec<(i64, i64
                         let fallback = if is_reviewed {
                             Some("".to_string())
                         } else {
-                            crate::tui_feature::diff_file_fallback(state.screens.diff_source, file)
+                            crate::tui_feature::diff_file_fallback(state.screens.diff_source.clone(), file.clone())
                         };
-                        let (rendered, plain) = match fallback {
-                            Some("") => (vec![], vec![]),
-                            Some(text) => (vec![text], vec![text]),
-                            None if crate::tui_feature::diff_previewed(state.screens.diff_source, file) => {
+                        let (rendered, plain) = match fallback.clone() {
+                            Some(text) if text == "".to_string() => (vec![], vec![]),
+                            Some(text) => (vec![text.clone()], vec![text.clone()]),
+                            None if crate::tui_feature::diff_previewed(state.screens.diff_source.clone(), file.clone()) => {
                                 let lines = crate::tui_feature::diff_image_body_lines(
-                                    super::height(state),
+                                    super::height(state.clone()),
                                     state.diff_previews.iter()
-                .find(|(__k, _)| *__k == file.file)
+                .find(|(__k, _)| *__k == file.file.clone())
                     .map(|(_, __v)| __v.clone()),
                                 );
-                                (lines, lines)
+                                (lines.clone(), lines.clone())
                             }
                             None =>
                                 (
                                     crate::tui_message::diff_lines(
                                         tui.color_enabled,
-                                        tui.theme,
-                                        view,
-                                        super::diff_wrap_of_setting(state),
+                                        &tui.theme,
+                                        view.clone(),
+                                        super::diff_wrap_of_setting(state.clone()),
                                         pane,
-                                        file.patch,
+                                        &file.patch,
                                     ),
                                     crate::tui_message::diff_lines(
                                         false,
-                                        view,
-                                        super::diff_wrap_of_setting(state),
+                                        &tui.theme,
+                                        view.clone(),
+                                        super::diff_wrap_of_setting(state.clone()),
                                         pane,
-                                        file.patch,
+                                        &file.patch,
                                     ),
                                 ),
                         };
                         let hunk_index = super::rt_ref(0);
                         for (__rt_a, __rt_b) in rendered.clone()
-                        .into_iter().zip(plain.clone()) { (|styled, plain_line| if (plain_line.len() as i64) >= 4
-                                && plain_line[0 as usize..(0 + 4) as usize].to_string() == " @@ " {
+                        .into_iter().zip(plain.clone()) { (|styled: String, plain_line: String| if (plain_line.len() as i64) >= 4
+                                && plain_line.clone()[0 as usize..(0 + 4) as usize].to_string() == " @@ ".to_string() {
                                 *hunk_anchors.lock() = super::rt_cons((file_index, (*hunk_index.lock()).clone(), (*line_count.lock()).clone()), (*hunk_anchors.lock()).clone());
                                 *(hunk_index).lock() += 1;
-                                push(styled)
+                                push(styled.clone())
                             })(__rt_a, __rt_b); }
                         push("".to_string())
                     }
@@ -210,17 +215,17 @@ pub fn diff_body(width: i64, state: super::State) -> (Vec<String>, Vec<(i64, i64
             //         after the panel closes. Past 32MB recompute per open;
             //         8MB was under a 10k+ file capped diff's body, so every
             //         frame recomputed it (~1s draw, Esc queued behind).
-            let (body_lines, _, _) = body;
+            let (body_lines, _, _) = body.clone();
             let body_bytes = body_lines.clone()
                                                 .into_iter().fold(0, |acc, line| acc + (line.len() as i64) + 32);
             *super::diff_body_cache.lock() = if body_bytes <= 32 * 1024 * 1024 {
                 Some(
                     (
-                    files,
-                    visible,
-                    reviewed,
+                    files.clone(),
+                    visible.clone(),
+                    reviewed.clone(),
                     width,
-                    format!("{}{}{}{}{}{}{}{}{}", state.diff_view, "/", super::diff_wrap_setting(state), "/", state.screens.diff_source, "/", super::height(state).to_string(), "/", state.diff_previews.clone()
+                    format!("{}{}{}{}{}{}{}{}{}", state.diff_view.clone(), "/", super::diff_wrap_setting(state.clone()), "/", state.screens.diff_source.clone(), "/", super::height(state.clone()).to_string(), "/", state.diff_previews.clone()
                                                     .into_iter().map(|(name, preview)| format!("{}{}{}", name, ":", match preview {
                             crate::tui_feature::DiffPreview::Diff_preview_ready((w, h)) => format!("{}x{}", w, h),
                             crate::tui_feature::DiffPreview::Diff_preview_loading => "loading".to_string(),
@@ -228,14 +233,14 @@ pub fn diff_body(width: i64, state: super::State) -> (Vec<String>, Vec<(i64, i64
                             crate::tui_feature::DiffPreview::Diff_preview_undecodable => "undecodable".to_string(),
                         })).collect::<Vec<_>>().join(",")),
                     tui.color_enabled,
-                    tui.theme,
-                    body,
+                    tui.theme.clone(),
+                    body.clone(),
                 ),
                 )
             } else {
                 None
-            }
-            body
+            };
+            body.clone()
         }
     }
 }
@@ -244,30 +249,23 @@ pub fn diff_body(width: i64, state: super::State) -> (Vec<String>, Vec<(i64, i64
 //   file scrolls the tree window to its row (the help footer row
 //   is not a tree row)
 pub fn reveal_diff_tree(state: super::State) -> super::State {
-    match state.diff_selected {
-        None => state,
+    match state.diff_selected.clone() {
+        None => state.clone(),
         Some(file_index) => {
-            let tree = crate::tui_feature::build_file_tree(state.screens.diff_files);
-            let rows = crate::tui_feature::flatten_file_tree(state.diff_expanded, tree);
-            // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
-            let find = |i| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                    [] => None,
-                    [row, ..] if row.row_file_index == Some(file_index) => Some(i),
-                    [_, rest @ ..] => find(i + 1, rest),
-                };
-            match find(0, rows) {
-                None => state,
+            let tree = crate::tui_feature::build_file_tree(state.screens.diff_files.clone());
+            let rows = crate::tui_feature::flatten_file_tree(state.diff_expanded.clone(), tree.clone());
+            match rows.clone().into_iter().position(|row| row.row_file_index == Some(file_index)).map(|i| i as i64) {
+                None => state.clone(),
                 Some(index) => {
-                    let visible = (1).max(crate::tui_feature::diff_tree_visible_rows(
-                        super::height(state),
-                        crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string()) != vec![],
+                    let visible = super::rt_max(1, crate::tui_feature::diff_tree_visible_rows(
+                        super::height(state.clone()),
+                        !crate::tui_keybind::keys_for(state.screens.keybinds.clone(), "diff.help".to_string()).is_empty(),
                     ));
                     let scroll = state.diff_tree_scroll;
                     let scroll = if index < scroll {
                         index
                     } else if index >= scroll + visible { index - visible + 1 } else { scroll };
-                    super::State { diff_tree_scroll: (0).max(scroll), ..state }
+                    super::State { diff_tree_scroll: super::rt_max(0, scroll), ..state.clone() }
                 }
             }
         }
@@ -282,39 +280,39 @@ match __rt_arg.clone().as_slice() {
 //   advances to the next file, or exhausts on the last) and
 //   scrolls its card to the top.
 pub fn toggle_diff_reviewed(state: super::State, index: i64) -> super::State {
-    let files = state.screens.diff_files;
+    let files = state.screens.diff_files.clone();
     match files.get(index as usize).cloned() {
-        None => state,
+        None => state.clone(),
         Some(file) => {
-            let width = super::diff_view_width(state);
-            let (_, anchors_before, _) = super::diff_body(width, state);
-            let ordered = crate::tui_feature::patch_file_indexes(files);
-            let current = match state.diff_selected {
+            let width = super::diff_view_width(state.clone());
+            let (_, anchors_before, _) = super::diff_body(width, state.clone());
+            let ordered = crate::tui_feature::patch_file_indexes(files.clone());
+            let current = match state.diff_selected.clone() {
                 Some(selected) => Some(selected),
                 None =>
-                    (|found| match found { Some(_) => found, None => ordered.get(0 as usize).cloned() })(
+                    (|found: Option<i64>| match found.clone() { Some(_) => found.clone(), None => ordered.clone().get(0 as usize).cloned() })(
                         anchors_before.clone()
-        .into_iter().filter(|(_, line)| line <= state.diff_scroll + 1)
+        .into_iter().filter(|(_, line)| *line <= state.diff_scroll + 1)
             .collect::<Vec<_>>().into_iter().rev()
                 .collect::<Vec<_>>().into_iter().find_map(|(i, _)| Some(i)),
                     ),
             };
-            let reviewed = state.diff_reviewed.contains(&file.file);
+            let reviewed = state.diff_reviewed.clone().contains(&file.file.clone());
             let state = super::State {
                 diff_menu: None,
                 diff_reviewed: if reviewed {
                     state.diff_reviewed.clone()
-                    .into_iter().filter(|__rt_x| { let name = __rt_x.clone(); name != file.file })
+                    .into_iter().filter(|__rt_x| { let name = __rt_x.clone(); name != file.file.clone() })
                         .collect::<Vec<_>>()
                 } else {
-                    super::rt_cons(file.file, state.diff_reviewed)
+                    super::rt_cons(file.file.clone(), state.diff_reviewed.clone())
                 },
-                ..state
+                ..state.clone()
             };
-            let (body, anchors, _) = super::diff_body(width, state);
-            let view = (1).max(super::height(state) - 1);
-            let max_scroll = (0).max((body.len() as i64) - view);
-            let clamp_scroll = |n| (0).max((n).min(max_scroll));
+            let (body, anchors, _) = super::diff_body(width, state.clone());
+            let view = super::rt_max(1, super::height(state.clone()) - 1);
+            let max_scroll = super::rt_max(0, (body.len() as i64) - view);
+            let clamp_scroll = move |n: i64| super::rt_max(0, super::rt_min(n, max_scroll));
             if current != Some(index) {
                 // another file: keep selection and reading position
                 let delta = match (
@@ -330,24 +328,24 @@ pub fn toggle_diff_reviewed(state: super::State, index: i64) -> super::State {
                 };
                 super::State {
                     diff_scroll: if state.diff_single { state.diff_scroll } else { clamp_scroll(state.diff_scroll + delta) },
-                    ..state
+                    ..state.clone()
                 }
             } else {
                 let (next, exhausted) = if state.diff_single && !reviewed {
-                    match crate::tui_feature::move_patch_file_index(ordered, Some(index), 1) {
+                    match crate::tui_feature::move_patch_file_index(ordered.clone(), Some(index), 1) {
                         Some(next) if next != index => (next, None),
                         _ => (index, Some(index)),
                     }
                 } else {
                     (index, None)
                 };
-                let tree = crate::tui_feature::build_file_tree(files);
+                let tree = crate::tui_feature::build_file_tree(files.clone());
                 super::reveal_diff_tree(
                     super::State {
                     diff_selected: Some(next),
                     diff_exhausted: exhausted,
                     diff_hunk: None,
-                    diff_expanded: { let mut __rt_v = super::rt_append(state.diff_expanded, crate::tui_feature::file_parent_directories(tree, next)); __rt_v.sort_by(|__a, __b| match (|__rt_a0, __rt_a1| super::rt_compare(__rt_a0, __rt_a1))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v.dedup_by(|__a, __b| (|__rt_a0, __rt_a1| super::rt_compare(__rt_a0, __rt_a1))(__a.clone(), __b.clone()) == 0); __rt_v },
+                    diff_expanded: { let mut __rt_v = super::rt_append(state.diff_expanded.clone(), crate::tui_feature::file_parent_directories(tree.clone(), next)); __rt_v.sort_by(|__a, __b| match (|__rt_a0, __rt_a1| super::rt_compare(__rt_a0, __rt_a1))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v.dedup_by(|__a, __b| (|__rt_a0, __rt_a1| super::rt_compare(__rt_a0, __rt_a1))(__a.clone(), __b.clone()) == 0); __rt_v },
                     diff_scroll: if state.diff_single {
                         0
                     } else {
@@ -358,7 +356,7 @@ pub fn toggle_diff_reviewed(state: super::State, index: i64) -> super::State {
                             None => state.diff_scroll,
                         }
                     },
-                    ..state
+                    ..state.clone()
                 },
                 )
             }
@@ -369,97 +367,96 @@ pub fn toggle_diff_reviewed(state: super::State, index: i64) -> super::State {
 // DiffViewerHelpDialog: grouped Review/Scroll/View rows,
 //   shortcut column width 17 + gap 2, unbound when no binding.
 pub fn diff_help_lines(width: i64, height: i64, state: super::State) -> Vec<String> {
-    let shortcut = |row| match row.help_literal {
-            Some(literal) => literal,
+    let shortcut = {
+        let state = state.clone();
+        move |row: crate::tui_feature::DiffHelpRow| match row.help_literal.clone() {
+            Some(literal) => literal.clone(),
             None => {
                 let parts = if row.help_all_bindings {
                     row.help_ids.clone()
-        .into_iter().flat_map(|__rt_a0| crate::tui_keybind::keys_for(state.screens.keybinds, __rt_a0))
+        .into_iter().flat_map(|__rt_a0| crate::tui_keybind::keys_for(state.screens.keybinds.clone(), __rt_a0.clone()))
             .collect::<Vec<_>>()
                 } else {
                     row.help_ids.clone()
-                .into_iter().filter_map(|id| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match crate::tui_keybind::keys_for(state.screens.keybinds, id).as_slice() {
-                            [key, ..] => Some(key),
-                            [] => None,
-                        })
+                .into_iter().filter_map(|id| crate::tui_keybind::keys_for(state.screens.keybinds.clone(), id.clone()).first().cloned())
                     .collect::<Vec<_>>()
                 };
-                if parts == vec![] { "unbound".to_string() } else { parts.join(" / ") }
+                if parts.clone().is_empty() { "unbound".to_string() } else { parts.clone().join(" / ") }
             }
-        };
-    let compact = super::diff_is_compact(width, state);
-    let groups = crate::tui_feature::diff_help_groups(state.diff_single, !compact, !super::is_home(state));
-    let body = groups.clone().into_iter().flat_map(|(title, rows)| super::rt_cons(title, super::rt_append(rows.clone()
+        }
+    };
+    let compact = super::diff_is_compact(width, state.clone());
+    let groups = crate::tui_feature::diff_help_groups(state.diff_single, !compact, !super::is_home(state.clone()));
+    let body = groups.clone().into_iter().flat_map(|(title, rows)| super::rt_cons(title.clone(), super::rt_append(rows.clone()
         .into_iter().map(|row| {
-            let keys = shortcut(row);
-            format!("{}{}{}", keys, std::iter::repeat(b' ' as char).take((2).max(19 - crate::tui::text_width(keys)) as usize).collect::<String>(), row.help_label)
+            let keys = shortcut(row.clone());
+            format!("{}{}{}", keys.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(2, 19 - crate::tui::text_width(&keys)) as usize).collect::<String>(), row.help_label.clone())
         })
             .collect::<Vec<_>>(), vec!["".to_string()]))).collect::<Vec<_>>();
-    let body = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match body.clone()
-        .into_iter().rev().collect::<Vec<_>>().as_slice() {
-        ["", rest @ ..] => rest.clone()
-            .into_iter().rev().collect::<Vec<_>>(),
-        _ => body,
+    let body = if body.clone().last().cloned() == Some("".to_string()) {
+        body.clone().into_iter().take(super::rt_max(0, (body.len() as i64) - 1) as usize).collect::<Vec<_>>()
+    } else {
+        body.clone()
     };
-    let shown = crate::tui_feature::diff_help_height(height, groups);
+    let shown = crate::tui_feature::diff_help_height(height, groups.clone());
     // the help dialog's scrollbox: offset clamps to the body
-    let scroll = (0).max((state.diff_help_scroll).min((0).max((body.len() as i64) - shown)));
+    let scroll = super::rt_max(0, super::rt_min(state.diff_help_scroll, super::rt_max(0, (body.len() as i64) - shown)));
     let body =
         body.clone().into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i >= scroll && i < scroll + shown)(*__rt_i as i64, __rt_x.clone()))
             .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>();
-    (|lines| super::rt_append(lines, (0..(0).max(height - (lines.len() as i64)))
+    (|lines: Vec<String>| super::rt_append(lines.clone(), (0..super::rt_max(0, height - (lines.len() as i64)))
         .map(|_| super::pad_line(width, "".to_string()))
             .collect::<Vec<_>>()))(
-        super::rt_cons("Diff shortcuts  esc close".to_string(), super::rt_cons("".to_string(), body))
+        super::rt_cons("Diff shortcuts  esc close".to_string(), super::rt_cons("".to_string(), body.clone()))
                 .into_iter().map(|__rt_a0| super::pad_line(width, __rt_a0)).collect::<Vec<_>>(),
     )
 }
 
 pub fn diff_panel_lines(width: i64, height: i64, state: super::State) -> Vec<String> {
-    let files = state.screens.diff_files;
+    let files = state.screens.diff_files.clone();
     if state.diff_help {
-        super::diff_help_lines(width, height, state)
+        super::diff_help_lines(width, height, state.clone())
     } else {
-        let mode = state.screens.diff_source;
-        let detail = state.screens.diff_source_detail;
+        let mode = state.screens.diff_source.clone();
+        let detail = state.screens.diff_source_detail.clone();
         let loading = state.screens.diff_loading;
-        let docked = super::diff_docked_at(state.live.app.width, state);
-        let compact = super::diff_is_compact(width, state);
+        let docked = super::diff_docked_at(state.live.app.width, state.clone());
+        let compact = super::diff_is_compact(width, state.clone());
         let header_rows = if docked { 2 } else { 1 };
         let show_tree = !compact && crate::tui_feature::show_file_tree(state.diff_tree, (files.len() as i64));
         let reviewed_count =
             (files.clone()
-        .into_iter().filter(|f: crate::tui_feature::DiffFile| state.diff_reviewed.contains(&f.file))
+        .into_iter().filter(|f: &crate::tui_feature::DiffFile| state.diff_reviewed.clone().contains(&f.file.clone()))
             .collect::<Vec<_>>().len() as i64);
         let count = format!("{}/{}", reviewed_count, (files.len() as i64));
         // diff-viewer.tsx HelpShortcut / view.rs header+footer: the
         //       help affordance only renders while diff.help is bound
-        let help_key = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string()).as_slice() {
-            [key, ..] => Some(key),
-            [] => None,
-        };
+        let help_key = crate::tui_keybind::keys_for(state.screens.keybinds.clone(), "diff.help".to_string()).first().cloned();
         // source header: label + detail left, reviewed/total right;
         //       with the file tree it sits over the tree column instead.
         //       PaddingRight is compact 1, full 2, and 0 while the "?"
         //       help cell takes the header's last cell.
-        let header_for = |header_width| {
-            let left = format!("{}{}{}", "  ", crate::tui_feature::diff_source_label(&mode), match crate::tui_feature::diff_source_detail(loading, mode, detail) {
-                Some(detail) => format!("{}{}", " · ", detail),
+        let header_for = {
+            let mode = mode.clone();
+            let detail = detail.clone();
+            let count = count.clone();
+            let help_key = help_key.clone();
+            move |header_width: i64| {
+            let left = format!("{}{}{}", "  ", crate::tui_feature::diff_source_label(&mode), match crate::tui_feature::diff_source_detail(loading, mode.clone(), detail.clone()) {
+                Some(detail) => format!("{}{}", " · ", detail.clone()),
                 None => "".to_string(),
             });
             let right = if show_tree {
-                format!("{}{}", count, "  ")
+                format!("{}{}", count.clone(), "  ")
             } else if compact {
-                format!("{}{}", count, " ")
-            } else if help_key != None { format!("{}{}", count, " ?") } else { format!("{}{}", count, "  ") };
-            let gap = (1).max(header_width - crate::tui::text_width(&left) - crate::tui::text_width(&right));
+                format!("{}{}", count.clone(), " ")
+            } else if help_key != None { format!("{}{}", count.clone(), " ?") } else { format!("{}{}", count.clone(), "  ") };
+            let gap = super::rt_max(1, header_width - crate::tui::text_width(&left) - crate::tui::text_width(&right));
             super::pad_line(
                 header_width,
-                format!("{}{}{}", left, std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), right),
+                format!("{}{}{}", left.clone(), std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), right.clone()),
             )
+            }
         };
         // compact footer (view.rs footer): docked leaves to the
         //       prompt under a half-block rule, fullscreen closes; help
@@ -467,31 +464,30 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string
         let footer = if !compact {
             vec![]
         } else {
-            let first = |id| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match crate::tui_keybind::keys_for(state.screens.keybinds, id).as_slice() {
-                    [key, ..] => key,
-                    [] => "".to_string(),
-                };
+            let first = {
+                let state = state.clone();
+                move |id: String| crate::tui_keybind::keys_for(state.screens.keybinds.clone(), id.clone()).first().cloned().unwrap_or_else(|| "".to_string())
+            };
             let left = if docked {
                 format!("{}{}{}", "  ", first("pane.focus.left".to_string()), " focus prompt")
             } else {
                 format!("{}{}{}", "  ", first("diff.close".to_string()), " close")
             };
-            let right = match help_key { Some(key) => format!("{}{}", key, " see all "), None => "".to_string() };
-            let gap = (1).max(width - crate::tui::text_width(&left) - crate::tui::text_width(&right));
+            let right = match help_key.clone() { Some(key) => format!("{}{}", key.clone(), " see all "), None => "".to_string() };
+            let gap = super::rt_max(1, width - crate::tui::text_width(&left) - crate::tui::text_width(&right));
             super::rt_append(if docked { vec![(0..width)
                 .map(|_| "▀").collect::<Vec<_>>().join("")] } else { vec![] }, vec![
                 super::pad_line(
                     width,
-                    if right == "" {
-                    left
+                    if right == "".to_string() {
+                    left.clone()
                 } else {
-                    format!("{}{}{}", left, std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), right)
+                    format!("{}{}{}", left.clone(), std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), right.clone())
                 },
                 ),
             ])
         };
-        let body_state = crate::tui_feature::diff_body_state(loading, mode, detail, (files.len() as i64));
+        let body_state = crate::tui_feature::diff_body_state(loading, mode.clone(), detail.clone(), (files.len() as i64));
         match crate::tui_feature::diff_body_state_text(body_state) {
             Some(text) => {
                 // loading/error/unavailable/empty (diff-viewer.tsx body
@@ -507,20 +503,20 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, id).as_slice() {
                 };
                 let top_pad = if compact { 1 } else { 2 };
                 let lines =
-                    super::rt_append(head, super::rt_append((0..top_pad)
+                    super::rt_append(head.clone(), super::rt_append((0..top_pad)
                             .map(|_| super::pad_line(width, "".to_string()))
-                                .collect::<Vec<_>>(), super::rt_cons(format!("{}{}", "  ", text), (0..(0).max(height - (head.len() as i64) - top_pad - 1 - (footer.len() as i64)))
+                                .collect::<Vec<_>>(), super::rt_cons(format!("{}{}", "  ", text.clone()), (0..super::rt_max(0, height - (head.len() as i64) - top_pad - 1 - (footer.len() as i64)))
                                     .map(|_| super::pad_line(width, "".to_string()))
                                         .collect::<Vec<_>>())));
                 super::rt_append(lines.clone()
                                             .into_iter()
                                                 .map(|__rt_a0| super::pad_line(width, __rt_a0))
-                                                    .collect::<Vec<_>>(), footer)
+                                                    .collect::<Vec<_>>(), footer.clone())
             }
             None => {
                 let tree_width = if show_tree { crate::tui_feature::diff_file_tree_width(width) } else { 0 };
-                let (body, _, _) = super::diff_body(width, state);
-                let view_height = (1).max(height - header_rows - (footer.len() as i64));
+                let (body, _, _) = super::diff_body(width, state.clone());
+                let view_height = super::rt_max(1, height - header_rows - (footer.len() as i64));
                 // diff-viewer-file-tree.tsx rows: rails indent, marker,
                 //           truncated name, status char at the right edge. The
                 //           pane keeps a top-edge row, the source header one row
@@ -531,53 +527,49 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, id).as_slice() {
                     vec![]
                 } else {
                     match (*super::diff_tree_rows_cache.lock()).clone() {
-                        Some((cached_files, cached_expanded, rows)) if cached_files == files && cached_expanded == state.diff_expanded => rows,
+                        Some((cached_files, cached_expanded, rows)) if cached_files == files.clone() && cached_expanded == state.diff_expanded.clone() => rows.clone(),
                         _ => {
-                            let tree = crate::tui_feature::build_file_tree(files);
-                            let rows = crate::tui_feature::flatten_file_tree(state.diff_expanded, tree);
-                            *super::diff_tree_rows_cache.lock() = Some((files, state.diff_expanded, rows));
-                            rows
+                            let tree = crate::tui_feature::build_file_tree(files.clone());
+                            let rows = crate::tui_feature::flatten_file_tree(state.diff_expanded.clone(), tree.clone());
+                            *super::diff_tree_rows_cache.lock() = Some((files.clone(), state.diff_expanded.clone(), rows.clone()));
+                            rows.clone()
                         }
                     }
                 };
-                let tree_help_key = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string()).as_slice() {
-                    [key, ..] => key,
-                    [] => "".to_string(),
-                };
-                let tree_visible = crate::tui_feature::diff_tree_visible_rows(height, tree_help_key != "");
+                let tree_help_key = crate::tui_keybind::keys_for(state.screens.keybinds.clone(), "diff.help".to_string()).first().cloned().unwrap_or_else(|| "".to_string());
+                let tree_visible = crate::tui_feature::diff_tree_visible_rows(height, tree_help_key != "".to_string());
                 let tree_scroll =
-                    (0).max((state.diff_tree_scroll).min((0).max((tree_rows.len() as i64) - tree_visible)));
+                    super::rt_max(0, super::rt_min(state.diff_tree_scroll, super::rt_max(0, (tree_rows.len() as i64) - tree_visible)));
                 let tree_lines = tree_rows.clone().into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i >= tree_scroll && i < tree_scroll + tree_visible)(*__rt_i as i64, __rt_x.clone())).map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>().into_iter().map(|row: crate::tui_feature::TreeRow| {
-                    let content_width = (0).max(tree_width - 4 - 1 - 1);
+                    let content_width = super::rt_max(0, tree_width - 4 - 1 - 1);
                     let indent =
-                        (0..(0).max((row.row_depth).min((content_width - 3) / 2))).map(|_| "│ ").collect::<Vec<_>>().join("");
+                        (0..super::rt_max(0, super::rt_min(row.row_depth, (content_width - 3) / 2))).map(|_| "│ ").collect::<Vec<_>>().join("");
                     let marker = match row.row_kind.as_str() {
-                        "Directory" => if state.diff_expanded.contains(&row.row_id) { "▾ ".to_string() } else { "▸ ".to_string() },
+                        "Directory" => if state.diff_expanded.clone().contains(&row.row_id.clone()) { "▾ ".to_string() } else { "▸ ".to_string() },
                         _ => "≡ ".to_string(),
                     };
                     let name_width = content_width - crate::tui::text_width(&indent) - crate::tui::text_width(&marker);
                     let name = match row.row_kind.as_str() {
-                        "Directory" => crate::tui_feature::truncate_directory_chain(row.row_name, name_width),
-                        _ => crate::tui_feature::truncate_file_path(row.row_name, name_width),
+                        "Directory" => crate::tui_feature::truncate_directory_chain(row.row_name.clone(), name_width),
+                        _ => crate::tui_feature::truncate_file_path(row.row_name.clone(), name_width),
                     };
-                    let reviewed = match row.row_file_index {
+                    let reviewed = match row.row_file_index.clone() {
                         Some(index) =>
                             match files.get(index as usize).cloned() {
-                                Some(file) => state.diff_reviewed.contains(&file.file),
+                                Some(file) => state.diff_reviewed.clone().contains(&file.file.clone()),
                                 None => false,
                             },
                         None => false,
                     };
-                    let status = crate::tui_feature::tree_row_status(files, row, reviewed);
-                    let left = format!("{}{}{}{}", "  ", indent, marker, name);
-                    let gap = (1).max(tree_width - 2 - crate::tui::text_width(&left) - crate::tui::text_width(status));
-                    format!("{}{}{}{}", left, std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), status, "  ")
+                    let status = crate::tui_feature::tree_row_status(files.clone(), row.clone(), reviewed);
+                    let left = format!("{}{}{}{}", "  ", indent.clone(), marker.clone(), name.clone());
+                    let gap = super::rt_max(1, tree_width - 2 - crate::tui::text_width(&left) - crate::tui::text_width(&status));
+                    format!("{}{}{}{}", left.clone(), std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), status.clone(), "  ")
                 }).collect::<Vec<_>>();
                 let tree_help =
-                    if tree_help_key == "" { "".to_string() } else { format!("{}{}{}", "  ", tree_help_key, " help") };
-                let max_scroll = (0).max((body.len() as i64) - view_height);
-                let scroll = (0).max((state.diff_scroll).min(max_scroll));
+                    if tree_help_key == "".to_string() { "".to_string() } else { format!("{}{}{}", "  ", tree_help_key.clone(), " help") };
+                let max_scroll = super::rt_max(0, (body.len() as i64) - view_height);
+                let scroll = super::rt_max(0, super::rt_min(state.diff_scroll, max_scroll));
                 let body_window =
                     body.clone().into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i >= scroll && i < scroll + view_height)(*__rt_i as i64, __rt_x.clone())).map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>();
                 let body_width = width - tree_width;
@@ -586,19 +578,19 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string
                         let tree_part = if row == 1 {
                             header_for(tree_width)
                         } else if row >= 3 && row < 3 + tree_visible {
-                            tree_lines.get(row - 3 as usize).cloned().unwrap_or("".to_string())
-                        } else if tree_help != "" && row == height - 3 { tree_help } else { "".to_string() };
-                        format!("{}{}", super::pad_line(tree_width, tree_part), super::pad_line(
+                            tree_lines.get((row - 3) as usize).cloned().unwrap_or("".to_string())
+                        } else if tree_help != "".to_string() && row == height - 3 { tree_help.clone() } else { "".to_string() };
+                        format!("{}{}", super::pad_line(tree_width, tree_part.clone()), super::pad_line(
                             body_width,
                             if row == 0 {
                             "".to_string()
                         } else {
-                            body_window.get(row - 1 as usize).cloned().unwrap_or("".to_string())
+                            body_window.get((row - 1) as usize).cloned().unwrap_or("".to_string())
                         },
                         ))
                     }).collect::<Vec<_>>()
                 } else {
-                    super::rt_append((0..header_rows - 1).map(|_| super::pad_line(width, "".to_string())).collect::<Vec<_>>(), super::rt_cons(header_for(width), super::rt_append((0..view_height).map(|i| super::pad_line(body_width, body_window.get(i as usize).cloned().unwrap_or("".to_string()))).collect::<Vec<_>>(), footer)))
+                    super::rt_append((0..header_rows - 1).map(|_| super::pad_line(width, "".to_string())).collect::<Vec<_>>(), super::rt_cons(header_for(width), super::rt_append((0..view_height).map(|i| super::pad_line(body_width, body_window.get(i as usize).cloned().unwrap_or("".to_string()))).collect::<Vec<_>>(), footer.clone())))
                 }
             }
         }
@@ -606,24 +598,24 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string
 }
 
 pub fn plugins_panel_lines(width: i64, height: i64, state: super::State) -> Vec<String> {
-    match state.plugin_detail {
+    match state.plugin_detail.clone() {
         Some(entry) =>
-            (|lines| super::rt_append(lines, (0..(0).max(height - (lines.len() as i64)))
+            (|lines: Vec<String>| super::rt_append(lines.clone(), (0..super::rt_max(0, height - (lines.len() as i64)))
         .map(|_| super::pad_line(width, "".to_string()))
             .collect::<Vec<_>>()))(
                 (vec![
-                format!("{} plugin error", match entry.runtime.as_str() {
-                    "Tui" => "TUI".to_string(),
-                    "Server" => "Server".to_string(),
+                format!("{} plugin error", match entry.runtime.clone() {
+                    crate::tui_feature::Runtime::Tui => "TUI".to_string(),
+                    crate::tui_feature::Runtime::Server => "Server".to_string(),
                 }),
                 "".to_string(),
-                format!("{}{}", "Plugin: ", crate::tui_feature::plugin_label(entry)),
+                format!("{}{}", "Plugin: ", crate::tui_feature::plugin_label(&entry)),
                 "Status: failed".to_string(),
-                format!("{}{}", "Runtime: ", match entry.runtime.as_str() {
-                    "Tui" => "tui".to_string(),
-                    "Server" => "server".to_string(),
+                format!("{}{}", "Runtime: ", match entry.runtime.clone() {
+                    crate::tui_feature::Runtime::Tui => "tui".to_string(),
+                    crate::tui_feature::Runtime::Server => "server".to_string(),
                 }),
-                format!("{}{}", "Source: ", entry.target),
+                format!("{}{}", "Source: ", entry.target.clone()),
                 "".to_string(),
                 entry.error.clone().unwrap_or("Unknown plugin error".to_string()),
                 "".to_string(),
@@ -633,46 +625,46 @@ pub fn plugins_panel_lines(width: i64, height: i64, state: super::State) -> Vec<
                     .collect::<Vec<_>>(),
             ),
         None => {
-            let entries = super::visible_plugin_entries(state);
-            let selected = (0).max((state.plugin_selected).min((0).max((entries.len() as i64) - 1)));
+            let entries = super::visible_plugin_entries(state.clone());
+            let selected = super::rt_max(0, super::rt_min(state.plugin_selected, super::rt_max(0, (entries.len() as i64) - 1)));
             let rows = super::rt_ref(Vec::new());
             let category = super::rt_ref(None);
             for (__rt_i, __rt_item) in entries.clone()
                         .into_iter().enumerate() { (|i, entry: crate::tui_feature::PluginEntry| {
-                let cat = match entry.runtime.as_str() {
-                    "Tui" => "TUI".to_string(),
-                    "Server" => "Server".to_string(),
+                let cat = match entry.runtime.clone() {
+                    crate::tui_feature::Runtime::Tui => "TUI".to_string(),
+                    crate::tui_feature::Runtime::Server => "Server".to_string(),
                 };
-                if (*category.lock()).clone() != Some(cat) {
-                    *category.lock() = Some(cat);
-                    *rows.lock() = super::rt_cons(cat, (*rows.lock()).clone());
+                if (*category.lock()).clone() != Some(cat.clone()) {
+                    *category.lock() = Some(cat.clone());
+                    *rows.lock() = super::rt_cons(cat.clone(), (*rows.lock()).clone());
                     let footer = if entry.updating {
                         "updating".to_string()
                     } else {
-                        crate::tui_feature::plugin_footer(entry).unwrap_or("".to_string())
+                        crate::tui_feature::plugin_footer(&entry).unwrap_or("".to_string())
                     };
-                    let gutter = if entry.status == "failed" { "x ".to_string() } else { "  ".to_string() };
-                    *rows.lock() = super::rt_cons(format!("{}{}{}{}", if i == selected { "┃ ".to_string() } else { "  ".to_string() }, gutter, crate::tui_feature::plugin_label(entry), if footer == "" { "".to_string() } else { format!("{}{}", "  ", footer) }), (*rows.lock()).clone())
+                    let gutter = if entry.status == "failed".to_string() { "x ".to_string() } else { "  ".to_string() };
+                    *rows.lock() = super::rt_cons(format!("{}{}{}{}", if i == selected { "┃ ".to_string() } else { "  ".to_string() }, gutter, crate::tui_feature::plugin_label(&entry), if footer == "".to_string() { "".to_string() } else { format!("{}{}", "  ", footer.clone()) }), (*rows.lock()).clone())
                 }
             })(__rt_i as i64, __rt_item); }
             let body = (*rows.lock()).clone().clone()
                             .into_iter().rev().collect::<Vec<_>>();
             let focused = entries.get(selected as usize).cloned();
-            let hints = format!("{}{}{}{}", match focused {
-                Some(entry) if entry.error != None && entry.runtime != "Tui" => "enter view error  ".to_string(),
+            let hints = format!("{}{}{}{}", match focused.clone() {
+                Some(entry) if entry.error != None && entry.runtime != crate::tui_feature::Runtime::Tui => "enter view error  ".to_string(),
                 _ => "".to_string(),
-            }, format!("ctrl+a {} internal", if state.plugin_show_internal { "hide".to_string() } else { "show".to_string() }), match focused {
-                Some(entry) if crate::tui_feature::plugin_updatable(entry) => "  ctrl+u update".to_string(),
+            }, format!("ctrl+a {} internal", if state.plugin_show_internal { "hide".to_string() } else { "show".to_string() }), match focused.clone() {
+                Some(entry) if crate::tui_feature::plugin_updatable(&entry) => "  ctrl+u update".to_string(),
                 _ => "".to_string(),
-            }, if super::plugin_entries(state)
-                                .into_iter().any(|e: crate::tui_feature::PluginEntry| e.runtime == "Server" && e.package_target != None) {
+            }, if super::plugin_entries(state.clone())
+                                .into_iter().any(|e: crate::tui_feature::PluginEntry| e.runtime == crate::tui_feature::Runtime::Server && e.package_target != None) {
                 format!("{}{}", "  ctrl+r ", if state.plugin_checking { "checking for updates".to_string() } else { "check for updates".to_string() })
             } else {
                 "".to_string()
             });
             let lines =
-                super::rt_cons(crate::i18n::tr(&"Plugins".to_string()), super::rt_cons("".to_string(), super::rt_append(if entries == vec![] { vec!["No plugins installed".to_string()] } else { body }, vec!["".to_string(), hints])));
-            (|lines| {
+                super::rt_cons(crate::i18n::tr("Plugins"), super::rt_cons("".to_string(), super::rt_append(if entries.clone().is_empty() { vec!["No plugins installed".to_string()] } else { body.clone() }, vec!["".to_string(), hints.clone()])));
+            (|lines: Vec<String>| {
                 let lines = if (lines.len() as i64) > height {
                     lines.clone()
                                     .into_iter().enumerate()
@@ -680,9 +672,9 @@ pub fn plugins_panel_lines(width: i64, height: i64, state: super::State) -> Vec<
                                             .map(|(_, __rt_x)| __rt_x)
                                                 .collect::<Vec<_>>()
                 } else {
-                    lines
+                    lines.clone()
                 };
-                super::rt_append(lines, (0..(0).max(height - (lines.len() as i64)))
+                super::rt_append(lines.clone(), (0..super::rt_max(0, height - (lines.len() as i64)))
                                                     .map(|_| super::pad_line(width, "".to_string())).collect::<Vec<_>>())
             })(
                 lines.clone().into_iter().map(|__rt_a0| super::pad_line(width, __rt_a0)).collect::<Vec<_>>(),
@@ -692,29 +684,29 @@ pub fn plugins_panel_lines(width: i64, height: i64, state: super::State) -> Vec<
 }
 
 pub fn stats_panel_lines(width: i64, height: i64, state: super::State) -> Vec<String> {
-    let lines = match state.screens.stats_input {
+    let lines = match state.screens.stats_input.clone() {
         Some(stats) => {
             let logo_lines =
-                crate::tui::logo_left
-        .into_iter().enumerate().map(|(index, x)| { let index = index as i64; crate::tui::logo_line(false, width, super::tui(state), index) })
+                crate::tui::logo_left()
+        .into_iter().enumerate().map(|(index, x)| { let index = index as i64; crate::tui::logo_line(Some(false), width, &super::tui(state.clone()), index) })
             .collect::<Vec<_>>();
-            crate::tui_feature::stats_poster_lines(width, height, logo_lines, stats)
+            crate::tui_feature::stats_poster_lines(width, height, logo_lines.clone(), stats.clone())
         }
         None =>
-            if state.screens.stats_lines != vec![] {
-                state.screens.stats_lines
-            } else if state.usage_lines != vec![] {
-                state.usage_lines
+            if !state.screens.stats_lines.clone().is_empty() {
+                state.screens.stats_lines.clone()
+            } else if !state.usage_lines.clone().is_empty() {
+                state.usage_lines.clone()
             } else {
                 vec!["opencode / stats".to_string(), "".to_string(), "Gathering your stats…".to_string()]
             },
     };
-    let max_scroll = (0).max((lines.len() as i64) - height);
-    let scroll = (0).max((state.screen_scroll).min(max_scroll));
+    let max_scroll = super::rt_max(0, (lines.len() as i64) - height);
+    let scroll = super::rt_max(0, super::rt_min(state.screen_scroll, max_scroll));
     let window =
         lines.clone().into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i >= scroll && i < scroll + height)(*__rt_i as i64, __rt_x.clone()))
             .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>();
     super::rt_append(window.clone().into_iter().map(|__rt_a0| super::pad_line(width, __rt_a0))
-        .collect::<Vec<_>>(), (0..(0).max(height - (window.len() as i64)))
+        .collect::<Vec<_>>(), (0..super::rt_max(0, height - (window.len() as i64)))
             .map(|_| super::pad_line(width, "".to_string())).collect::<Vec<_>>())
 }

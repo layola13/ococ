@@ -159,7 +159,7 @@ pub fn replay_data(options: crate::mini::Options, session: crate::session::T) ->
 
 { let model = match session.model.clone() { Some(ref_) => { Some((crate::model_ref::make(/*provider_id=*/ref_.providerID,
                             /*model_id=*/ref_.id, /*variant=*/ref_.variant))) }, None => { None } };
-        ReplayData { first: (crate::session::count(session.clone()) == 0), entries: crate::mini::replay_entries(options,
+        ReplayData { first: (crate::session::count(&session) == 0), entries: crate::mini::replay_entries(options,
                 session.clone()), history: crate::mini::prompt_history_of_session(session), model: model.clone(), variant: (match model { Some(ref_) => { ref_.variant },
                     None => { None } }) } }
 }

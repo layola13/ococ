@@ -335,8 +335,7 @@ pub fn js_template_expr(expr: &str) -> Option<String> {
             } else if value.fract() == 0.0 && value.abs() < 1e15 {
                 Some(format!("{}", value as i64))
             } else {
-                // RT-TODO: OCaml Printf "%g" spelling.
-                Some(format!("{}", value))
+                Some(crate::codemode_ocaml::format_g(value))
             }
         }
         None => None,

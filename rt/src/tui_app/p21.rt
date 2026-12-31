@@ -1,211 +1,153 @@
 // Ported from lib/tui_app.ml (ococ 0.1.249)
 // Source lines 16353-17253: tick part 2 of 2 (tick_part2),
 // then the following declarations through drive_impl.
-
-// tick part 2 of 2 (source 16353-16420); called by tick in p20.
 pub fn tick_part2(state: super::State, now: f64) -> super::State {
-    let state = match (state.dialog, state.session_search_due) {
-        // dialog-session-list.tsx 150ms search debounce settles
-        (Some((super::DialogKind::Sessions, _)), Some(due)) if now >= due => super::rebuild_sessions_dialog(super::State { session_search_due: None, ..state }),
-        (_, Some(due)) if now >= due => super::State { session_search_due: None, ..state },
-        _ => state,
+    let state = match (state.dialog.clone(), state.session_search_due) {
+        (Some((super::DialogKind::Sessions, _)), Some(due)) if now >= due => super::rebuild_sessions_dialog(super::State { session_search_due: None, ..state.clone() }),
+        (_, Some(due)) if now >= due => super::State { session_search_due: None, ..state.clone() },
+        _ => state.clone(),
     };
-    // dialogs/model.rs discovering window: after 10s a
-    //     provider-less integration lists every model; a serving
-    //     provider reloads its own list, empty or not, so the
-    //     loading row gives way to the empty view
-    match (state.dialog, state.model_discover_until) {
+    match (state.dialog.clone(), state.model_discover_until) {
         (Some((super::DialogKind::Models, dialog)), Some(due)) if now >= due => {
-            let state = super::State { model_discover_until: None, ..state };
-            let served = match state.model_integration {
+            let state = super::State { model_discover_until: None, ..state.clone() };
+            let served = match state.model_integration.clone() {
                 None => true,
-                Some(integration) => super::integration_served(state, integration),
+                Some(integration) => super::integration_served(state.clone(), integration.clone()),
             };
             if served {
                 if !dialog.empty_spinner {
-                    state
+                    state.clone()
                 } else {
                     let state = super::open_dialog(
-                        Some(dialog.model_favorites_at_open),
-                        Some(dialog.model_recent_at_open),
-                        state,
+                        dialog.model_favorites_at_open.clone(),
+                        dialog.model_recent_at_open.clone(),
+                        state.clone(),
                         super::DialogKind::Models,
                     );
-                    match state.dialog {
+                    match state.dialog.clone() {
                         Some((super::DialogKind::Models, rebuilt)) => {
                             let rebuilt =
-                                crate::tui_dialog::TuiDialog { model_expanded: dialog.model_expanded, ..rebuilt };
+                                crate::tui_dialog::State { model_expanded: dialog.model_expanded.clone(), ..rebuilt.clone() };
                             super::State {
                                 dialog: Some(
-                                    (super::DialogKind::Models, crate::tui_dialog::with_filter(rebuilt, dialog.filter)),
+                                    (super::DialogKind::Models, crate::tui_dialog::with_filter(rebuilt, dialog.filter.clone())),
                                 ),
-                                ..state
+                                ..state.clone()
                             }
                         }
-                        _ => state,
+                        _ => state.clone(),
                     }
                 }
             } else {
                 let state =
-                    super::open_dialog(None, None, super::State { model_integration: None, ..state }, super::DialogKind::Models);
-                match state.dialog {
+                    super::open_dialog(None, None, super::State { model_integration: None, ..state.clone() }, super::DialogKind::Models);
+                match state.dialog.clone() {
                     Some((super::DialogKind::Models, rebuilt)) =>
                         super::State {
-                            dialog: Some((super::DialogKind::Models, crate::tui_dialog::with_filter(rebuilt, dialog.filter))),
-                            ..state
+                            dialog: Some((super::DialogKind::Models, crate::tui_dialog::with_filter(rebuilt, dialog.filter.clone()))),
+                            ..state.clone()
                         },
-                    // dialogs/model.rs: the integration-free reopen is
-                    //                a fresh dialog (open()) with the filter re-applied
-                    //                (set_filter), so a nonempty filter selects its
-                    //                first match in the full list; the expanded groups
-                    //                are build-local and start collapsed again, unlike
-                    //                the serving provider's in-place reload above
-                    _ => state,
+                    _ => state.clone(),
                 }
             }
         }
-        (_, Some(due)) if now >= due => super::State { model_discover_until: None, ..state },
-        _ => state,
+        (_, Some(due)) if now >= due => super::State { model_discover_until: None, ..state.clone() },
+        _ => state.clone(),
     }
 }
-
-// Seconds until the next diff-base phase, for the idle loop
 pub fn diff_base_timeout(state: super::State) -> Option<f64> {
     let dues =
         vec![state.diff_base_due.clone().map(|(due, _, _)| due), state.session_search_due, state.model_discover_until]
             .into_iter().filter_map(|due| due).collect::<Vec<_>>();
-    // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match dues.clone().as_slice() {
-        [] => None,
-        _ =>
-            Some(
-                (0.01).max(dues.clone()
-        .into_iter().fold(max_float, |__rt_a0, __rt_a1| min(__rt_a0, __rt_a1)) - super::rt_now_secs()),
-            ),
+    if dues.is_empty() {
+        None
+    } else {
+        let mut earliest = dues[0];
+        for due in dues.clone() {
+            if due < earliest { earliest = due; }
+        }
+        let wait = earliest - super::rt_now_secs();
+        Some(if wait > 0.01 { wait } else { 0.01 })
     }
 }
-
-// After a turn settles, pending prompts for the current session
-//   deliver in inbox-plan order: steers first (one that no step
-//   boundary promoted -- the turn ended first), then one queued
-//   prompt; the rest stay parked for the next settle. A prompt
-//   typed for another session stays held until that session is
-//   current again. Entries already promoted into history drop.
-// [session] is the drain target: promoted-into-history must be
-//   judged against that session, not whichever tab is current --
-//   after a tab switch the current history lacks the promoted
-//   steer, so the entry survived and re-drove the same prompt.
 pub fn next_pending(session: Option<crate::session::Session>, state: super::State, session_id: String) -> (super::State, Option<super::PendingPrompt>) {
-    let in_history = |entry| match session {
+    let session_c = session.clone();
+    let state_c = state.clone();
+    let in_history = move |entry: super::PendingPrompt| match session_c.clone() {
             Some(session) => super::pending_in_session(session, entry),
-            None => super::pending_in_history(state, entry),
+            None => super::pending_in_history(state_c.clone(), entry),
         };
     let queued =
-        state.queued.clone().into_iter().filter(|__rt_x| { let entry = __rt_x.clone(); entry.pending_session_id != session_id || !in_history(entry) })
+        state.queued.clone().into_iter().filter(|__rt_x| { let entry = __rt_x.clone(); entry.pending_session_id != session_id || !in_history(entry.clone()) })
             .collect::<Vec<_>>();
     let mine =
         queued.clone().into_iter().filter(|__rt_x| { let entry = __rt_x.clone(); entry.pending_session_id == session_id })
             .collect::<Vec<_>>();
     let next = match mine.clone().into_iter().find(|__rt_x| { let entry = __rt_x.clone(); entry.pending_delivery == super::Delivery::Steer }) {
         entry @ Some(_) => entry,
-        None => match mine.clone().as_slice() { [entry, ..] => Some(entry), [] => None },
+        None => match mine.clone().as_slice() { [entry, ..] => Some(entry.clone()), [] => None },
     };
     match next {
-        None => (super::State { queued: queued, ..state }, None),
+        None => (super::State { queued: queued.clone(), ..state.clone() }, None),
         Some(entry) =>
             (
                 super::State {
                     queued: queued.clone()
         .into_iter().filter(|__rt_x| { let e = __rt_x.clone(); e.pending_id != entry.pending_id })
             .collect::<Vec<_>>(),
-                    ..state
+                    ..state.clone()
                 },
-                Some(entry),
+                Some(entry.clone()),
             ),
     }
 }
-
-// [hold_queue]: after an error settle (free limit above all)
-//   a Queue-delivery prompt stays parked instead of being
-//   consumed by a turn that immediately fails the same way;
-//   goal resume / the next successful turn delivers it. Steer
-//   still drains after an error, as before.
-// RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
-//   ?hold_queue = false
 pub fn dequeue(hold_queue: bool, state: super::State) -> (super::State, super::Action) {
-    let session_id = crate::session::id(super::tui(state).session);
-    match super::next_pending(None, state, session_id) {
-        (state, Some(entry)) if hold_queue && entry.pending_delivery == super::Delivery::Queue => (super::State { queued: super::rt_cons(entry, state.queued), ..state }, super::Action::Continue),
+    let session_id = crate::session::id(&super::tui(state.clone()).session);
+    match super::next_pending(None, state.clone(), session_id.clone()) {
+        (state, Some(entry)) if hold_queue && entry.pending_delivery == super::Delivery::Queue => (super::State { queued: super::rt_cons(entry.clone(), state.queued.clone()), ..state.clone() }, super::Action::Continue),
         (state, Some(entry)) =>
-            if super::is_goal_command_text(entry.pending_text) {
+            if super::is_goal_command_text(entry.pending_text.clone()) {
                 super::stash_goal_submit(
-                    session_id,
-                    entry.pending_files,
-                    entry.pending_mentions,
+                    session_id.clone(),
+                    entry.pending_files.clone(),
+                    entry.pending_mentions.clone(),
                     match entry.pending_delivery {
-                    super::Delivery::Steer => super::Delivery::Steer,
-                    super::Delivery::Queue => super::Delivery::Queue,
+                    super::Delivery::Steer => "Steer",
+                    super::Delivery::Queue => "Queue",
                 },
-                )
+                );
+                (state.clone(), super::Action::Continue)
             } else {
                 super::admit_user(
-                    Some(entry.pending_id),
-                    Some(entry.pending_files),
+                    Some(entry.pending_id.clone()),
+                    Some(entry.pending_files.clone()),
                     Some(entry.pending_admitted_at),
-                    state,
-                    entry.pending_text,
+                    state.clone(),
+                    entry.pending_text.clone(),
                 );
-                let live = crate::tui_live::begin_turn(state.live, entry.pending_text);
-                (super::State { live: live, ..state }, super::Action::Submit(entry.pending_text))
+                let live = crate::tui_live::begin_turn(None, state.live.clone(), &entry.pending_text);
+                (super::State { live: live, ..state.clone() }, super::Action::Submit(entry.pending_text.clone()))
             },
         (state, None) => (state, super::Action::Continue),
     }
 }
-
 pub fn finish_turn(state: super::State) -> (super::State, super::Action) {
-    let (live, _error) = crate::tui_live::finish_turn(state.live);
-    super::dequeue(false, super::State { live: live, ..state })
+    let (live, _error) = crate::tui_live::finish_turn(state.live.clone());
+    super::dequeue(false, super::State { live: live, ..state.clone() })
 }
-
 pub fn fail_turn(state: super::State, message: String) -> (super::State, super::Action) {
-    let (live, _) = crate::tui_live::fail_turn(state.live, message);
-    super::dequeue(false, super::State { live: live, ..state })
+    let (live, _) = crate::tui_live::fail_turn(state.live.clone(), message.clone());
+    super::dequeue(false, super::State { live: live, ..state.clone() })
 }
-
 pub fn interrupt_turn(state: super::State) -> (super::State, super::Action) {
-    super::dequeue(false, super::State { live: crate::tui_live::interrupt_turn(state.live), ..state })
+    super::dequeue(false, super::State { live: crate::tui_live::interrupt_turn(state.live.clone()), ..state.clone() })
 }
-
-// Concurrent drives (the original's per-session executions):
-//   switching tabs mid-turn applies at once, submitting on another
-//   session starts its turn on its own thread while this one keeps
-//   running, and each session's live fold stashes/restores on
-//   switch. All drives share one state ref; [drive_mutex]
-//   serializes state read-modify-writes (poll steps, stream render
-//   merges, queue drains) while transports run outside it.
-//   Permission/question asks serialize globally and pause the
-//   poller, as the surface presents one pending ask at a time.
-//   Actions that move the surface (activate, submit elsewhere)
-//   apply immediately; other actions (commands, fork, exit, ...)
-//   defer until this turn settles, then apply in order through
-//   [on_pending_action]. The queue drains after every settle --
-//   error and interrupt included -- for the drive's own session.
 pub static drive_mutex: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 pub static drive_lock_owner: std::sync::LazyLock<super::RtRef<i64>> =
     std::sync::LazyLock::new(|| super::rt_ref(-1));
-
 pub static drive_lock_depth: std::sync::LazyLock<super::RtRef<i64>> =
     std::sync::LazyLock::new(|| super::rt_ref(0));
-
-// Reentrant for nested state read-modify-writes on one thread.
-//   Render must NOT take this lock: draw() holds draw_mutex while
-//   rendering, and the drive ticker holds this lock while taking
-//   draw_mutex -- if render (tab status) also took this lock the
-//   two threads deadlock AB-BA (permanent TUI freeze, seen around
-//   catalog-refresh/model-switch redraws). The drive registry
-//   therefore has its own leaf mutex below.
-pub fn with_state_lock<T>(f: impl Fn() -> T) -> T {
+pub fn with_state_lock<T: Drop>(f: impl Fn() -> T + Drop) -> T {
     let me = super::rt_thread_id();
     if (*super::drive_lock_owner.lock()).clone() == me {
         *(super::drive_lock_depth).lock() += 1;
@@ -227,42 +169,37 @@ pub fn with_state_lock<T>(f: impl Fn() -> T) -> T {
         }
     }
 }
-
-// A reopened terminal interrupts a foreign-owned turn with
-//   SIGUSR1 (Session_claim.request_interrupt); the owner sets
-//   every drive interrupt flag, exactly as its own esc would.
-//   Installed once, on first claim.
 pub static interrupt_signal_installed: std::sync::LazyLock<super::RtRef<bool>> =
     std::sync::LazyLock::new(|| super::rt_ref(false));
-
 pub fn install_interrupt_signal() {
     if !((*super::interrupt_signal_installed.lock()).clone()) {
         *super::interrupt_signal_installed.lock() = true;
         match super::rt_try(|| super::rt_stub_sys_set_signal(|_| super::with_registry_lock(
-                    |_| for (__rt_k, __rt_v) in super::drive_registry.iter() { (|_, (_, flag, _)| *flag.lock() = true)(__rt_k.clone(), __rt_v.clone()); },
+                    || {
+                        let registry = super::drive_registry().lock();
+                        for (__rt_k, __rt_v) in registry.iter() {
+                            let (_, flag, _) = __rt_v.clone();
+                            *flag.lock() = true;
+                        }
+                    },
                 ))) {
             Ok(__rt_v) => __rt_v,
             Err(_) => (),
         }
     }
 }
-
 pub fn drive_claim(session_id: String) -> Option<super::RtRef<bool>> {
     super::install_interrupt_signal();
-    // Cross-process ownership first: another terminal driving
-    //     this session means this process must not drive it too.
-    //     Two drivers persist divergent histories under colliding
-    //     message seqs and silently lose each other's turns.
-    if !crate::session_claim::acquire(session_id) {
+    if !crate::session_claim::acquire(session_id.clone()) {
         None
     } else {
         let claimed = super::with_registry_lock(
-            |_| {
+            || {
             let me = super::rt_thread_id();
-            match super::drive_registry.get(&session_id).cloned() {
+            match (*super::drive_registry().lock()).get(&session_id).cloned() {
                 None => {
                     let flag = super::rt_ref(false);
-                    super::drive_registry.insert(session_id, (me, flag, super::rt_ref(1)));
+                    (*super::drive_registry().lock()).insert(session_id.clone(), (me, flag.clone(), super::rt_ref(1)));
                     Some(flag)
                 }
                 Some((owner, flag, depth)) if owner == me => {
@@ -273,27 +210,25 @@ pub fn drive_claim(session_id: String) -> Option<super::RtRef<bool>> {
             }
         },
         );
-        match claimed { None => crate::session_claim::release(session_id), Some(_) => () }
+        match claimed.clone() { None => crate::session_claim::release(session_id.clone()), Some(_) => () }
         claimed
     }
 }
-
 pub fn drive_release(session_id: String) {
     super::with_registry_lock(
-        |_| match super::drive_registry.get(&session_id).cloned() {
+        || match (*super::drive_registry().lock()).get(&session_id).cloned() {
             Some((owner, _, depth)) if owner == super::rt_thread_id() => {
                 *(depth).lock() -= 1;
-                if (*depth.lock()).clone() <= 0 { super::drive_registry.remove(&session_id); }
+                if (*depth.lock()).clone() <= 0 { (*super::drive_registry().lock()).remove(&session_id); }
             }
             _ => (),
         },
     );
-    crate::session_claim::release(session_id)
+    crate::session_claim::release(session_id.clone())
 }
-
 pub fn drive_interrupt(session_id: String) -> bool {
     let local = super::with_registry_lock(
-        |_| match super::drive_registry.get(&session_id).cloned() {
+        || match (*super::drive_registry().lock()).get(&session_id).cloned() {
             Some((_, flag, _)) => {
                 *flag.lock() = true;
                 true
@@ -301,49 +236,27 @@ pub fn drive_interrupt(session_id: String) -> bool {
             None => false,
         },
     );
-    // No local drive: the turn belongs to another terminal
-    //     (reopened session). Signal its owner instead of silently
-    //     doing nothing while prompts queue behind it.
-    if local { true } else { crate::session_claim::request_interrupt(session_id) }
+    if local { true } else { crate::session_claim::request_interrupt(session_id.clone()) }
 }
-
-// One pending ask owns the terminal at a time. Ownership is
-//   exclusive across threads and reentrant on the owning thread
-//   (nested plugin dialogs): a mid-turn panel presenter, the
-//   permission ask and the form presenter must never read the
-//   terminal concurrently, or keys (Esc included) split between
-//   them. A second presenter waits here until the first ends;
-//   [ask_active] still pauses the drive poller meanwhile.
 pub static ask_mutex: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 pub static ask_cond: std::sync::Condvar = std::sync::Condvar::new();
-
 pub static ask_active: std::sync::LazyLock<super::RtRef<i64>> =
     std::sync::LazyLock::new(|| super::rt_ref(0));
-
 pub static ask_owner: std::sync::LazyLock<super::RtRef<i64>> =
     std::sync::LazyLock::new(|| super::rt_ref(-1));
-
 pub static ask_depth: std::sync::LazyLock<super::RtRef<i64>> =
     std::sync::LazyLock::new(|| super::rt_ref(0));
-
 pub fn begin_terminal_ask() {
     let me = super::rt_thread_id();
     let mut _rt_guard2 = super::ask_mutex.lock();
-    // Count waiters in [ask_active] too: incrementing only
-    //     after acquiring left a window between the owner
-    //     releasing and a waiter waking where
-    //     [terminal_ask_active] read false and the drive poller
-    //     could take a key meant for the waiting presenter.
     *(super::ask_active).lock() += 1;
     while (*super::ask_owner.lock()).clone() != -1 && (*super::ask_owner.lock()).clone() != me {
-        _rt_guard2 = super::ask_cond.wait(_rt_guard2).unwrap();
+        _rt_guard2 = super::ask_cond.wait(_rt_guard2);
     }
     *super::ask_owner.lock() = me;
     *(super::ask_depth).lock() += 1;
     drop(_rt_guard2);
 }
-
 pub fn end_terminal_ask() {
     let mut _rt_guard3 = super::ask_mutex.lock();
     *(super::ask_active).lock() -= 1;
@@ -355,63 +268,45 @@ pub fn end_terminal_ask() {
         drop(_rt_guard3);
     }
 }
-
 pub fn terminal_ask_active() -> bool {
     let mut _rt_guard4 = super::ask_mutex.lock();
     let active = (*super::ask_active.lock()).clone() > 0;
     drop(_rt_guard4);
     active
 }
-
-// A submit that cannot start a drive now (its session already
-//   has one, or an ask owns the terminal): park it as a steer
-//   entry keyed by the already-admitted user message, so the
-//   owning drive drains it without duplicating the message.
 pub fn queue_submitted(state: super::State, text: String) -> super::State {
-    let session = super::tui(state).session;
-    let (id, admitted_at) = match crate::session::history(session)
+    let mut session = super::tui(state.clone()).session;
+    let text_c = text.clone();
+    let (id, admitted_at) = match crate::session::history(&mut session)
         .into_iter().rev().collect::<Vec<_>>().into_iter()
-            .find(|__rt_x| { let message = __rt_x.clone(); crate::message::type_name(message) == "user" && crate::message::text_of(message) == text }) {
-        Some(message) => (crate::message::id(message), crate::message::time_created(message)),
-        None => (crate::message::create_id(()), crate::message::now_ms(())),
+            .find(|__rt_x| { let message = __rt_x.clone(); crate::message::type_name(&message) == "user" && crate::message::text_of(&message) == text_c }) {
+        Some(message) => (crate::message::id(&message), crate::message::time_created(&message)),
+        None => (crate::message::create_id(), crate::message::now_ms()),
     };
     let entry = super::PendingPrompt {
-        pending_session_id: crate::session::id(session),
+        pending_session_id: crate::session::id(&session),
         pending_id: id,
-        pending_text: text,
+        pending_text: text.clone(),
         pending_files: vec![],
         pending_mentions: vec![],
         pending_delivery: super::Delivery::Steer,
         pending_admitted_at: admitted_at,
     };
     if state.queued.clone().into_iter().any(|__rt_x| { let e = __rt_x.clone(); e.pending_id == entry.pending_id }) {
-        state
+        state.clone()
     } else {
-        (*super::pending_admit_hook().lock())(entry);
-        super::State { queued: super::rt_append(state.queued, vec![entry]), ..state }
+        (*super::pending_admit_hook().lock())(entry.clone());
+        super::State { queued: super::rt_append(state.queued.clone(), vec![entry.clone()]), ..state.clone() }
     }
 }
-
-// Mid-turn slash/action classification (user 2026-12-29:
-//   commands that do not affect the conversation take effect
-//   immediately while the model answers; turn-dependent ones
-//   queue with an explicit notice, never silently). The
-//   original's async loop runs keymap commands at once and only
-//   queueable server commands wait for the turn. Immediate:
-//   view/setting/dialog actions, state toggles (/memory, /fps),
-//   plugin panels, connect/mcp/secret/stash/automation panels,
-//   rename/pin, export, terminal create/toggle, reload/restart
-//   (async in wiring), /btw side question. Queued: compaction,
-//   exit, external editor (wiring idle queue), session delete,
-//   workspace move/create/delete, /cd, terminal suspend,
-//   workspace-changes choice -- each shows a queued toast.
 pub fn mid_turn_command_immediate(command: String) -> bool {
-    let starts = |prefix| command.starts_with(prefix);
-    starts("plugin.command:".to_string()) || starts("memory:".to_string()) || starts("fps:".to_string())
-        || starts("kill-currentsession:".to_string())
-        || starts("btw:".to_string())
-        || starts("model.favorite:".to_string())
-        || starts("goal".to_string())
+    let command_c = command.clone();
+    let starts = move |prefix: &str| command_c.starts_with(prefix);
+    starts("plugin.command:") || starts("memory:") || starts("fps:")
+        || starts("kill-currentsession:")
+        || starts("btw:")
+        || starts("model.favorite:")
+        || starts("goal")
         || vec![
         "dialog.plugins.check".to_string(),
         "location.reload".to_string(),
@@ -420,54 +315,62 @@ pub fn mid_turn_command_immediate(command: String) -> bool {
         "terminal.toggle".to_string(),
     ].contains(&command)
 }
-
 pub fn mid_turn_action_immediate(__rt_arg: super::Action) -> bool {
     match __rt_arg {
         super::Action::Command(command) => super::mid_turn_command_immediate(command),
-        super::Action::Activate_session(_) | super::Action::Shell_command(_) | super::Action::Goal_command(_) | super::Action::Composer_interrupt(_, _) | super::Action::Composer_select(_, _) | super::Action::Terminal_input(_) | super::Action::Terminal_resize(_) | super::Action::Palette_session_lookup(_) | super::Action::Model_selected(_) | super::Action::Model_selected_variant(_, _) | super::Action::Model_cycled(_) | super::Action::Agent_selected(_) | super::Action::Theme_selected(_) | super::Action::Variant_selected(_) | super::Action::Setting_changed(_, _) | super::Action::Copy_selection(_) | super::Action::Copy_with_toast(_) | super::Action::Shell_copy(_) | super::Action::Error_copy(_) | super::Action::Execute_copy(_) | super::Action::Btw_copy(_) | super::Action::Go_connect_copy(_) | super::Action::Export_result_copy(_) | super::Action::Debug_copy(_) | super::Action::Open_url(_) | super::Action::Go_connect_open(_) | super::Action::Go_connect_cancel | super::Action::Go_upsell_action(_) | super::Action::Toast_action(_) | super::Action::Toast_open_session(_) | super::Action::Error_investigate(_) | super::Action::Paste_clipboard | super::Action::Mcp_selected(_) | super::Action::Skill_selected(_) | super::Action::Setting_open_picker(_) | super::Action::Alert_confirm | super::Action::Export_result_close | super::Action::Error_back | super::Action::Workspace_new | super::Action::Onboarding_dismiss | super::Action::Sidebar_mcp_open_changed(_) | super::Action::Sidebar_todo_open_changed(_) | super::Action::Sidebar_usage_open_changed(_) | super::Action::Sidebar_compaction_open_changed(_) | super::Action::Token_price_open(_) | super::Action::Plugin_panel_close | super::Action::Plugin_panel_close_setting(_) | super::Action::Layout_changed(_) | super::Action::Plugin_panel_close_layout(_) | super::Action::Connect_selected(_) | super::Action::Connect_prompt_warning | super::Action::Connect_method_selected(_, _) | super::Action::Connect_key_submit(_, _) | super::Action::Connect_account_activate(_) | super::Action::Connect_account_rename(_, _) | super::Action::Connect_account_delete(_) | super::Action::Connect_oauth_open(_) | super::Action::Connect_oauth_copy(_) | super::Action::Connect_oauth_complete(_, _) | super::Action::Connect_form_answer(_, _, _) | super::Action::Mcp_toggle(_) | super::Action::Mcp_sign_in(_, _) | super::Action::Rename_submit(_, _) | super::Action::Session_pin_toggle(_) | super::Action::Session_all_projects(_) | super::Action::Secret_submit(_, _) | super::Action::Secret_remove(_) | super::Action::Experiment_changed(_, _) | super::Action::Stash_selected(_) | super::Action::Stash_delete(_) | super::Action::Stash_push(_) | super::Action::Stash_pop | super::Action::Update_action(_) | super::Action::Workspace_refresh | super::Action::Automations_fetch(_) | super::Action::Automation_action(_) | super::Action::Working_directory_copy(_) | super::Action::Working_directory_reveal(_) | super::Action::Directory_recent_remove(_) | super::Action::Export_confirm(_) | super::Action::Open_selected(_) | super::Action::Open_editor(_) => true,
-        super::Action::Continue | super::Action::Exit | super::Action::Submit(_) | super::Action::Interrupt | super::Action::Background | super::Action::Permission_reply(_) | super::Action::Session_delete(_) | super::PanelKind::Open_new_worktree(_) | super::Action::Workspace_selected(_) | super::Action::Workspace_staged_submit(_) | super::Action::Workspace_delete(_) | super::Action::Workspace_move(_) | super::Action::Cd_directory(_) | super::Action::Workspace_changes_choice(_) | super::Action::Workspace_changes_cancel => false,
+        super::Action::Activate_session(_) | super::Action::Shell_command(_) | super::Action::Goal_command(_) | super::Action::Composer_interrupt(_, _) | super::Action::Composer_select(_, _) | super::Action::Terminal_input(_) | super::Action::Terminal_resize(_, _) | super::Action::Palette_session_lookup(_) | super::Action::Model_selected(_) | super::Action::Model_selected_variant(_, _) | super::Action::Model_cycled(_) | super::Action::Agent_selected(_) | super::Action::Theme_selected(_) | super::Action::Variant_selected(_) | super::Action::Setting_changed(_, _) | super::Action::Copy_selection(_) | super::Action::Copy_with_toast(_, _, _) | super::Action::Shell_copy(_, _) | super::Action::Error_copy(_) | super::Action::Execute_copy(_, _) | super::Action::Btw_copy(_) | super::Action::Go_connect_copy(_) | super::Action::Export_result_copy(_) | super::Action::Debug_copy(_) | super::Action::Open_url(_) | super::Action::Go_connect_open(_) | super::Action::Go_connect_cancel | super::Action::Go_upsell_action(_) | super::Action::Toast_action(_) | super::Action::Toast_open_session(_) | super::Action::Error_investigate(_) | super::Action::Paste_clipboard | super::Action::Mcp_selected(_) | super::Action::Skill_selected(_) | super::Action::Setting_open_picker(_) | super::Action::Alert_confirm | super::Action::Export_result_close | super::Action::Error_back | super::Action::Workspace_new | super::Action::Onboarding_dismiss | super::Action::Sidebar_mcp_open_changed(_) | super::Action::Sidebar_todo_open_changed(_) | super::Action::Sidebar_usage_open_changed(_) | super::Action::Sidebar_compaction_open_changed(_) | super::Action::Token_price_open(_) | super::Action::Plugin_panel_close | super::Action::Plugin_panel_close_setting(_, _) | super::Action::Layout_changed(_) | super::Action::Plugin_panel_close_layout(_) | super::Action::Connect_selected(_) | super::Action::Connect_prompt_warning | super::Action::Connect_method_selected(_, _) | super::Action::Connect_key_submit(_, _) | super::Action::Connect_account_activate(_) | super::Action::Connect_account_rename(_, _) | super::Action::Connect_account_delete(_) | super::Action::Connect_oauth_open(_) | super::Action::Connect_oauth_copy(_) | super::Action::Connect_oauth_complete(_, _) | super::Action::Connect_form_answer(_, _, _) | super::Action::Mcp_toggle(_) | super::Action::Mcp_sign_in(_, _) | super::Action::Rename_submit(_, _) | super::Action::Session_pin_toggle(_) | super::Action::Session_all_projects(_) | super::Action::Secret_submit(_, _) | super::Action::Secret_remove(_) | super::Action::Experiment_changed(_, _) | super::Action::Stash_selected(_) | super::Action::Stash_delete(_) | super::Action::Stash_push(_) | super::Action::Stash_pop | super::Action::Update_action(_) | super::Action::Workspace_refresh | super::Action::Automations_fetch(_) | super::Action::Automation_action(_, _) | super::Action::Working_directory_copy(_) | super::Action::Working_directory_reveal(_) | super::Action::Directory_recent_remove(_) | super::Action::Export_confirm(_, _) | super::Action::Open_selected(_) | super::Action::Open_editor(_) => true,
+        super::Action::Continue | super::Action::Exit | super::Action::Submit(_) | super::Action::Interrupt | super::Action::Background | super::Action::Permission_reply(_) | super::Action::Session_delete(_) | super::Action::Open_new_worktree(_, _) | super::Action::Workspace_selected(_) | super::Action::Workspace_staged_submit(_) | super::Action::Workspace_delete(_) | super::Action::Workspace_move(_) | super::Action::Cd_directory(_) | super::Action::Workspace_changes_choice(_) | super::Action::Workspace_changes_cancel => false,
     }
 }
-
 pub fn mid_turn_queued_label(__rt_arg: super::Action) -> String {
     match __rt_arg {
-        super::Action::Command("session.compact") => "Compaction".to_string(),
-        super::Action::Command("terminal.suspend") => "Suspend".to_string(),
+        super::Action::Command(command) if command == "session.compact" => "Compaction".to_string(),
+        super::Action::Command(command) if command == "terminal.suspend" => "Suspend".to_string(),
         super::Action::Command(command) => command,
         super::Action::Exit => "Exit".to_string(),
         super::Action::Session_delete(_) => "Delete session".to_string(),
         super::Action::Cd_directory(_) => "Change directory".to_string(),
         super::Action::Workspace_selected(_) | super::Action::Workspace_move(_) => "Move workspace".to_string(),
         super::Action::Workspace_delete(_) => "Delete workspace".to_string(),
-        super::PanelKind::Open_new_worktree(_) => "New worktree".to_string(),
+        super::Action::Open_new_worktree(_, _) => "New worktree".to_string(),
         super::Action::Workspace_staged_submit(_) => "Workspace submit".to_string(),
         super::Action::Workspace_changes_choice(_) | super::Action::Workspace_changes_cancel => "Workspace changes".to_string(),
         _ => "Command".to_string(),
     }
 }
-
-// RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
-//   ?on_render = |_| ()
-pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle, Transport>(shared_state: super::RtRef<super::State>, on_render: impl Fn(super::State), ask: Option<Ask>, poll_interrupt: Option<PollInterrupt>, poll_event: Option<PollEvent>, on_pending_action: Option<OnPending>, on_settle: Option<OnSettle>, transport: Transport, session: crate::session::Session, live: crate::tui_live::State, prompt: String) -> Result<(), String> where Ask: Fn(crate::permission::Request) -> (crate::permission::Reply, Option<String>), PollInterrupt: Fn(crate::tui_live::State) -> bool, PollEvent: Fn(super::State) -> (super::State, super::Action), OnPending: Fn(super::Action, super::State) -> super::State, OnSettle: Fn(crate::session::Session) {
-    let state = shared_state;
+pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_state: super::RtRef<super::State>, on_render: impl Fn(super::State) + Send + Sync + Drop + 'static, ask: Option<Ask>, poll_interrupt: Option<PollInterrupt>, poll_event: Option<PollEvent>, on_pending_action: Option<OnPending>, on_settle: Option<OnSettle>, transport: crate::tui_live::Transport, session: crate::session::Session, live: crate::tui_live::State, prompt: String) -> Result<(), String> where Ask: Fn(crate::permission::Request) -> (crate::permission::Reply, Option<String>) + Send + Sync + Drop + 'static, PollInterrupt: Fn(crate::tui_live::State) -> bool + Send + Sync + Drop + 'static, PollEvent: Fn(super::State) -> (super::State, super::Action) + Send + Sync + Drop + 'static, OnPending: Fn(super::Action, super::State) -> super::State + Send + Sync + Drop + 'static, OnSettle: Fn(crate::session::Session) + Send + Sync + Drop + 'static {
+    let on_render: std::sync::Arc<dyn Fn(super::State) + Send + Sync + Drop> =
+        std::sync::Arc::new(on_render);
+    let ask: Option<std::sync::Arc<dyn Fn(crate::permission::Request) -> (crate::permission::Reply, Option<String>) + Send + Sync + Drop>> =
+        ask.map(|f| std::sync::Arc::new(f) as std::sync::Arc<dyn Fn(crate::permission::Request) -> (crate::permission::Reply, Option<String>) + Send + Sync + Drop>);
+    let poll_interrupt: Option<std::sync::Arc<dyn Fn(crate::tui_live::State) -> bool + Send + Sync + Drop>> =
+        poll_interrupt.map(|f| std::sync::Arc::new(f) as std::sync::Arc<dyn Fn(crate::tui_live::State) -> bool + Send + Sync + Drop>);
+    let poll_event: Option<std::sync::Arc<dyn Fn(super::State) -> (super::State, super::Action) + Send + Sync + Drop>> =
+        poll_event.map(|f| std::sync::Arc::new(f) as std::sync::Arc<dyn Fn(super::State) -> (super::State, super::Action) + Send + Sync + Drop>);
+    let on_pending_action: Option<std::sync::Arc<dyn Fn(super::Action, super::State) -> super::State + Send + Sync + Drop>> =
+        on_pending_action.map(|f| std::sync::Arc::new(f) as std::sync::Arc<dyn Fn(super::Action, super::State) -> super::State + Send + Sync + Drop>);
+    let on_settle: Option<std::sync::Arc<dyn Fn(crate::session::Session) + Send + Sync + Drop>> =
+        on_settle.map(|f| std::sync::Arc::new(f) as std::sync::Arc<dyn Fn(crate::session::Session) + Send + Sync + Drop>);
+    let state = shared_state.clone();
     let pending: super::RtRef<Vec<super::Action>> = super::rt_ref(Vec::new());
-    let apply_pending = |_| {
+    let apply_pending = {
+        let pending = pending.clone();
+        let state = state.clone();
+        let on_pending_action = on_pending_action.clone();
+        move || {
         let actions = (*pending.lock()).clone();
         *pending.lock() = vec![];
         super::with_state_lock(
-            |_| {
-            for __rt_item in actions.clone() { (|action| *state.lock() = match on_pending_action {
-                    Some(apply) => apply(action, (*state.lock()).clone()),
+            || {
+            for __rt_item in actions.clone() { (|action| *state.lock() = match on_pending_action.clone() {
+                    Some(apply) => (apply)(action, (*state.lock()).clone()),
                     None => (*state.lock()).clone(),
                 })(__rt_item); }
-            // prompts queued for a fork carry the placeholder
-            //           target; they belong to whatever session the pending
-            //           actions landed on
-            let current = crate::session::id(super::tui((*state.lock()).clone()).session);
+            let current = crate::session::id(&super::tui((*state.lock()).clone()).session);
             *state.lock() = super::State {
                 queued: ((*state.lock()).clone()).queued.clone()
         .into_iter().map(|entry| if entry.pending_session_id == "" {
-                        super::PendingPrompt { pending_session_id: current, ..entry }
+                        super::PendingPrompt { pending_session_id: current.clone(), ..entry.clone() }
                     } else {
                         entry
                     })
@@ -476,148 +379,181 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle, Transport>
             }
         },
         )
+        }
     };
-    // RT-TODO: recursive local fn run as closure; recursion needs a fn item or fixpoint in compile phase
-    let run = |drive_session, live0, prompt| {
-        let session_id = crate::session::id(drive_session);
-        match super::drive_claim(session_id) {
-            None if crate::session_claim::foreign_active(session_id) => {
-                // Another terminal is driving this session. Queue the
-                //           prompt (durable inbox admission, as the original
-                //           queues against its shared server) and wait for
-                //           ownership to free, then reload the history the owner
-                //           appended and drive the queued prompt here. Driving
-                //           concurrently would persist a divergent history under
-                //           colliding seqs and lose turns.
-                super::with_state_lock(
-                    |_| if crate::session::id(super::tui((*state.lock()).clone()).session) == session_id {
-                        *state.lock() = super::show_toast(None,
+    let (mut drive_session, mut live0, mut prompt) = (session.clone(), live.clone(), prompt.clone());
+    loop {
+        let session_id = crate::session::id(&drive_session);
+        match super::drive_claim(session_id.clone()) {
+            None if crate::session_claim::foreign_active(session_id.clone()) => {
+                {
+                    let state_c = state.clone();
+                    let session_id_c = session_id.clone();
+                    let prompt_c = prompt.clone();
+                    super::with_state_lock(
+                    move || if crate::session::id(&super::tui((*state_c.lock()).clone()).session) == session_id_c {
+                        *state_c.lock() = super::show_toast(None,
                             super::State {
-                            live: crate::tui_live::TuiLive {
+                            live: crate::tui_live::State {
                                 phase: crate::tui_live::Phase::Idle,
                                 turn: None,
-                                ..((*state.lock()).clone()).live
+                                ..((*state_c.lock()).clone()).live.clone()
                             },
-                            ..super::queue_submitted((*state.lock()).clone(), prompt)
+                            ..super::queue_submitted((*state_c.lock()).clone(), prompt_c.clone())
                         },
-                            crate::tui_screens::toast_make(
-                            crate::tui_screens::ToastVariant::Toast_info,
-                            8000,
-                            "Session is running in another terminal — prompt queued. Press esc twice to interrupt it.".to_string(),
-                        ),
+                            crate::tui_screens::toast_make(None, Some(8000 as i64), None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_info, "Session is running in another terminal — prompt queued. Press esc twice to interrupt it.".to_string()),
                         )
                     },
-                );
-                { let _ = std::thread::spawn(move || {
-                    while crate::session_claim::foreign_active(session_id) {
+                    );
+                }
+                {
+                    let state_c = state.clone();
+                    let on_render_c = on_render.clone();
+                    let ask_c = ask.clone();
+                    let on_pending_c = on_pending_action.clone();
+                    let on_settle_c = on_settle.clone();
+                    let transport_c = transport.clone();
+                    let session_id_c = session_id.clone();
+                    let prompt_c = prompt.clone();
+                    let drive_session_c = drive_session.clone();
+                    let live0_c = live0.clone();
+                    let _ = std::thread::spawn(move || {
+                    while crate::session_claim::foreign_active(session_id_c.clone()) {
                         std::thread::sleep(std::time::Duration::from_secs_f64(0.5));
                     }
-                    let session = match match super::rt_try(|| (*super::reload_session_hook().lock())(session_id)) {
+                    let session = match match super::rt_try(|| (*super::reload_session_hook().lock())(session_id_c.clone())) {
                         Ok(__rt_v) => __rt_v,
                         Err(_) => None,
                     } {
                         Some(session) => session,
-                        None => drive_session,
+                        None => drive_session_c.clone(),
                     };
-                    super::with_state_lock(
-                        |_| *state.lock() = super::State {
-                            queued: ((*state.lock()).clone()).queued.clone()
-        .into_iter().filter(|__rt_x| { let entry = __rt_x.clone(); !(entry.pending_session_id == session_id && entry.pending_text == prompt) })
+                    {
+                        let state_c2 = state_c.clone();
+                        let session_id_c2 = session_id_c.clone();
+                        let prompt_c2 = prompt_c.clone();
+                        super::with_state_lock(
+                        move || *state_c2.lock() = super::State {
+                            queued: ((*state_c2.lock()).clone()).queued.clone()
+        .into_iter().filter(|__rt_x| { let entry = __rt_x.clone(); !(entry.pending_session_id == session_id_c2 && entry.pending_text == prompt_c2) })
             .collect::<Vec<_>>(),
-                            ..(*state.lock()).clone()
+                            ..(*state_c2.lock()).clone()
                         },
+                        );
+                    }
+                    let _ = super::drive_impl(
+                        state_c.clone(),
+                        move |s: super::State| (on_render_c)(s),
+                        ask_c.clone().map(|f| move |r: crate::permission::Request| (f)(r)),
+                        None::<fn(crate::tui_live::State) -> bool>,
+                        None::<fn(super::State) -> (super::State, super::Action)>,
+                        on_pending_c.clone().map(|f| move |a: super::Action, s: super::State| (f)(a, s)),
+                        on_settle_c.clone().map(|f| move |s: crate::session::Session| (f)(s)),
+                        transport_c.clone(),
+                        session.clone(),
+                        crate::tui_live::begin_turn(None, live0_c.clone(), &prompt_c),
+                        prompt_c.clone(),
                     );
-                    { let _ = run(session, crate::tui_live::begin_turn(live0, prompt), prompt); }
-                }); }
-                Ok(())
+                    });
+                }
+                break Ok(())
             }
-            None => Ok(()),
-            // another drive owns this session; the prompt is in
-            //           history/inbox and that drain picks it up
+            None => break Ok(()),
             Some(interrupt_flag) => {
-                match super::rt_try(|| (*super::turn_started_hook().lock())(drive_session)) {
+                match super::rt_try(|| (*super::turn_started_hook().lock())(drive_session.clone())) {
                     Ok(__rt_v) => __rt_v,
                     Err(_) => (),
                 }
                 {
                     let __rt_result = super::rt_try(|| {
                     *interrupt_flag.lock() = false;
-                    let spawn_concurrent = |text| {
-                        // state is current on the target session, its live
-                        //                 already begin_turn'd by submit; capture both
-                        //                 before the user can switch away. Caller holds
-                        //                 [drive_mutex].
+                    let spawn_concurrent: std::sync::Arc<dyn Fn(String) + Send + Sync + Drop> = std::sync::Arc::new({
+                        let state = state.clone();
+                        let on_render = on_render.clone();
+                        let ask = ask.clone();
+                        let on_pending_action = on_pending_action.clone();
+                        let on_settle = on_settle.clone();
+                        let transport = transport.clone();
+                        move |text: String| {
                         let session = super::tui((*state.lock()).clone()).session;
-                        let live = ((*state.lock()).clone()).live;
-                        if super::drive_running(crate::session::id(session)) {
-                            *state.lock() = super::queue_submitted((*state.lock()).clone(), text)
+                        let live = ((*state.lock()).clone()).live.clone();
+                        if super::drive_running(crate::session::id(&session)) {
+                            *state.lock() = super::queue_submitted((*state.lock()).clone(), text.clone())
                         } else {
-                            { let _ = std::thread::spawn(move || { let _ = super::drive_impl(
-                                    state,
-                                    on_render,
-                                    ask,
-                                    None,
-                                    None,
-                                    on_pending_action,
-                                    on_settle,
-                                    transport,
+                            let state_c = state.clone();
+                            let on_render_c = on_render.clone();
+                            let ask_c = ask.clone();
+                            let on_pending_c = on_pending_action.clone();
+                            let on_settle_c = on_settle.clone();
+                            let transport_c = transport.clone();
+                            let _ = std::thread::spawn(move || {
+                                let _ = super::drive_impl(
+                                    state_c,
+                                    move |s: super::State| (on_render_c)(s),
+                                    ask_c.map(|f| move |r: crate::permission::Request| (f)(r)),
+                                    None::<fn(crate::tui_live::State) -> bool>,
+                                    None::<fn(super::State) -> (super::State, super::Action)>,
+                                    on_pending_c.map(|f| move |a: super::Action, s: super::State| (f)(a, s)),
+                                    on_settle_c.map(|f| move |s: crate::session::Session| (f)(s)),
+                                    transport_c,
                                     session,
                                     live,
                                     text,
-                                ); }); }
+                                );
+                            });
                         }
-                    };
-                    // Terminal input must not wait for stream events:
-                    //               while the model thinks (no tokens), scrollbar
-                    //               drags / typing / esc still have to land, as in
-                    //               the original async loop. A poller thread steps
-                    //               [poll_event] on a cadence independent of the
-                    //               stream; [drive_mutex] serializes it against
-                    //               stream renders, and polling pauses while an ask
-                    //               owns the terminal. Background drives have no
-                    //               [poll_event]; esc reaches them through the
-                    //               registry interrupt flag.
-                    let poll_locked = |_| match poll_event {
+                        }
+                    });
+                    let poll_locked: std::sync::Arc<dyn Fn() -> bool + Send + Sync + Drop> = std::sync::Arc::new({
+                        let state = state.clone();
+                        let poll_event = poll_event.clone();
+                        let poll_interrupt = poll_interrupt.clone();
+                        let interrupt_flag = interrupt_flag.clone();
+                        let pending = pending.clone();
+                        let on_pending_action = on_pending_action.clone();
+                        let session_id = session_id.clone();
+                        let spawn_concurrent = spawn_concurrent.clone();
+                        move || match poll_event.clone() {
                             None =>
-                                match poll_interrupt {
-                                    Some(poll) => poll(((*state.lock()).clone()).live),
+                                match poll_interrupt.clone() {
+                                    Some(poll) => (poll)(((*state.lock()).clone()).live.clone()),
                                     None => (*interrupt_flag.lock()).clone(),
                                 },
                             Some(poll_event) =>
                                 if super::terminal_ask_active() {
                                     (*interrupt_flag.lock()).clone()
                                 } else {
-                                    let (next, action) = poll_event((*state.lock()).clone());
+                                    let (next, action) = (poll_event)((*state.lock()).clone());
                                     *state.lock() = next;
                                     let current_id =
-                                        crate::session::id(super::tui((*state.lock()).clone()).session);
+                                        crate::session::id(&super::tui((*state.lock()).clone()).session);
                                     match action {
                                         super::Action::Interrupt => {
-                                            { let _ = super::drive_interrupt(current_id); }
+                                            { let _ = super::drive_interrupt(current_id.clone()); }
                                             if current_id == session_id { *interrupt_flag.lock() = true; }
                                         }
-                                        super::Action::Submit(text) if current_id != session_id => spawn_concurrent(text),
-                                        super::Action::Submit(text) => *state.lock() = super::queue_submitted((*state.lock()).clone(), text),
-                                        action if super::mid_turn_action_immediate(action) =>
-                                            match on_pending_action {
-                                                Some(apply) => *state.lock() = apply(action, (*state.lock()).clone()),
+                                        super::Action::Submit(text) if current_id != session_id => (spawn_concurrent)(text.clone()),
+                                        super::Action::Submit(text) => *state.lock() = super::queue_submitted((*state.lock()).clone(), text.clone()),
+                                        action if super::mid_turn_action_immediate(action.clone()) =>
+                                            match on_pending_action.clone() {
+                                                Some(apply) => *state.lock() = (apply)(action.clone(), (*state.lock()).clone()),
                                                 None => (),
                                             },
                                         super::Action::Background => {
-                                            let backgrounded = crate::background_jobs::background_all(current_id);
+                                            let backgrounded = crate::background_jobs::background_all(&current_id);
                                             if backgrounded != vec![] {
                                                 *state.lock() = super::State {
-                                                    queued: super::rt_append(((*state.lock()).clone()).queued, vec![
+                                                    queued: super::rt_append(((*state.lock()).clone()).queued.clone(), vec![
                                                         super::PendingPrompt {
-                                                            pending_session_id: current_id,
-                                                            pending_id: format!("{}{}", "msg_", crate::message::identifier::ascending(())),
+                                                            pending_session_id: current_id.clone(),
+                                                            pending_id: format!("{}{}", "msg_", crate::message::identifier::ascending()),
                                                             pending_text: crate::background_jobs::background_synthetic_text(
-                                                                backgrounded,
+                                                                &backgrounded,
                                                             ),
                                                             pending_files: vec![],
                                                             pending_mentions: vec![],
                                                             pending_delivery: super::Delivery::Steer,
-                                                            pending_admitted_at: crate::message::now_ms(()),
+                                                            pending_admitted_at: crate::message::now_ms(),
                                                         },
                                                     ]),
                                                     ..(*state.lock()).clone()
@@ -626,265 +562,292 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle, Transport>
                                         }
                                         super::Action::Continue | super::Action::Permission_reply(_) => (),
                                         _ => {
-                                            *pending.lock() = super::rt_append((*pending.lock()).clone(), vec![action]);
+                                            *pending.lock() = super::rt_append((*pending.lock()).clone(), vec![action.clone()]);
                                             *state.lock() = super::show_toast(None,
                                                 (*state.lock()).clone(),
-                                                crate::tui_screens::toast_make(
-                                                crate::tui_screens::ToastVariant::Toast_info,
-                                                5000,
-                                                format!("{}{}", super::mid_turn_queued_label(action), " queued — runs when this turn finishes"),
-                                            ),
+                                                crate::tui_screens::toast_make(None, Some(5000 as i64), None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_info, format!("{}{}", super::mid_turn_queued_label(action.clone()), " queued — runs when this turn finishes")),
                                             )
                                         }
                                     }
                                     (*interrupt_flag.lock()).clone()
                                 },
-                        };
+                        }
+                    });
                     let drive_since = super::rt_now_secs();
-                    let poll_interrupt = |_live| if (*interrupt_flag.lock()).clone() {
+                    let poll_interrupt: std::sync::Arc<dyn Fn(crate::tui_live::State) -> bool + Send + Sync + Drop> = {
+                        let interrupt_flag = interrupt_flag.clone();
+                        let session_id = session_id.clone();
+                        let poll_locked = poll_locked.clone();
+                        std::sync::Arc::new(move |_live: crate::tui_live::State| if (*interrupt_flag.lock()).clone() {
                             true
-                        } else if crate::session_claim::interrupt_requested(session_id, drive_since) {
-                            crate::session_claim::clear_interrupt(session_id);
+                        } else if crate::session_claim::interrupt_requested(session_id.clone(), drive_since) {
+                            crate::session_claim::clear_interrupt(session_id.clone());
                             *interrupt_flag.lock() = true;
                             true
                         } else {
-                            super::with_state_lock(poll_locked)
-                        };
-                    let ask = match ask {
+                            let poll_locked = poll_locked.clone();
+                            super::with_state_lock(move || (poll_locked)())
+                        })
+                    };
+                    let ask = match ask.clone() {
                         None => None,
                         Some(ask) =>
                             Some(
-                                |request| {
+                                move |request: crate::permission::Request| {
                                 super::begin_terminal_ask();
                                 {
-                                    let __rt_result = super::rt_try(|| ask(request));
-                                    (super::end_terminal_ask)();
+                                    let ask_c = ask.clone();
+                                    let __rt_result = super::rt_try(move || (ask_c)(request));
+                                    super::end_terminal_ask();
                                     match __rt_result { Ok(__rt_v) => __rt_v, Err(__rt_e) => panic!("{}", __rt_e) }
                                 }
                             },
                             ),
                     };
                     let poller_stop = super::rt_ref(false);
-                    // Poller runs even without poll_event (background
-                    //               drive): the cross-process interrupt flag file is
-                    //               only seen if something polls it while the stream
-                    //               is silent.
-                    let poller = Some(
+                    let poller = Some({
+                        let poller_stop = poller_stop.clone();
+                        let poll_interrupt = poll_interrupt.clone();
+                        let state = state.clone();
                         std::thread::spawn(move || while !((*poller_stop.lock()).clone()) {
                             std::thread::sleep(std::time::Duration::from_secs_f64(0.05));
                             if !((*poller_stop.lock()).clone()) {
-                                { let _ = poll_interrupt(((*state.lock()).clone()).live); }
+                                { let _ = (poll_interrupt)(((*state.lock()).clone()).live.clone()); }
                             }
-                        }),
-                    );
-                    // Merge a stream render into the shared state: only
-                    //               the current session's live is replaced; a
-                    //               background session's fold stashes for its tab.
-                    let merge_live = |live| super::with_state_lock(
-                            |_| {
+                        })
+                    });
+                    let merge_live: std::sync::Arc<dyn Fn(crate::tui_live::State) -> super::State + Send + Sync + Drop> = {
+                        let state = state.clone();
+                        let session_id = session_id.clone();
+                        std::sync::Arc::new(move |live: crate::tui_live::State| {
+                            {
+                                let state = state.clone();
+                                let session_id = session_id.clone();
+                                super::with_state_lock(
+                            move || {
                             let current = super::tui((*state.lock()).clone());
-                            let current_id = crate::session::id(current.session);
-                            let app = live.app;
+                            let current_id = crate::session::id(&current.session);
+                            let app = live.app.clone();
                             let live = if current_id == session_id {
-                                crate::tui_live::TuiLive {
+                                crate::tui_live::State {
                                     interrupt_armed_at: if live.phase == crate::tui_live::Phase::Running {
                                         ((*state.lock()).clone()).live.interrupt_armed_at
                                     } else {
                                         None
                                     },
                                     interrupt_clear_at: ((*state.lock()).clone()).live.interrupt_clear_at,
-                                    app: crate::tui_live::App {
-                                        leader: ((*state.lock()).clone()).live.app.leader,
+                                    app: crate::tui_notty::App {
+                                        leader: ((*state.lock()).clone()).live.app.leader.clone(),
                                         pasting: ((*state.lock()).clone()).live.app.pasting,
-                                        mouse: ((*state.lock()).clone()).live.app.mouse,
+                                        mouse: ((*state.lock()).clone()).live.app.mouse.clone(),
                                         width: ((*state.lock()).clone()).live.app.width,
                                         height: ((*state.lock()).clone()).live.app.height,
-                                        tui: crate::tui::Tui { session: app.tui.session, ..current },
-                                        ..app
+                                        tui: crate::tui::State { session: app.tui.session.clone(), ..current.clone() },
+                                        ..app.clone()
                                     },
-                                    ..live
+                                    ..live.clone()
                                 }
                             } else {
-                                // pending per-press clear timers likewise
-                                //                           live in the drive state and survive the
-                                //                           status clear, as in the original
-                                // view/settings/catalog fields live
-                                //                               in the current state (agent/model
-                                //                               picks, theme, auto permission,
-                                //                               thinking/verbosity toggles, model
-                                //                               limits): a mid-turn panel or
-                                //                               dialog change must survive the
-                                //                               next stream render, not revert to
-                                //                               the drive's start-of-turn copy.
-                                //                               Only the drive-owned session
-                                //                               transcript comes from the stream.
-                                live
+                                live.clone()
                             };
                             let live_by_session =
-                                super::rt_cons((session_id, live), ((*state.lock()).clone()).live_by_session.clone()
-                .into_iter().filter(|(id, _)| id != session_id)
+                                super::rt_cons((session_id.clone(), live.clone()), ((*state.lock()).clone()).live_by_session.clone()
+                .into_iter().filter(|(id, _)| id != &session_id)
                     .collect::<Vec<_>>());
                             *state.lock() = if current_id == session_id {
                                 super::State {
-                                    live: live,
-                                    live_by_session: live_by_session,
+                                    live: live.clone(),
+                                    live_by_session: live_by_session.clone(),
                                     ..(*state.lock()).clone()
                                 }
                             } else {
-                                super::State { live_by_session: live_by_session, ..(*state.lock()).clone() }
-                                // split pane event refresh: a background
-                                //                     drive's stream render is exactly when the
-                                //                     other pane's tail/status changes
+                                super::State { live_by_session: live_by_session.clone(), ..(*state.lock()).clone() };
                                 match ((*state.lock()).clone()).split {
                                     Some(pane) if pane.other_id == session_id => *state.lock() = super::split_refresh(None, Some(true), (*state.lock()).clone()),
                                     _ => (),
                                 }
                                 (*state.lock()).clone()
                             }
-                        },
-                        );
-                    crate::provider_transport::set_interrupt_check(Some(|_| (*interrupt_flag.lock()).clone()));
+                            },
+                            );
+                            }
+                            (*state.lock()).clone()
+                        })
+                    };
+                    crate::provider_transport::set_interrupt_check(Some({
+                            let interrupt_flag = interrupt_flag.clone();
+                            std::sync::Arc::new(move || (*interrupt_flag.lock()).clone())
+                                as crate::provider_transport::InterruptCheck
+                        }));
                     let (live, result) = {
-                        let __rt_result = super::rt_try(|| crate::tui_live::drive(
-                            |live| on_render(merge_live(live)),
+                        let __rt_result = {
+                            let merge_live = merge_live.clone();
+                            let on_render = on_render.clone();
+                            let ask = ask.clone();
+                            let poll_interrupt = poll_interrupt.clone();
+                            let on_settle = on_settle.clone();
+                            let transport = transport.clone();
+                            let live0 = live0.clone();
+                            let prompt = prompt.clone();
+                            super::rt_try(move || crate::tui_live::drive(
+                            Some(move |live: &crate::tui_live::State| (on_render)((merge_live)(live.clone()))),
                             ask,
-                            poll_interrupt,
-                            |session| {
-                            match on_settle { Some(settle) => settle(session), None => () }
-                            match super::rt_try(|| (*super::turn_settled_hook().lock())(session)) {
+                            Some(move |live: &crate::tui_live::State| (poll_interrupt)(live.clone())),
+                            Some(move |session: crate::session::Session| {
+                            match on_settle.clone() { Some(settle) => (settle)(session.clone()), None => () }
+                            match super::rt_try(|| (*super::turn_settled_hook().lock())(session.clone())) {
                                 Ok(__rt_v) => __rt_v,
                                 Err(_) => (),
                             }
-                        },
+                        }),
                             transport,
                             live0,
                             prompt,
-                        ));
+                        ))
+                        };
                         crate::provider_transport::set_interrupt_check(None);
                         *poller_stop.lock() = true;
-                        match poller { Some(thread) => thread.join().unwrap(), None => () }
+                        match poller { Some(thread) => thread.join(), None => () }
                         match __rt_result { Ok(__rt_v) => __rt_v, Err(__rt_e) => panic!("{}", __rt_e) }
                     };
-                    { let _ = merge_live(live); }
-                    // session.undo / interrupt take-back: the wait is over,
-                    //               stage (or commit) the armed revert and restore the
-                    //               prompt before parked prompts drain -- their admission
-                    //               commits a staged revert, as in the original. Persist
-                    //               the staged/truncated session, which the settle above
-                    //               saved before the revert landed.
-                    let applied_revert = super::with_state_lock(
-                        |_| match ((*state.lock()).clone()).interrupt_revert {
+                    { let _ = (merge_live)(live.clone()); }
+                    let applied_revert = {
+                        let state = state.clone();
+                        let session_id = session_id.clone();
+                        let drive_session = drive_session.clone();
+                        super::with_state_lock(
+                        move || match ((*state.lock()).clone()).interrupt_revert.clone() {
                             Some((armed_id, message_id, _)) if armed_id == session_id => {
-                                *state.lock() = super::apply_interrupt_revert((*state.lock()).clone(), drive_session);
+                                *state.lock() = super::apply_interrupt_revert((*state.lock()).clone(), drive_session.clone());
                                 message_id != ""
                             }
                             _ => false,
                         },
-                    );
+                        )
+                    };
                     if applied_revert {
-                        match on_settle {
+                        match on_settle.clone() {
                             Some(settle) =>
-                                match super::rt_try(|| settle(drive_session)) {
+                                match super::rt_try(|| (settle)(drive_session.clone())) {
                                     Ok(__rt_v) => __rt_v,
                                     Err(_) => (),
                                 },
                             None => (),
                         }
-                        // Drain this session's parked prompts (steer first,
-                        //               then one queue), admitting against the drive
-                        //               session even if another tab is current now.
-                        let next_entry = |hold_queue, target_id, target_session| super::with_state_lock(
-                                |_| match super::next_pending(target_session, (*state.lock()).clone(), target_id) {
+                        let next_entry: std::sync::Arc<dyn Fn(bool, String, Option<crate::session::Session>) -> Option<super::PendingPrompt> + Send + Sync + Drop> = {
+                            let state = state.clone();
+                            std::sync::Arc::new(move |hold_queue: bool, target_id: String, target_session: Option<crate::session::Session>| {
+                                let state = state.clone();
+                                super::with_state_lock(
+                                move || match super::next_pending(target_session.clone(), (*state.lock()).clone(), target_id.clone()) {
                                     (next_state, Some(entry)) if hold_queue && entry.pending_delivery == super::Delivery::Queue => {
-                                        // error settle (free limit pausing the
-                                        //                         goal): keep the queued prompt parked
-                                        //                         for resume; do not admit it into
-                                        //                         history, or the next drain filters it
-                                        //                         as already promoted and it never runs
-                                        *state.lock() = super::State { queued: super::rt_cons(entry, next_state.queued), ..next_state }
+                                        *state.lock() = super::State { queued: super::rt_cons(entry.clone(), next_state.queued.clone()), ..next_state.clone() };
                                         None
                                     }
                                     (next_state, Some(entry)) => {
-                                        *state.lock() = next_state;
+                                        *state.lock() = next_state.clone();
                                         let admit_state = {
-                                        let app = ((*state.lock()).clone()).live.app;
+                                        let app = ((*state.lock()).clone()).live.app.clone();
                                         super::State {
                                             live: crate::tui_live::State {
-                                                app: crate::tui_live::App {
-                                                    tui: crate::tui::Tui { session: target_session, ..app.tui },
-                                                    ..app
+                                                app: crate::tui_notty::App {
+                                                    tui: crate::tui::State { session: target_session.clone().unwrap_or_else(|| app.tui.session.clone()), ..app.tui.clone() },
+                                                    ..app.clone()
                                                 },
-                                                ..((*state.lock()).clone()).live
+                                                ..((*state.lock()).clone()).live.clone()
                                             },
                                             ..(*state.lock()).clone()
                                         }
                                     };
-                                        if super::is_goal_command_text(entry.pending_text) {
+                                        if super::is_goal_command_text(entry.pending_text.clone()) {
                                             super::stash_goal_submit(
-                                                target_id,
-                                                entry.pending_files,
-                                                entry.pending_mentions,
+                                                target_id.clone(),
+                                                entry.pending_files.clone(),
+                                                entry.pending_mentions.clone(),
                                                 match entry.pending_delivery {
-                                                super::Delivery::Steer => super::Delivery::Steer,
-                                                super::Delivery::Queue => super::Delivery::Queue,
+                                                super::Delivery::Steer => "Steer",
+                                                super::Delivery::Queue => "Queue",
                                             },
-                                            )
+                                            );
+                                            None
                                         } else {
                                             super::admit_user(
-                                                entry.pending_id,
-                                                entry.pending_files,
-                                                entry.pending_admitted_at,
-                                                admit_state,
-                                                entry.pending_text,
+                                                Some(entry.pending_id.clone()),
+                                                Some(entry.pending_files.clone()),
+                                                Some(entry.pending_admitted_at),
+                                                admit_state.clone(),
+                                                entry.pending_text.clone(),
                                             );
-                                            Some(entry)
+                                            Some(entry.clone())
                                         }
                                     }
                                     (next_state, None) => {
-                                        *state.lock() = next_state;
+                                        *state.lock() = next_state.clone();
                                         None
                                     }
                                 },
-                            );
-                        match next_entry(match result { Err(_) => true, Ok(()) => false }, session_id, drive_session) {
-                            Some(entry) =>
-                                run(
-                                    drive_session,
-                                    crate::tui_live::begin_turn(live, entry.pending_text),
-                                    entry.pending_text,
-                                ),
+                                )
+                            })
+                        };
+                        let mut again: Option<(crate::session::Session, crate::tui_live::State, String)> = None;
+                        let outcome = match (next_entry)(match result.clone() { Err(_) => true, Ok(()) => false }, session_id.clone(), Some(drive_session.clone())) {
+                            Some(entry) => {
+                                again = Some((
+                                    drive_session.clone(),
+                                    crate::tui_live::begin_turn(None, live.clone(), &entry.pending_text),
+                                    entry.pending_text.clone(),
+                                ));
+                                result.clone()
+                            }
                             None =>
                                 if (*pending.lock()).clone() != vec![] {
-                                    apply_pending();
+                                    (apply_pending)();
                                     let current = super::tui((*state.lock()).clone()).session;
-                                    let current_id = crate::session::id(current);
-                                    if current_id != session_id && !super::drive_running(current_id) {
-                                        match next_entry(current_id, current) {
-                                            Some(entry) =>
-                                                run(
-                                                    current,
+                                    let current_id = crate::session::id(&current);
+                                    if current_id != session_id && !super::drive_running(current_id.clone()) {
+                                        match (next_entry)(false, current_id.clone(), Some(current.clone())) {
+                                            Some(entry) => {
+                                                again = Some((
+                                                    current.clone(),
                                                     crate::tui_live::begin_turn(
-                                                    ((*state.lock()).clone()).live,
-                                                    entry.pending_text,
-                                                ),
-                                                    entry.pending_text,
-                                                ),
-                                            None => result,
+                                                        None,
+                                                        ((*state.lock()).clone()).live.clone(),
+                                                        &entry.pending_text,
+                                                    ),
+                                                    entry.pending_text.clone(),
+                                                ));
+                                                result.clone()
+                                            }
+                                            None => result.clone(),
                                         }
                                     } else {
-                                        result
+                                        result.clone()
                                     }
                                 } else {
-                                    result
+                                    result.clone()
                                 },
-                        }
+                        };
+                        (outcome, again)
+                    } else {
+                        (result.clone(), None)
                     }
                 });
-                    super::drive_release(session_id);
-                    match __rt_result { Ok(__rt_v) => __rt_v, Err(__rt_e) => panic!("{}", __rt_e) }
+                    super::drive_release(session_id.clone());
+                    let (outcome, again) = match __rt_result {
+                        Ok(__rt_v) => __rt_v,
+                        Err(__rt_e) => panic!("{}", __rt_e),
+                    };
+                    match again {
+                        Some((next_session, next_live, next_prompt)) => {
+                            drive_session = next_session;
+                            live0 = next_live;
+                            prompt = next_prompt;
+                            continue;
+                        }
+                        None => break outcome,
+                    }
                 }
             }
         }
-    };
-    run(session, live, prompt)
+    }
 }

@@ -28,7 +28,7 @@ pub fn max_retries() -> i64 { MAX_RETRIES }
 pub fn max_timeout_retries() -> i64 { MAX_TIMEOUT_RETRIES }
 pub fn retry_after_max_ms() -> i64 { RETRY_AFTER_MAX_MS }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub struct Timeouts {
     pub total_ms: Option<i64>,
     pub headers_ms: Option<i64>,
@@ -52,7 +52,7 @@ pub fn timeouts_of_total(total_ms: i64) -> Timeouts {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub enum Auth {
     NoAuth,
     Bearer(String),
@@ -85,7 +85,7 @@ pub fn anthropic_auth(key: &str) -> Auth {
     api_key(Some("x-api-key".to_string()), None, key)
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Request {
     pub url: String,
     pub body: String,
@@ -146,7 +146,7 @@ pub fn make_request(
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Error {
     pub message: String,
     pub problem: String,
@@ -198,7 +198,7 @@ pub fn make_error(message: &str, problem: &str) -> Error {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct ResponseInfo {
     pub status: i64,
     pub headers: Vec<(String, String)>,
@@ -613,12 +613,12 @@ pub fn error_of_response(
         None
     };
     let classified = crate::provider_openai::classify(
-        &message,
+        message.clone(),
         Some(status),
-        code.as_deref(),
-        Some(body),
-        Some(url),
-        Some(headers),
+        code.clone(),
+        Some(body.to_string()),
+        Some(url.to_string()),
+        Some(headers.to_vec()),
         retry_after,
         None,
     );
@@ -905,12 +905,12 @@ pub fn write_all<W: Write>(writer: &mut W, text: &str) -> Result<(), String> {
 // in Thinking with esc interrupt showing. Returns false on
 // timeout/error instead of hanging.
 //
-// RT-TODO: the OCaml writes on a nonblocking fd with select; here
+// NOTE: the OCaml writes on a nonblocking fd with select; here
 // the write runs on a helper thread and the caller stops waiting
 // after [timeout_s]. A timed-out write may still complete later
 // on that thread, so callers must treat the host as wedged (they
 // kill it), exactly as the OCaml does.
-pub fn write_all_bounded<W: Write + Send + 'static>(
+pub fn write_all_bounded<W: Write + Send + Drop + 'static>(
     mut writer: W,
     text: String,
     timeout_s: f64,

@@ -38,34 +38,46 @@ pub fn log_entry(event: &Event) -> Option<crate::json::Json> {
     }
 }
 pub type Listener = std::sync::Arc<dyn Fn(&Event) + Send + Sync + Drop>;
-#[derive(Drop)]
+pub type Unsubscribe = std::sync::Arc<dyn Fn() + Send + Sync + Drop>;
+
+/* The OCaml record is shared mutable state; the handle clones
+   share one listener list. */
+#[derive(Clone, Drop)]
 pub struct EventLogger {
-    pub listeners: Vec<Listener>,
+    pub listeners: std::sync::Arc<std::sync::Mutex<Vec<Listener>>>,
 }
 pub fn create() -> EventLogger {
-    EventLogger { listeners: Vec::new() }
+    EventLogger {
+        listeners: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+    }
 }
 
-/* bus.listen + finalizer unsubscribe, expressed directly.
-   RT-TODO: unsubscribe closure needs shared ownership of the logger;
-   returning the listener handle so the caller can remove it by
-   identity (Arc::ptr_eq) in remove_listener. */
-pub fn listen(t: &mut EventLogger, listener: Listener) -> Listener {
-    t.listeners.push(listener.clone());
-    listener
+/* bus.listen + finalizer unsubscribe, expressed directly: the
+   returned closure removes this listener by identity. */
+pub fn listen(t: &EventLogger, listener: Listener) -> Unsubscribe {
+    t.listeners.lock().push(listener.clone());
+    let listeners = t.listeners.clone();
+    std::sync::Arc::new(move || {
+        listeners
+            .lock()
+            .retain(|l| !std::sync::Arc::ptr_eq(l, &listener));
+    })
 }
-pub fn remove_listener(t: &mut EventLogger, listener: &Listener) {
-    t.listeners.retain(|l| !std::sync::Arc::ptr_eq(l, listener));
+pub fn remove_listener(t: &EventLogger, listener: &Listener) {
+    t.listeners
+        .lock()
+        .retain(|l| !std::sync::Arc::ptr_eq(l, listener));
 }
 pub fn publish(t: &EventLogger, event: &Event) {
-    for listener in &t.listeners {
+    let listeners = t.listeners.lock().clone();
+    for listener in &listeners {
         listener(event);
     }
 }
 pub fn attach<F: Fn(crate::json::Json) + Send + Sync + Drop + 'static>(
-    bus: &mut EventLogger,
+    bus: &EventLogger,
     log: F,
-) -> Listener {
+) -> Unsubscribe {
     listen(
         bus,
         std::sync::Arc::new(move |event: &Event| {

@@ -28,10 +28,53 @@ pub fn write_temp(content: &str) -> String {
 }
 
 // Run a command, feeding [input] on stdin, capturing stdout.
-pub fn run(_input: Option<String>, _argv: Vec<String>) -> Result<String, String> {
-    // RT-STUB: subprocess spawn/pipe/waitpid need the C shim
-    // (rt/C-SHIM.md); never fake success.
-    panic!("RT-STUB: credential_chain run subprocess")
+// Spawn/pipe/waitpid through crate::cshim (rt/C-SHIM.md).
+pub fn run(input: Option<String>, argv: Vec<String>) -> Result<String, String> {
+    use std::io::{Read as _, Write as _};
+    use std::os::unix::io::FromRawFd as _;
+    if argv.is_empty() {
+        // OCaml List.hd raises Failure, uncaught by the Unix_error
+        // handler: loud, never a fake Ok.
+        panic!("Failure: hd");
+    }
+    let input = input.unwrap_or_default();
+    let child = match crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv,
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Pipe,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Pipe,
+    }) {
+        Ok(child) => child,
+        Err(error) => return Err(error.message()),
+    };
+    // Writer thread: inline write-then-read deadlocks when the
+    // child fills stdout/stderr before consuming a >4KiB stdin.
+    let stdin_fd = child.stdin.expect("piped stdin");
+    let writer = std::thread::spawn(move || {
+        let mut file = unsafe { std::fs::File::from_raw_fd(stdin_fd) };
+        let _ = file.write_all(input.as_bytes());
+    });
+    let stderr_fd = child.stderr.expect("piped stderr");
+    let err_thread = std::thread::spawn(move || {
+        let mut file = unsafe { std::fs::File::from_raw_fd(stderr_fd) };
+        let mut buf: Vec<u8> = Vec::new();
+        let _ = file.read_to_end(&mut buf);
+        buf
+    });
+    let stdout_fd = child.stdout.expect("piped stdout");
+    let mut out_file = unsafe { std::fs::File::from_raw_fd(stdout_fd) };
+    let mut out: Vec<u8> = Vec::new();
+    let _ = out_file.read_to_end(&mut out);
+    let _ = writer.join();
+    let _ = err_thread.join();
+    let out = String::from_utf8_lossy(&out).into_owned();
+    match child.wait() {
+        Ok(crate::cshim::ExitStatus::Exited(0)) => Ok(out),
+        Ok(_) => Err(out),
+        Err(error) => Err(error.message()),
+    }
 }
 
 // Http_engine: status + body. [timeout] seconds, no redirects

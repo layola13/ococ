@@ -65,6 +65,7 @@ pub mod console_watch;
 pub mod context_usage;
 pub mod credential;
 pub mod credential_chain;
+pub mod cshim;
 pub mod cxu_web;
 pub mod cxu_web_api;
 pub mod debug_log;

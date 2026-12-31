@@ -103,7 +103,7 @@ pub fn unsupported_media(
             if modality == "pdf"
                 && match inline {
                     Some(data) => {
-                        needs_password(&crate::mime::base64_decode(data))
+                        needs_password(&crate::provider_media::base64_decode(data))
                     }
                     None => false,
                 }

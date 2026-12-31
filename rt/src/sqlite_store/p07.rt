@@ -16,7 +16,7 @@ pub struct InstructionAt {
 }
 
 pub fn hash_map_of_json_text(mut raw: String) -> Option<Vec<(String, String)>> {
-    match crate::json::parse(raw) {
+    match crate::json::parse(&raw) {
         Ok(crate::json::Json::Object(fields)) => {
             let mut result: Vec<(String, String)> = vec![];
             for (key, hash) in fields {
@@ -32,7 +32,7 @@ pub fn hash_map_of_json_text(mut raw: String) -> Option<Vec<(String, String)>> {
 }
 
 pub fn hash_map_to_json_text(mut values: Vec<(String, String)>) -> String {
-    crate::json::to_string(crate::json::Json::Object(
+    crate::json::to_string(&crate::json::Json::Object(
         values.into_iter().map(|(key, hash)| (key, crate::json::Json::String(hash))).collect::<Vec<_>>()))
 }
 
@@ -95,7 +95,7 @@ pub fn instruction_at(mut store: SqliteStore, mut session_id: String, mut seq: i
         }
         let (notice_seq, data) = (row[0].clone()?, row[1].clone()?);
         let notice_seq = notice_seq.parse::<i64>().ok()?;
-        let fields = match crate::json::parse(data) {
+        let fields = match crate::json::parse(&data) {
             Ok(crate::json::Json::Object(fields)) => fields,
             _ => return None,
         };

@@ -142,7 +142,7 @@ pub fn split_lines_of(mut session: crate::session::T, live: Option<crate::tui_li
     let history = crate::session::history(&mut session);
     let live_lines = match live {
         Some(live) if live.phase == crate::tui_live::Phase::Running => {
-            match crate::tui_live::live_message_unsettled(live, history.clone()) {
+            match crate::tui_live::live_message_unsettled(&live, &history) {
                 Some(message) => split_message_lines(message),
                 None => Vec::new(),
             }
@@ -350,8 +350,8 @@ pub struct PromptVisual {
 pub fn prompt_visual(terminal_width: i64, prompt_width: i64, height: i64, state: State) -> PromptVisual {
     let mut inner = input_width_of(terminal_width, prompt_width);
     let mut text = state.input.text.clone();
-    let mut ranges = crate::tui_util::wrap_rows(inner, text.clone());
-    let (cursor_row, cursor_col) = crate::tui_util::wrap_cursor(inner, text.clone(), state.input.cursor);
+    let mut ranges = crate::tui_util::wrap_rows(inner, &text);
+    let (cursor_row, cursor_col) = crate::tui_util::wrap_cursor(inner, &text, state.input.cursor);
  // cursor wrapped past an exactly-full final row: one extra
  // blank visual row
     let mut ranges = if (cursor_row >= list_length(ranges.clone())) { list_append(ranges, vec![((text).len() as i64, (text).len() as i64)]) } else { ranges };
@@ -397,16 +397,23 @@ pub fn effective_prompt_scroll(state: State) -> i64 {
 // terminalMode change (the store carries the new mode).
 
 pub fn refresh_terminal_palette(state: State) -> State {
-    if let Some(screen) = state.terminal_screen.clone() {
-        crate::tui_feature::vt_apply_theme_palette(screen, (tui(state.clone())).theme);
+    match state.terminal_screen.clone() {
+        Some(mut screen) => {
+            crate::tui_feature::vt_apply_theme_palette(
+                &mut screen,
+                &tui(state.clone()).theme,
+            );
+            State { terminal_screen: Some(screen), ..state }
+        }
+        None => state,
     }
-    state
 }
 
 
 pub fn apply_theme_to_state(mut state: State, theme: crate::tui_theme::TuiTheme) -> State {
-    if let Some(screen) = state.terminal_screen.clone() {
-        crate::tui_feature::vt_apply_theme_palette(screen, theme.clone());
+    if let Some(mut screen) = state.terminal_screen.clone() {
+        crate::tui_feature::vt_apply_theme_palette(&mut screen, &theme);
+        state.terminal_screen = Some(screen);
     }
     let designs = new_designs(state.clone());
     state.live.app.tui.theme = theme.clone();
@@ -452,7 +459,7 @@ pub fn set_theme(state: State, name: String) -> (State, Action) {
         next.theme_error = Some(format!("Theme not found: {}", name));
         (next, Action::Continue)
     } else {
-        match crate::tui_themes::resolve(new_designs(state.clone()), state.themes.clone(), name.clone(), state.theme_mode.clone()) {
+        match crate::tui_themes::resolve(state.themes.clone(), name.clone(), state.theme_mode.clone(), Some(new_designs(state.clone()))) {
             Ok(theme) => {
                 let mut next = apply_theme_to_state(state, theme);
                 next.theme_name = name.clone();
@@ -467,7 +474,7 @@ pub fn set_theme(state: State, name: String) -> (State, Action) {
 
 pub fn set_theme_mode(mut state: State, mode: crate::tui_theme::Mode) -> (State, Action) {
     state.theme_mode = mode.clone();
-    match crate::tui_themes::resolve(new_designs(state.clone()), state.themes.clone(), state.theme_name.clone(), mode) {
+    match crate::tui_themes::resolve(state.themes.clone(), state.theme_name.clone(), mode, Some(new_designs(state.clone()))) {
         Ok(theme) => {
             let mut next = apply_theme_to_state(state, theme);
             next.theme_error = None;
@@ -511,7 +518,7 @@ pub fn insert_editor_mention(mut state: State, directory: String, mention: crate
     let cursor = state.input.cursor;
     let needs_space = cursor >= text.len() as i64 || text.as_bytes()[cursor as usize] != b' ';
     let append = format!("@{}{}", filename, if needs_space { " " } else { "" });
-    state.input = crate::tui_input::insert_text(state.input.clone(), append);
+    state.input = crate::tui_input::insert_text(&state.input, &append);
     sync_input(state)
 }
 
@@ -565,8 +572,8 @@ pub fn create(width: Option<i64>, height: Option<i64>, sidebar: Option<crate::tu
         None => crate::tui_sidebar::create_composer(tui.theme.clone(), tui.color_enabled),
     };
     let mut state = State {
-        live: crate::tui_live::create(width, height, tui.clone()),
-        input: crate::tui_input::create((std::cmp::max(1, ((width - 3)))), (paste_full_stored(settings_stored.clone())), (crate::prompt_attach::load_history((crate::platform::paths::current()).state))),
+        live: crate::tui_live::create(Some(width), Some(height), tui.clone()),
+        input: crate::tui_input::create(Some(std::cmp::max(1, width - 3)), Some(paste_full_stored(settings_stored.clone())), Some(crate::prompt_attach::load_history(&crate::platform::paths::current().state))),
         sidebar: sidebar,
         tabs: tabs,
         composer: composer,
@@ -676,7 +683,7 @@ pub fn create(width: Option<i64>, height: Option<i64>, sidebar: Option<crate::tu
         image_preview_url: None,
         session_link_known: Vec::new(),
         session_link_inflight: Vec::new(),
-        session_link_queue: Vec::new(),
+        session_link_queue: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
         scroll_remainder: 0.0,
         scroll_burst: None,
         go_selected: "subscribe".to_string(),
@@ -744,7 +751,7 @@ pub fn create(width: Option<i64>, height: Option<i64>, sidebar: Option<crate::tu
         plugin_checking: false,
         plugin_updating: Vec::new(),
         plugin_disabled: list_filter_map((|entry: crate::tui_feature::PluginEntry| {
-            if ((entry.runtime == "Tui") && (entry.status == "inactive".to_string())) { entry.id } else { None }
+            if entry.runtime == crate::tui_feature::Runtime::Tui && entry.status == "inactive" { entry.id } else { None }
         }), screens.plugin_entries.clone()),
         plugin_enabled: Vec::new(),
         terminal_active: false,

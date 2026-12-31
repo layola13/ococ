@@ -1,33 +1,110 @@
 // Ported from lib/tui_themes.ml (ococ 0.1.249)
+use super::*;
+use super::{p01::*, p02::*, p03::*};
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
 // --- config selection (context/theme.tsx) ---
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Config {
     pub name: Option<String>,
     pub mode: Option<String>,
 }
 
 // mode lock dark/light wins; else renderer/terminal mode; else dark
-pub fn select_mode(config: super::RtTodo, terminal: super::RtTodo) {
-    match config.mode {
-        Some("dark") => crate::tui_theme::Dark,
-        Some("light") => crate::tui_theme::Light,
-        _ => terminal.unwrap_or(crate::tui_theme::Dark),
+pub fn select_mode(config: &Config, terminal: Option<Mode>) -> Mode {
+    match config.mode.as_deref() {
+        Some("dark") => Mode::Dark,
+        Some("light") => Mode::Light,
+        _ => terminal.unwrap_or(Mode::Dark),
     }
 }
 
-pub fn select_name(config: super::RtTodo) {
-    match config.name {
-        Some(name) if (name != "") => name,
-        _ => "opencode",
+pub fn select_name(config: &Config) -> String {
+    match &config.name {
+        Some(name) if !name.is_empty() => name.clone(),
+        _ => "opencode".to_string(),
     }
 }
 
-pub fn resolve_configured(registry: super::RtTodo, config: super::RtTodo, terminal: super::RtTodo, new_designs: super::RtTodo) {
+pub fn resolve_configured(registry: Registry, config: &Config, terminal: Option<Mode>, new_designs: Option<bool>) -> Result<crate::tui_theme::TuiTheme, String> {
     let new_designs = new_designs.unwrap_or(true);
-    (resolve)(new_designs, registry, (select_name)(config), (select_mode)(config, terminal))
+    resolve(registry, select_name(config), select_mode(config, terminal), Some(new_designs))
 }
 
-// RT-STUB: Unix.lstat
-pub fn stub_unix_lstat(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.lstat") }
+pub fn generate_system(colors: &TerminalColors, mode: Mode) -> crate::json::Json {
+    let palette = |index: i64| {
+        match colors.palette.get(index as usize) {
+            Some(Some(hex)) => crate::tui_theme::of_hex(hex),
+            _ => ansi_to_rgba(index),
+        }
+    };
+    let bg = match &colors.default_background {
+        Some(hex) => crate::tui_theme::of_hex(hex),
+        None => palette(0),
+    };
+    let fg = match &colors.default_foreground {
+        Some(hex) => crate::tui_theme::of_hex(hex),
+        None => palette(7),
+    };
+    let is_dark = mode == Mode::Dark;
+    let grays = generate_gray_scale(bg.clone(), is_dark);
+    let gray = |i: i64| grays.iter().find(|(k, _)| *k == i)
+        .map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found"));
+    let text_muted = generate_muted_text(bg.clone(), is_dark);
+    let red = palette(1);
+    let green = palette(2);
+    let yellow = palette(3);
+    let blue = palette(4);
+    let magenta = palette(5);
+    let cyan = palette(6);
+    let red_bright = palette(9);
+    let green_bright = palette(10);
+    let diff_alpha = if is_dark { 0.22 } else { 0.14 };
+    let diff_context_bg = gray(2);
+    let hex = |color: &crate::tui_theme::Color| {
+        crate::json::Json::String(crate::tui_theme::to_hex(color))
+    };
+    let theme: Vec<(String, crate::json::Json)> = [
+        ("primary", hex(&cyan)), ("secondary", hex(&magenta)),
+        ("accent", hex(&cyan)),
+        ("error", hex(&red)), ("warning", hex(&yellow)),
+        ("success", hex(&green)),
+        ("info", hex(&cyan)), ("text", hex(&fg)),
+        ("textMuted", hex(&text_muted)),
+        ("selectedListItemText", hex(&bg)),
+        ("background", crate::json::Json::String("transparent".to_string())),
+        ("backgroundPanel", hex(&gray(2))),
+        ("backgroundElement", hex(&gray(3))),
+        ("backgroundMenu", hex(&gray(3))), ("borderSubtle", hex(&gray(6))),
+        ("border", hex(&gray(7))), ("borderActive", hex(&gray(8))),
+        ("diffAdded", hex(&green)), ("diffRemoved", hex(&red)),
+        ("diffContext", hex(&gray(7))), ("diffHunkHeader", hex(&gray(7))),
+        ("diffHighlightAdded", hex(&green_bright)),
+        ("diffHighlightRemoved", hex(&red_bright)),
+        ("diffAddedBg", hex(&crate::tui_theme::tint(&bg, &green, diff_alpha))),
+        ("diffRemovedBg", hex(&crate::tui_theme::tint(&bg, &red, diff_alpha))),
+        ("diffContextBg", hex(&diff_context_bg)),
+        ("diffLineNumber", hex(&text_muted)),
+        ("diffAddedLineNumberBg",
+            hex(&crate::tui_theme::tint(&diff_context_bg, &green, diff_alpha))),
+        ("diffRemovedLineNumberBg",
+            hex(&crate::tui_theme::tint(&diff_context_bg, &red, diff_alpha))),
+        ("markdownText", hex(&fg)), ("markdownHeading", hex(&fg)),
+        ("markdownLink", hex(&blue)), ("markdownLinkText", hex(&cyan)),
+        ("markdownCode", hex(&green)), ("markdownBlockQuote", hex(&yellow)),
+        ("markdownEmph", hex(&yellow)), ("markdownStrong", hex(&fg)),
+        ("markdownHorizontalRule", hex(&gray(7))),
+        ("markdownListItem", hex(&blue)),
+        ("markdownListEnumeration", hex(&cyan)),
+        ("markdownImage", hex(&blue)),
+        ("markdownImageText", hex(&cyan)),
+        ("markdownCodeBlock", hex(&fg)),
+        ("syntaxComment", hex(&text_muted)), ("syntaxKeyword", hex(&magenta)),
+        ("syntaxFunction", hex(&blue)), ("syntaxVariable", hex(&fg)),
+        ("syntaxString", hex(&green)), ("syntaxNumber", hex(&yellow)),
+        ("syntaxType", hex(&cyan)), ("syntaxOperator", hex(&cyan)),
+        ("syntaxPunctuation", hex(&fg)),
+    ].into_iter().map(|(key, value)| (key.to_string(), value)).collect();
+    crate::json::Json::Object(vec![
+        ("theme".to_string(), crate::json::Json::Object(theme))])
+}

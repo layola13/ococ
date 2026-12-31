@@ -1,461 +1,368 @@
 // Ported from lib/shell_analysis.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+// Labelled/optional OCaml args are positionalised in OCaml order;
+// computed top-level values are fn() and need call-site `()`.
 
 use super::{p01::*,p02::*,p03::*,p04::*,p05::*,p07::*,p08::*};
-// ps_scan_list continuation stitched into p05.rt (round2)
-pub fn ps_here_string(input: super::RtTodo, start: super::RtTodo, depth: super::RtTodo, budget: super::RtTodo, skipped: super::RtTodo) {
-    {
-        // returns (source, end, commands)
-        let header_end = if (((ps_at)(input, start) == Some(b'@')) && (((ps_at)(input, (start + 1)) == Some(b'\'')) || ((ps_at)(input, (start + 1)) == Some(b'"')))) {
-            {
-                let mut i = Box::new((start + 2));
-                {
-                    while match (ps_at)(input, (*i)) {
-                        Some(c) => (((ps_is_space)(c) && (c != b'\r')) && (c != b'\n')),
-                        None => false,
-                    } {
-                        { *i += 1; };
-                    };
-                    match (ps_at)(input, (*i)) {
-                        Some(b'\r') => Some(if ((ps_at)(input, ((*i) + 1)) == Some(b'\n')) {
-                            ((*i) + 2)
-                        } else {
-                            ((*i) + 1)
-                        }),
-                        Some(b'\n') => Some(((*i) + 1)),
-                        _ => None,
-                    }
-                }
-            }
-        } else {
-            None
-        };
-        match header_end {
-            None => (ps_opaque)("unterminated-quote"),
-            Some(body) => {
-                let quote = input[((start + 1)) as usize];
-                {
-                    let mut commands = Box::new(Vec::new());
-                    {
-                        let mut line_start = Box::new(true);
-                        {
-                            let mut index = Box::new(body);
-                            {
-                                let mut result = Box::new(None);
-                                {
-                                    while (((*result) == None) && ((*index) < (input.len() as i64))) {
-                                        {
-                                            { *budget -= 1; };
-                                            {
-                                                if ((*budget) < 0) {
-                                                    (ps_opaque)("invalid-structure");
-                                                };
-                                                if skipped.contains_key(&(*index)) {
-                                                    { *index += 1; }
-                                                } else {
-                                                    if (((*line_start) && (input[((*index)) as usize] == quote)) && ((ps_at)(input, ((*index) + 1)) == Some(b'@'))) {
-                                                        {
-                                                            let e = if (((((*index) > body) && (input[(((*index) - 1)) as usize] == b'\n')) && ((*index) >= 2)) && (input[(((*index) - 2)) as usize] == b'\r')) {
-                                                                ((*index) - 2)
-                                                            } else {
-                                                                if ((*index) > body) {
-                                                                    ((*index) - 1)
-                                                                } else {
-                                                                    (*index)
-                                                                }
-                                                            };
-                                                            { *result = Some((ps_sub)(input, body, (e - body)), ((*index) + 1), (*commands)); }
-                                                        }
-                                                    } else {
-                                                        if ((quote == b'"') && (input[((*index)) as usize] == b'`')) {
-                                                            match (ps_escape)(input, (*index), false, skipped) {
-                                                                None => (ps_opaque)("unterminated-escape"),
-                                                                Some(_, e) => {
-                                                                    { *index = (e + 1); };
-                                                                    { *line_start = false; }
-                                                                },
-                                                            }
-                                                        } else {
-                                                            if (((quote == b'"') && (input[((*index)) as usize] == b'$')) && ((ps_at)(input, ((*index) + 1)) == Some(b'{'))) {
-                                                                match (ps_braced_variable)(input, (*index), skipped) {
-                                                                    None => (ps_opaque)("invalid-structure"),
-                                                                    Some(e) => {
-                                                                        { *index = (e + 1); };
-                                                                        { *line_start = false; }
-                                                                    },
-                                                                }
-                                                            } else {
-                                                                if (((quote == b'"') && (input[((*index)) as usize] == b'$')) && ((ps_at)(input, ((*index) + 1)) == Some(b'('))) {
-                                                                    match (ps_sub_expression)(input, ((*index) + 2), true, budget, skipped) {
-                                                                        None => (ps_opaque)("invalid-structure"),
-                                                                        Some(sub_skipped, raw_end) => {
-                                                                            let (sub_commands, sub_end) = (ps_scan_list)(input, ((*index) + 2), (depth + 1), budget, Some(b')'), Ps_hash_no, sub_skipped);
-                                                                            {
-                                                                                { *commands = { let mut v = (*commands).clone(); v.extend(sub_commands); v }; };
-                                                                                {
-                                                                                    { *index = (match raw_end {
-                                                                                        Some(r) if (r > sub_end) => r,
-                                                                                        _ => sub_end,
-                                                                                    } + 1); };
-                                                                                    { *line_start = false; }
-                                                                                }
-                                                                            }
-                                                                        },
-                                                                    }
-                                                                } else {
-                                                                    {
-                                                                        { *line_start = ((input[((*index)) as usize] == b'\r') || (input[((*index)) as usize] == b'\n')); };
-                                                                        { *index += 1; }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        };
-                                    };
-                                    match (*result) {
-                                        Some(r) => r,
-                                        None => (ps_opaque)("unterminated-quote"),
-                                    }
-                                }
-                            }
+
+pub fn ps_here_string(input: &str, start: i64, depth: i64, budget: &mut i64,
+                      skipped: &std::collections::HashMap<i64, ()>)
+    -> Result<(String, i64, Vec<Command>), String> {
+    // returns (source, end, commands)
+    let header_end = if ps_at(input, start) == Some(b'@')
+        && matches!(ps_at(input, start + 1), Some(b'\'' | b'"')) {
+        let mut i = start + 2;
+        while matches!(ps_at(input, i),
+                       Some(c) if ps_is_space(c) && c != b'\r' && c != b'\n') {
+            i += 1;
+        }
+        match ps_at(input, i) {
+            Some(b'\r') => Some(if ps_at(input, i + 1) == Some(b'\n') {
+                i + 2
+            } else { i + 1 }),
+            Some(b'\n') => Some(i + 1),
+            _ => None,
+        }
+    } else { None };
+    match header_end {
+        None => return Err("unterminated-quote".to_string()),
+        Some(body) => {
+            let quote = input.as_bytes()[(start + 1) as usize];
+            let mut commands: Vec<Command> = Vec::new();
+            let mut line_start = true;
+            let mut index = body;
+            let mut result: Option<(String, i64, Vec<Command>)> = None;
+            while result.is_none() && index < input.len() as i64 {
+                *budget -= 1;
+                if *budget < 0 { return Err("invalid-structure".to_string()); }
+                if skipped.contains_key(&index) {
+                    index += 1;
+                } else if line_start
+                    && input.as_bytes()[index as usize] == quote
+                    && ps_at(input, index + 1) == Some(b'@') {
+                    let e = if index > body
+                        && input.as_bytes()[(index - 1) as usize] == b'\n'
+                        && index >= 2
+                        && input.as_bytes()[(index - 2) as usize] == b'\r' {
+                        index - 2
+                    } else if index > body {
+                        index - 1
+                    } else { index };
+                    result = Some((ps_sub(input, body, e - body),
+                                   index + 1, commands.clone()));
+                } else if quote == b'"'
+                    && input.as_bytes()[index as usize] == b'`' {
+                    match ps_escape(input, index, false, skipped) {
+                        None => return Err("unterminated-escape".to_string()),
+                        Some((_, e)) => {
+                            index = e + 1;
+                            line_start = false;
                         }
                     }
+                } else if quote == b'"'
+                    && input.as_bytes()[index as usize] == b'$'
+                    && ps_at(input, index + 1) == Some(b'{') {
+                    match ps_braced_variable(input, index, skipped) {
+                        None => return Err("invalid-structure".to_string()),
+                        Some(e) => {
+                            index = e + 1;
+                            line_start = false;
+                        }
+                    }
+                } else if quote == b'"'
+                    && input.as_bytes()[index as usize] == b'$'
+                    && ps_at(input, index + 1) == Some(b'(') {
+                    match ps_sub_expression(input, index + 2, true,
+                                            budget, skipped) {
+                        None => return Err("invalid-structure".to_string()),
+                        Some((sub_skipped, raw_end)) => {
+                            let (sub_commands, sub_end) = ps_scan_list(
+                                input, index + 2, depth + 1, budget,
+                                Some(b')'), Ps_hash_no, &sub_skipped)?;
+                            commands.extend(sub_commands);
+                            index = (match raw_end {
+                                Some(r) if r > sub_end => r,
+                                _ => sub_end,
+                            }) + 1;
+                            line_start = false;
+                        }
+                    }
+                } else {
+                    let c = input.as_bytes()[index as usize];
+                    line_start = c == b'\r' || c == b'\n';
+                    index += 1;
                 }
-            },
+            }
+            match result {
+                Some(r) => Ok(r),
+                None => Err("unterminated-quote".to_string()),
+            }
         }
     }
 }
 
-pub fn scan_powershell(input: super::RtTodo) {
-    if ((input.len() as i64) > max_input_length) {
-        Opaque("invalid-structure")
+pub fn scan_powershell(input: &str) -> ScanResult {
+    if input.len() as i64 > max_input_length() {
+        Opaque("invalid-structure".to_string())
+    } else if {
+        let bad: Vec<Vec<u8>> = vec![
+            vec![0], vec![0xc2, 0x85], vec![0xe2, 0x80, 0x93],
+            vec![0xe2, 0x80, 0x94], vec![0xe2, 0x80, 0x95],
+            vec![0xe2, 0x80, 0x98], vec![0xe2, 0x80, 0x99],
+            vec![0xe2, 0x80, 0x9a], vec![0xe2, 0x80, 0x9b],
+            vec![0xe2, 0x80, 0x9c], vec![0xe2, 0x80, 0x9d],
+            vec![0xe2, 0x80, 0x9e], vec![0xef, 0xbb, 0xbf],
+        ];
+        bad.iter().any(|pat| {
+            input.as_bytes().windows(pat.len())
+                .any(|w| w == pat.as_slice())
+        })
+    } {
+        Opaque("invalid-structure".to_string())
     } else {
-        if {
-            let bad = vec!["\u{0}", "\u{c2}\u{85}", "\u{e2}\u{80}\u{93}", "\u{e2}\u{80}\u{94}", "\u{e2}\u{80}\u{95}", "\u{e2}\u{80}\u{98}", "\u{e2}\u{80}\u{99}", "\u{e2}\u{80}\u{9a}", "\u{e2}\u{80}\u{9b}", "\u{e2}\u{80}\u{9c}", "\u{e2}\u{80}\u{9d}", "\u{e2}\u{80}\u{9e}", "\u{ef}\u{bb}\u{bf}"];
-            bad.iter().cloned().any(|pat| {
-                let m = (pat.len() as i64);
-                {
-                    fn find(i: super::RtTodo) {
-                        (((i + m) <= (input.len() as i64)) && ((input[(i) as usize..((i) + (m)) as usize].to_string() == pat) || (find)((i + 1))))
-                    }
-                    (find)(0)
-                }
-            })
-        } {
-            Opaque("invalid-structure")
-        } else {
-            {
-                let mut budget = Box::new((max_input_length * max_depth));
-                /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
-                    let (commands, _) = (ps_scan_list)(input, 0, 0, budget, None, Ps_hash_no, std::collections::HashMap::new());
-                    Scanned(commands)
-                }) })() {
-                    Ok(__v) => __v,
-                    Err(__exn) => match __exn {
-                        Ps_opaque(reason) => Opaque(reason),
-                    },
-                }
-            }
+        let mut budget = max_input_length() * max_depth;
+        match ps_scan_list(input, 0, 0, &mut budget, None, Ps_hash_no,
+                           &std::collections::HashMap::new()) {
+            Ok((commands, _)) => Scanned(commands),
+            Err(reason) => Opaque(reason),
         }
     }
 }
 
 // select.ts name/ps
-pub fn shell_name(file: super::RtTodo) {
-    {
-        let windows = ((file.contains(b'\\' as char) || (ps_ends_with)(file.to_ascii_lowercase(), ".exe")) || (((((file.len() as i64) >= 3) && (ps_is_letter)(file[(0) as usize])) && (file[(1) as usize] == b':')) && ((file[(2) as usize] == b'\\') || (file[(2) as usize] == b'/'))));
-        {
-            let base = {
-                let parts = file.split(if windows {
-                    b'\\'
-                } else {
-                    b'/'
-                } as char).map(|x| x.to_string()).collect::<Vec<_>>();
-                {
-                    let parts = if windows {
-                        parts.iter().cloned().flat_map(|s| s.split(b'/' as char).map(|x| x.to_string()).collect::<Vec<_>>()).collect::<Vec<_>>()
-                    } else {
-                        parts
-                    };
-                    match { let mut v = parts.iter().cloned().filter(|x| (|p| (p != ""))(x.clone())).collect::<Vec<_>>().clone(); v.reverse(); v } {
-                        /* RT-TODO: cons pattern head/tail */ [last, ..] /* tail: super::RtTodo */ => last,
-                        [] => file,
-                    }
-                }
-            };
-            {
-                let base = base.to_ascii_lowercase();
-                if (windows && (ps_ends_with)(base, ".exe")) {
-                    base[(0) as usize..((0) + (((base.len() as i64) - 4))) as usize].to_string()
-                } else {
-                    base
-                }
-            }
-        }
-    }
+pub fn shell_name(file: &str) -> String {
+    let windows = file.contains('\\')
+        || ps_ends_with(&file.to_ascii_lowercase(), ".exe")
+        || (file.len() >= 3 && ps_is_letter(file.as_bytes()[0])
+            && file.as_bytes()[1] == b':'
+            && (file.as_bytes()[2] == b'\\' || file.as_bytes()[2] == b'/'));
+    let parts: Vec<&str> = if windows {
+        file.split(['\\', '/']).collect()
+    } else {
+        file.split('/').collect()
+    };
+    let base = parts.iter().filter(|p| !p.is_empty()).last()
+        .map(|s| s.to_string()).unwrap_or_else(|| file.to_string());
+    let base = base.to_ascii_lowercase();
+    if windows && ps_ends_with(&base, ".exe") {
+        base[..base.len() - 4].to_string()
+    } else { base }
 }
 
-pub fn is_powershell_shell(shell: super::RtTodo) {
-    {
-        let name = (shell_name)(shell);
-        ((name == "powershell") || (name == "pwsh"))
-    }
+pub fn is_powershell_shell(shell: &str) -> bool {
+    let name = shell_name(shell);
+    name == "powershell" || name == "pwsh"
 }
 
 // ---------- parse: prefixes and directories (parse.ts) ----------
-pub fn two_word() {
-    vec!["bazel", "brew", "bun", "cargo", "cdk", "cf", "cmake", "composer", "consul", "crictl", "deno", "docker", "eksctl", "firebase", "flyctl", "git", "go", "gradle", "helm", "heroku", "hugo", "ip", "kind", "kubectl", "kustomize", "make", "mc", "minikube", "mongosh", "mysql", "mvn", "ng", "npm", "npx", "nvm", "nx", "openssl", "pip", "pipenv", "pnpm", "poetry", "podman", "psql", "pulumi", "python", "pyenv", "rake", "rbenv", "redis-cli", "rustup", "serverless", "skaffold", "sls", "sst", "swift", "systemctl", "terraform", "tmux", "turbo", "ufw", "vault", "vercel", "volta", "wp", "yarn"]
+pub fn two_word() -> Vec<String> {
+    vec!["bazel", "brew", "bun", "cargo", "cdk", "cf", "cmake",
+         "composer", "consul", "crictl", "deno", "docker", "eksctl",
+         "firebase", "flyctl", "git", "go", "gradle", "helm", "heroku",
+         "hugo", "ip", "kind", "kubectl", "kustomize", "make", "mc",
+         "minikube", "mongosh", "mysql", "mvn", "ng", "npm", "npx",
+         "nvm", "nx", "openssl", "pip", "pipenv", "pnpm", "poetry",
+         "podman", "psql", "pulumi", "python", "pyenv", "rake", "rbenv",
+         "redis-cli", "rustup", "serverless", "skaffold", "sls", "sst",
+         "swift", "systemctl", "terraform", "tmux", "turbo", "ufw",
+         "vault", "vercel", "volta", "wp", "yarn"]
+        .into_iter().map(|s| s.to_string()).collect()
 }
 
-pub fn three_word() {
+pub fn three_word() -> Vec<String> {
     vec!["aws", "az", "doctl", "gcloud", "gh", "sfdx"]
+        .into_iter().map(|s| s.to_string()).collect()
 }
 
-pub fn three_pair() {
-    vec!["bun run", "bun x", "cargo add", "cargo run", "consul kv", "deno task", "docker builder", "docker compose", "docker container", "docker image", "docker network", "docker volume", "eksctl create", "git config", "git remote", "git stash", "ip addr", "ip link", "ip netns", "ip route", "kind create", "kubectl kustomize", "kubectl rollout", "mc admin", "npm exec", "npm init", "npm run", "npm view", "openssl req", "openssl x509", "pnpm dlx", "pnpm exec", "pnpm run", "podman container", "podman image", "pulumi stack", "terraform workspace", "vault auth", "vault kv", "yarn dlx", "yarn run"]
+pub fn three_pair() -> Vec<String> {
+    vec!["bun run", "bun x", "cargo add", "cargo run", "consul kv",
+         "deno task", "docker builder", "docker compose",
+         "docker container", "docker image", "docker network",
+         "docker volume", "eksctl create", "git config", "git remote",
+         "git stash", "ip addr", "ip link", "ip netns", "ip route",
+         "kind create", "kubectl kustomize", "kubectl rollout",
+         "mc admin", "npm exec", "npm init", "npm run", "npm view",
+         "openssl req", "openssl x509", "pnpm dlx", "pnpm exec",
+         "pnpm run", "podman container", "podman image", "pulumi stack",
+         "terraform workspace", "vault auth", "vault kv", "yarn dlx",
+         "yarn run"]
+        .into_iter().map(|s| s.to_string()).collect()
 }
 
-pub fn take(n: super::RtTodo, list: super::RtTodo) {
-    {
-        fn go(n: super::RtTodo, acc: super::RtTodo, __arg: super::RtTodo) {
-            match __arg {
-                [] => { let mut v = acc.clone(); v.reverse(); v },
-                /* RT-TODO: cons pattern head/tail */ [x, ..] /* tail: rest */ => if (n <= 0) {
-                    { let mut v = acc.clone(); v.reverse(); v }
-                } else {
-                    (go)((n - 1), { let mut v = vec![x]; v.extend(acc); v }, rest)
-                },
+pub fn take<T: Clone + Drop>(n: i64, list: Vec<T>) -> Vec<T> {
+    list.into_iter().take(n.max(0) as usize).collect()
+}
+
+pub fn prefix(tokens: &[String]) -> Vec<String> {
+    match tokens.first() {
+        None => Vec::new(),
+        Some(head) => {
+            if tokens.len() > 1
+                && three_pair().contains(
+                    &format!("{} {}", head, tokens[1])) {
+                take(3, tokens.to_vec())
+            } else if three_word().contains(head) {
+                take(3, tokens.to_vec())
+            } else if two_word().contains(head) {
+                take(2, tokens.to_vec())
+            } else {
+                take(1, tokens.to_vec())
             }
         }
-        (go)(n, Vec::new(), list)
-    }
-}
-
-pub fn prefix(tokens: super::RtTodo) {
-    match tokens {
-        [] => Vec::new(),
-        /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: super::RtTodo */ => if (((tokens.len() as i64) > 1) && three_pair.contains(&format!("{}{}", head, format!("{}{}", " ", tokens[(1) as usize].clone())))) {
-            (take)(3, tokens)
-        } else {
-            if three_word.contains(&head) {
-                (take)(3, tokens)
-            } else {
-                if two_word.contains(&head) {
-                    (take)(2, tokens)
-                } else {
-                    (take)(1, tokens)
-                }
-            }
-        },
     }
 }
 
 /* isStaticBashWord (parse.ts): a word whose value is known without
    running the shell. Dynamic words collapse to "$" for directory
-   purposes and stay unresolved.  */
-pub fn is_static_word(raw: super::RtTodo) {
-    {
-        let n = (raw.len() as i64);
-        {
-            let mut quote = Box::new(None);
-            {
-                let mut braces = Box::new(Vec::new());
-                {
-                    let mut segment_started = Box::new(false);
-                    {
-                        let mut segment_leading_dot = Box::new(false);
-                        {
-                            let mut segment_glob = Box::new(false);
-                            {
-                                let mut has_ansi_escape = Box::new(false);
-                                {
-                                    let mut has_unquoted_glob = Box::new(false);
-                                    {
-                                        fn record(char: super::RtTodo, unquoted_glob: super::RtTodo) {
-                                            {
-                                                if unquoted_glob {
-                                                    { *has_unquoted_glob = true; };
-                                                };
-                                                if ((*has_ansi_escape) && (*has_unquoted_glob)) {
-                                                    false
-                                                } else {
-                                                    if (char == b'/') {
-                                                        {
-                                                            { *segment_started = false; };
-                                                            {
-                                                                { *segment_leading_dot = false; };
-                                                                {
-                                                                    { *segment_glob = false; };
-                                                                    true
-                                                                }
-                                                            }
-                                                        }
-                                                    } else {
-                                                        {
-                                                            if (!(*segment_started)) {
-                                                                {
-                                                                    { *segment_started = true; };
-                                                                    { *segment_leading_dot = (char == b'.'); }
-                                                                };
-                                                            };
-                                                            {
-                                                                if unquoted_glob {
-                                                                    { *segment_glob = true; };
-                                                                };
-                                                                (!((*segment_leading_dot) && (*segment_glob)))
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        {
-                                            fn expansion_at(i: super::RtTodo) {
-                                                (((i + 1) < n) && {
-                                                    // $ followed by expansion start
-                                                    let next = raw[((i + 1)) as usize];
-                                                    ((is_name_char)(next) || vec![b'@', b'*', b'#', b'?', b'$', b'!', b'(', b'{', b'[', b'-'].contains(&next))
-                                                })
-                                            }
-                                            {
-                                                fn go(i: super::RtTodo) {
-                                                    if (i >= n) {
-                                                        ((*quote) == None)
-                                                    } else {
-                                                        {
-                                                            let c = raw[(i) as usize];
-                                                            {
-                                                                let next = if ((i + 1) < n) {
-                                                                    raw[((i + 1)) as usize]
-                                                                } else {
-                                                                    '\u{0}'
-                                                                };
-                                                                match (*quote) {
-                                                                    Some(b'\'') => if (c == b'\'') {
-                                                                        {
-                                                                            { *quote = None; };
-                                                                            (go)((i + 1))
-                                                                        }
-                                                                    } else {
-                                                                        ((record)(c, false) && (go)((i + 1)))
-                                                                    },
-                                                                    Some(b'$') => if (c == b'\\') {
-                                                                        {
-                                                                            { *has_ansi_escape = true; };
-                                                                            if (*has_unquoted_glob) {
-                                                                                false
-                                                                            } else {
-                                                                                (go)((i + 2))
-                                                                            }
-                                                                        }
-                                                                    } else {
-                                                                        if (c == b'\'') {
-                                                                            {
-                                                                                { *quote = None; };
-                                                                                (go)((i + 1))
-                                                                            }
-                                                                        } else {
-                                                                            ((record)(c, false) && (go)((i + 1)))
-                                                                        }
-                                                                    },
-                                                                    // $'...'
-                                                                    Some(b'"') => if ((c == b'\\') && vec![b'$', b'`', b'"', b'\\', b'\n'].contains(&next)) {
-                                                                        (((next == b'\n') || (record)(next, false)) && (go)((i + 2)))
-                                                                    } else {
-                                                                        if (c == b'"') {
-                                                                            {
-                                                                                { *quote = None; };
-                                                                                (go)((i + 1))
-                                                                            }
-                                                                        } else {
-                                                                            if ((c == b'`') || ((c == b'$') && (expansion_at)(i))) {
-                                                                                false
-                                                                            } else {
-                                                                                ((record)(c, false) && (go)((i + 1)))
-                                                                            }
-                                                                        }
-                                                                    },
-                                                                    _ => if (c == b'\\') {
-                                                                        (((next == b'\n') || (record)(next, false)) && (go)((i + 2)))
-                                                                    } else {
-                                                                        if (c == b'\'') {
-                                                                            {
-                                                                                { *quote = Some(b'\''); };
-                                                                                (go)((i + 1))
-                                                                            }
-                                                                        } else {
-                                                                            if (c == b'"') {
-                                                                                {
-                                                                                    { *quote = Some(b'"'); };
-                                                                                    (go)((i + 1))
-                                                                                }
-                                                                            } else {
-                                                                                if ((c == b'$') && (next == b'\'')) {
-                                                                                    {
-                                                                                        { *quote = Some(b'$'); };
-                                                                                        (go)((i + 2))
-                                                                                    }
-                                                                                } else {
-                                                                                    if ((c == b'$') && (next == b'"')) {
-                                                                                        {
-                                                                                            { *quote = Some(b'"'); };
-                                                                                            (go)((i + 2))
-                                                                                        }
-                                                                                    } else {
-                                                                                        if (((c == b'`') || ((((c == b'<') || (c == b'>')) || (c == b'=')) && (next == b'('))) || ((c == b'$') && (expansion_at)(i))) {
-                                                                                            false
-                                                                                        } else {
-                                                                                            if (c == b'{') {
-                                                                                                {
-                                                                                                    { *braces = { let mut v = vec![false]; v.extend((*braces)); v }; };
-                                                                                                    ((record)(c, false) && (go)((i + 1)))
-                                                                                                }
-                                                                                            } else {
-                                                                                                if ((c == b'}') && ((*braces) != Vec::new())) {
-                                                                                                    {
-                                                                                                        let expanded = (*braces).first().cloned().unwrap_or_else(|| panic!("Failure hd"));
-                                                                                                        {
-                                                                                                            { *braces = (*braces)[1..].to_vec(); };
-                                                                                                            if expanded {
-                                                                                                                false
-                                                                                                            } else {
-                                                                                                                ((record)(c, false) && (go)((i + 1)))
-                                                                                                            }
-                                                                                                        }
-                                                                                                    }
-                                                                                                } else {
-                                                                                                    {
-                                                                                                        if (((*braces) != Vec::new()) && ((c == b',') || ((c == b'.') && (next == b'.')))) {
-                                                                                                            { *braces = { let mut v = vec![true]; v.extend((*braces)[1..].to_vec()); v }; };
-                                                                                                        };
-                                                                                                        ((record)(c, (((c == b'*') || (c == b'?')) || (c == b'['))) && (go)((i + 1)))
-                                                                                                    }
-                                                                                                }
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    },
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                (go)(0)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+   purposes and stay unresolved. */
+pub fn is_static_word(raw: &str) -> bool {
+    let n = raw.len() as i64;
+    let bytes = raw.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut braces: Vec<bool> = Vec::new();
+    let mut segment_started = false;
+    let mut segment_leading_dot = false;
+    let mut segment_glob = false;
+    let mut has_ansi_escape = false;
+    let mut has_unquoted_glob = false;
+    // record() as a macro-free inline via closure over disjoint fields
+    // is not possible; the loop below calls a helper struct instead.
+    let mut st = StaticWord {
+        quote: &mut quote, braces: &mut braces,
+        segment_started: &mut segment_started,
+        segment_leading_dot: &mut segment_leading_dot,
+        segment_glob: &mut segment_glob,
+        has_ansi_escape: &mut has_ansi_escape,
+        has_unquoted_glob: &mut has_unquoted_glob,
+    };
+    st.run(raw, n, bytes)
+}
+
+#[derive(Drop)]
+pub struct StaticWord<'a> {
+    pub quote: &'a mut Option<u8>,
+    pub braces: &'a mut Vec<bool>,
+    pub segment_started: &'a mut bool,
+    pub segment_leading_dot: &'a mut bool,
+    pub segment_glob: &'a mut bool,
+    pub has_ansi_escape: &'a mut bool,
+    pub has_unquoted_glob: &'a mut bool,
+}
+
+impl<'a> StaticWord<'a> {
+    pub fn record(&mut self, char: u8, unquoted_glob: bool) -> bool {
+        if unquoted_glob { *self.has_unquoted_glob = true; }
+        if *self.has_ansi_escape && *self.has_unquoted_glob {
+            false
+        } else if char == b'/' {
+            *self.segment_started = false;
+            *self.segment_leading_dot = false;
+            *self.segment_glob = false;
+            true
+        } else {
+            if !*self.segment_started {
+                *self.segment_started = true;
+                *self.segment_leading_dot = char == b'.';
+            }
+            if unquoted_glob { *self.segment_glob = true; }
+            !(*self.segment_leading_dot && *self.segment_glob)
+        }
+    }
+    pub fn run(&mut self, raw: &str, n: i64, bytes: &[u8]) -> bool {
+        let expansion_at = |i: i64| -> bool {
+            // $ followed by expansion start
+            i + 1 < n && {
+                let next = bytes[(i + 1) as usize];
+                is_name_char(next)
+                    || [b'@', b'*', b'#', b'?', b'$', b'!', b'(', b'{',
+                        b'[', b'-'].contains(&next)
+            }
+        };
+        let mut i = 0i64;
+        loop {
+            if i >= n { return self.quote.is_none(); }
+            let c = bytes[i as usize];
+            let next = if i + 1 < n { bytes[(i + 1) as usize] } else { 0 };
+            match *self.quote {
+                Some(b'\'') => {
+                    if c == b'\'' {
+                        *self.quote = None;
+                        i += 1;
+                    } else if self.record(c, false) {
+                        i += 1;
+                    } else { return false; }
+                }
+                Some(b'$') => {
+                    // $'...'
+                    if c == b'\\' {
+                        *self.has_ansi_escape = true;
+                        if *self.has_unquoted_glob { return false; }
+                        i += 2;
+                    } else if c == b'\'' {
+                        *self.quote = None;
+                        i += 1;
+                    } else if self.record(c, false) {
+                        i += 1;
+                    } else { return false; }
+                }
+                Some(b'"') => {
+                    if c == b'\\'
+                        && [b'$', b'`', b'"', b'\\', b'\n'].contains(&next) {
+                        if next == b'\n' || self.record(next, false) {
+                            i += 2;
+                        } else { return false; }
+                    } else if c == b'"' {
+                        *self.quote = None;
+                        i += 1;
+                    } else if c == b'`' || (c == b'$' && expansion_at(i)) {
+                        return false;
+                    } else if self.record(c, false) {
+                        i += 1;
+                    } else { return false; }
+                }
+                _ => {
+                    if c == b'\\' {
+                        if next == b'\n' || self.record(next, false) {
+                            i += 2;
+                        } else { return false; }
+                    } else if c == b'\'' {
+                        *self.quote = Some(b'\'');
+                        i += 1;
+                    } else if c == b'"' {
+                        *self.quote = Some(b'"');
+                        i += 1;
+                    } else if c == b'$' && next == b'\'' {
+                        *self.quote = Some(b'$');
+                        i += 2;
+                    } else if c == b'$' && next == b'"' {
+                        *self.quote = Some(b'"');
+                        i += 2;
+                    } else if c == b'`'
+                        || ((c == b'<' || c == b'>' || c == b'=')
+                            && next == b'(')
+                        || (c == b'$' && expansion_at(i)) {
+                        return false;
+                    } else if c == b'{' {
+                        self.braces.insert(0, false);
+                        if self.record(c, false) { i += 1; }
+                        else { return false; }
+                    } else if c == b'}' && !self.braces.is_empty() {
+                        let expanded = self.braces.remove(0);
+                        if expanded { return false; }
+                        if self.record(c, false) { i += 1; }
+                        else { return false; }
+                    } else {
+                        if !self.braces.is_empty()
+                            && (c == b',' || (c == b'.' && next == b'.')) {
+                            self.braces[0] = true;
                         }
+                        if self.record(c, c == b'*' || c == b'?'
+                                       || c == b'[') {
+                            i += 1;
+                        } else { return false; }
                     }
                 }
             }
+            let _ = raw;
         }
     }
 }

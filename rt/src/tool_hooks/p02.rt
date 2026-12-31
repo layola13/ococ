@@ -19,7 +19,7 @@ pub mod cancel {
         "Ids of the background work to cancel."
     }
 
-    #[derive(Clone, Copy, PartialEq)]
+    #[derive(Clone, Copy, PartialEq, Drop)]
     pub enum Outcome {
         Cancelled,
         Finished,
@@ -123,7 +123,7 @@ pub mod env_secret {
         ]
     }
 
-    #[derive(Clone, Copy, PartialEq)]
+    #[derive(Clone, Copy, PartialEq, Drop)]
     pub enum Scope {
         Project,
         Global,
@@ -433,7 +433,7 @@ pub mod env_secret {
     }
 
     pub fn json_escaped(raw: &str) -> String {
-        let quoted = crate::json::to_string(Json::String(raw.to_string()));
+        let quoted = crate::json::to_string(&Json::String(raw.to_string()));
         quoted[1..quoted.len() - 1].to_string()
     }
 

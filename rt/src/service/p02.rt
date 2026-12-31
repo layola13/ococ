@@ -61,7 +61,7 @@ pub fn info_of_json(json: &Json) -> Option<Info> {
 // A missing or corrupt file means no valid info.
 pub fn read_info(file: &str) -> Option<Info> {
     let text = read_file(file)?;
-    match crate::json::parse(text) {
+    match crate::json::parse(&text) {
         Ok(json) => info_of_json(&json),
         Err(_) => None,
     }
@@ -74,7 +74,7 @@ pub fn write_info(file: &str, info: &Info) {
         file,
         info.id.clone().unwrap_or_else(|| info.pid.to_string())
     );
-    std::fs::write(&temp, crate::json::to_string(info_to_json(info)))
+    std::fs::write(&temp, crate::json::to_string(&info_to_json(info)))
         .expect("write_info temp");
     {
         use std::os::unix::fs::PermissionsExt;
@@ -191,7 +191,7 @@ pub fn probe(timeout_ms: i64, info: &Info) -> Option<Probed> {
             compatible: false,
         }),
         Some((status, _headers, body)) => {
-            let json = crate::json::parse(body).ok()?;
+            let json = crate::json::parse(&body).ok()?;
             match (json_string(&json, "version"), json_int(&json, "pid")) {
                 (Some(version), Some(pid)) if pid >= 0 => {
                     if pid != info.pid {
@@ -355,14 +355,32 @@ pub fn sleep_ms(ms: i64) {
     }
 }
 
-/* Process probing/signalling (waitpid/kill) is a loud RT-STUB per
-   rt/C-SHIM.md until the C shim lands. */
-pub fn process_running(_pid: i64) -> bool {
-    panic!("RT-STUB: service process_running waitpid/kill (C shim)")
+/* Process probing/signalling via crate::cshim (rt/C-SHIM.md).
+   Windows kill_tree has no shim equivalent yet: loud RT-STUB
+   there rather than signalling only the server. */
+pub fn process_running(pid: i64) -> bool {
+    // Reap our own child first: a zombie still answers kill(pid, 0).
+    match crate::cshim::wait_pid(pid as i32, 1) {
+        // WNOHANG
+        Ok(None) => true,
+        Ok(Some(_)) => false,
+        Err(e) if e.errno == 10 => {
+            // ECHILD: not our child; probe with signal 0.
+            match crate::cshim::kill_pid(pid as i32, 0) {
+                Ok(()) => true,
+                Err(e) if e.errno == 1 => true, // EPERM
+                Err(_) => false,                // ESRCH and others
+            }
+        }
+        Err(_) => false,
+    }
 }
 
-pub fn signal(_pid: i64, _signum: i64) {
-    panic!("RT-STUB: service signal kill/kill_tree (C shim)")
+pub fn signal(pid: i64, signum: i64) {
+    if crate::platform::is_windows() {
+        panic!("RT-STUB: service signal kill_tree (C shim)")
+    }
+    let _ = crate::cshim::kill_pid(pid as i32, signum as i32);
 }
 
 pub const sigterm: i64 = 15;
@@ -422,20 +440,74 @@ pub struct Contender {
 }
 pub type contender = Contender; // OCaml type name alias
 
-/* Subprocess spawn is a loud RT-STUB per rt/C-SHIM.md. */
+/* Subprocess spawn via crate::cshim (rt/C-SHIM.md): stdin from
+   devnull, stdout+stderr to the contender stderr file. */
 pub fn spawn_contender(
     command: &[String],
-    _env: &[(String, String)],
+    env: &[(String, String)],
 ) -> Result<Contender, String> {
+    use std::os::unix::io::AsRawFd;
     if command.is_empty() {
-        Err("Missing service command".to_string())
-    } else {
-        panic!("RT-STUB: service spawn_contender subprocess spawn (C shim)")
+        return Err("Missing service command".to_string());
     }
+    let stderr_file = std::env::temp_dir()
+        .join(format!(
+            "opencode-service-{}-{}.stderr",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ))
+        .to_string_lossy()
+        .into_owned();
+    let stderr_handle = std::fs::File::create(&stderr_file)
+        .map_err(|e| format!("Failed to start server: {}", e))?;
+    let overridden: Vec<&str> = env.iter().map(|(k, _)| k.as_str()).collect();
+    let mut environment: Vec<String> = std::env::vars()
+        .filter(|(k, _)| !overridden.contains(&k.as_str()))
+        .map(|(k, v)| format!("{}={}", k, v))
+        .collect();
+    environment.extend(env.iter().map(|(k, v)| format!("{}={}", k, v)));
+    let child = crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv: command.to_vec(),
+        env: Some(environment),
+        cwd: None,
+        stdin: crate::cshim::Stdio::Null,
+        stdout: crate::cshim::Stdio::Fd(stderr_handle.as_raw_fd()),
+        stderr: crate::cshim::Stdio::Fd(stderr_handle.as_raw_fd()),
+    })
+    .map_err(|e| format!("Failed to start server: {}", e.message()))?;
+    Ok(Contender {
+        pid: child.pid as i64,
+        stderr_file,
+        exited: std::sync::Arc::new(std::sync::Mutex::new(None)),
+    })
 }
 
-pub fn contender_finished(_contender: &Contender) -> bool {
-    panic!("RT-STUB: service contender_finished waitpid (C shim)")
+pub fn contender_finished(contender: &Contender) -> bool {
+    if contender.exited.lock().is_some() {
+        return true;
+    }
+    match crate::cshim::wait_pid(contender.pid as i32, 1) {
+        // WNOHANG
+        Ok(None) => false,
+        Ok(Some(crate::cshim::ExitStatus::Exited(code))) => {
+            *contender.exited.lock() = Some(Ok(code as i64));
+            true
+        }
+        Ok(Some(crate::cshim::ExitStatus::Signaled(signum))) => {
+            *contender.exited.lock() = Some(Err(signum as i64));
+            true
+        }
+        Ok(Some(_)) => false, // stopped/continued
+        Err(e) if e.errno == 10 => {
+            // ECHILD
+            *contender.exited.lock() = Some(Ok(0));
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 pub fn signal_name(signum: i64) -> String {

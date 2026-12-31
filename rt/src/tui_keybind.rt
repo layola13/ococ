@@ -1,11 +1,10 @@
 // Ported from lib/tui_keybind.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
-pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
+pub type Bindings = Vec<(String, Vec<String>)>;
 
 /* config/keybind.ts Definitions transcribed 1:1 (name, default,
    description). prompt.paste default is the object form
    {key:"ctrl+v",preventDefault:false}; key shown here.  */
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Definition {
     pub name: String,
     pub default: String,
@@ -14,14 +13,14 @@ pub struct Definition {
 
 pub const leader_default: &str = "ctrl+x";
 
-pub fn definitions() {
-    vec![Definition { name: "leader", default: "ctrl+x", description: "Leader key for keybind combinations" }, Definition { name: "app.exit", default: "ctrl+c,ctrl+d,<leader>q", description: "Exit the application" }, Definition { name: "app.clear", default: "ctrl+l", description: "Clear the screen in mini" }, Definition { name: "app.debug", default: "none", description: "Toggle debug panel" }, Definition { name: "app.console", default: "none", description: "Toggle console" }, Definition { name: "app.scrap", default: "none", description: "Open scrap screen" }, Definition { name: "app.toggle.animations", default: "none", description: "Toggle animations" }, Definition { name: "app.toggle.file_context", default: "none", description: "Toggle file context" }, Definition { name: "app.toggle.diffwrap", default: "none", description: "Toggle diff wrapping" }, Definition { name: "app.toggle.paste_summary", default: "none", description: "Toggle paste summary" }, Definition { name: "command.palette.show", default: "ctrl+p,ctrl+shift+p,super+k", description: "List available commands" }, Definition { name: "help.show", default: "none", description: "Open help dialog" }, Definition { name: "file.preview", default: "<leader>z", description: "Preview files mentioned in the conversation" }, Definition { name: "docs.open", default: "none", description: "Open documentation" }, Definition { name: "opencode.settings", default: "none", description: "Open settings" }, Definition { name: "server.pair", default: "none", description: "Pair device" }, Definition { name: "service.restart", default: "none", description: "Restart service" }, Definition { name: "location.reload", default: "none", description: "Reload configuration" }, Definition { name: "diff.open", default: "none", description: "Open diff viewer" }, Definition { name: "diff.close", default: "escape,q", description: "Close diff viewer" }, Definition { name: "diff.down", default: "j,down", description: "Move diff viewer down" }, Definition { name: "diff.up", default: "k,up", description: "Move diff viewer up" }, Definition { name: "diff.page.down", default: "pagedown,ctrl+f", description: "Page diff viewer down" }, Definition { name: "diff.page.up", default: "pageup,ctrl+b", description: "Page diff viewer up" }, Definition { name: "diff.half_page.down", default: "ctrl+d", description: "Scroll diff viewer down half a page" }, Definition { name: "diff.half_page.up", default: "ctrl+u", description: "Scroll diff viewer up half a page" }, Definition { name: "diff.first", default: "gg,home", description: "Go to the start of the diff" }, Definition { name: "diff.last", default: "shift+g,end", description: "Go to the end of the diff" }, Definition { name: "diff.toggle", default: "none", description: "Deprecated: file tree is mouse-controlled" }, Definition { name: "diff.expand", default: "none", description: "Deprecated: file tree is mouse-controlled" }, Definition { name: "diff.expand_all", default: "none", description: "Deprecated: file tree is mouse-controlled" }, Definition { name: "diff.collapse", default: "none", description: "Deprecated: file tree is mouse-controlled" }, Definition { name: "diff.switch_focus", default: "none", description: "Deprecated: keyboard navigation always controls the diff" }, Definition { name: "diff.next_hunk", default: "]", description: "Jump to next diff hunk" }, Definition { name: "diff.previous_hunk", default: "[", description: "Jump to previous diff hunk" }, Definition { name: "diff.next_file", default: "n,alt+down", description: "Jump to next diff file" }, Definition { name: "diff.previous_file", default: "p,alt+up", description: "Jump to previous diff file" }, Definition { name: "diff.toggle_file_tree", default: "b", description: "Toggle diff viewer file tree" }, Definition { name: "diff.single_patch", default: "s", description: "Toggle single patch view" }, Definition { name: "diff.switch_source", default: "d", description: "Switch diff viewer source" }, Definition { name: "diff.toggle_view", default: "v", description: "Toggle diff viewer split or unified view" }, Definition { name: "diff.toggle_fullscreen", default: "f", description: "Toggle diff viewer full screen" }, Definition { name: "diff.mark_reviewed", default: "m", description: "Toggle selected diff file reviewed" }, Definition { name: "diff.help", default: "?,shift+?,shift+/", description: "Show more diff viewer shortcuts" }, Definition { name: "prompt.editor", default: "<leader>e", description: "Open external editor" }, Definition { name: "theme.switch", default: "none", description: "List available themes" }, Definition { name: "theme.switch_mode", default: "none", description: "Switch between light and dark theme mode" }, Definition { name: "theme.mode.lock", default: "none", description: "Lock or unlock theme mode" }, Definition { name: "session.sidebar.toggle", default: "<leader>b", description: "Toggle sidebar" }, Definition { name: "pane.focus.left", default: "<leader>left", description: "Focus session pane" }, Definition { name: "pane.focus.right", default: "<leader>right", description: "Focus right pane" }, Definition { name: "terminal.select", default: "<leader>down", description: "Select terminal" }, Definition { name: "terminal.toggle", default: "<leader>t", description: "Toggle terminal pane" }, Definition { name: "terminal.close", default: "<leader>up", description: "Close terminal pane" }, Definition { name: "session.toggle.scrollbar", default: "none", description: "Toggle session scrollbar" }, Definition { name: "opencode.status", default: "<leader>s", description: "View status" }, Definition { name: "opencode.debug", default: "none", description: "View debug info" }, Definition { name: "session.export", default: "<leader>x", description: "Export session to editor" }, Definition { name: "session.copy", default: "none", description: "Copy session transcript" }, Definition { name: "session.copy.id", default: "none", description: "Copy session ID" }, Definition { name: "session.move", default: "none", description: "Manage workspaces" }, Definition { name: "session.new", default: "<leader>n", description: "Create a new session" }, Definition { name: "session.list", default: "<leader>l", description: "List all sessions" }, Definition { name: "open.menu", default: "ctrl+o", description: "Open recent sessions and projects" }, Definition { name: "session.tab.next", default: "ctrl+tab,alt+down", description: "Switch to next open session tab" }, Definition { name: "session.tab.previous", default: "ctrl+shift+tab,alt+up", description: "Switch to previous open session tab" }, Definition { name: "session.tab.history.back", default: "none", description: "Go back in session tab history" }, Definition { name: "session.tab.history.forward", default: "ctrl+i", description: "Go forward in session tab history" }, Definition { name: "session.tab.next_unread", default: "alt+shift+down", description: "Switch to next unread session tab" }, Definition { name: "session.tab.previous_unread", default: "alt+shift+up", description: "Switch to previous unread session tab" }, Definition { name: "session.tab.close", default: "<leader>w", description: "Close current session tab" }, Definition { name: "session.tab.reopen", default: "ctrl+shift+t", description: "Reopen last closed session tab" }, Definition { name: "session.timeline", default: "<leader>g", description: "Show session timeline" }, Definition { name: "session.find", default: "<leader>f,super+f", description: "Find in session" }, Definition { name: "session.media.view", default: "<leader>i", description: "View session media" }, Definition { name: "session.fork", default: "none", description: "Fork session from message" }, Definition { name: "session.rename", default: "ctrl+r", description: "Rename session" }, Definition { name: "session.delete", default: "ctrl+d", description: "Delete session" }, Definition { name: "session.share", default: "none", description: "Deprecated: session sharing was removed" }, Definition { name: "session.unshare", default: "none", description: "Deprecated: session sharing was removed" }, Definition { name: "session.interrupt", default: "escape", description: "Interrupt current session" }, Definition { name: "session.background", default: "ctrl+b", description: "Background blocking session tools" }, Definition { name: "session.compact", default: "<leader>c", description: "Compact the session" }, Definition { name: "session.aside", default: "none", description: "Ask a side question" }, Definition { name: "session.cd", default: "none", description: "Change working directory" }, Definition { name: "session.queued_prompts", default: "<leader>q", description: "Manage queued prompts" }, Definition { name: "queued_prompt.undo", default: "ctrl+u", description: "Undo queued prompt" }, Definition { name: "queued_prompt.delete", default: "ctrl+d", description: "Delete queued prompt" }, Definition { name: "session.toggle.exploration_grouping", default: "none", description: "Toggle related tool call grouping" }, Definition { name: "session.verbosity.cycle", default: "none", description: "Cycle transcript verbosity" }, Definition { name: "session.child.first", default: "down", description: "Toggle subagent picker" }, Definition { name: "session.child.next", default: "right", description: "Go to next child session" }, Definition { name: "session.child.previous", default: "left", description: "Go to previous child session" }, Definition { name: "session.parent", default: "up", description: "Go to parent session" }, Definition { name: "session.pin.toggle", default: "ctrl+f", description: "Pin or unpin session in the session list" }, Definition { name: "session.quick_switch.1", default: "<leader>1", description: "Switch to session in quick slot 1" }, Definition { name: "session.quick_switch.2", default: "<leader>2", description: "Switch to session in quick slot 2" }, Definition { name: "session.quick_switch.3", default: "<leader>3", description: "Switch to session in quick slot 3" }, Definition { name: "session.quick_switch.4", default: "<leader>4", description: "Switch to session in quick slot 4" }, Definition { name: "session.quick_switch.5", default: "<leader>5", description: "Switch to session in quick slot 5" }, Definition { name: "session.quick_switch.6", default: "<leader>6", description: "Switch to session in quick slot 6" }, Definition { name: "session.quick_switch.7", default: "<leader>7", description: "Switch to session in quick slot 7" }, Definition { name: "session.quick_switch.8", default: "<leader>8", description: "Switch to session in quick slot 8" }, Definition { name: "session.quick_switch.9", default: "<leader>9", description: "Switch to session in quick slot 9" }, Definition { name: "session.tab.select.1", default: "<leader>1,ctrl+1", description: "Switch to session tab 1" }, Definition { name: "session.tab.select.2", default: "<leader>2,ctrl+2", description: "Switch to session tab 2" }, Definition { name: "session.tab.select.3", default: "<leader>3,ctrl+3", description: "Switch to session tab 3" }, Definition { name: "session.tab.select.4", default: "<leader>4,ctrl+4", description: "Switch to session tab 4" }, Definition { name: "session.tab.select.5", default: "<leader>5,ctrl+5", description: "Switch to session tab 5" }, Definition { name: "session.tab.select.6", default: "<leader>6,ctrl+6", description: "Switch to session tab 6" }, Definition { name: "session.tab.select.7", default: "<leader>7,ctrl+7", description: "Switch to session tab 7" }, Definition { name: "session.tab.select.8", default: "<leader>8,ctrl+8", description: "Switch to session tab 8" }, Definition { name: "session.tab.select.9", default: "<leader>9,ctrl+9", description: "Switch to session tab 9" }, Definition { name: "session.tab.select.10", default: "<leader>0,ctrl+0", description: "Switch to session tab 10" }, Definition { name: "stash.delete", default: "ctrl+d", description: "Delete stash entry" }, Definition { name: "model.dialog.provider", default: "ctrl+a", description: "Open provider list from model dialog" }, Definition { name: "model.dialog.favorite", default: "ctrl+f", description: "Toggle model favorite status" }, Definition { name: "model.dialog.usage", default: "ctrl+u", description: "Open usage limits from model dialog" }, Definition { name: "model.list", default: "<leader>m", description: "List available models" }, Definition { name: "model.cycle_recent", default: "f2", description: "Next recently used model" }, Definition { name: "model.cycle_recent_reverse", default: "shift+f2", description: "Previous recently used model" }, Definition { name: "model.cycle_favorite", default: "none", description: "Next favorite model" }, Definition { name: "model.cycle_favorite_reverse", default: "none", description: "Previous favorite model" }, Definition { name: "mcp.list", default: "none", description: "List MCP servers" }, Definition { name: "usage.show", default: "none", description: "View usage limits" }, Definition { name: "provider.connect", default: "none", description: "Connect integration" }, Definition { name: "agent.list", default: "<leader>a", description: "List agents" }, Definition { name: "agent.cycle", default: "shift+tab", description: "Next agent" }, Definition { name: "agent.cycle.reverse", default: "none", description: "Previous agent" }, Definition { name: "variant.cycle", default: "ctrl+t", description: "Cycle model variants" }, Definition { name: "variant.list", default: "none", description: "List model variants" }, Definition { name: "session.page.up", default: "pageup,ctrl+alt+b,kppageup", description: "Scroll messages up by one page" }, Definition { name: "session.page.down", default: "pagedown,ctrl+alt+f,kppagedown", description: "Scroll messages down by one page" }, Definition { name: "session.line.up", default: "ctrl+alt+y", description: "Scroll messages up by one line" }, Definition { name: "session.line.down", default: "ctrl+alt+e", description: "Scroll messages down by one line" }, Definition { name: "session.half.page.up", default: "ctrl+alt+u", description: "Scroll messages up by half page" }, Definition { name: "session.half.page.down", default: "ctrl+alt+d", description: "Scroll messages down by half page" }, Definition { name: "session.first", default: "ctrl+g,home,alt+home,kphome", description: "Navigate to first message" }, Definition { name: "session.last", default: "ctrl+alt+g,end,kpend", description: "Navigate to last message" }, Definition { name: "session.message.next", default: "none", description: "Navigate to next message" }, Definition { name: "session.message.previous", default: "none", description: "Navigate to previous message" }, Definition { name: "session.message.user.next", default: "super+alt+]", description: "Navigate to next user message" }, Definition { name: "session.message.user.previous", default: "super+alt+[", description: "Navigate to previous user message" }, Definition { name: "session.messages_last_user", default: "alt+end", description: "Navigate to last user message" }, Definition { name: "messages.copy", default: "<leader>y", description: "Copy message" }, Definition { name: "messages.reply", default: "none", description: "Reply with quote" }, Definition { name: "session.undo", default: "<leader>u", description: "Undo message" }, Definition { name: "session.redo", default: "<leader>r", description: "Redo message" }, Definition { name: "session.toggle.thinking", default: "none", description: "Toggle thinking blocks visibility" }, Definition { name: "prompt.submit", default: "none", description: "Submit prompt" }, Definition { name: "prompt.queue", default: "<leader>return", description: "Queue prompt" }, Definition { name: "prompt.editor_context.clear", default: "none", description: "Clear editor context" }, Definition { name: "prompt.images.view", default: "<leader>i", description: "View image attachments" }, Definition { name: "prompt.skills", default: "none", description: "Open skill selector" }, Definition { name: "prompt.stash", default: "none", description: "Stash prompt" }, Definition { name: "prompt.stash.pop", default: "none", description: "Pop stashed prompt" }, Definition { name: "prompt.stash.list", default: "none", description: "List stashed prompts" }, Definition { name: "prompt.clear", default: "ctrl+c", description: "Clear input field" }, Definition { name: "prompt.paste", default: "ctrl+v", description: "Paste from clipboard" }, Definition { name: "input.submit", default: "return", description: "Submit input" }, Definition { name: "input.newline", default: "shift+return,ctrl+return,alt+return,ctrl+j", description: "Insert newline in input" }, Definition { name: "input.move.left", default: "left,ctrl+b", description: "Move cursor left in input" }, Definition { name: "input.move.right", default: "right,ctrl+f", description: "Move cursor right in input" }, Definition { name: "input.move.up", default: "up", description: "Move cursor up in input" }, Definition { name: "input.move.down", default: "down", description: "Move cursor down in input" }, Definition { name: "input.select.left", default: "shift+left", description: "Select left in input" }, Definition { name: "input.select.right", default: "shift+right", description: "Select right in input" }, Definition { name: "input.select.up", default: "shift+up", description: "Select up in input" }, Definition { name: "input.select.down", default: "shift+down", description: "Select down in input" }, Definition { name: "input.line.home", default: "ctrl+a", description: "Move to start of line in input" }, Definition { name: "input.line.end", default: "ctrl+e", description: "Move to end of line in input" }, Definition { name: "input.select.line.home", default: "ctrl+shift+a", description: "Select to start of line in input" }, Definition { name: "input.select.line.end", default: "ctrl+shift+e", description: "Select to end of line in input" }, Definition { name: "input.visual.line.home", default: "alt+a", description: "Move to start of visual line in input" }, Definition { name: "input.visual.line.end", default: "alt+e", description: "Move to end of visual line in input" }, Definition { name: "input.select.visual.line.home", default: "alt+shift+a", description: "Select to start of visual line in input" }, Definition { name: "input.select.visual.line.end", default: "alt+shift+e", description: "Select to end of visual line in input" }, Definition { name: "input.buffer.home", default: "none", description: "Move to start of buffer in input" }, Definition { name: "input.buffer.end", default: "none", description: "Move to end of buffer in input" }, Definition { name: "input.select.buffer.home", default: "shift+home", description: "Select to start of buffer in input" }, Definition { name: "input.select.buffer.end", default: "shift+end", description: "Select to end of buffer in input" }, Definition { name: "input.delete.line", default: "ctrl+shift+d", description: "Delete line in input" }, Definition { name: "input.delete.to.line.end", default: "ctrl+k", description: "Delete to end of line in input" }, Definition { name: "input.delete.to.line.start", default: "ctrl+u", description: "Delete to start of line in input" }, Definition { name: "input.backspace", default: "backspace,shift+backspace", description: "Backspace in input" }, Definition { name: "input.delete", default: "ctrl+d,delete,shift+delete", description: "Delete character in input" }, Definition { name: "input.undo", default: "ctrl+-,super+z", description: "Undo in input" }, Definition { name: "input.redo", default: "ctrl+.,super+shift+z", description: "Redo in input" }, Definition { name: "input.word.forward", default: "alt+f,alt+right,ctrl+right", description: "Move word forward in input" }, Definition { name: "input.word.backward", default: "alt+b,alt+left,ctrl+left", description: "Move word backward in input" }, Definition { name: "input.select.word.forward", default: "alt+shift+f,alt+shift+right", description: "Select word forward in input" }, Definition { name: "input.select.word.backward", default: "alt+shift+b,alt+shift+left", description: "Select word backward in input" }, Definition { name: "input.delete.word.forward", default: "alt+d,alt+delete,ctrl+delete", description: "Delete word forward in input" }, Definition { name: "input.delete.word.backward", default: "ctrl+w,ctrl+backspace,alt+backspace", description: "Delete word backward in input" }, Definition { name: "input.select.all", default: "super+a", description: "Select all in input" }, Definition { name: "prompt.history.previous", default: "up", description: "Previous history item" }, Definition { name: "prompt.history.next", default: "down", description: "Next history item" }, Definition { name: "composer.subagent.up", default: "up", description: "Previous subagent" }, Definition { name: "composer.subagent.down", default: "down", description: "Next subagent" }, Definition { name: "composer.subagent.select", default: "return", description: "Navigate to subagent" }, Definition { name: "composer.subagent.interrupt", default: "ctrl+d", description: "Interrupt subagent" }, Definition { name: "composer.shell.up", default: "up", description: "Previous shell" }, Definition { name: "composer.shell.down", default: "down", description: "Next shell" }, Definition { name: "composer.shell.select", default: "return", description: "View shell output" }, Definition { name: "composer.shell.kill", default: "ctrl+d", description: "Kill shell command" }, Definition { name: "composer.script.up", default: "up", description: "Previous script" }, Definition { name: "composer.script.down", default: "down", description: "Next script" }, Definition { name: "composer.script.cancel", default: "ctrl+d", description: "Cancel script" }, Definition { name: "composer.terminal.up", default: "up,k", description: "Previous terminal" }, Definition { name: "composer.terminal.down", default: "down,j", description: "Next terminal" }, Definition { name: "composer.terminal.select", default: "return", description: "Select terminal" }, Definition { name: "dialog.select.prev", default: "up,ctrl+p", description: "Move to previous dialog item" }, Definition { name: "dialog.select.next", default: "down,ctrl+n", description: "Move to next dialog item" }, Definition { name: "dialog.select.page_up", default: "pageup", description: "Move up one page in dialog" }, Definition { name: "dialog.select.page_down", default: "pagedown", description: "Move down one page in dialog" }, Definition { name: "dialog.select.home", default: "home", description: "Move to first dialog item" }, Definition { name: "dialog.select.end", default: "end", description: "Move to last dialog item" }, Definition { name: "dialog.select.submit", default: "return", description: "Submit selected dialog item" }, Definition { name: "dialog.prompt.submit", default: "return", description: "Submit dialog prompt" }, Definition { name: "dialog.integration.rename", default: "ctrl+r", description: "Rename integration account" }, Definition { name: "dialog.integration.delete", default: "ctrl+d", description: "Delete integration account" }, Definition { name: "dialog.integration.copy", default: "tab", description: "Copy authorization link" }, Definition { name: "dialog.worktree.generate", default: "tab", description: "Generate worktree name" }, Definition { name: "dialog.move_session.new", default: "ctrl+a", description: "New worktree" }, Definition { name: "dialog.move_session.move", default: "ctrl+m", description: "Move session to worktree" }, Definition { name: "dialog.move_session.delete", default: "ctrl+d", description: "Delete worktree" }, Definition { name: "dialog.move_session.refresh", default: "ctrl+r", description: "Refresh worktrees" }, Definition { name: "prompt.autocomplete.prev", default: "up,ctrl+p", description: "Move to previous autocomplete item" }, Definition { name: "prompt.autocomplete.next", default: "down,ctrl+n", description: "Move to next autocomplete item" }, Definition { name: "prompt.autocomplete.hide", default: "escape", description: "Hide autocomplete" }, Definition { name: "prompt.autocomplete.select", default: "return", description: "Select autocomplete item" }, Definition { name: "prompt.autocomplete.complete", default: "tab", description: "Complete autocomplete item" }, Definition { name: "permission.prompt.fullscreen", default: "ctrl+f", description: "Toggle permission prompt fullscreen" }, Definition { name: "plugins.toggle", default: "return", description: "Toggle plugin" }, Definition { name: "dialog.mcp.toggle", default: "space", description: "Toggle MCP server" }, Definition { name: "dialog.plugins.error", default: "space", description: "View plugin error" }, Definition { name: "dialog.plugins.update", default: "ctrl+u", description: "Update plugin from plugin dialog" }, Definition { name: "dialog.plugins.check", default: "ctrl+r", description: "Check for plugin updates from plugin dialog" }, Definition { name: "terminal.suspend", default: "ctrl+z", description: "Suspend terminal" }, Definition { name: "terminal.title.toggle", default: "none", description: "Toggle terminal title" }, Definition { name: "plugins.list", default: "none", description: "Open plugin manager dialog" }, Definition { name: "which-key.toggle", default: "ctrl+alt+k", description: "Toggle which-key panel" }, Definition { name: "which-key.layout.toggle", default: "ctrl+alt+shift+k", description: "Switch which-key layout" }, Definition { name: "which-key.pending.toggle", default: "ctrl+alt+shift+p", description: "Toggle which-key pending preview" }, Definition { name: "which-key.group.previous", default: "ctrl+alt+left,ctrl+alt+[", description: "Previous which-key group" }, Definition { name: "which-key.group.next", default: "ctrl+alt+right,ctrl+alt+]", description: "Next which-key group" }, Definition { name: "which-key.scroll.up", default: "ctrl+alt+up,ctrl+alt+p", description: "Scroll which-key up" }, Definition { name: "which-key.scroll.down", default: "ctrl+alt+down,ctrl+alt+n", description: "Scroll which-key down" }, Definition { name: "which-key.page.up", default: "ctrl+alt+pageup", description: "Page which-key up" }, Definition { name: "which-key.page.down", default: "ctrl+alt+pagedown", description: "Page which-key down" }, Definition { name: "which-key.home", default: "ctrl+alt+home", description: "Jump to first which-key binding" }, Definition { name: "which-key.end", default: "ctrl+alt+end", description: "Jump to last which-key binding" }, Definition { name: "media.pip.toggle", default: "<leader>p", description: "Play or pause the picture-in-picture video" }, Definition { name: "media.pip.expand", default: "<leader>o", description: "Open the picture-in-picture video in the media viewer" }, Definition { name: "media.pip.close", default: "none", description: "Close the picture-in-picture video" }]
+pub fn definitions() -> Vec<Definition> {
+    vec![Definition { name: "leader".to_string(), default: "ctrl+x".to_string(), description: "Leader key for keybind combinations".to_string() }, Definition { name: "app.exit".to_string(), default: "ctrl+c,ctrl+d,<leader>q".to_string(), description: "Exit the application".to_string() }, Definition { name: "app.clear".to_string(), default: "ctrl+l".to_string(), description: "Clear the screen in mini".to_string() }, Definition { name: "app.debug".to_string(), default: "none".to_string(), description: "Toggle debug panel".to_string() }, Definition { name: "app.console".to_string(), default: "none".to_string(), description: "Toggle console".to_string() }, Definition { name: "app.scrap".to_string(), default: "none".to_string(), description: "Open scrap screen".to_string() }, Definition { name: "app.toggle.animations".to_string(), default: "none".to_string(), description: "Toggle animations".to_string() }, Definition { name: "app.toggle.file_context".to_string(), default: "none".to_string(), description: "Toggle file context".to_string() }, Definition { name: "app.toggle.diffwrap".to_string(), default: "none".to_string(), description: "Toggle diff wrapping".to_string() }, Definition { name: "app.toggle.paste_summary".to_string(), default: "none".to_string(), description: "Toggle paste summary".to_string() }, Definition { name: "command.palette.show".to_string(), default: "ctrl+p,ctrl+shift+p,super+k".to_string(), description: "List available commands".to_string() }, Definition { name: "help.show".to_string(), default: "none".to_string(), description: "Open help dialog".to_string() }, Definition { name: "file.preview".to_string(), default: "<leader>z".to_string(), description: "Preview files mentioned in the conversation".to_string() }, Definition { name: "docs.open".to_string(), default: "none".to_string(), description: "Open documentation".to_string() }, Definition { name: "opencode.settings".to_string(), default: "none".to_string(), description: "Open settings".to_string() }, Definition { name: "server.pair".to_string(), default: "none".to_string(), description: "Pair device".to_string() }, Definition { name: "service.restart".to_string(), default: "none".to_string(), description: "Restart service".to_string() }, Definition { name: "location.reload".to_string(), default: "none".to_string(), description: "Reload configuration".to_string() }, Definition { name: "diff.open".to_string(), default: "none".to_string(), description: "Open diff viewer".to_string() }, Definition { name: "diff.close".to_string(), default: "escape,q".to_string(), description: "Close diff viewer".to_string() }, Definition { name: "diff.down".to_string(), default: "j,down".to_string(), description: "Move diff viewer down".to_string() }, Definition { name: "diff.up".to_string(), default: "k,up".to_string(), description: "Move diff viewer up".to_string() }, Definition { name: "diff.page.down".to_string(), default: "pagedown,ctrl+f".to_string(), description: "Page diff viewer down".to_string() }, Definition { name: "diff.page.up".to_string(), default: "pageup,ctrl+b".to_string(), description: "Page diff viewer up".to_string() }, Definition { name: "diff.half_page.down".to_string(), default: "ctrl+d".to_string(), description: "Scroll diff viewer down half a page".to_string() }, Definition { name: "diff.half_page.up".to_string(), default: "ctrl+u".to_string(), description: "Scroll diff viewer up half a page".to_string() }, Definition { name: "diff.first".to_string(), default: "gg,home".to_string(), description: "Go to the start of the diff".to_string() }, Definition { name: "diff.last".to_string(), default: "shift+g,end".to_string(), description: "Go to the end of the diff".to_string() }, Definition { name: "diff.toggle".to_string(), default: "none".to_string(), description: "Deprecated: file tree is mouse-controlled".to_string() }, Definition { name: "diff.expand".to_string(), default: "none".to_string(), description: "Deprecated: file tree is mouse-controlled".to_string() }, Definition { name: "diff.expand_all".to_string(), default: "none".to_string(), description: "Deprecated: file tree is mouse-controlled".to_string() }, Definition { name: "diff.collapse".to_string(), default: "none".to_string(), description: "Deprecated: file tree is mouse-controlled".to_string() }, Definition { name: "diff.switch_focus".to_string(), default: "none".to_string(), description: "Deprecated: keyboard navigation always controls the diff".to_string() }, Definition { name: "diff.next_hunk".to_string(), default: "]".to_string(), description: "Jump to next diff hunk".to_string() }, Definition { name: "diff.previous_hunk".to_string(), default: "[".to_string(), description: "Jump to previous diff hunk".to_string() }, Definition { name: "diff.next_file".to_string(), default: "n,alt+down".to_string(), description: "Jump to next diff file".to_string() }, Definition { name: "diff.previous_file".to_string(), default: "p,alt+up".to_string(), description: "Jump to previous diff file".to_string() }, Definition { name: "diff.toggle_file_tree".to_string(), default: "b".to_string(), description: "Toggle diff viewer file tree".to_string() }, Definition { name: "diff.single_patch".to_string(), default: "s".to_string(), description: "Toggle single patch view".to_string() }, Definition { name: "diff.switch_source".to_string(), default: "d".to_string(), description: "Switch diff viewer source".to_string() }, Definition { name: "diff.toggle_view".to_string(), default: "v".to_string(), description: "Toggle diff viewer split or unified view".to_string() }, Definition { name: "diff.toggle_fullscreen".to_string(), default: "f".to_string(), description: "Toggle diff viewer full screen".to_string() }, Definition { name: "diff.mark_reviewed".to_string(), default: "m".to_string(), description: "Toggle selected diff file reviewed".to_string() }, Definition { name: "diff.help".to_string(), default: "?,shift+?,shift+/".to_string(), description: "Show more diff viewer shortcuts".to_string() }, Definition { name: "prompt.editor".to_string(), default: "<leader>e".to_string(), description: "Open external editor".to_string() }, Definition { name: "theme.switch".to_string(), default: "none".to_string(), description: "List available themes".to_string() }, Definition { name: "theme.switch_mode".to_string(), default: "none".to_string(), description: "Switch between light and dark theme mode".to_string() }, Definition { name: "theme.mode.lock".to_string(), default: "none".to_string(), description: "Lock or unlock theme mode".to_string() }, Definition { name: "session.sidebar.toggle".to_string(), default: "<leader>b".to_string(), description: "Toggle sidebar".to_string() }, Definition { name: "pane.focus.left".to_string(), default: "<leader>left".to_string(), description: "Focus session pane".to_string() }, Definition { name: "pane.focus.right".to_string(), default: "<leader>right".to_string(), description: "Focus right pane".to_string() }, Definition { name: "terminal.select".to_string(), default: "<leader>down".to_string(), description: "Select terminal".to_string() }, Definition { name: "terminal.toggle".to_string(), default: "<leader>t".to_string(), description: "Toggle terminal pane".to_string() }, Definition { name: "terminal.close".to_string(), default: "<leader>up".to_string(), description: "Close terminal pane".to_string() }, Definition { name: "session.toggle.scrollbar".to_string(), default: "none".to_string(), description: "Toggle session scrollbar".to_string() }, Definition { name: "opencode.status".to_string(), default: "<leader>s".to_string(), description: "View status".to_string() }, Definition { name: "opencode.debug".to_string(), default: "none".to_string(), description: "View debug info".to_string() }, Definition { name: "session.export".to_string(), default: "<leader>x".to_string(), description: "Export session to editor".to_string() }, Definition { name: "session.copy".to_string(), default: "none".to_string(), description: "Copy session transcript".to_string() }, Definition { name: "session.copy.id".to_string(), default: "none".to_string(), description: "Copy session ID".to_string() }, Definition { name: "session.move".to_string(), default: "none".to_string(), description: "Manage workspaces".to_string() }, Definition { name: "session.new".to_string(), default: "<leader>n".to_string(), description: "Create a new session".to_string() }, Definition { name: "session.list".to_string(), default: "<leader>l".to_string(), description: "List all sessions".to_string() }, Definition { name: "open.menu".to_string(), default: "ctrl+o".to_string(), description: "Open recent sessions and projects".to_string() }, Definition { name: "session.tab.next".to_string(), default: "ctrl+tab,alt+down".to_string(), description: "Switch to next open session tab".to_string() }, Definition { name: "session.tab.previous".to_string(), default: "ctrl+shift+tab,alt+up".to_string(), description: "Switch to previous open session tab".to_string() }, Definition { name: "session.tab.history.back".to_string(), default: "none".to_string(), description: "Go back in session tab history".to_string() }, Definition { name: "session.tab.history.forward".to_string(), default: "ctrl+i".to_string(), description: "Go forward in session tab history".to_string() }, Definition { name: "session.tab.next_unread".to_string(), default: "alt+shift+down".to_string(), description: "Switch to next unread session tab".to_string() }, Definition { name: "session.tab.previous_unread".to_string(), default: "alt+shift+up".to_string(), description: "Switch to previous unread session tab".to_string() }, Definition { name: "session.tab.close".to_string(), default: "<leader>w".to_string(), description: "Close current session tab".to_string() }, Definition { name: "session.tab.reopen".to_string(), default: "ctrl+shift+t".to_string(), description: "Reopen last closed session tab".to_string() }, Definition { name: "session.timeline".to_string(), default: "<leader>g".to_string(), description: "Show session timeline".to_string() }, Definition { name: "session.find".to_string(), default: "<leader>f,super+f".to_string(), description: "Find in session".to_string() }, Definition { name: "session.media.view".to_string(), default: "<leader>i".to_string(), description: "View session media".to_string() }, Definition { name: "session.fork".to_string(), default: "none".to_string(), description: "Fork session from message".to_string() }, Definition { name: "session.rename".to_string(), default: "ctrl+r".to_string(), description: "Rename session".to_string() }, Definition { name: "session.delete".to_string(), default: "ctrl+d".to_string(), description: "Delete session".to_string() }, Definition { name: "session.share".to_string(), default: "none".to_string(), description: "Deprecated: session sharing was removed".to_string() }, Definition { name: "session.unshare".to_string(), default: "none".to_string(), description: "Deprecated: session sharing was removed".to_string() }, Definition { name: "session.interrupt".to_string(), default: "escape".to_string(), description: "Interrupt current session".to_string() }, Definition { name: "session.background".to_string(), default: "ctrl+b".to_string(), description: "Background blocking session tools".to_string() }, Definition { name: "session.compact".to_string(), default: "<leader>c".to_string(), description: "Compact the session".to_string() }, Definition { name: "session.aside".to_string(), default: "none".to_string(), description: "Ask a side question".to_string() }, Definition { name: "session.cd".to_string(), default: "none".to_string(), description: "Change working directory".to_string() }, Definition { name: "session.queued_prompts".to_string(), default: "<leader>q".to_string(), description: "Manage queued prompts".to_string() }, Definition { name: "queued_prompt.undo".to_string(), default: "ctrl+u".to_string(), description: "Undo queued prompt".to_string() }, Definition { name: "queued_prompt.delete".to_string(), default: "ctrl+d".to_string(), description: "Delete queued prompt".to_string() }, Definition { name: "session.toggle.exploration_grouping".to_string(), default: "none".to_string(), description: "Toggle related tool call grouping".to_string() }, Definition { name: "session.verbosity.cycle".to_string(), default: "none".to_string(), description: "Cycle transcript verbosity".to_string() }, Definition { name: "session.child.first".to_string(), default: "down".to_string(), description: "Toggle subagent picker".to_string() }, Definition { name: "session.child.next".to_string(), default: "right".to_string(), description: "Go to next child session".to_string() }, Definition { name: "session.child.previous".to_string(), default: "left".to_string(), description: "Go to previous child session".to_string() }, Definition { name: "session.parent".to_string(), default: "up".to_string(), description: "Go to parent session".to_string() }, Definition { name: "session.pin.toggle".to_string(), default: "ctrl+f".to_string(), description: "Pin or unpin session in the session list".to_string() }, Definition { name: "session.quick_switch.1".to_string(), default: "<leader>1".to_string(), description: "Switch to session in quick slot 1".to_string() }, Definition { name: "session.quick_switch.2".to_string(), default: "<leader>2".to_string(), description: "Switch to session in quick slot 2".to_string() }, Definition { name: "session.quick_switch.3".to_string(), default: "<leader>3".to_string(), description: "Switch to session in quick slot 3".to_string() }, Definition { name: "session.quick_switch.4".to_string(), default: "<leader>4".to_string(), description: "Switch to session in quick slot 4".to_string() }, Definition { name: "session.quick_switch.5".to_string(), default: "<leader>5".to_string(), description: "Switch to session in quick slot 5".to_string() }, Definition { name: "session.quick_switch.6".to_string(), default: "<leader>6".to_string(), description: "Switch to session in quick slot 6".to_string() }, Definition { name: "session.quick_switch.7".to_string(), default: "<leader>7".to_string(), description: "Switch to session in quick slot 7".to_string() }, Definition { name: "session.quick_switch.8".to_string(), default: "<leader>8".to_string(), description: "Switch to session in quick slot 8".to_string() }, Definition { name: "session.quick_switch.9".to_string(), default: "<leader>9".to_string(), description: "Switch to session in quick slot 9".to_string() }, Definition { name: "session.tab.select.1".to_string(), default: "<leader>1,ctrl+1".to_string(), description: "Switch to session tab 1".to_string() }, Definition { name: "session.tab.select.2".to_string(), default: "<leader>2,ctrl+2".to_string(), description: "Switch to session tab 2".to_string() }, Definition { name: "session.tab.select.3".to_string(), default: "<leader>3,ctrl+3".to_string(), description: "Switch to session tab 3".to_string() }, Definition { name: "session.tab.select.4".to_string(), default: "<leader>4,ctrl+4".to_string(), description: "Switch to session tab 4".to_string() }, Definition { name: "session.tab.select.5".to_string(), default: "<leader>5,ctrl+5".to_string(), description: "Switch to session tab 5".to_string() }, Definition { name: "session.tab.select.6".to_string(), default: "<leader>6,ctrl+6".to_string(), description: "Switch to session tab 6".to_string() }, Definition { name: "session.tab.select.7".to_string(), default: "<leader>7,ctrl+7".to_string(), description: "Switch to session tab 7".to_string() }, Definition { name: "session.tab.select.8".to_string(), default: "<leader>8,ctrl+8".to_string(), description: "Switch to session tab 8".to_string() }, Definition { name: "session.tab.select.9".to_string(), default: "<leader>9,ctrl+9".to_string(), description: "Switch to session tab 9".to_string() }, Definition { name: "session.tab.select.10".to_string(), default: "<leader>0,ctrl+0".to_string(), description: "Switch to session tab 10".to_string() }, Definition { name: "stash.delete".to_string(), default: "ctrl+d".to_string(), description: "Delete stash entry".to_string() }, Definition { name: "model.dialog.provider".to_string(), default: "ctrl+a".to_string(), description: "Open provider list from model dialog".to_string() }, Definition { name: "model.dialog.favorite".to_string(), default: "ctrl+f".to_string(), description: "Toggle model favorite status".to_string() }, Definition { name: "model.dialog.usage".to_string(), default: "ctrl+u".to_string(), description: "Open usage limits from model dialog".to_string() }, Definition { name: "model.list".to_string(), default: "<leader>m".to_string(), description: "List available models".to_string() }, Definition { name: "model.cycle_recent".to_string(), default: "f2".to_string(), description: "Next recently used model".to_string() }, Definition { name: "model.cycle_recent_reverse".to_string(), default: "shift+f2".to_string(), description: "Previous recently used model".to_string() }, Definition { name: "model.cycle_favorite".to_string(), default: "none".to_string(), description: "Next favorite model".to_string() }, Definition { name: "model.cycle_favorite_reverse".to_string(), default: "none".to_string(), description: "Previous favorite model".to_string() }, Definition { name: "mcp.list".to_string(), default: "none".to_string(), description: "List MCP servers".to_string() }, Definition { name: "usage.show".to_string(), default: "none".to_string(), description: "View usage limits".to_string() }, Definition { name: "provider.connect".to_string(), default: "none".to_string(), description: "Connect integration".to_string() }, Definition { name: "agent.list".to_string(), default: "<leader>a".to_string(), description: "List agents".to_string() }, Definition { name: "agent.cycle".to_string(), default: "shift+tab".to_string(), description: "Next agent".to_string() }, Definition { name: "agent.cycle.reverse".to_string(), default: "none".to_string(), description: "Previous agent".to_string() }, Definition { name: "variant.cycle".to_string(), default: "ctrl+t".to_string(), description: "Cycle model variants".to_string() }, Definition { name: "variant.list".to_string(), default: "none".to_string(), description: "List model variants".to_string() }, Definition { name: "session.page.up".to_string(), default: "pageup,ctrl+alt+b,kppageup".to_string(), description: "Scroll messages up by one page".to_string() }, Definition { name: "session.page.down".to_string(), default: "pagedown,ctrl+alt+f,kppagedown".to_string(), description: "Scroll messages down by one page".to_string() }, Definition { name: "session.line.up".to_string(), default: "ctrl+alt+y".to_string(), description: "Scroll messages up by one line".to_string() }, Definition { name: "session.line.down".to_string(), default: "ctrl+alt+e".to_string(), description: "Scroll messages down by one line".to_string() }, Definition { name: "session.half.page.up".to_string(), default: "ctrl+alt+u".to_string(), description: "Scroll messages up by half page".to_string() }, Definition { name: "session.half.page.down".to_string(), default: "ctrl+alt+d".to_string(), description: "Scroll messages down by half page".to_string() }, Definition { name: "session.first".to_string(), default: "ctrl+g,home,alt+home,kphome".to_string(), description: "Navigate to first message".to_string() }, Definition { name: "session.last".to_string(), default: "ctrl+alt+g,end,kpend".to_string(), description: "Navigate to last message".to_string() }, Definition { name: "session.message.next".to_string(), default: "none".to_string(), description: "Navigate to next message".to_string() }, Definition { name: "session.message.previous".to_string(), default: "none".to_string(), description: "Navigate to previous message".to_string() }, Definition { name: "session.message.user.next".to_string(), default: "super+alt+]".to_string(), description: "Navigate to next user message".to_string() }, Definition { name: "session.message.user.previous".to_string(), default: "super+alt+[".to_string(), description: "Navigate to previous user message".to_string() }, Definition { name: "session.messages_last_user".to_string(), default: "alt+end".to_string(), description: "Navigate to last user message".to_string() }, Definition { name: "messages.copy".to_string(), default: "<leader>y".to_string(), description: "Copy message".to_string() }, Definition { name: "messages.reply".to_string(), default: "none".to_string(), description: "Reply with quote".to_string() }, Definition { name: "session.undo".to_string(), default: "<leader>u".to_string(), description: "Undo message".to_string() }, Definition { name: "session.redo".to_string(), default: "<leader>r".to_string(), description: "Redo message".to_string() }, Definition { name: "session.toggle.thinking".to_string(), default: "none".to_string(), description: "Toggle thinking blocks visibility".to_string() }, Definition { name: "prompt.submit".to_string(), default: "none".to_string(), description: "Submit prompt".to_string() }, Definition { name: "prompt.queue".to_string(), default: "<leader>return".to_string(), description: "Queue prompt".to_string() }, Definition { name: "prompt.editor_context.clear".to_string(), default: "none".to_string(), description: "Clear editor context".to_string() }, Definition { name: "prompt.images.view".to_string(), default: "<leader>i".to_string(), description: "View image attachments".to_string() }, Definition { name: "prompt.skills".to_string(), default: "none".to_string(), description: "Open skill selector".to_string() }, Definition { name: "prompt.stash".to_string(), default: "none".to_string(), description: "Stash prompt".to_string() }, Definition { name: "prompt.stash.pop".to_string(), default: "none".to_string(), description: "Pop stashed prompt".to_string() }, Definition { name: "prompt.stash.list".to_string(), default: "none".to_string(), description: "List stashed prompts".to_string() }, Definition { name: "prompt.clear".to_string(), default: "ctrl+c".to_string(), description: "Clear input field".to_string() }, Definition { name: "prompt.paste".to_string(), default: "ctrl+v".to_string(), description: "Paste from clipboard".to_string() }, Definition { name: "input.submit".to_string(), default: "return".to_string(), description: "Submit input".to_string() }, Definition { name: "input.newline".to_string(), default: "shift+return,ctrl+return,alt+return,ctrl+j".to_string(), description: "Insert newline in input".to_string() }, Definition { name: "input.move.left".to_string(), default: "left,ctrl+b".to_string(), description: "Move cursor left in input".to_string() }, Definition { name: "input.move.right".to_string(), default: "right,ctrl+f".to_string(), description: "Move cursor right in input".to_string() }, Definition { name: "input.move.up".to_string(), default: "up".to_string(), description: "Move cursor up in input".to_string() }, Definition { name: "input.move.down".to_string(), default: "down".to_string(), description: "Move cursor down in input".to_string() }, Definition { name: "input.select.left".to_string(), default: "shift+left".to_string(), description: "Select left in input".to_string() }, Definition { name: "input.select.right".to_string(), default: "shift+right".to_string(), description: "Select right in input".to_string() }, Definition { name: "input.select.up".to_string(), default: "shift+up".to_string(), description: "Select up in input".to_string() }, Definition { name: "input.select.down".to_string(), default: "shift+down".to_string(), description: "Select down in input".to_string() }, Definition { name: "input.line.home".to_string(), default: "ctrl+a".to_string(), description: "Move to start of line in input".to_string() }, Definition { name: "input.line.end".to_string(), default: "ctrl+e".to_string(), description: "Move to end of line in input".to_string() }, Definition { name: "input.select.line.home".to_string(), default: "ctrl+shift+a".to_string(), description: "Select to start of line in input".to_string() }, Definition { name: "input.select.line.end".to_string(), default: "ctrl+shift+e".to_string(), description: "Select to end of line in input".to_string() }, Definition { name: "input.visual.line.home".to_string(), default: "alt+a".to_string(), description: "Move to start of visual line in input".to_string() }, Definition { name: "input.visual.line.end".to_string(), default: "alt+e".to_string(), description: "Move to end of visual line in input".to_string() }, Definition { name: "input.select.visual.line.home".to_string(), default: "alt+shift+a".to_string(), description: "Select to start of visual line in input".to_string() }, Definition { name: "input.select.visual.line.end".to_string(), default: "alt+shift+e".to_string(), description: "Select to end of visual line in input".to_string() }, Definition { name: "input.buffer.home".to_string(), default: "none".to_string(), description: "Move to start of buffer in input".to_string() }, Definition { name: "input.buffer.end".to_string(), default: "none".to_string(), description: "Move to end of buffer in input".to_string() }, Definition { name: "input.select.buffer.home".to_string(), default: "shift+home".to_string(), description: "Select to start of buffer in input".to_string() }, Definition { name: "input.select.buffer.end".to_string(), default: "shift+end".to_string(), description: "Select to end of buffer in input".to_string() }, Definition { name: "input.delete.line".to_string(), default: "ctrl+shift+d".to_string(), description: "Delete line in input".to_string() }, Definition { name: "input.delete.to.line.end".to_string(), default: "ctrl+k".to_string(), description: "Delete to end of line in input".to_string() }, Definition { name: "input.delete.to.line.start".to_string(), default: "ctrl+u".to_string(), description: "Delete to start of line in input".to_string() }, Definition { name: "input.backspace".to_string(), default: "backspace,shift+backspace".to_string(), description: "Backspace in input".to_string() }, Definition { name: "input.delete".to_string(), default: "ctrl+d,delete,shift+delete".to_string(), description: "Delete character in input".to_string() }, Definition { name: "input.undo".to_string(), default: "ctrl+-,super+z".to_string(), description: "Undo in input".to_string() }, Definition { name: "input.redo".to_string(), default: "ctrl+.,super+shift+z".to_string(), description: "Redo in input".to_string() }, Definition { name: "input.word.forward".to_string(), default: "alt+f,alt+right,ctrl+right".to_string(), description: "Move word forward in input".to_string() }, Definition { name: "input.word.backward".to_string(), default: "alt+b,alt+left,ctrl+left".to_string(), description: "Move word backward in input".to_string() }, Definition { name: "input.select.word.forward".to_string(), default: "alt+shift+f,alt+shift+right".to_string(), description: "Select word forward in input".to_string() }, Definition { name: "input.select.word.backward".to_string(), default: "alt+shift+b,alt+shift+left".to_string(), description: "Select word backward in input".to_string() }, Definition { name: "input.delete.word.forward".to_string(), default: "alt+d,alt+delete,ctrl+delete".to_string(), description: "Delete word forward in input".to_string() }, Definition { name: "input.delete.word.backward".to_string(), default: "ctrl+w,ctrl+backspace,alt+backspace".to_string(), description: "Delete word backward in input".to_string() }, Definition { name: "input.select.all".to_string(), default: "super+a".to_string(), description: "Select all in input".to_string() }, Definition { name: "prompt.history.previous".to_string(), default: "up".to_string(), description: "Previous history item".to_string() }, Definition { name: "prompt.history.next".to_string(), default: "down".to_string(), description: "Next history item".to_string() }, Definition { name: "composer.subagent.up".to_string(), default: "up".to_string(), description: "Previous subagent".to_string() }, Definition { name: "composer.subagent.down".to_string(), default: "down".to_string(), description: "Next subagent".to_string() }, Definition { name: "composer.subagent.select".to_string(), default: "return".to_string(), description: "Navigate to subagent".to_string() }, Definition { name: "composer.subagent.interrupt".to_string(), default: "ctrl+d".to_string(), description: "Interrupt subagent".to_string() }, Definition { name: "composer.shell.up".to_string(), default: "up".to_string(), description: "Previous shell".to_string() }, Definition { name: "composer.shell.down".to_string(), default: "down".to_string(), description: "Next shell".to_string() }, Definition { name: "composer.shell.select".to_string(), default: "return".to_string(), description: "View shell output".to_string() }, Definition { name: "composer.shell.kill".to_string(), default: "ctrl+d".to_string(), description: "Kill shell command".to_string() }, Definition { name: "composer.script.up".to_string(), default: "up".to_string(), description: "Previous script".to_string() }, Definition { name: "composer.script.down".to_string(), default: "down".to_string(), description: "Next script".to_string() }, Definition { name: "composer.script.cancel".to_string(), default: "ctrl+d".to_string(), description: "Cancel script".to_string() }, Definition { name: "composer.terminal.up".to_string(), default: "up,k".to_string(), description: "Previous terminal".to_string() }, Definition { name: "composer.terminal.down".to_string(), default: "down,j".to_string(), description: "Next terminal".to_string() }, Definition { name: "composer.terminal.select".to_string(), default: "return".to_string(), description: "Select terminal".to_string() }, Definition { name: "dialog.select.prev".to_string(), default: "up,ctrl+p".to_string(), description: "Move to previous dialog item".to_string() }, Definition { name: "dialog.select.next".to_string(), default: "down,ctrl+n".to_string(), description: "Move to next dialog item".to_string() }, Definition { name: "dialog.select.page_up".to_string(), default: "pageup".to_string(), description: "Move up one page in dialog".to_string() }, Definition { name: "dialog.select.page_down".to_string(), default: "pagedown".to_string(), description: "Move down one page in dialog".to_string() }, Definition { name: "dialog.select.home".to_string(), default: "home".to_string(), description: "Move to first dialog item".to_string() }, Definition { name: "dialog.select.end".to_string(), default: "end".to_string(), description: "Move to last dialog item".to_string() }, Definition { name: "dialog.select.submit".to_string(), default: "return".to_string(), description: "Submit selected dialog item".to_string() }, Definition { name: "dialog.prompt.submit".to_string(), default: "return".to_string(), description: "Submit dialog prompt".to_string() }, Definition { name: "dialog.integration.rename".to_string(), default: "ctrl+r".to_string(), description: "Rename integration account".to_string() }, Definition { name: "dialog.integration.delete".to_string(), default: "ctrl+d".to_string(), description: "Delete integration account".to_string() }, Definition { name: "dialog.integration.copy".to_string(), default: "tab".to_string(), description: "Copy authorization link".to_string() }, Definition { name: "dialog.worktree.generate".to_string(), default: "tab".to_string(), description: "Generate worktree name".to_string() }, Definition { name: "dialog.move_session.new".to_string(), default: "ctrl+a".to_string(), description: "New worktree".to_string() }, Definition { name: "dialog.move_session.move".to_string(), default: "ctrl+m".to_string(), description: "Move session to worktree".to_string() }, Definition { name: "dialog.move_session.delete".to_string(), default: "ctrl+d".to_string(), description: "Delete worktree".to_string() }, Definition { name: "dialog.move_session.refresh".to_string(), default: "ctrl+r".to_string(), description: "Refresh worktrees".to_string() }, Definition { name: "prompt.autocomplete.prev".to_string(), default: "up,ctrl+p".to_string(), description: "Move to previous autocomplete item".to_string() }, Definition { name: "prompt.autocomplete.next".to_string(), default: "down,ctrl+n".to_string(), description: "Move to next autocomplete item".to_string() }, Definition { name: "prompt.autocomplete.hide".to_string(), default: "escape".to_string(), description: "Hide autocomplete".to_string() }, Definition { name: "prompt.autocomplete.select".to_string(), default: "return".to_string(), description: "Select autocomplete item".to_string() }, Definition { name: "prompt.autocomplete.complete".to_string(), default: "tab".to_string(), description: "Complete autocomplete item".to_string() }, Definition { name: "permission.prompt.fullscreen".to_string(), default: "ctrl+f".to_string(), description: "Toggle permission prompt fullscreen".to_string() }, Definition { name: "plugins.toggle".to_string(), default: "return".to_string(), description: "Toggle plugin".to_string() }, Definition { name: "dialog.mcp.toggle".to_string(), default: "space".to_string(), description: "Toggle MCP server".to_string() }, Definition { name: "dialog.plugins.error".to_string(), default: "space".to_string(), description: "View plugin error".to_string() }, Definition { name: "dialog.plugins.update".to_string(), default: "ctrl+u".to_string(), description: "Update plugin from plugin dialog".to_string() }, Definition { name: "dialog.plugins.check".to_string(), default: "ctrl+r".to_string(), description: "Check for plugin updates from plugin dialog".to_string() }, Definition { name: "terminal.suspend".to_string(), default: "ctrl+z".to_string(), description: "Suspend terminal".to_string() }, Definition { name: "terminal.title.toggle".to_string(), default: "none".to_string(), description: "Toggle terminal title".to_string() }, Definition { name: "plugins.list".to_string(), default: "none".to_string(), description: "Open plugin manager dialog".to_string() }, Definition { name: "which-key.toggle".to_string(), default: "ctrl+alt+k".to_string(), description: "Toggle which-key panel".to_string() }, Definition { name: "which-key.layout.toggle".to_string(), default: "ctrl+alt+shift+k".to_string(), description: "Switch which-key layout".to_string() }, Definition { name: "which-key.pending.toggle".to_string(), default: "ctrl+alt+shift+p".to_string(), description: "Toggle which-key pending preview".to_string() }, Definition { name: "which-key.group.previous".to_string(), default: "ctrl+alt+left,ctrl+alt+[".to_string(), description: "Previous which-key group".to_string() }, Definition { name: "which-key.group.next".to_string(), default: "ctrl+alt+right,ctrl+alt+]".to_string(), description: "Next which-key group".to_string() }, Definition { name: "which-key.scroll.up".to_string(), default: "ctrl+alt+up,ctrl+alt+p".to_string(), description: "Scroll which-key up".to_string() }, Definition { name: "which-key.scroll.down".to_string(), default: "ctrl+alt+down,ctrl+alt+n".to_string(), description: "Scroll which-key down".to_string() }, Definition { name: "which-key.page.up".to_string(), default: "ctrl+alt+pageup".to_string(), description: "Page which-key up".to_string() }, Definition { name: "which-key.page.down".to_string(), default: "ctrl+alt+pagedown".to_string(), description: "Page which-key down".to_string() }, Definition { name: "which-key.home".to_string(), default: "ctrl+alt+home".to_string(), description: "Jump to first which-key binding".to_string() }, Definition { name: "which-key.end".to_string(), default: "ctrl+alt+end".to_string(), description: "Jump to last which-key binding".to_string() }, Definition { name: "media.pip.toggle".to_string(), default: "<leader>p".to_string(), description: "Play or pause the picture-in-picture video".to_string() }, Definition { name: "media.pip.expand".to_string(), default: "<leader>o".to_string(), description: "Open the picture-in-picture video in the media viewer".to_string() }, Definition { name: "media.pip.close".to_string(), default: "none".to_string(), description: "Close the picture-in-picture video".to_string() }]
 }
 
 /* which-key names ship in Definitions (config schema/help)
        with no panel handler in the original tui either  */
-pub fn find(name: RtTodo) {
-    definitions.iter().cloned().find(|x| (|d| (d.name == name))(x.clone()))
+pub fn find(name: &str) -> Option<Definition> {
+    definitions().into_iter().find(|d| d.name == name)
 }
 
 /* BindingValueSchema: false | "none" | item | item array, where an
@@ -32,11 +31,12 @@ pub fn find(name: RtTodo) {
    both); a KeyStroke object {name,ctrl,shift,meta,super,hyper}
    composes modifier prefixes; a binding object wraps either
    under its key field.  */
-pub fn split_keys(key: RtTodo) {
-    if (key == "none") {
+pub fn split_keys(key: &str) -> Vec<String> {
+    if key == "none" {
         Vec::new()
     } else {
-        key.split(b',' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(|s| s.trim().to_string()).collect::<Vec<_>>().iter().cloned().filter(|x| (|key| ((key != "") && (key != "none")))(x.clone())).collect::<Vec<_>>()
+        key.split(',').map(|s| s.trim().to_string())
+            .filter(|key| !key.is_empty() && key != "none").collect()
     }
 }
 
@@ -44,101 +44,100 @@ pub fn split_keys(key: RtTodo) {
    (unknown name, wrong shape) fails the whole resolve; the caller
    logs "invalid keybinds config: ..." and falls back to the pure
    defaults (Keybinds::defaults, even without terminal suspend).  */
-pub fn keystroke_key(item: RtTodo) {
+pub fn keystroke_key(item: &crate::json::Json) -> Result<String, String> {
     match crate::json::find("name", item) {
         Some(crate::json::Json::String(name)) => {
-            fn flag(field: RtTodo) {
+            let flag = |field: &str| -> Result<bool, String> {
                 match crate::json::find(field, item) {
                     None => Ok(false),
                     Some(crate::json::Json::Bool(on)) => Ok(on),
-                    Some(_) => Error(format!("%S must be a boolean", field)),
+                    Some(_) => Err(format!("{:?} must be a boolean", field)),
                 }
-            }
-            {
-                let let_star = |r, f| r.and_then(f);
-                /* RT-TODO: let* bind operator */ crate::ocaml_std::result::bind((flag)("ctrl"), |ctrl| /* RT-TODO: let* bind operator */ crate::ocaml_std::result::bind((flag)("meta"), |meta| /* RT-TODO: let* bind operator */ crate::ocaml_std::result::bind((flag)("super"), |super_| /* RT-TODO: let* bind operator */ crate::ocaml_std::result::bind((flag)("hyper"), |hyper| /* RT-TODO: let* bind operator */ crate::ocaml_std::result::bind((flag)("shift"), |shift| Ok(format!("{}{}", if ctrl {
-                    "ctrl+"
-                } else {
-                    ""
-                }, format!("{}{}", if meta {
-                    "alt+"
-                } else {
-                    ""
-                }, format!("{}{}", if super_ {
-                    "super+"
-                } else {
-                    ""
-                }, format!("{}{}", if hyper {
-                    "hyper+"
-                } else {
-                    ""
-                }, format!("{}{}", if shift {
-                    "shift+"
-                } else {
-                    ""
-                }, name)))))))))))
-            }
-        },
-        _ => Error("expected a key string, a key stroke, or a binding object"),
+            };
+            let ctrl = flag("ctrl")?;
+            let meta = flag("meta")?;
+            let super_ = flag("super")?;
+            let hyper = flag("hyper")?;
+            let shift = flag("shift")?;
+            Ok(format!("{}{}{}{}{}{}",
+                if ctrl { "ctrl+" } else { "" },
+                if meta { "alt+" } else { "" },
+                if super_ { "super+" } else { "" },
+                if hyper { "hyper+" } else { "" },
+                if shift { "shift+" } else { "" },
+                name))
+        }
+        _ => Err("expected a key string, a key stroke, or a binding object".to_string()),
     }
 }
 
-pub fn keys_of_item(__arg: RtTodo) {
-    match __arg {
-        crate::json::Json::String(key) => Ok((split_keys)(key)),
+pub fn keys_of_item(item: &crate::json::Json) -> Result<Vec<String>, String> {
+    match item {
+        crate::json::Json::String(key) => Ok(split_keys(key)),
         /* Effect's union tries the key stroke first: an object with a
      string name is a stroke even when it also carries a key.  */
-        item @ crate::json::Json::Object(_) if match crate::json::find("name", item) {
-            Some(crate::json::Json::String(_)) => true,
-            _ => false,
-        } => (keystroke_key)(item).map(|key| vec![key]),
-        item @ crate::json::Json::Object(_) => {
-            fn flag(field: RtTodo) {
+        crate::json::Json::Object(_)
+            if matches!(crate::json::find("name", item),
+                        Some(crate::json::Json::String(_))) => {
+            keystroke_key(item).map(|key| vec![key])
+        }
+        crate::json::Json::Object(_) => {
+            let flag = |field: &str| -> Result<(), String> {
                 match crate::json::find(field, item) {
                     None => Ok(()),
                     Some(crate::json::Json::Bool(_)) => Ok(()),
-                    Some(_) => Error(format!("%S must be a boolean", field)),
+                    Some(_) => Err(format!("{:?} must be a boolean", field)),
                 }
-            }
-            {
-                let let_star = |r, f| r.and_then(f);
-                /* RT-TODO: let* bind operator */ crate::ocaml_std::result::bind(match crate::json::find("key", item) {
-                    Some(crate::json::Json::String(key)) => Ok((split_keys)(key)),
-                    Some(stroke @ crate::json::Json::Object(_)) if match crate::json::find("name", stroke) {
-                        Some(crate::json::Json::String(_)) => true,
-                        _ => false,
-                    } => (keystroke_key)(stroke).map(|key| vec![key]),
-                    _ => Error("a binding object needs a \"key\" string or key stroke"),
-                }, |keys| /* RT-TODO: let* bind operator */ crate::ocaml_std::result::bind(match crate::json::find("event", item) {
-                    None => Ok(()),
-                    Some(crate::json::Json::String("press" | "release")) => Ok(()),
-                    Some(_) => Error("\"event\" must be \"press\" or \"release\""),
-                }, |()| /* RT-TODO: let* bind operator */ crate::ocaml_std::result::bind((flag)("preventDefault"), |()| /* RT-TODO: let* bind operator */ crate::ocaml_std::result::bind((flag)("fallthrough"), |()| Ok(keys)))))
-            }
-        },
-        _ => Error("expected a key string, a key stroke, or a binding object"),
+            };
+            let keys = match crate::json::find("key", item) {
+                Some(crate::json::Json::String(key)) => Ok(split_keys(&key)),
+                Some(stroke @ crate::json::Json::Object(_))
+                    if matches!(crate::json::find("name", &stroke),
+                                Some(crate::json::Json::String(_))) => {
+                    keystroke_key(&stroke).map(|key| vec![key])
+                }
+                _ => Err("a binding object needs a \"key\" string or key stroke".to_string()),
+            }?;
+            match crate::json::find("event", item) {
+                None => Ok(()),
+                Some(crate::json::Json::String(event))
+                    if event == "press" || event == "release" => Ok(()),
+                Some(_) => Err("\"event\" must be \"press\" or \"release\"".to_string()),
+            }?;
+            flag("preventDefault")?;
+            flag("fallthrough")?;
+            Ok(keys)
+        }
+        _ => Err("expected a key string, a key stroke, or a binding object".to_string()),
     }
 }
 
-pub fn keys_of_value(__arg: RtTodo) {
-    match __arg {
+pub fn keys_of_value(value: &crate::json::Json) -> Result<Vec<String>, String> {
+    match value {
         crate::json::Json::Bool(false) => Ok(Vec::new()),
-        crate::json::Json::String("none") => Ok(Vec::new()),
+        crate::json::Json::String(key) if key == "none" => Ok(Vec::new()),
         crate::json::Json::Array(items) => {
             // "none" inside an array disables that entry
-            let items = items.iter().cloned().filter(|x| (|item| (item != crate::json::Json::String("none")))(x.clone())).collect::<Vec<_>>();
-            items.iter().cloned().fold(Ok(Vec::new()), |acc, x| (|acc, item| acc.and_then(|keys| (keys_of_item)(item).map(|more| { let mut v = keys.clone(); v.extend(more); v })))(acc, x))
-        },
-        item @ crate::json::Json::String(_) | crate::json::Json::Object(_) => (keys_of_item)(item),
-        _ => Error("expected a key string, a key stroke, or a binding object"),
+            let mut keys: Vec<String> = Vec::new();
+            for item in items {
+                if *item != crate::json::Json::String("none".to_string()) {
+                    keys.extend(keys_of_item(item)?);
+                }
+            }
+            Ok(keys)
+        }
+        crate::json::Json::String(_) | crate::json::Json::Object(_) => {
+            keys_of_item(value)
+        }
+        _ => Err("expected a key string, a key stroke, or a binding object".to_string()),
     }
 }
 
-pub fn split_default(default: RtTodo) {
-    if (default == "none") {
+pub fn split_default(default: &str) -> Vec<String> {
+    if default == "none" {
         Vec::new()
     } else {
-        default.split(b',' as char).map(|x| x.to_string()).collect::<Vec<_>>()
+        default.split(',').map(|s| s.to_string()).collect()
     }
 }
 
@@ -149,98 +148,91 @@ pub fn split_default(default: RtTodo) {
    gains ctrl+z in front (deduplicated); a user input.undo
    override is left alone. An unknown name or an undecodable
    value fails the whole resolve (ui/keymap/config.rs).  */
-pub fn resolve_result(config: RtTodo, terminal_suspend: RtTodo) {
+pub fn resolve_result(terminal_suspend: Option<bool>, config: &crate::json::Json)
+    -> Result<Bindings, String> {
     let terminal_suspend = terminal_suspend.unwrap_or(true);
-    {
-        let overrides = match crate::json::find("keybinds", config) {
-            Some(crate::json::Json::Object(fields)) => fields,
-            _ => Vec::new(),
-        };
-        {
-            let unknown = overrides.iter().cloned().filter_map(|__p0| {
-                let (name, _) = __p0;
-                if definitions.iter().cloned().any(|d| (d.name == name)) {
-                    None
-                } else {
-                    Some(name)
-                }
-            }).collect::<Vec<_>>();
-            if (unknown != Vec::new()) {
-                Error(format!("Unrecognized keybind{}: {}", if ((unknown.len() as i64) == 1) {
-                    ""
-                } else {
-                    "s"
-                }, unknown.join(&", ")))
-            } else {
-                definitions.iter().cloned().fold(Ok(Vec::new()), |acc, x| (|acc, definition| acc.and_then(|bindings| {
-                    let keys = if ((!terminal_suspend) && (definition.name == "terminal.suspend")) {
-                        Ok(Vec::new())
-                    } else {
-                        match overrides.iter().find(|(k, _)| *k == definition.name).map(|(_, v)| v.clone()) {
-                            Some(value) => (keys_of_value)(value).map_err(|reason| format!("Invalid keybind %S: {}", definition.name, reason)),
-                            None => {
-                                let keys = (split_default)(definition.default);
-                                Ok(if ((!terminal_suspend) && (definition.name == "input.undo")) {
-                                    { let mut v = vec!["ctrl+z"]; v.extend(keys.iter().cloned().filter(|x| (|key| (key != "ctrl+z"))(x.clone())).collect::<Vec<_>>()); v }
-                                } else {
-                                    keys
-                                })
-                            },
-                        }
-                    };
-                    keys.map(|keys| { let mut v = bindings.clone(); v.extend(vec![(definition.name, keys)]); v })
-                }))(acc, x))
-            }
-        }
+    let overrides = match crate::json::find("keybinds", config) {
+        Some(crate::json::Json::Object(fields)) => fields,
+        _ => Vec::new(),
+    };
+    let definitions = definitions();
+    let unknown: Vec<String> = overrides.iter()
+        .filter(|(name, _)| !definitions.iter().any(|d| d.name == *name))
+        .map(|(name, _)| name.clone()).collect();
+    if !unknown.is_empty() {
+        return Err(format!("Unrecognized keybind{}: {}",
+            if unknown.len() == 1 { "" } else { "s" },
+            unknown.join(", ")));
     }
+    let mut bindings: Bindings = Vec::new();
+    for definition in &definitions {
+        let keys = if !terminal_suspend && definition.name == "terminal.suspend" {
+            Vec::new()
+        } else {
+            match overrides.iter().find(|(k, _)| *k == definition.name) {
+                Some((_, value)) => keys_of_value(value).map_err(|reason| {
+                    format!("Invalid keybind {:?}: {}", definition.name, reason)
+                })?,
+                None => {
+                    let keys = split_default(definition.default.as_str());
+                    if !terminal_suspend && definition.name == "input.undo" {
+                        let mut out = vec!["ctrl+z".to_string()];
+                        out.extend(keys.into_iter().filter(|key| key != "ctrl+z"));
+                        out
+                    } else {
+                        keys
+                    }
+                }
+            }
+        };
+        bindings.push((definition.name.clone(), keys));
+    }
+    Ok(bindings)
 }
 
 /* The pure defaults, as Keybinds::defaults: no overrides and
    terminal suspend assumed, whatever the platform.  */
-pub fn defaults() {
-    match (resolve_result)(crate::json::Json::Object(Vec::new())) {
+pub fn defaults() -> Bindings {
+    match resolve_result(None, &crate::json::Json::Object(Vec::new())) {
         Ok(bindings) => bindings,
-        Error(_) => Vec::new(),
+        Err(_) => Vec::new(),
     }
 }
 
-pub fn resolve(config: RtTodo, terminal_suspend: RtTodo) {
-    match (resolve_result)(terminal_suspend, config) {
+// Caller shape (tui_data): resolve(!is_windows, &config); the
+// OCaml optional ?terminal_suspend is the first argument here.
+pub fn resolve(terminal_suspend: bool, config: &crate::json::Json) -> Bindings {
+    match resolve_result(Some(terminal_suspend), config) {
         Ok(bindings) => bindings,
-        Error(_) => defaults,
+        Err(_) => defaults(),
     }
 }
 
-pub fn leader_of(config: RtTodo) {
-    match (resolve)(config).iter().find(|(k, _)| *k == "leader").map(|(_, v)| v.clone()) {
-        Some(/* RT-TODO: cons pattern head/tail */ [key, ..] /* tail: _ */) => key,
-        _ => "",
+pub fn leader_of(config: &crate::json::Json) -> String {
+    match resolve(true, config).iter().find(|(k, _)| k == "leader") {
+        Some((_, keys)) => keys.first().cloned().unwrap_or_default(),
+        None => String::new(),
     }
 }
 
 // Expand <leader> in a binding key with the effective leader.
-pub fn expand_leader(leader: RtTodo, key: RtTodo) {
-    {
-        let token = "<leader>";
-        {
-            fn go(acc: RtTodo, rest: RtTodo) {
-                {
-                    let len = (rest.len() as i64);
-                    let tlen = (token.len() as i64);
-                    if ((len >= tlen) && (rest[(0) as usize..((0) + (tlen)) as usize].to_string() == token)) {
-                        (go)(format!("{}{}", acc, leader), rest[(tlen) as usize..((tlen) + ((len - tlen))) as usize].to_string())
-                    } else {
-                        if (len == 0) {
-                            acc
-                        } else {
-                            (go)(format!("{}{}", acc, rest[(0) as usize..((0) + (1)) as usize].to_string()), rest[(1) as usize..((1) + ((len - 1))) as usize].to_string())
-                        }
-                    }
-                }
-            }
-            (go)("", key)
+pub fn expand_leader(leader: &str, key: &str) -> String {
+    let token = "<leader>";
+    let mut out = String::new();
+    let mut rest = key;
+    while !rest.is_empty() {
+        if let Some(tail) = rest.strip_prefix(token) {
+            out.push_str(leader);
+            rest = tail;
+        } else {
+            // OCaml copies one byte at a time; copy one char.
+            let mut chars = rest.chars();
+            let first = chars.next().unwrap_or('\0');
+            out.push(first);
+            rest = chars.as_str();
         }
     }
+    out
 }
 
 // --- dispatch matching (config/keybind.ts consumers) ---
@@ -248,39 +240,38 @@ pub fn expand_leader(leader: RtTodo, key: RtTodo) {
    same bindings list; index it once per physical list instead
    of assoc-scanning ~250 entries per name. First definition
    wins, as List.assoc_opt.  */
-/* RT-TODO: global ref keys_for_cache; Mutex cell */ pub static keys_for_cache: std::sync::Mutex<Option<RtTodo>> = std::sync::Mutex::new(None);
+// RT-TODO: OCaml cache keys on physical identity (==); here the
+// cached bindings compare by value, same result, one compare.
+pub static keys_for_cache: std::sync::Mutex<Option<(Bindings, std::collections::HashMap<String, Vec<String>>)>> =
+    std::sync::Mutex::new(None);
 
-pub fn keys_for(bindings: RtTodo, name: RtTodo) {
-    {
-        let table = match (*keys_for_cache) {
-            Some(cached, table) if (cached == bindings) => table,
-            _ => {
-                let mut table = std::collections::HashMap::new();
-                {
-                    { for x in bindings.iter().cloned() { (|__p0| {
-                        let (name, keys) = __p0;
-                        if (!table.contains_key(&name)) {
-                            { table.insert(name, keys); };
-                        }
-                    })(x); } };
-                    {
-                        { *keys_for_cache = Some(bindings, table); };
-                        table
-                    }
-                }
-            },
-        };
-        table.get(&name).cloned().unwrap_or(Vec::new())
+pub fn keys_for(bindings: Bindings, name: String) -> Vec<String> {
+    let mut cache = keys_for_cache.lock();
+    let hit = match &*cache {
+        Some((cached, _)) => *cached == bindings,
+        None => false,
+    };
+    if !hit {
+        let mut table: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        for (name, keys) in &bindings {
+            if !table.contains_key(name) {
+                table.insert(name.clone(), keys.clone());
+            }
+        }
+        *cache = Some((bindings, table));
+    }
+    match &*cache {
+        Some((_, table)) => table.get(&name).cloned().unwrap_or_default(),
+        None => Vec::new(),
     }
 }
 
 /* leader false/"none" disables the leader layer entirely
    (context/keymap.tsx: no timed leader registered)  */
-pub fn leader_key(bindings: RtTodo) {
-    match (keys_for)(bindings, "leader") {
-        /* RT-TODO: cons pattern head/tail */ [key, ..] /* tail: _ */ => key,
-        [] => "",
-    }
+pub fn leader_key(bindings: Bindings) -> String {
+    keys_for(bindings, "leader".to_string())
+        .first().cloned().unwrap_or_default()
 }
 
 /* Shift is carried by the character itself on a plain keypress:
@@ -289,99 +280,80 @@ pub fn leader_key(bindings: RtTodo) {
    "?" key (diff.help lists all three spellings). Normalize both
    sides so every spelling of the same physical key compares
    equal; ctrl/alt/super combos already arrive canonical.  */
-pub fn normalize_alias_eq(key: RtTodo, start: RtTodo, name: RtTodo, m: RtTodo, i: RtTodo) {
-    ((i >= m) || (((key[((start + i)) as usize]).to_ascii_lowercase() == name[(i) as usize]) && (normalize_alias_eq)(key, start, name, m, (i + 1))))
+pub fn normalize_alias_eq(key: &str, start: i64, name: &str, m: i64, i: i64) -> bool {
+    i >= m || (key.as_bytes()[(start + i) as usize].to_ascii_lowercase()
+        == name.as_bytes()[i as usize]
+        && normalize_alias_eq(key, start, name, m, i + 1))
 }
 
-pub fn normalize_alias(key: RtTodo, n: RtTodo, name: RtTodo, value: RtTodo) {
-    {
-        let m = (name.len() as i64);
-        if (n < m) {
-            None
-        } else {
-            if (!(normalize_alias_eq)(key, (n - m), name, m, 0)) {
-                None
-            } else {
-                if (n == m) {
-                    Some(value)
-                } else {
-                    if (key[(((n - m) - 1)) as usize] == b'+') {
-                        Some(format!("{}{}", key[(0) as usize..((0) + ((n - m))) as usize].to_string(), value))
-                    } else {
-                        None
-                    }
-                }
-            }
-        }
+pub fn normalize_alias(key: &str, n: i64, name: &str, value: &str) -> Option<String> {
+    let m = name.len() as i64;
+    if n < m {
+        None
+    } else if !normalize_alias_eq(key, n - m, name, m, 0) {
+        None
+    } else if n == m {
+        Some(value.to_string())
+    } else if key.as_bytes()[(n - m - 1) as usize] == b'+' {
+        Some(format!("{}{}", &key[..(n - m) as usize], value))
+    } else {
+        None
     }
 }
 
-pub fn normalize_key(key: RtTodo) {
-    {
-        /* keymap.tsx binding expander aliases, also after modifiers:
+pub fn normalize_key(key: String) -> String {
+    /* keymap.tsx binding expander aliases, also after modifiers:
      enter->return, esc->escape, pgup->pageup, pgdown->pagedown.
      Allocation-free common case: bound() runs ~100x per keypress
      and the lowercase-copy version was a top key-frame
      allocator. Only an alias suffix (case-insensitive) or the
      shift spellings below allocate.  */
-        let n = (key.len() as i64);
-        {
-            let key = match (normalize_alias)(key, n, "enter", "return") {
-                Some(key) => key,
-                None => match (normalize_alias)(key, n, "esc", "escape") {
-                    Some(key) => key,
-                    None => match (normalize_alias)(key, n, "pgup", "pageup") {
-                        Some(key) => key,
-                        None => match (normalize_alias)(key, n, "pgdown", "pagedown") {
-                            Some(key) => key,
-                            None => key,
-                        },
-                    },
-                },
-            };
-            if ((((key.len() as i64) == 1) && (key[(0) as usize] >= b'A')) && (key[(0) as usize] <= b'Z')) {
-                format!("{}{}", "shift+", std::iter::repeat((key[(0) as usize]).to_ascii_lowercase() as char).take((1) as usize).collect::<String>())
-            } else {
-                if ((key == "shift+?") || (key == "shift+/")) {
-                    "?"
-                } else {
-                    key
-                }
-            }
-        }
+    let n = key.len() as i64;
+    let key = normalize_alias(&key, n, "enter", "return")
+        .or_else(|| normalize_alias(&key, n, "esc", "escape"))
+        .or_else(|| normalize_alias(&key, n, "pgup", "pageup"))
+        .or_else(|| normalize_alias(&key, n, "pgdown", "pagedown"))
+        .unwrap_or(key);
+    if key.len() == 1 && key.as_bytes()[0] >= b'A' && key.as_bytes()[0] <= b'Z' {
+        format!("shift+{}", (key.as_bytes()[0].to_ascii_lowercase() as char))
+    } else if key == "shift+?" || key == "shift+/" {
+        "?".to_string()
+    } else {
+        key
     }
 }
 
-pub fn key_equal(a: RtTodo, b: RtTodo) {
-    ((normalize_key)(a) == (normalize_key)(b))
+pub fn key_equal(a: String, b: String) -> bool {
+    normalize_key(a) == normalize_key(b)
 }
 
 /* A binding key matches a canonical event key ("ctrl+p", "shift+tab",
    "return", "escape", "pageup", a plain character, ...). Leader
    bindings only match in the leader layer, via [leader_command].  */
-pub fn matches(bindings: RtTodo, name: RtTodo, key: RtTodo) {
-    (keys_for)(bindings, name).iter().cloned().any(|bound| ((key_equal)(bound, key) && (!"<leader>".starts_with(&bound))))
+pub fn matches(bindings: Bindings, name: String, key: String) -> bool {
+    keys_for(bindings, name).into_iter()
+        .any(|bound| !bound.starts_with("<leader>") && key_equal(bound, key.clone()))
 }
 
 /* Leader layer: the key after the leader resolves to the command
    whose binding is <leader><key> (first definition wins, matching
    registration order; session.tab.select.N precedes quick_switch
    in effect for digits via the tab layer in tui_app).  */
-pub fn leader_commands(bindings: RtTodo, key: RtTodo) {
-    definitions.iter().cloned().filter_map(|definition| if (keys_for)(bindings, definition.name).iter().cloned().any(|bound| ("<leader>".starts_with(&bound) && (key_equal)(bound[(8) as usize..((8) + (((bound.len() as i64) - 8))) as usize].to_string(), key))) {
-        Some(definition.name)
-    } else {
-        None
-    }).collect::<Vec<_>>()
+pub fn leader_commands(bindings: Bindings, key: String) -> Vec<String> {
+    definitions().into_iter().filter_map(|definition| {
+        let hit = keys_for(bindings.clone(), definition.name.clone())
+            .into_iter().any(|bound| {
+                bound.starts_with("<leader>")
+                    && key_equal(bound[8..].to_string(), key.clone())
+            });
+        if hit { Some(definition.name) } else { None }
+    }).collect()
 }
 
-pub fn leader_command(bindings: RtTodo, key: RtTodo) {
-    match (leader_commands)(bindings, key) {
-        /* RT-TODO: cons pattern head/tail */ [command, ..] /* tail: _ */ => Some(command),
-        [] => None,
-    }
+pub fn leader_command(bindings: Bindings, key: String) -> Option<String> {
+    leader_commands(bindings, key).into_iter().next()
 }
 
-pub fn is_leader_key(bindings: RtTodo, key: RtTodo) {
-    (key_equal)((leader_key)(bindings), key)
+pub fn is_leader_key(bindings: Bindings, key: String) -> bool {
+    key_equal(leader_key(bindings), key)
 }

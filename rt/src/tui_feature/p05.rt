@@ -1,0 +1,602 @@
+// Ported from lib/tui_feature.ml (ococ 0.1.249), part 5: embedded terminal screen: grid, modes, CSI
+use super::*;
+
+// ---------- embedded terminal screen (terminal-pane.tsx) ----------
+
+// Cell grid fed by pty output. Handles printable UTF-8, CR/LF/
+// BS/TAB/BEL, CSI cursor movement/erase/insert/delete lines and
+// chars, scroll regions ignored, OSC/DCS/APC strings skipped,
+// SGR tracked per cell, OSC 0/2 title captured.
+// Scrollback keeps the last [scrollback] lines above the grid.
+// cell = text + SGR parameter string ("" = default); the pane
+// re-emits SGR runs so program colors survive (terminal-pane.tsx
+// theme palette is the terminal default fg/bg)
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Vt {
+    pub cols: i64,
+    pub rows: i64,
+    pub grid: Vec<Vec<(String, String)>>,
+    pub cx: i64,
+    pub cy: i64,
+    // styled rows above the grid, oldest first
+    pub scrollback: Vec<Vec<(String, String)>>,
+    // wheel view: rows scrolled back from the live bottom
+    pub view_offset: i64,
+    pub pending: String,
+    pub sgr: String,
+    pub title: Option<String>,
+    // DEC private / ANSI modes the child can set (pane.rs
+    // TerminalView): alternate screen, scroll region, wrap
+    // pending, application cursor keys, bracketed paste and
+    // mouse reporting all change what the pane shows or sends
+    pub alt_grid: Option<Vec<Vec<(String, String)>>>,
+    pub saved_cursor: Option<(i64, i64, String)>,
+    pub scroll_top: i64,
+    pub scroll_bottom: i64,
+    pub wrap_pending: bool,
+    pub autowrap: bool,
+    pub insert_mode: bool,
+    pub origin_mode: bool,
+    pub app_cursor: bool,
+    pub bracketed_paste: bool,
+    pub mouse_mode: i64,
+    pub mouse_sgr: bool,
+    pub alt_scroll: bool,
+    pub cursor_visible: bool,
+    pub scrolled: i64,
+    // OSC 4/10/11 palette state: the theme palette written into
+    // the embedded terminal, child overrides, and query replies
+    // owed to the pty
+    pub palette: Option<Vec<crate::tui_theme::Color>>,
+    pub palette_fg: Option<crate::tui_theme::Color>,
+    pub palette_bg: Option<crate::tui_theme::Color>,
+    pub responses: Vec<String>,
+}
+
+pub fn vt_create(cols: i64, rows: i64) -> Vt {
+    let cols = 1.max(cols);
+    let rows = 1.max(rows);
+    Vt {
+        cols,
+        rows,
+        grid: (0..rows)
+            .map(|_| {
+                (0..cols)
+                    .map(|_| (" ".to_string(), String::new()))
+                    .collect()
+            })
+            .collect(),
+        sgr: String::new(),
+        title: None,
+        cx: 0,
+        cy: 0,
+        scrollback: Vec::new(),
+        view_offset: 0,
+        pending: String::new(),
+        alt_grid: None,
+        saved_cursor: None,
+        scroll_top: 0,
+        scroll_bottom: rows - 1,
+        wrap_pending: false,
+        autowrap: true,
+        insert_mode: false,
+        origin_mode: false,
+        app_cursor: false,
+        bracketed_paste: false,
+        mouse_mode: 0,
+        mouse_sgr: false,
+        alt_scroll: true,
+        cursor_visible: true,
+        scrolled: 0,
+        palette: None,
+        palette_fg: None,
+        palette_bg: None,
+        responses: Vec::new(),
+    }
+}
+
+pub fn vt_resize(vt: &mut Vt, cols: i64, rows: i64) {
+    let cols = 1.max(cols);
+    let rows = 1.max(rows);
+    let grid: Vec<Vec<(String, String)>> = (0..rows)
+        .map(|y| {
+            (0..cols)
+                .map(|x| {
+                    if y < vt.rows && x < vt.cols {
+                        vt.grid[y as usize][x as usize].clone()
+                    } else {
+                        (" ".to_string(), String::new())
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    vt.cols = cols;
+    vt.rows = rows;
+    vt.grid = grid;
+    vt.cx = vt.cx.min(cols - 1);
+    vt.cy = vt.cy.min(rows - 1);
+    vt.scroll_top = vt.scroll_top.min(rows - 1);
+    vt.scroll_bottom = vt.scroll_bottom.min(rows - 1);
+    if vt.scroll_bottom < vt.scroll_top {
+        vt.scroll_top = 0;
+        vt.scroll_bottom = rows - 1;
+    }
+    vt.view_offset = vt.view_offset.min(vt.scrollback.len() as i64);
+    vt.wrap_pending = false;
+}
+
+pub fn vt_blank_row(vt: &Vt) -> Vec<(String, String)> {
+    (0..vt.cols)
+        .map(|_| (" ".to_string(), String::new()))
+        .collect()
+}
+
+// Scroll the region up; rows leaving a full-screen main-screen
+// region enter scrollback, alternate-screen rows do not.
+pub fn vt_scroll_up(vt: &mut Vt) {
+    if vt.scroll_top == 0 && vt.alt_grid.is_none() {
+        vt.scrollback.push(vt.grid[0].clone());
+        vt.scrolled += 1;
+        if vt.scrollback.len() > 1000 {
+            let keep_from = vt.scrollback.len() - 1000;
+            vt.scrollback = vt.scrollback.split_off(keep_from);
+        }
+    }
+    for y in vt.scroll_top..vt.scroll_bottom {
+        vt.grid[y as usize] = vt.grid[(y + 1) as usize].clone();
+    }
+    let blank = vt_blank_row(vt);
+    vt.grid[vt.scroll_bottom as usize] = blank;
+}
+
+pub fn vt_scroll_down(vt: &mut Vt) {
+    let mut y = vt.scroll_bottom;
+    while y > vt.scroll_top {
+        vt.grid[y as usize] = vt.grid[(y - 1) as usize].clone();
+        y -= 1;
+    }
+    let blank = vt_blank_row(vt);
+    vt.grid[vt.scroll_top as usize] = blank;
+}
+
+pub fn vt_newline(vt: &mut Vt) {
+    vt.wrap_pending = false;
+    if vt.cy == vt.scroll_bottom {
+        vt_scroll_up(vt);
+    } else if vt.cy < vt.rows - 1 {
+        vt.cy += 1;
+    }
+}
+
+pub fn vt_reverse_index(vt: &mut Vt) {
+    vt.wrap_pending = false;
+    if vt.cy == vt.scroll_top {
+        vt_scroll_down(vt);
+    } else if vt.cy > 0 {
+        vt.cy -= 1;
+    }
+}
+
+pub fn vt_save_cursor(vt: &mut Vt) {
+    vt.saved_cursor = Some((vt.cx, vt.cy, vt.sgr.clone()));
+}
+
+pub fn vt_restore_cursor(vt: &mut Vt) {
+    if let Some((cx, cy, sgr)) = vt.saved_cursor.clone() {
+        vt.cx = cx.min(vt.cols - 1);
+        vt.cy = cy.min(vt.rows - 1);
+        vt.sgr = sgr;
+        vt.wrap_pending = false;
+    }
+}
+
+pub fn vt_enter_alt(vt: &mut Vt, clear: bool) {
+    if vt.alt_grid.is_none() {
+        let main = std::mem::replace(
+            &mut vt.grid,
+            if clear {
+                (0..vt.rows).map(|_| vt_blank_row(vt)).collect()
+            } else {
+                vt.grid.clone()
+            },
+        );
+        vt.alt_grid = Some(main);
+        vt.view_offset = 0;
+        vt.wrap_pending = false;
+    }
+}
+
+pub fn vt_exit_alt(vt: &mut Vt) {
+    if let Some(main) = vt.alt_grid.take() {
+        let rows = main.len() as i64;
+        vt.grid = (0..vt.rows)
+            .map(|y| {
+                (0..vt.cols)
+                    .map(|x| {
+                        if y < rows && (x as usize) < main[y as usize].len() {
+                            main[y as usize][x as usize].clone()
+                        } else {
+                            (" ".to_string(), String::new())
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        vt.view_offset = 0;
+        vt.wrap_pending = false;
+    }
+}
+
+pub fn vt_put(vt: &mut Vt, text: &str) {
+    let width = 1.max(crate::tui::text_width(text));
+    if vt.wrap_pending {
+        vt.wrap_pending = false;
+        vt.cx = 0;
+        vt_newline(vt);
+    }
+    if vt.cx + width > vt.cols {
+        if vt.autowrap {
+            vt.cx = 0;
+            vt_newline(vt);
+        } else {
+            vt.cx = 0.max(vt.cols - width);
+        }
+    }
+    if vt.insert_mode {
+        let mut x = vt.cols - 1;
+        while x >= vt.cx + width {
+            vt.grid[vt.cy as usize][x as usize] =
+                vt.grid[vt.cy as usize][(x - width) as usize].clone();
+            x -= 1;
+        }
+    }
+    vt.grid[vt.cy as usize][vt.cx as usize] =
+        (text.to_string(), vt.sgr.clone());
+    for i in 1..width {
+        if vt.cx + i < vt.cols {
+            vt.grid[vt.cy as usize][(vt.cx + i) as usize] =
+                (String::new(), vt.sgr.clone());
+        }
+    }
+    if vt.cx + width >= vt.cols {
+        // DECAWM: the cursor stays on the last cell until the next
+        // printable character, so a full-width line followed by
+        // CRLF does not gain a blank line
+        vt.cx = vt.cols - 1;
+        if vt.autowrap {
+            vt.wrap_pending = true;
+        }
+    } else {
+        vt.cx += width;
+    }
+}
+
+pub fn vt_erase_line(vt: &mut Vt, from: i64, to: i64) {
+    let mut x = 0.max(from);
+    let end = (vt.cols - 1).min(to);
+    while x <= end {
+        vt.grid[vt.cy as usize][x as usize] =
+            (" ".to_string(), String::new());
+        x += 1;
+    }
+}
+
+pub fn vt_set_mode(vt: &mut Vt, mode: i64, enabled: bool) {
+    match mode {
+        1 => vt.app_cursor = enabled,
+        6 => {
+            vt.origin_mode = enabled;
+            vt.cx = 0;
+            vt.cy = if enabled { vt.scroll_top } else { 0 };
+        }
+        7 => vt.autowrap = enabled,
+        25 => vt.cursor_visible = enabled,
+        47 | 1047 => {
+            if enabled {
+                vt_enter_alt(vt, mode == 1047);
+            } else {
+                vt_exit_alt(vt);
+            }
+        }
+        1048 => {
+            if enabled {
+                vt_save_cursor(vt);
+            } else {
+                vt_restore_cursor(vt);
+            }
+        }
+        1049 => {
+            if enabled {
+                vt_save_cursor(vt);
+                vt_enter_alt(vt, true);
+            } else {
+                vt_exit_alt(vt);
+                vt_restore_cursor(vt);
+            }
+        }
+        1000 | 1002 | 1003 => {
+            vt.mouse_mode = if enabled { mode } else { 0 };
+        }
+        1006 => vt.mouse_sgr = enabled,
+        1007 => vt.alt_scroll = enabled,
+        2004 => vt.bracketed_paste = enabled,
+        _ => {}
+    }
+}
+
+pub fn vt_csi(vt: &mut Vt, params: &str, final_byte: u8) {
+    let private = params.starts_with('?');
+    let secondary = params.starts_with('>');
+    let intermediate = params.bytes().any(|c| (b' '..=b'/').contains(&c));
+    let nums: Vec<i64> = {
+        let body = if private || secondary {
+            &params[1..]
+        } else {
+            params
+        };
+        if body.is_empty() {
+            Vec::new()
+        } else {
+            body.split(';')
+                .map(|part| {
+                    let digits: String =
+                        part.chars().filter(|c| c.is_ascii_digit()).collect();
+                    if digits.is_empty() {
+                        0
+                    } else {
+                        digits.parse::<i64>().unwrap_or(0)
+                    }
+                })
+                .collect()
+        }
+    };
+    let arg = |index: usize, default: i64| -> i64 {
+        match nums.get(index) {
+            Some(n) if *n > 0 => *n,
+            _ => default,
+        }
+    };
+    let arg0 = |index: usize| -> i64 { *nums.get(index).unwrap_or(&0) };
+    // queries and mode sets first: a private/intermediate prefix
+    // must never fall through to SGR or cursor handling
+    if private && (final_byte == b'h' || final_byte == b'l') {
+        for mode in &nums {
+            vt_set_mode(vt, *mode, final_byte == b'h');
+        }
+    } else if !private && !secondary && final_byte == b'h' {
+        for mode in &nums {
+            if *mode == 4 {
+                vt.insert_mode = true;
+            }
+        }
+    } else if !private && !secondary && final_byte == b'l' {
+        for mode in &nums {
+            if *mode == 4 {
+                vt.insert_mode = false;
+            }
+        }
+    } else if final_byte == b'c' && !intermediate {
+        // DA / secondary DA: full-screen programs wait for this
+        vt.responses.push(
+            if secondary {
+                "\u{1b}[>0;276;0c"
+            } else {
+                "\u{1b}[?62;22c"
+            }
+            .to_string(),
+        );
+    } else if final_byte == b'n' && !private && !secondary {
+        vt.responses.push(match arg0(0) {
+            6 => format!("\u{1b}[{};{}R", vt.cy + 1, vt.cx + 1),
+            _ => "\u{1b}[0n".to_string(),
+        });
+    } else if final_byte == b't' && !private && nums.len() <= 1 {
+        // XTWINOPS text-area size report
+        match arg0(0) {
+            18 => vt
+                .responses
+                .push(format!("\u{1b}[8;{};{}t", vt.rows, vt.cols)),
+            19 => vt
+                .responses
+                .push(format!("\u{1b}[9;{};{}t", vt.rows, vt.cols)),
+            _ => {}
+        }
+    } else if private || secondary || intermediate {
+        // DECRQM, kitty keyboard, DECSCUSR and friends: consumed
+    } else {
+        match final_byte {
+            b'A' | b'B' | b'C' | b'D' | b'E' | b'F' | b'G' | b'`' | b'H'
+            | b'f' | b'd' | b'a' | b'e' => {
+                vt.wrap_pending = false;
+            }
+            _ => {}
+        }
+        match final_byte {
+            b'A' => {
+                vt.cy = (if vt.origin_mode { vt.scroll_top } else { 0 })
+                    .max(vt.cy - arg(0, 1));
+            }
+            b'B' | b'e' => {
+                vt.cy = (if vt.origin_mode {
+                    vt.scroll_bottom
+                } else {
+                    vt.rows - 1
+                })
+                .min(vt.cy + arg(0, 1));
+            }
+            b'C' | b'a' => {
+                vt.cx = (vt.cols - 1).min(vt.cx + arg(0, 1));
+            }
+            b'D' => {
+                vt.cx = 0.max(vt.cx - arg(0, 1));
+            }
+            b'E' => {
+                vt.cy = (vt.rows - 1).min(vt.cy + arg(0, 1));
+                vt.cx = 0;
+            }
+            b'F' => {
+                vt.cy = 0.max(vt.cy - arg(0, 1));
+                vt.cx = 0;
+            }
+            b'G' | b'`' => {
+                vt.cx = (vt.cols - 1).min(arg(0, 1) - 1);
+            }
+            b'H' | b'f' => {
+                let top = if vt.origin_mode { vt.scroll_top } else { 0 };
+                let bottom = if vt.origin_mode {
+                    vt.scroll_bottom
+                } else {
+                    vt.rows - 1
+                };
+                vt.cy = bottom.min(top + arg(0, 1) - 1);
+                vt.cx = (vt.cols - 1).min(arg(1, 1) - 1);
+            }
+            b'd' => {
+                vt.cy = (vt.rows - 1).min(arg(0, 1) - 1);
+            }
+            b'J' => match arg0(0) {
+                0 => {
+                    vt_erase_line(vt, vt.cx, vt.cols - 1);
+                    for y in (vt.cy + 1)..vt.rows {
+                        let blank = vt_blank_row(vt);
+                        vt.grid[y as usize] = blank;
+                    }
+                }
+                1 => {
+                    vt_erase_line(vt, 0, vt.cx);
+                    for y in 0..vt.cy {
+                        let blank = vt_blank_row(vt);
+                        vt.grid[y as usize] = blank;
+                    }
+                }
+                2 => {
+                    for y in 0..vt.rows {
+                        let blank = vt_blank_row(vt);
+                        vt.grid[y as usize] = blank;
+                    }
+                }
+                _ => {
+                    // ED 3 also drops scrollback; ED 2 must not
+                    for y in 0..vt.rows {
+                        let blank = vt_blank_row(vt);
+                        vt.grid[y as usize] = blank;
+                    }
+                    vt.scrollback = Vec::new();
+                    vt.view_offset = 0;
+                }
+            },
+            b'K' => match arg0(0) {
+                0 => vt_erase_line(vt, vt.cx, vt.cols - 1),
+                1 => vt_erase_line(vt, 0, vt.cx),
+                _ => vt_erase_line(vt, 0, vt.cols - 1),
+            },
+            b'L' => {
+                if vt.cy >= vt.scroll_top && vt.cy <= vt.scroll_bottom {
+                    for _ in 0..arg(0, 1).min(vt.scroll_bottom - vt.cy + 1) {
+                        let mut y = vt.scroll_bottom;
+                        while y > vt.cy {
+                            vt.grid[y as usize] =
+                                vt.grid[(y - 1) as usize].clone();
+                            y -= 1;
+                        }
+                        let blank = vt_blank_row(vt);
+                        vt.grid[vt.cy as usize] = blank;
+                    }
+                }
+            }
+            b'M' => {
+                if vt.cy >= vt.scroll_top && vt.cy <= vt.scroll_bottom {
+                    for _ in 0..arg(0, 1).min(vt.scroll_bottom - vt.cy + 1) {
+                        for y in vt.cy..vt.scroll_bottom {
+                            vt.grid[y as usize] =
+                                vt.grid[(y + 1) as usize].clone();
+                        }
+                        let blank = vt_blank_row(vt);
+                        vt.grid[vt.scroll_bottom as usize] = blank;
+                    }
+                }
+            }
+            b'P' => {
+                let n = arg(0, 1);
+                for x in vt.cx..vt.cols {
+                    vt.grid[vt.cy as usize][x as usize] =
+                        if x + n < vt.cols {
+                            vt.grid[vt.cy as usize][(x + n) as usize].clone()
+                        } else {
+                            (" ".to_string(), String::new())
+                        };
+                }
+            }
+            b'@' => {
+                let n = arg(0, 1);
+                let mut x = vt.cols - 1;
+                while x >= vt.cx {
+                    vt.grid[vt.cy as usize][x as usize] =
+                        if x - n >= vt.cx {
+                            vt.grid[vt.cy as usize][(x - n) as usize].clone()
+                        } else {
+                            (" ".to_string(), String::new())
+                        };
+                    x -= 1;
+                }
+            }
+            b'X' => vt_erase_line(vt, vt.cx, vt.cx + arg(0, 1) - 1),
+            b'S' => {
+                for _ in 0..arg(0, 1) {
+                    vt_scroll_up(vt);
+                }
+            }
+            b'T' => {
+                if nums.len() <= 1 {
+                    for _ in 0..arg(0, 1) {
+                        vt_scroll_down(vt);
+                    }
+                }
+            }
+            b'r' => {
+                let top = arg(0, 1) - 1;
+                let bottom = arg(1, vt.rows) - 1;
+                if top < bottom && bottom < vt.rows {
+                    vt.scroll_top = top;
+                    vt.scroll_bottom = bottom;
+                } else {
+                    vt.scroll_top = 0;
+                    vt.scroll_bottom = vt.rows - 1;
+                }
+                vt.cx = 0;
+                vt.cy = if vt.origin_mode { vt.scroll_top } else { 0 };
+                vt.wrap_pending = false;
+            }
+            b'm' => {
+                // SGR: 0/empty resets, otherwise accumulate parameters
+                if params.is_empty() || params == "0" {
+                    vt.sgr = String::new();
+                } else if vt.sgr.is_empty() {
+                    vt.sgr = params.to_string();
+                } else {
+                    vt.sgr = format!("{};{}", vt.sgr, params);
+                }
+            }
+            b's' => vt_save_cursor(vt),
+            b'u' => vt_restore_cursor(vt),
+            _ => {}
+        }
+    }
+}
+
+pub fn utf8_length(first: u8) -> i64 {
+    let code = first as i64;
+    if code < 0x80 {
+        1
+    } else if code >= 0xF0 {
+        4
+    } else if code >= 0xE0 {
+        3
+    } else if code >= 0xC0 {
+        2
+    } else {
+        1
+    }
+}
+

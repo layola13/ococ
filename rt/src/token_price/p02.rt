@@ -174,7 +174,7 @@ pub fn find_for_model(store: Store, key: &str) -> Option<Price> {
 
 //  --- fetched-list cache (offline reuse) ---
 pub fn openrouter_cache_path() -> String {
-    format!("{}/{}", { let paths: crate::platform::paths::Platform = crate::platform::paths::current(); paths.config }, "openrouter-prices.json")
+    format!("{}/{}", { let paths: crate::platform::paths::Paths = crate::platform::paths::current(); paths.config }, "openrouter-prices.json")
 }
 
 // RT-TODO: optional param path is Option in port
@@ -289,7 +289,7 @@ pub fn fetch_openrouter(
     ];
     let curl_headers = headers.clone();
     let curl_url = url.clone();
-    let curl_argv = move |_config: String| {
+    let curl_argv = move |_config: &str| {
         let mut argv: Vec<String> = vec![
             "curl".to_string(),
             "-sS".to_string(),
@@ -314,14 +314,17 @@ pub fn fetch_openrouter(
         .unwrap_or(0.0)
         + 20.0;
     let collected: crate::http_engine::Collected = match crate::http_engine::request(
-        "GET".to_string(),
-        url,
-        headers,
-        None::<String>,
+        None,
+        None,
+        Some(deadline),
+        None,
+        Some(true),
+        "GET",
+        &url,
+        &headers,
+        None,
         5,
-        curl_argv,
-        deadline,
-        true,
+        &curl_argv,
     ) {
         Err(message) => return Err(message),
         Ok(collected) => collected,
@@ -416,7 +419,7 @@ pub fn cache_stale(now: f64, __arg: Option<f64>) -> bool {
 }
 
 pub fn openrouter_state_path() -> String {
-    format!("{}/{}", { let paths: crate::platform::paths::Platform = crate::platform::paths::current(); paths.config },
+    format!("{}/{}", { let paths: crate::platform::paths::Paths = crate::platform::paths::current(); paths.config },
         "openrouter-prices-state.json")
 }
 

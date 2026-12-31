@@ -33,6 +33,41 @@
 // not text); exception Tls_error of string maps per contract to
 // Result<_, String> with the verbatim message. [fail] is the
 // Err constructor at each raise site.
+//
+// Cross-module contract (round4 alignment, checked against the
+// owner definitions in tree): bear_chacha/bear_mlkem/sq_platform
+// already export the Vec<u8> shapes called here, and sq_dns now
+// exports getaddrinfo(&str, i64) -> Result<Vec<SocketAddr>,
+// String>, matching p05. bear_tls_server in tree is still the
+// mechanical port (RtAny = String params, no return types,
+// HandshakeKeys/ApplicationKeys fields String with no
+// Clone/Drop derive); the shapes this module calls, and that
+// the owner must land, are:
+//   x25519(&[u8], &[u8]) -> Vec<u8>
+//   ecdhe_p256/p384_keypair(fn(i64) -> Vec<u8>)
+//     -> Option<(Vec<u8>, Vec<u8>)>
+//   ecdhe_p256/p384_shared(&[u8], &[u8]) -> Option<Vec<u8>>
+//   sha256/sha384(&[u8]) -> Vec<u8>
+//   hkdf_expand_label(i64, &[u8], &str, &[u8], i64) -> Vec<u8>
+//   aes_gcm_encrypt(&[u8], &[u8], &[u8], &[u8])
+//     -> (Vec<u8>, Vec<u8>)
+//   aes_gcm_decrypt(&[u8], &[u8], &[u8], &[u8], &[u8])
+//     -> Option<Vec<u8>>
+//   verify_server_chain(Option<String>, &str, &[Vec<u8>])
+//     -> Result<(), String>
+//   verify_tls12_signature(&[u8], i64, &[u8], &[u8]) -> bool
+//   verify_certificate_verify(&[u8], i64, &[u8], &[u8]) -> bool
+//   finished_verify_data(i64, &[u8], &[u8]) -> Vec<u8>
+//   derive_handshake_keys(i64, &[u8], &[u8]) -> HandshakeKeys
+//   derive_application_keys(i64, &[u8], &[u8]) -> ApplicationKeys
+//   build_client_certificate(&[u8], &[Vec<u8>]) -> Vec<u8>
+//   build_finished(&[u8]) -> Vec<u8>
+//   HandshakeKeys/ApplicationKeys: every field Vec<u8>,
+//     #[derive(Clone, Drop)] (fields are cloned into Aead/State
+//     and the PSK path constructs HandshakeKeys directly).
+// Socket/select/setsockopt in p05 and CSPRNG/CA-store in
+// sq_platform stay loud RT-STUBs: crate::cshim has no
+// socket/select/random surface yet.
 
 use std::collections::HashMap;
 use std::sync::Mutex;

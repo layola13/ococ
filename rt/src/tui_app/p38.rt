@@ -42,14 +42,14 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         onboarding: false,
                         ..state.sidebar.clone()
                         },
-                        ..state
+                        ..state.clone()
                         },
                         Onboarding_dismiss,
                         )
                         }
                         Some(super::OnboardingClick::Connect) => {
                         dispatch_command(
-                        state,
+                        state.clone(),
                         "provider.connect".to_string(),
                         )
                         }
@@ -58,20 +58,17 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
           dismisses, installed exits, available opens
           the update dialog */
                         let home = crate::session::history(
-                        tui(state).session,
+                        tui(state.clone()).session,
                         )
                         == Vec::new()
-                        && !(is_running(state));
+                        && !(is_running(state.clone()));
                         let update_click = if 
                         !(home) || state.update_dismissed
                          {
                         None
                         } else {
                         match
-                        crate::tui_screens::update_notification_of_state(
-                        /*remote=*/ state.screens.update_remote,
-                        state.screens.update_state,
-                        )
+                        crate::tui_screens::update_notification_of_state(/*remote=*/ state.screens.update_remote.clone(), /*arg0=*/ state.screens.update_state.clone())
                         {
                         Some(notification) => {
                         match
@@ -81,20 +78,12 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         {
                         None => None,
                         Some(text) => {
-                        let lines = render_lines(
-                        /*color=*/ Some(false),
-                        /*width=*/ w,
-                        /*height=*/ h,
-                        state,
-                        );
+                        let lines = render_lines(/*color=*/ Some(false), /*width=*/ w, /*height=*/ h, /*state=*/ state.clone());
                         // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
                         let find = |i, lines: Vec<String>| lines.iter().position(|line| super::rt_contains_from(line, &text, 0)).map(|pos| i + pos as i64);
 /* the click box is the logo-width
                       notification box, not the whole row */
-                        let layout = layout_of(
-                        /*width=*/ w,
-                        state,
-                        );
+                        let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
                         let strip = if 
                         layout.tabs_horizontal
                          {
@@ -102,15 +91,9 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         } else {
                         0
                         };
-                        let body_h = std::cmp::max(1, (h - strip - (app_slot_lines(state)).len() as i64));
+                        let body_h = std::cmp::max(1, (h - strip - (app_slot_lines(state.clone())).len() as i64));
                         let in_box = match
-                        update_notification_geometry(
-                        /*terminal_width=*/ w,
-                        /*terminal_height=*/ h,
-                        state,
-                        /*width=*/ layout.content_width,
-                        /*height=*/ body_h,
-                        )
+                        update_notification_geometry(/*terminal_width=*/ Some(w), /*terminal_height=*/ Some(h), /*state=*/ state.clone(), /*width=*/ layout.content_width, /*height=*/ body_h)
                         {
                         Some((left, box_width, _, _)) => {
                         x
@@ -144,11 +127,11 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
           plugins.list onMouseUp; hidden under height 14
           or width 44, /mcps from 64, /plugins from 80,
           gap 2, paddingLeft 2 */
-                        let home_footer_click = let layout = layout_of(/*width=*/ w, state);
+                        let home_footer_click = { let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
                         let strip = if layout.tabs_horizontal { 1 } else { 0 };
-                        let body_h = std::cmp::max(1, (h - strip - (app_slot_lines(state)).len() as i64));
+                        let body_h = std::cmp::max(1, (h - strip - (app_slot_lines(state.clone())).len() as i64));
                         if 
-                        !(is_home(state))
+                        !(is_home(state.clone()))
                         || h < 14
                         || w < 44
 /* paddingBottom row under the footer from
@@ -164,7 +147,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
 /* a deactivated opencode.home.footer mounts
               no segments, so its row clicks nothing */
                         || builtin_disabled(
-                        state,
+                        state.clone(),
                         "opencode.home.footer".to_string(),
                         )
                          {
@@ -175,8 +158,8 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                          {
                         "".to_string()
                         } else {
-                        let failed = ((state.mcp_servers).iter().filter(|__x| ((|server| server.status == "failed".to_string()))((*__x).clone())).cloned().collect::<Vec<_>>()).len() as i64;
-                        let connected = ((state.mcp_servers).iter().filter(|__x| ((|server| server.status == "connected".to_string()))((*__x).clone())).cloned().collect::<Vec<_>>()).len() as i64;
+                        let failed = ((state.mcp_servers.clone()).iter().filter(|__x| ((|server: crate::tui_dialogs::McpServer| server.status == "failed".to_string()))((*__x).clone())).cloned().collect::<Vec<_>>()).len() as i64;
+                        let connected = ((state.mcp_servers.clone()).iter().filter(|__x| ((|server: crate::tui_dialogs::McpServer| server.status == "connected".to_string()))((*__x).clone())).cloned().collect::<Vec<_>>()).len() as i64;
                         format!("{}{}",
                         "⊙ ".to_string(),
                         format!("{}{}",
@@ -197,7 +180,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         "".to_string()
                         } else {
                         format!("{}{}",
-                        format!("⊙ {} plugin{} failed", state.plugin_failed, (if state.plugin_failed == 1 { "".to_string() } else { "s".to_string() })),
+                        format!("⊙ {} plugin{} failed", state.plugin_failed.clone(), (if state.plugin_failed == 1 { "".to_string() } else { "s".to_string() })),
                         if w >= 80 {
                         " /plugins".to_string()
                         } else {
@@ -206,7 +189,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         )
                         };
                         let x0 = layout.tabs_width + 2;
-                        let mcp_w = crate::tui::text_width(mcp_label);
+                        let mcp_w = crate::tui::text_width(mcp_label.as_str());
                         if 
                         mcp_label != "".to_string()
                         && x >= x0
@@ -229,9 +212,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         && x >= px
                         && x
                         < px
-                        + crate::tui::text_width(
-                        plugins_label,
-                        )
+                        + crate::tui::text_width(plugins_label.as_str())
                          {
                         Some(
                         "plugins.list".to_string(),
@@ -240,33 +221,25 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         None
                         }
                         }
-                        };
+                        } };
                         let copy_click = if 
                         update_click.is_some()
                         || home_footer_click.is_some()
                          {
                         None
                         } else {
-                        copy_icon_hit(
-                        state,
-                        /*x=*/ x,
-                        /*y=*/ y,
-                        )
+                        copy_icon_hit(/*state=*/ state.clone(), /*x=*/ x, /*y=*/ y)
                         };
                         let reply_close_click = update_click.is_none()
                         && copy_click.is_none()
-                        && reply_card_close_hit(
-                        state,
-                        /*x=*/ x,
-                        /*y=*/ y,
-                        );
+                        && reply_card_close_hit(/*state=*/ state.clone(), /*x=*/ x, /*y=*/ y);
 /* group summary onMouseUp toggle (group-view.tsx
           disclosure): click an activity / exploration /
           instructions / Thought summary row to flip it */
                         let thought_click = if 
                         update_click.is_some()
                         || copy_click.is_some()
-                        || match state.text_selection {
+                        || match state.text_selection.clone() {
                         Some((start, stop)) => {
                         start != stop
                         }
@@ -275,7 +248,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                          {
                         None
                         } else {
-                        let layout = layout_of(/*width=*/ w, state);
+                        let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
                         let strip = if layout.tabs_horizontal {
                         1
                         } else {
@@ -283,31 +256,28 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         };
 /* sticky header copy on the first transcript
               line: the whole line closes its group */
-                        let __stitch = match stuck_header_of(state) {
+                        let __stitch = match stuck_header_of(state.clone()) {
                         Some(span) if y == strip && x >= layout.tabs_width && x < layout.tabs_width + layout.content_width => {
                         Some((span.span_key, true))
                         }
                         _ => {
-                        let (_, _, _, offset) = transcript_metrics(state);
+                        let (_, _, _, offset) = transcript_metrics(state.clone());
                         let history_row = offset + (y - strip) - 1;
-                        ((group_summary_rows_of(state)).iter().find(|__x| ((|(_, row)| row == history_row))((*__x).clone())).cloned()).map(|__x| ((|(key, _)| (key, false)))(__x))
+                        ((group_summary_rows_of(state.clone())).iter().find(|__x| ((|(_, row)| row == history_row))((*__x).clone())).cloned()).map(|__x| ((|(key, _)| (key, false)))(__x))
                         }
                         };
                         };
                         let __stitch = match (home_footer_click, copy_click) {
                         (Some(command), _) => {
-                        dispatch_command(state, command)
+                        dispatch_command(state.clone(), command)
                         }
                         (None, Some((message, Reply))) => {
                         let text = message_reply_text(message);
                         if text == "".to_string() {
                         (
-                        show_toast(
-                        state,
-                        crate::tui_screens::toast_make(
-                        /*variant=*/ crate::tui_screens::ToastVariant::Toast_error,
-                        "No text content found in last assistant message".to_string(),
-                        ),
+                        show_toast(/*now=*/ None, 
+                        state.clone(),
+                        crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_error, /*message=*/ "No text content found in last assistant message".to_string()),
                         ),
                         Continue,
                         )
@@ -315,7 +285,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         (
                         State {
                         text_selection: None,
-                        ..reply_to_message(state, message)
+                        ..reply_to_message(state.clone(), message)
                         },
                         Continue,
                         )
@@ -325,12 +295,9 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         let text = message_reply_text(message);
                         if text == "".to_string() {
                         (
-                        show_toast(
-                        state,
-                        crate::tui_screens::toast_make(
-                        /*variant=*/ crate::tui_screens::ToastVariant::Toast_error,
-                        "No text content found in last assistant message".to_string(),
-                        ),
+                        show_toast(/*now=*/ None, 
+                        state.clone(),
+                        crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_error, /*message=*/ "No text content found in last assistant message".to_string()),
                         ),
                         Continue,
                         )
@@ -346,7 +313,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         ),
                         ),
                         text_selection: None,
-                        ..state
+                        ..state.clone()
                         },
                         Copy_selection(text),
                         )
@@ -356,14 +323,14 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         (
                         State {
                         reply_target: None,
-                        ..state
+                        ..state.clone()
                         },
                         Continue,
                         )
                         }
-                        (None, None) if location_hit(state, /*x=*/ x, /*y=*/ y) => {
+                        (None, None) if location_hit(/*state=*/ state.clone(), /*x=*/ x, /*y=*/ y) => {
                         dispatch_command(
-                        state,
+                        state.clone(),
                         "workspace.directory".to_string(),
                         )
                         }
@@ -384,7 +351,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
 /* Execute row click opens DialogExecute */
                         (
                         open_execute_part(
-                        state,
+                        state.clone(),
                         (key)[((15) as usize)..(((15) + (((key).len() as i64 - 15))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
                         ),
                         Continue,
@@ -397,7 +364,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
 /* Subagent row click navigates to the
                 child session */
                         (
-                        state,
+                        state.clone(),
                         Activate_session(
                         (key)[((9) as usize)..(((9) + (((key).len() as i64 - 9))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
                         ),
@@ -416,7 +383,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         let message_id = (key)[((7) as usize)..(((7) + (((key).len() as i64 - 7))) as usize)].to_string() /* RT-TODO: OCaml byte slice */;
                         match
                         message_by_id(
-                        state,
+                        state.clone(),
                         message_id,
                         )
                         {
@@ -427,7 +394,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         {
                         Some(crate::message::Json::String(child)) if child != "".to_string() => {
                         (
-                        state,
+                        state.clone(),
                         Activate_session(
                         child,
                         ),
@@ -435,7 +402,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         }
                         _ => {
                         (
-                        state,
+                        state.clone(),
                         Continue,
                         )
                         }
@@ -443,7 +410,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         }
                         _ => {
                         (
-                        state,
+                        state.clone(),
                         Continue,
                         )
                         }
@@ -451,7 +418,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         } else {
                         let state = if stuck {
                         collapse_stuck(
-                        state,
+                        state.clone(),
                         )
                         } else if 
                         (key).len() as i64
@@ -460,21 +427,21 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         == "compaction:".to_string()
                          {
                         toggle_compaction(
-                        state,
+                        state.clone(),
                         (key)[((11) as usize)..(((11) + (((key).len() as i64 - 11))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
                         )
                         } else {
                         toggle_group(
-                        state,
+                        state.clone(),
                         key,
                         )
                         };
-                        (state, Continue)
+                        (state.clone(), Continue)
                         }
                         }
                         None if revert_click => {
                         dispatch_command(
-                        state,
+                        state.clone(),
                         "session.redo".to_string(),
                         )
                         }
@@ -482,15 +449,12 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         let __stitch = match user_click {
                         Some(message_id) => {
                         (
-                        open_dialog(
-                        State {
+                        open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ State {
                         message_target: Some(
                         message_id,
                         ),
-                        ..state
-                        },
-                        Message_actions,
-                        ),
+                        ..state.clone()
+                        }, /*kind=*/ Message_actions),
                         Continue,
                         )
                         }
@@ -500,28 +464,27 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         {
                         Some(notification) => {
                         if 
-                        notification.remote
+                        notification.notice_remote
                          {
                         (
                         State {
                         update_dismissed: true,
-                        ..state
+                        ..state.clone()
                         },
                         Update_action(
                         crate::tui_screens::UpdateAction::Update_skip,
                         ),
                         )
                         } else if 
-                        notification.kind
-                        == Installed
+                        notification.notice_kind == crate::tui_screens::NoticeKind::Installed
                          {
                         (
-                        state,
+                        state.clone(),
                         Exit,
                         )
                         } else {
                         dispatch_command(
-                        state,
+                        state.clone(),
                         "opencode.update".to_string(),
                         )
                         }
@@ -548,48 +511,32 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                          {
                         None
                         } else {
-                        crate::tui_notty::link_at_lines(
-                        render_lines(
-                        /*color=*/ Some(false),
-                        /*width=*/ w,
-                        /*height=*/ h,
-                        state,
-                        ),
-                        /*x=*/ x,
-                        /*y=*/ y,
-                        )
+                        crate::tui_notty::link_at_lines(/*lines=*/ render_lines(/*color=*/ Some(false), /*width=*/ w, /*height=*/ h, /*state=*/ state.clone()), /*x=*/ x, /*y=*/ y)
                         }
                         } {
                         Some(url) => {
                         (
-                        state,
-                        crate::auth_login::Event::Open_url(
+                        state.clone(),
+                        Open_url(
                         url,
                         ),
                         )
                         }
                         None => {
                         match
-                        crate::tui_pixel::toast_box(
-                        /*theme=*/ theme,
-                        /*width=*/ w,
-                        state.toast_queue,
-                        )
+                        crate::tui_pixel::toast_box(/*theme=*/ tui(state.clone()).theme, /*width=*/ w, /*state=*/ state.toast_queue.clone())
                         {
                         Some((tx, ty, tw, th)) if x >= tx && x < tx + tw && y >= ty && y < ty + th => {
 /* ui/toast.tsx activate(): dismiss first,
                   then run the action (usage alerts dispatch
                   model.list / usage.show) */
-                        let command = (state.toast_queue.current).and_then(|__x| ((|toast| toast.action_command))(__x));
-                        let (queue, action, session) = crate::tui_screens::toast_activate(
-                        /*now_ms=*/ now
-                        * 1000.0,
-                        state.toast_queue,
-                        );
+                        let command = (state.toast_queue.current.clone()).and_then(|__x| ((|toast| toast.action_command))(__x));
+                        let (queue, action, session) = crate::tui_screens::toast_activate(/*now_ms=*/ now
+                        * 1000.0, /*state=*/ state.toast_queue.clone());
                         let state = State {
                         toast_queue: queue,
                         toast_hovered: false,
-                        ..state
+                        ..state.clone()
                         };
                         match
                         (
@@ -600,7 +547,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         {
                         (Some(session_id), _, _) => {
                         (
-                        state,
+                        state.clone(),
                         Toast_open_session(
                         session_id,
                         ),
@@ -608,13 +555,13 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         }
                         (None, Some(command), _) => {
                         dispatch_command(
-                        state,
+                        state.clone(),
                         command,
                         )
                         }
                         (None, None, Some(label)) => {
                         (
-                        state,
+                        state.clone(),
                         Toast_action(
                         label,
                         ),
@@ -622,7 +569,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         }
                         (None, None, None) => {
                         (
-                        state,
+                        state.clone(),
                         Continue,
                         )
                         }
@@ -630,7 +577,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         }
                         _ => {
                         (
-                        state,
+                        state.clone(),
                         Continue,
                         )
                         }
@@ -655,58 +602,45 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         let __stitch = match () { _ => { // stitch: outer arm continued from p37
 /* toast hover pauses, click activates (ui/toast.tsx) */
                         match
-                        crate::tui_pixel::toast_box(
-                        /*theme=*/ theme,
-                        /*width=*/ w,
-                        state.toast_queue,
-                        )
+                        crate::tui_pixel::toast_box(/*theme=*/ tui(state.clone()).theme, /*width=*/ w, /*state=*/ state.toast_queue.clone())
                         {
                         Some((tx, ty, tw, th)) if x >= tx && x < tx + tw && y >= ty && y < ty + th => {
                         let state = State {
                         toast_hovered: true,
-                        toast_queue: crate::tui_screens::toast_pause(
-                        /*now_ms=*/ (now * 1000.0),
-                        state.toast_queue,
-                        ),
-                        ..state
+                        toast_queue: crate::tui_screens::toast_pause(/*now_ms=*/ (now * 1000.0), /*state=*/ state.toast_queue.clone()),
+                        ..state.clone()
                         };
                         match kind {
                         super::TermMouseKind::Release => {
-                        let command = (state.toast_queue.current).and_then(|__x| ((|toast| toast.action_command))(__x));
-                        let (queue, action, session) = crate::tui_screens::toast_activate(
-                        /*now_ms=*/ (now * 1000.0),
-                        state.toast_queue,
-                        );
+                        let command = (state.toast_queue.current.clone()).and_then(|__x| ((|toast| toast.action_command))(__x));
+                        let (queue, action, session) = crate::tui_screens::toast_activate(/*now_ms=*/ (now * 1000.0), /*state=*/ state.toast_queue.clone());
                         let state = State {
                         toast_queue: queue,
                         toast_hovered: false,
-                        ..state
+                        ..state.clone()
                         };
                         match (session, command, action) {
                         (Some(session_id), _, _) => {
-                        (state, Toast_open_session(session_id))
+                        (state.clone(), Toast_open_session(session_id))
                         }
                         (None, Some(command), _) => {
-                        dispatch_command(state, command)
+                        dispatch_command(state.clone(), command)
                         }
                         (None, None, Some(label)) => {
-                        (state, Toast_action(label))
+                        (state.clone(), Toast_action(label))
                         }
-                        (None, None, None) => (state, Continue),
+                        (None, None, None) => (state.clone(), Continue),
                         }
                         }
-                        _ => (state, Continue),
+                        _ => (state.clone(), Continue),
                         }
                         }
                         _ => {
                         (
                         State {
                         toast_hovered: false,
-                        toast_queue: crate::tui_screens::toast_resume(
-                        /*now_ms=*/ (now * 1000.0),
-                        state.toast_queue,
-                        ),
-                        ..state
+                        toast_queue: crate::tui_screens::toast_resume(/*now_ms=*/ (now * 1000.0), /*state=*/ state.toast_queue.clone()),
+                        ..state.clone()
                         },
                         Continue,
                         )
@@ -723,97 +657,97 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
 }
 match key { // stitch: key arms continued
 crate::tui_input::Key::Paste(__paste) if __paste == "Start" => {
-    let app = state.live.app;
+    let app = state.live.app.clone();
     (
         State {
             live: crate::tui_live::State { app: crate::tui_notty::App { pasting: true, ..app.clone() }, ..state.live.clone() },
             paste_buffer: Vec::new(),
-            ..state
+            ..state.clone()
         },
         Continue,
     )
 }
 crate::tui_input::Key::Paste(__paste) if __paste == "End" => {
-    let app = state.live.app;
+    let app = state.live.app.clone();
     let state = State {
         live: crate::tui_live::State { app: crate::tui_notty::App { pasting: false, ..app.clone() }, ..state.live.clone() },
-        ..state
+        ..state.clone()
     };
-    let text = ((state.paste_buffer).iter().rev().cloned().collect::<Vec<_>>()).join(&("".to_string()));
-    let state = State { paste_buffer: Vec::new(), ..state };
+    let text = ((state.paste_buffer.clone()).iter().rev().cloned().collect::<Vec<_>>()).join(&("".to_string()));
+    let state = State { paste_buffer: Vec::new(), ..state.clone() };
     if 
         text == "".to_string()
-            && !(awaiting_visible_permission(state))
-            && visible_form(state).is_none()
+            && !(awaiting_visible_permission(state.clone()))
+            && visible_form(state.clone()).is_none()
             && state.connect_view.is_none()
             && state.panel.is_none()
             && state.dialog.is_none()
-            && !(state.find_open)
+            && !(state.find_open.clone())
             && !((state.terminal_active && state.terminal_focused))
-            && location_unavailable(state).is_none()
+            && location_unavailable(state.clone()).is_none()
      {
 /* prompt/index.tsx onPaste: an empty bracketed paste is
    Windows Terminal surfacing an image-only clipboard;
    dispatch prompt.paste to read the clipboard */
-        (state, Paste_clipboard)
+        (state.clone(), Paste_clipboard)
     } else if text == "".to_string() {
-        (state, Continue)
-    } else if awaiting_visible_permission(state) {
+        (state.clone(), Continue)
+    } else if awaiting_visible_permission(state.clone()) {
 /* prompt is replaced by the footer: paste lands in
    the reject message, never the hidden composer */
         (
-            State { live: crate::tui_live::permission_paste(state.live, text), ..state },
+            State { live: crate::tui_live::permission_paste(state.live.clone(), text), ..state.clone() },
             Continue,
         )
-    } else if visible_form(state).is_some() {
+    } else if visible_form(state.clone()).is_some() {
 /* the form presenter accumulates its own paste */
-        (state, Continue)
+        (state.clone(), Continue)
     } else {
-        match (state.connect_view, state.panel, state.dialog) {
-            (Some(view), _, _) => step_connect_view(state, view, crate::tui_dialog::Key::Char(text)),
+        match (state.connect_view.clone(), state.panel.clone(), state.dialog.clone()) {
+            (Some(view), _, _) => step_connect_view(state.clone(), view, crate::tui_dialog::Key::Char(text)),
             (None, Some((Rename | Secret | Btw_prompt | Worktree_name | super::PanelKind::Open_new_worktree, _)), _) => {
-                let cursor = std::cmp::max(0, std::cmp::min(state.rename_cursor, (state.rename_text).len() as i64));
+                let cursor = std::cmp::max(0, std::cmp::min(state.rename_cursor.clone(), (state.rename_text.clone()).len() as i64));
                 let text = (text).bytes().map(|__c| ((|c| if c == b'\n' || c == b'\r' { b' ' } else { c }))(__c)).collect::<Vec<u8>>().into_iter().map(|__c| __c as char).collect::<String>();
                 (
                     State {
                         rename_text: format!("{}{}",
-                        (state.rename_text)[((0) as usize)..(((0) + (cursor)) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
+                        (state.rename_text.clone())[((0) as usize)..(((0) + (cursor)) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
                         format!("{}{}",
                         text,
-                        (state.rename_text)[((cursor) as usize)..(((cursor) + (((state.rename_text).len() as i64 - cursor))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
+                        (state.rename_text.clone())[((cursor) as usize)..(((cursor) + (((state.rename_text.clone()).len() as i64 - cursor))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
                         ),
                         ),
                         rename_cursor: cursor + (text).len() as i64,
-                        ..state
+                        ..state.clone()
                     },
                     Continue,
                 )
             }
-            (None, Some(_), _) => (state, Continue),
+            (None, Some(_), _) => (state.clone(), Continue),
             (None, None, Some((kind, dialog))) => {
                 let (dialog, _) = crate::tui_dialog::step(dialog, crate::tui_dialog::Key::Char(text));
                 let state = State {
                     dialog: Some((kind, dialog)),
                     panel: None,
                     footer_hover: None,
-                    ..state
+                    ..state.clone()
                 };
 /* dialog-open.tsx onFilter: pasting widens recents
         to the whole session pool, like typing */
-                let state = if kind == Open { rebuild_open_dialog(state) } else { state };
-                (state, Continue)
+                let state = if kind == Open { rebuild_open_dialog(/*previous_value=*/ None, /*keep_selection=*/ None, /*state=*/ state.clone()) } else { state };
+                (state.clone(), Continue)
             }
             (None, None, None) if state.find_open => {
                 let text = (text).bytes().map(|__c| ((|c| if c == b'\n' || c == b'\r' { b' ' } else { c }))(__c)).collect::<Vec<u8>>().into_iter().map(|__c| __c as char).collect::<String>();
-                let cursor = std::cmp::max(0, std::cmp::min(state.find_cursor, (state.find_query).len() as i64));
+                let cursor = std::cmp::max(0, std::cmp::min(state.find_cursor.clone(), (state.find_query.clone()).len() as i64));
                 (
                     search_find(
-                        state,
+                        state.clone(),
                         format!("{}{}",
-                        (state.find_query)[((0) as usize)..(((0) + (cursor)) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
+                        (state.find_query.clone())[((0) as usize)..(((0) + (cursor)) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
                         format!("{}{}",
                         text,
-                        (state.find_query)[((cursor) as usize)..(((cursor) + (((state.find_query).len() as i64 - cursor))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
+                        (state.find_query.clone())[((cursor) as usize)..(((cursor) + (((state.find_query.clone()).len() as i64 - cursor))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
                         ),
                         ),
                         (cursor + (text).len() as i64),
@@ -822,7 +756,7 @@ crate::tui_input::Key::Paste(__paste) if __paste == "End" => {
                 )
             }
             (None, None, None) if state.terminal_active && state.terminal_focused && state.connect_view.is_none() => {
-                match state.terminal_screen {
+                match state.terminal_screen.clone() {
                     Some(screen) => {
                         crate::tui_feature::vt_scroll_to_bottom(screen);
                         let payload = if crate::tui_feature::vt_bracketed_paste(screen) {
@@ -833,16 +767,15 @@ crate::tui_input::Key::Paste(__paste) if __paste == "End" => {
                         } else {
                         text
                         };
-                        (state, Terminal_input(payload))
+                        (state.clone(), Terminal_input(payload))
                     }
-                    None => (state, Continue),
+                    None => (state.clone(), Continue),
                 }
             }
-            (None, None, None) => step_input(state, crate::tui_input::Key::Paste(text)),
+            (None, None, None) => step_input(state.clone(), crate::tui_input::Key::Paste(text)),
         }
     }
-}
-event @ Key(_) => {
+super::TermEvent::Key(_) => {
     if 
         (state.tab_menu.is_some() || state.reply_menu.is_some())
             && match event {
@@ -851,61 +784,55 @@ event @ Key(_) => {
                 _ => false,
             }
      {
-        (State { tab_menu: None, reply_menu: None, ..state }, Continue)
+        (State { tab_menu: None, reply_menu: None, ..state.clone() }, Continue)
     } else if 
-        location_unavailable(state).is_some()
+        location_unavailable(state.clone()).is_some()
             && state.dialog.is_none()
             && state.panel.is_none()
             && state.connect_view.is_none()
-            && visible_form(state).is_none()
-            && !(awaiting_visible_permission(state))
-            && tab_command_of_event(state, event).is_none()
+            && visible_form(state.clone()).is_none()
+            && !(awaiting_visible_permission(state.clone()))
+            && tab_command_of_event(state.clone(), crate::tui_app::notty::Event::Key(match event.clone() { super::TermEvent::Key(k) => k, _ => (crate::tui_app::notty::Key::Escape, Vec::new()) })).is_none()
      {
 /* location-missing.tsx replaces the prompt: Enter /
    Choose directory is the only action, typing never
    reaches the composer */
         if crate::tui_notty::is_return(event) {
             (
-                open_dialog(
-                    State {
+                open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ State {
                         workspace_recovery: true,
-                        screens: Screens {
-                        workspace_project_id: tui(state).session.projectID,
-                        workspace_current_directory: location_unavailable(state),
+                        screens: crate::tui_screens::Data {
+                        workspace_project_id: tui(state.clone()).session.projectID,
+                        workspace_current_directory: location_unavailable(state.clone()),
                         ..state.screens.clone()
                         },
-                        ..state
-                    },
-                    Workspaces,
-                ),
+                        ..state.clone()
+                    }, /*kind=*/ Workspaces),
                 Continue,
             )
         } else {
-            (state, Continue)
+            (state.clone(), Continue)
         }
-    } else if state.text_selection.is_some() && !(state.live.app.pasting) {
+    } else if state.text_selection.is_some() && !(state.live.app.pasting.clone()) {
 /* util/selection.ts handleSelectionKey (intercept before
    app bindings): Ctrl+C copies in manual mode or for an
    editor selection, and is forwarded (exit/interrupt)
    in select mode or when the selection is empty; Escape
    clears and is consumed only with selection text; any
    other key clears a non-editor selection and runs. */
-        let text = selection_copy_text(state, (state.text_selection).unwrap());
-        let editing = crate::tui_input::selected_text(state.input) != "".to_string();
-        let cleared = State { text_selection: None, sel_autoscroll: None, ..state };
+        let text = selection_copy_text(state.clone(), (state.text_selection.clone()).unwrap());
+        let editing = crate::tui_input::selected_text(state.input.clone()) != "".to_string();
+        let cleared = State { text_selection: None, sel_autoscroll: None, ..state.clone() };
         match event {
             super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c'), mods)) if 
                 crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl)
                     && text != "".to_string()
-                    && (editing || !(copy_on_select_enabled(state)))
+                    && (editing || !(copy_on_select_enabled(state.clone())))
              => {
                 (
-                    show_toast(
-                        state,
-                        crate::tui_screens::toast_make(
-                        /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
-                        crate::i18n::tr("Copied to clipboard".to_string()),
-                        ),
+                    show_toast(/*now=*/ None, 
+                        state.clone(),
+                        crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ crate::i18n::tr("Copied to clipboard".to_string())),
                     ),
                     Copy_selection(text),
                 )
@@ -916,12 +843,12 @@ event @ Key(_) => {
        already copied, other keys edit/extend it */
                 match event {
                     super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c'), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl) => {
-                        step_term_event(/*now=*/ now, false, cleared, event)
+                        step_term_event(/*now=*/ now, /*hover=*/ false, /*state=*/ cleared, /*event=*/ event)
                     }
-                    _ => step_term_event(/*now=*/ now, false, state, event),
+                    _ => step_term_event(/*now=*/ now, /*hover=*/ false, /*state=*/ state.clone(), /*event=*/ event),
                 }
             }
-            _ => step_term_event(/*now=*/ now, false, cleared, event),
+            _ => step_term_event(/*now=*/ now, /*hover=*/ false, /*state=*/ cleared, /*event=*/ event),
         }
     } else if 
 /* editor selection with no mouse selection: Ctrl+C copies
@@ -932,19 +859,17 @@ event @ Key(_) => {
             && state.dialog.is_none()
             && state.panel.is_none()
             && state.connect_view.is_none()
-            && !(state.terminal_active)
-            && crate::tui_input::selected_text(state.input) != "".to_string()
+            && !(state.terminal_active.clone())
+            && crate::tui_input::selected_text(state.input.clone()) != "".to_string()
      {
         (
-            show_toast(
-                state,
-                crate::tui_screens::toast_make(
-                    /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
-                    crate::i18n::tr("Copied to clipboard".to_string()),
-                ),
+            show_toast(/*now=*/ None, 
+                state.clone(),
+                crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ crate::i18n::tr("Copied to clipboard".to_string())),
             ),
-            Copy_selection(crate::tui_input::selected_text_expanded(state.input)),
+            Copy_selection(crate::tui_input::selected_text_expanded(state.input.clone())),
         )
+}
 }
 }
 }

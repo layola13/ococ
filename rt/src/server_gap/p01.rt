@@ -17,7 +17,7 @@ use super::*;
 
 pub type RtValue = crate::json::Json;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Drop)]
 pub enum RtPoly {
     Unchecked,
     Leader,
@@ -35,14 +35,14 @@ pub enum RtPoly {
     Unavailable(String),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum RtFileKind {
     Dir,
     Reg,
     Other,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum RtUnixConst {
     Eagain,
     Echild,
@@ -61,14 +61,14 @@ pub enum RtUnixConst {
     Wnohang,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct RtStat {
     pub st_kind: RtFileKind,
     pub st_mtime: f64,
     pub st_size: i64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct RtTm {
     pub tm_sec: i64,
     pub tm_min: i64,
@@ -81,26 +81,27 @@ pub struct RtTm {
     pub tm_isdst: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum RtProcessStatus {
     WEXITED(i64),
     WSIGNALED(i64),
     WSTOPPED(i64),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct RtGcStat {
     pub heap_words: i64,
     pub live_words: i64,
 }
 
+#[derive(Drop)]
 pub struct RtRecord {
     pub rt_todo_record: (),
 }
 
 // Exception channel: OCaml raise/try becomes panic + rt_try catch,
 // preserving the exception name/message text in the Err string.
-pub fn rt_try<T, F: FnOnce() -> T>(f: F) -> Result<T, String> {
+pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(v) => Ok(v),
         Err(payload) => {
@@ -115,11 +116,11 @@ pub fn rt_try<T, F: FnOnce() -> T>(f: F) -> Result<T, String> {
     }
 }
 
-pub fn rt_exn_to_string<T: std::fmt::Debug>(e: &T) -> String {
+pub fn rt_exn_to_string<T: std::fmt::Debug + Drop>(e: &T) -> String {
     format!("{:?}", e)
 }
 
-pub fn rt_concat<A: AsRef<str>, B: AsRef<str>>(a: A, b: B) -> String {
+pub fn rt_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String {
     let (a, b) = (a.as_ref(), b.as_ref());
     let mut s = String::with_capacity(a.len() + b.len());
     s.push_str(a);
@@ -127,14 +128,14 @@ pub fn rt_concat<A: AsRef<str>, B: AsRef<str>>(a: A, b: B) -> String {
     s
 }
 
-pub fn rt_cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> {
+pub fn rt_cons<T: Clone + Drop>(head: T, tail: Vec<T>) -> Vec<T> {
     let mut v = Vec::with_capacity(tail.len() + 1);
     v.push(head);
     v.extend(tail);
     v
 }
 
-pub fn rt_list_append<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> {
+pub fn rt_list_append<T: Clone + Drop>(a: Vec<T>, b: Vec<T>) -> Vec<T> {
     let mut v = a;
     v.extend(b);
     v
@@ -152,25 +153,25 @@ pub fn rt_sub(a: i64, b: i64) -> i64 {
 pub fn rt_mul(a: i64, b: i64) -> i64 {
     a * b
 }
-pub fn rt_eq<T: PartialEq>(a: T, b: T) -> bool {
+pub fn rt_eq<T: PartialEq + Drop>(a: T, b: T) -> bool {
     a == b
 }
-pub fn rt_ne<T: PartialEq>(a: T, b: T) -> bool {
+pub fn rt_ne<T: PartialEq + Drop>(a: T, b: T) -> bool {
     a != b
 }
-pub fn rt_lt<T: PartialOrd>(a: T, b: T) -> bool {
+pub fn rt_lt<T: PartialOrd + Drop>(a: T, b: T) -> bool {
     a < b
 }
-pub fn rt_gt<T: PartialOrd>(a: T, b: T) -> bool {
+pub fn rt_gt<T: PartialOrd + Drop>(a: T, b: T) -> bool {
     a > b
 }
-pub fn rt_max<T: PartialOrd>(a: T, b: T) -> T {
+pub fn rt_max<T: PartialOrd + Drop>(a: T, b: T) -> T {
     if a >= b { a } else { b }
 }
-pub fn rt_min<T: PartialOrd>(a: T, b: T) -> T {
+pub fn rt_min<T: PartialOrd + Drop>(a: T, b: T) -> T {
     if a <= b { a } else { b }
 }
-pub fn rt_compare<T: PartialOrd>(a: T, b: T) -> i64 {
+pub fn rt_compare<T: PartialOrd + Drop>(a: T, b: T) -> i64 {
     if a < b {
         -1
     } else if a > b {
@@ -204,52 +205,52 @@ impl RtByteIndex for Vec<u8> {
     }
 }
 // RT-TODO: impl RtByteIndex for [u8] removed, rattle rejects unsized impl target; Vec<u8> impl covers owned bytes.
-pub fn rt_byte_at<T: RtByteIndex>(v: &T, i: i64) -> u8 {
+pub fn rt_byte_at<T: RtByteIndex + Drop>(v: &T, i: i64) -> u8 {
     v.rt_byte_at(i)
 }
 
 // String (byte-indexed, as OCaml)
-pub fn rt_string_length<S: AsRef<str>>(s: S) -> i64 {
+pub fn rt_string_length<S: AsRef<str> + Drop>(s: S) -> i64 {
     let s = s.as_ref();
     s.len() as i64
 }
-pub fn rt_string_sub<S: AsRef<str>>(s: S, start: i64, len: i64) -> String {
+pub fn rt_string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String {
     let bytes = s.as_ref().as_bytes();
     let start = start as usize;
     let end = start + len as usize;
     String::from_utf8_lossy(&bytes[start..end]).into_owned()
 }
-pub fn rt_split_on_char<S: AsRef<str>>(c: u8, s: S) -> Vec<String> {
+pub fn rt_split_on_char<S: AsRef<str> + Drop>(c: u8, s: S) -> Vec<String> {
     s.as_ref().split(c as char).map(|p| p.to_string()).collect()
 }
-pub fn rt_string_concat<S: AsRef<str>>(sep: S, parts: Vec<String>) -> String {
+pub fn rt_string_concat<S: AsRef<str> + Drop>(sep: S, parts: Vec<String>) -> String {
     parts.join(sep.as_ref())
 }
-pub fn rt_string_trim<S: AsRef<str>>(s: S) -> String {
+pub fn rt_string_trim<S: AsRef<str> + Drop>(s: S) -> String {
     let s = s.as_ref();
     s.trim().to_string()
 }
-pub fn rt_lowercase_ascii<S: AsRef<str>>(s: S) -> String {
+pub fn rt_lowercase_ascii<S: AsRef<str> + Drop>(s: S) -> String {
     let s = s.as_ref();
     s.to_ascii_lowercase()
 }
-pub fn rt_string_contains<S: AsRef<str>>(s: S, c: u8) -> bool {
+pub fn rt_string_contains<S: AsRef<str> + Drop>(s: S, c: u8) -> bool {
     s.as_ref().as_bytes().contains(&c)
 }
-pub fn rt_string_index_opt<S: AsRef<str>>(s: S, c: u8) -> Option<i64> {
+pub fn rt_string_index_opt<S: AsRef<str> + Drop>(s: S, c: u8) -> Option<i64> {
     s.as_ref().as_bytes().iter().position(|b| *b == c).map(|i| i as i64)
 }
-pub fn rt_string_rindex_opt<S: AsRef<str>>(s: S, c: u8) -> Option<i64> {
+pub fn rt_string_rindex_opt<S: AsRef<str> + Drop>(s: S, c: u8) -> Option<i64> {
     s.as_ref().as_bytes().iter().rposition(|b| *b == c).map(|i| i as i64)
 }
-pub fn rt_string_index_from_opt<S: AsRef<str>>(s: S, start: i64, c: u8) -> Option<i64> {
+pub fn rt_string_index_from_opt<S: AsRef<str> + Drop>(s: S, start: i64, c: u8) -> Option<i64> {
     let start = start.max(0) as usize;
     s.as_ref().as_bytes()[start..]
         .iter()
         .position(|b| *b == c)
         .map(|i| (start + i) as i64)
 }
-pub fn rt_string_compare<A: AsRef<str>, B: AsRef<str>>(a: A, b: B) -> i64 {
+pub fn rt_string_compare<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> i64 {
     match a.as_ref().cmp(b.as_ref()) {
         std::cmp::Ordering::Less => -1,
         std::cmp::Ordering::Equal => 0,
@@ -259,24 +260,24 @@ pub fn rt_string_compare<A: AsRef<str>, B: AsRef<str>>(a: A, b: B) -> i64 {
 pub fn rt_string_make(n: i64, c: u8) -> String {
     std::iter::repeat(c as char).take(n.max(0) as usize).collect()
 }
-pub fn rt_string_init<F: Fn(i64) -> u8>(n: i64, f: F) -> String {
+pub fn rt_string_init<F: Fn(i64) -> u8 + Drop>(n: i64, f: F) -> String {
     (0..n).map(|i| f(i) as char).collect()
 }
-pub fn rt_string_map<F: Fn(u8) -> u8, S: AsRef<str>>(f: F, s: S) -> String {
+pub fn rt_string_map<F: Fn(u8) -> u8 + Drop, S: AsRef<str> + Drop>(f: F, s: S) -> String {
     s.as_ref().bytes().map(|b| f(b) as char).collect()
 }
-pub fn rt_string_iter<F: Fn(u8), S: AsRef<str>>(f: F, s: S) {
+pub fn rt_string_iter<F: Fn(u8) + Drop, S: AsRef<str> + Drop>(f: F, s: S) {
     for b in s.as_ref().bytes() {
         f(b);
     }
 }
-pub fn rt_string_for_all<F: Fn(u8) -> bool, S: AsRef<str>>(f: F, s: S) -> bool {
+pub fn rt_string_for_all<F: Fn(u8) -> bool + Drop, S: AsRef<str> + Drop>(f: F, s: S) -> bool {
     s.as_ref().bytes().all(|b| f(b))
 }
-pub fn rt_string_exists<F: Fn(u8) -> bool, S: AsRef<str>>(f: F, s: S) -> bool {
+pub fn rt_string_exists<F: Fn(u8) -> bool + Drop, S: AsRef<str> + Drop>(f: F, s: S) -> bool {
     s.as_ref().bytes().any(|b| f(b))
 }
-pub fn rt_is_valid_utf_8<S: AsRef<str>>(s: S) -> bool {
+pub fn rt_is_valid_utf_8<S: AsRef<str> + Drop>(s: S) -> bool {
     let s = s.as_ref();
     // RT-TODO: OCaml strings may hold raw bytes; Rust String is
     // already UTF-8, so this is always true here.
@@ -285,85 +286,85 @@ pub fn rt_is_valid_utf_8<S: AsRef<str>>(s: S) -> bool {
 }
 
 // List
-pub fn rt_list_map<T, U, F: Fn(T) -> U>(f: F, xs: Vec<T>) -> Vec<U> {
+pub fn rt_list_map<T: Drop, U: Drop, F: Fn(T) -> U + Drop>(f: F, xs: Vec<T>) -> Vec<U> {
     xs.into_iter().map(f).collect()
 }
-pub fn rt_list_filter<T, F: Fn(&T) -> bool>(f: F, xs: Vec<T>) -> Vec<T> {
+pub fn rt_list_filter<T: Drop, F: Fn(&T) -> bool + Drop>(f: F, xs: Vec<T>) -> Vec<T> {
     xs.into_iter().filter(|x| f(x)).collect()
 }
-pub fn rt_list_filter_map<T, U, F: Fn(T) -> Option<U>>(f: F, xs: Vec<T>) -> Vec<U> {
+pub fn rt_list_filter_map<T: Drop, U: Drop, F: Fn(T) -> Option<U> + Drop>(f: F, xs: Vec<T>) -> Vec<U> {
     xs.into_iter().filter_map(f).collect()
 }
-pub fn rt_list_iter<T, F: Fn(T)>(f: F, xs: Vec<T>) {
+pub fn rt_list_iter<T: Drop, F: Fn(T) + Drop>(f: F, xs: Vec<T>) {
     for x in xs {
         f(x);
     }
 }
-pub fn rt_list_fold_left<A, T, F: Fn(A, T) -> A>(f: F, init: A, xs: Vec<T>) -> A {
+pub fn rt_list_fold_left<A: Drop, T: Drop, F: Fn(A, T) -> A + Drop>(f: F, init: A, xs: Vec<T>) -> A {
     xs.into_iter().fold(init, f)
 }
-pub fn rt_list_exists<T, F: Fn(&T) -> bool>(f: F, xs: Vec<T>) -> bool {
+pub fn rt_list_exists<T: Drop, F: Fn(&T) -> bool + Drop>(f: F, xs: Vec<T>) -> bool {
     xs.iter().any(|x| f(x))
 }
-pub fn rt_list_for_all<T, F: Fn(&T) -> bool>(f: F, xs: Vec<T>) -> bool {
+pub fn rt_list_for_all<T: Drop, F: Fn(&T) -> bool + Drop>(f: F, xs: Vec<T>) -> bool {
     xs.iter().all(|x| f(x))
 }
-pub fn rt_list_find_opt<T, F: Fn(&T) -> bool>(f: F, xs: Vec<T>) -> Option<T> {
+pub fn rt_list_find_opt<T: Drop, F: Fn(&T) -> bool + Drop>(f: F, xs: Vec<T>) -> Option<T> {
     xs.into_iter().find(|x| f(x))
 }
-pub fn rt_list_find_map<T, U, F: Fn(T) -> Option<U>>(f: F, xs: Vec<T>) -> Option<U> {
+pub fn rt_list_find_map<T: Drop, U: Drop, F: Fn(T) -> Option<U> + Drop>(f: F, xs: Vec<T>) -> Option<U> {
     xs.into_iter().find_map(f)
 }
-pub fn rt_list_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool {
+pub fn rt_list_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool {
     xs.contains(&x)
 }
-pub fn rt_list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool {
+pub fn rt_list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool {
     xs.iter().any(|(key, _)| *key == k)
 }
-pub fn rt_list_assoc_opt<V: Clone, X: AsRef<[(String, V)]>>(k: &str, xs: X) -> Option<V> {
+pub fn rt_list_assoc_opt<V: Clone + Drop, X: AsRef<[(String, V)]> + Drop>(k: &str, xs: X) -> Option<V> {
     xs.as_ref().iter()
         .find(|(key, _)| key == k)
         .map(|(_, v)| v.clone())
 }
-pub fn rt_list_remove_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> {
+pub fn rt_list_remove_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> {
     xs.into_iter().filter(|(key, _)| *key != k).collect()
 }
-pub fn rt_list_length<T, X: AsRef<[T]>>(xs: X) -> i64 {
+pub fn rt_list_length<T: Drop, X: AsRef<[T]> + Drop>(xs: X) -> i64 {
     xs.as_ref().len() as i64
 }
-pub fn rt_list_rev<T>(mut xs: Vec<T>) -> Vec<T> {
+pub fn rt_list_rev<T: Drop>(mut xs: Vec<T>) -> Vec<T> {
     xs.reverse();
     xs
 }
-pub fn rt_list_sort<T, F: Fn(&T, &T) -> i64>(cmp: F, mut xs: Vec<T>) -> Vec<T> {
+pub fn rt_list_sort<T: Drop, F: Fn(&T, &T) -> i64 + Drop>(cmp: F, mut xs: Vec<T>) -> Vec<T> {
     xs.sort_by(|a, b| cmp(a, b).cmp(&0));
     xs
 }
-pub fn rt_list_sort_uniq<T: PartialEq, F: Fn(&T, &T) -> i64>(cmp: F, xs: Vec<T>) -> Vec<T> {
+pub fn rt_list_sort_uniq<T: PartialEq + Drop, F: Fn(&T, &T) -> i64 + Drop>(cmp: F, xs: Vec<T>) -> Vec<T> {
     let mut xs = rt_list_sort(cmp, xs);
     xs.dedup();
     xs
 }
-pub fn rt_list_concat_map<T, U, F: Fn(T) -> Vec<U>>(f: F, xs: Vec<T>) -> Vec<U> {
+pub fn rt_list_concat_map<T: Drop, U: Drop, F: Fn(T) -> Vec<U> + Drop>(f: F, xs: Vec<T>) -> Vec<U> {
     xs.into_iter().flat_map(f).collect()
 }
-pub fn rt_list_mapi<T, U, F: Fn(i64, T) -> U>(f: F, xs: Vec<T>) -> Vec<U> {
+pub fn rt_list_mapi<T: Drop, U: Drop, F: Fn(i64, T) -> U + Drop>(f: F, xs: Vec<T>) -> Vec<U> {
     xs.into_iter()
         .enumerate()
         .map(|(i, x)| f(i as i64, x))
         .collect()
 }
-pub fn rt_list_filteri<T, F: Fn(i64, &T) -> bool>(f: F, xs: Vec<T>) -> Vec<T> {
+pub fn rt_list_filteri<T: Drop, F: Fn(i64, &T) -> bool + Drop>(f: F, xs: Vec<T>) -> Vec<T> {
     xs.into_iter()
         .enumerate()
         .filter(|(i, x)| f(*i as i64, x))
         .map(|(_, x)| x)
         .collect()
 }
-pub fn rt_list_hd<T: Clone, X: AsRef<[T]>>(xs: X) -> T {
+pub fn rt_list_hd<T: Clone + Drop, X: AsRef<[T]> + Drop>(xs: X) -> T {
     xs.as_ref()[0].clone()
 }
-pub fn rt_list_nth_opt<T: Clone, X: AsRef<[T]>>(xs: X, n: i64) -> Option<T> {
+pub fn rt_list_nth_opt<T: Clone + Drop, X: AsRef<[T]> + Drop>(xs: X, n: i64) -> Option<T> {
     if n < 0 {
         None
     } else {
@@ -372,57 +373,57 @@ pub fn rt_list_nth_opt<T: Clone, X: AsRef<[T]>>(xs: X, n: i64) -> Option<T> {
 }
 
 // Option
-pub fn rt_option_value<T>(opt: Option<T>, default: T) -> T {
+pub fn rt_option_value<T: Drop>(opt: Option<T>, default: T) -> T {
     opt.unwrap_or(default)
 }
-pub fn rt_option_bind<T, U, F: Fn(T) -> Option<U>>(opt: Option<T>, f: F) -> Option<U> {
+pub fn rt_option_bind<T: Drop, U: Drop, F: Fn(T) -> Option<U> + Drop>(opt: Option<T>, f: F) -> Option<U> {
     opt.and_then(f)
 }
-pub fn rt_option_map<T, U, F: Fn(T) -> U>(f: F, opt: Option<T>) -> Option<U> {
+pub fn rt_option_map<T: Drop, U: Drop, F: Fn(T) -> U + Drop>(f: F, opt: Option<T>) -> Option<U> {
     opt.map(f)
 }
-pub fn rt_option_fold<T, U, F: Fn(U, T) -> U>(f: F, init: U, opt: Option<T>) -> U {
+pub fn rt_option_fold<T: Drop, U: Drop, F: Fn(U, T) -> U + Drop>(f: F, init: U, opt: Option<T>) -> U {
     match opt {
         Some(v) => f(init, v),
         None => init,
     }
 }
-pub fn rt_option_get<T>(opt: Option<T>) -> T {
+pub fn rt_option_get<T: Drop>(opt: Option<T>) -> T {
     opt.expect("Option.get")
 }
 
 // Hashtbl: Mutex<HashMap<K, V>>
-pub fn rt_hashtbl_find_opt<K: Eq + std::hash::Hash, V: Clone>(
+pub fn rt_hashtbl_find_opt<K: Eq + std::hash::Hash + Drop, V: Clone + Drop>(
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
     k: K,
 ) -> Option<V> {
     tbl.lock().get(&k).cloned()
 }
-pub fn rt_hashtbl_replace<K: Eq + std::hash::Hash, V>(
+pub fn rt_hashtbl_replace<K: Eq + std::hash::Hash + Drop, V: Drop>(
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
     k: K,
     v: V,
 ) {
     tbl.lock().insert(k, v);
 }
-pub fn rt_hashtbl_remove<K: Eq + std::hash::Hash, V>(
+pub fn rt_hashtbl_remove<K: Eq + std::hash::Hash + Drop, V: Drop>(
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
     k: K,
 ) {
     tbl.lock().remove(&k);
 }
-pub fn rt_hashtbl_mem<K: Eq + std::hash::Hash, V>(
+pub fn rt_hashtbl_mem<K: Eq + std::hash::Hash + Drop, V: Drop>(
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
     k: K,
 ) -> bool {
     tbl.lock().contains_key(&k)
 }
-pub fn rt_hashtbl_length<K: Eq + std::hash::Hash, V>(
+pub fn rt_hashtbl_length<K: Eq + std::hash::Hash + Drop, V: Drop>(
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
 ) -> i64 {
     tbl.lock().len() as i64
 }
-pub fn rt_hashtbl_iter<K: Eq + std::hash::Hash + Clone, V: Clone, F: Fn(K, V)>(
+pub fn rt_hashtbl_iter<K: Eq + std::hash::Hash + Clone + Drop, V: Clone + Drop, F: Fn(K, V) + Drop>(
     f: F,
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
 ) {
@@ -435,7 +436,7 @@ pub fn rt_hashtbl_iter<K: Eq + std::hash::Hash + Clone, V: Clone, F: Fn(K, V)>(
         f(k, v);
     }
 }
-pub fn rt_hashtbl_fold<K: Eq + std::hash::Hash + Clone, V: Clone, A, F: Fn(K, V, A) -> A>(
+pub fn rt_hashtbl_fold<K: Eq + std::hash::Hash + Clone + Drop, V: Clone + Drop, A: Drop, F: Fn(K, V, A) -> A + Drop>(
     f: F,
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
     init: A,
@@ -447,10 +448,10 @@ pub fn rt_hashtbl_fold<K: Eq + std::hash::Hash + Clone, V: Clone, A, F: Fn(K, V,
         .collect();
     items.into_iter().fold(init, |acc, (k, v)| f(k, v, acc))
 }
-pub fn rt_hashtbl_clear<K: Eq + std::hash::Hash, V>(tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>) {
+pub fn rt_hashtbl_clear<K: Eq + std::hash::Hash + Drop, V: Drop>(tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>) {
     tbl.lock().clear();
 }
-pub fn rt_hashtbl_filter_map_inplace<K: Eq + std::hash::Hash + Clone, V, F: Fn(K, V) -> Option<V>>(
+pub fn rt_hashtbl_filter_map_inplace<K: Eq + std::hash::Hash + Clone + Drop, V: Drop, F: Fn(K, V) -> Option<V> + Drop>(
     f: F,
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
 ) {
@@ -466,7 +467,7 @@ pub fn rt_hashtbl_filter_map_inplace<K: Eq + std::hash::Hash + Clone, V, F: Fn(K
 }
 
 // Array / Buffer / Bytes
-pub fn rt_array_make<T: Clone>(n: i64, v: T) -> Vec<T> {
+pub fn rt_array_make<T: Clone + Drop>(n: i64, v: T) -> Vec<T> {
     vec![v; n.max(0) as usize]
 }
 pub fn rt_buffer_create(n: i64) -> String {
@@ -475,7 +476,7 @@ pub fn rt_buffer_create(n: i64) -> String {
 pub fn rt_buffer_add_char(buf: &mut String, c: u8) {
     buf.push(c as char);
 }
-pub fn rt_buffer_add_string<S: AsRef<str>>(buf: &mut String, s: S) {
+pub fn rt_buffer_add_string<S: AsRef<str> + Drop>(buf: &mut String, s: S) {
     buf.push_str(s.as_ref());
 }
 pub fn rt_buffer_add_subbytes(buf: &mut String, bytes: &Vec<u8>, start: i64, len: i64) {
@@ -483,22 +484,22 @@ pub fn rt_buffer_add_subbytes(buf: &mut String, bytes: &Vec<u8>, start: i64, len
     let end = start + len as usize;
     buf.push_str(&String::from_utf8_lossy(&bytes[start..end]));
 }
-pub fn rt_buffer_contents<S: AsRef<str>>(buf: S) -> String {
+pub fn rt_buffer_contents<S: AsRef<str> + Drop>(buf: S) -> String {
     buf.as_ref().to_string()
 }
 pub fn rt_bytes_create(n: i64) -> Vec<u8> {
     vec![0u8; n.max(0) as usize]
 }
-pub fn rt_bytes_get<X: AsRef<[u8]>>(bytes: X, i: i64) -> u8 {
+pub fn rt_bytes_get<X: AsRef<[u8]> + Drop>(bytes: X, i: i64) -> u8 {
     bytes.as_ref()[i as usize]
 }
 pub fn rt_bytes_set(bytes: &mut Vec<u8>, i: i64, c: u8) {
     bytes[i as usize] = c;
 }
-pub fn rt_bytes_length<X: AsRef<[u8]>>(bytes: X) -> i64 {
+pub fn rt_bytes_length<X: AsRef<[u8]> + Drop>(bytes: X) -> i64 {
     bytes.as_ref().len() as i64
 }
-pub fn rt_bytes_to_string<X: AsRef<[u8]>>(bytes: X) -> String {
+pub fn rt_bytes_to_string<X: AsRef<[u8]> + Drop>(bytes: X) -> String {
     let bytes = bytes.as_ref();
     // OCaml bytes->string keeps raw bytes; lossy here is RT-TODO
     // for non-UTF-8 payloads.
@@ -512,7 +513,7 @@ pub fn rt_bytes_blit(src: &Vec<u8>, src_pos: i64, dst: &mut Vec<u8>, dst_pos: i6
 }
 
 // Filename / Sys
-pub fn rt_filename_concat<A: AsRef<str>, B: AsRef<str>>(a: A, b: B) -> String {
+pub fn rt_filename_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String {
     let (a, b) = (a.as_ref(), b.as_ref());
     if a.is_empty() {
         return b.to_string();
@@ -523,7 +524,7 @@ pub fn rt_filename_concat<A: AsRef<str>, B: AsRef<str>>(a: A, b: B) -> String {
         format!("{}/{}", a, b)
     }
 }
-pub fn rt_filename_dirname<S: AsRef<str>>(path: S) -> String {
+pub fn rt_filename_dirname<S: AsRef<str> + Drop>(path: S) -> String {
     let path = path.as_ref();
     match path.rfind('/') {
         Some(0) => "/".to_string(),
@@ -531,29 +532,29 @@ pub fn rt_filename_dirname<S: AsRef<str>>(path: S) -> String {
         None => ".".to_string(),
     }
 }
-pub fn rt_filename_basename<S: AsRef<str>>(path: S) -> String {
+pub fn rt_filename_basename<S: AsRef<str> + Drop>(path: S) -> String {
     let path = path.as_ref();
     match path.rfind('/') {
         Some(i) => path[i + 1..].to_string(),
         None => path.to_string(),
     }
 }
-pub fn rt_file_exists<S: AsRef<str>>(path: S) -> bool {
+pub fn rt_file_exists<S: AsRef<str> + Drop>(path: S) -> bool {
     let path = path.as_ref();
     std::path::Path::new(path).exists()
 }
-pub fn rt_is_directory<S: AsRef<str>>(path: S) -> bool {
+pub fn rt_is_directory<S: AsRef<str> + Drop>(path: S) -> bool {
     let path = path.as_ref();
     match std::fs::metadata(path) {
         Ok(m) => m.is_dir(),
         Err(e) => panic!("Sys_error {}", e),
     }
 }
-pub fn rt_getenv_opt<S: AsRef<str>>(name: S) -> Option<String> {
+pub fn rt_getenv_opt<S: AsRef<str> + Drop>(name: S) -> Option<String> {
     let name = name.as_ref();
     std::env::var(name).ok()
 }
-pub fn rt_readdir<S: AsRef<str>>(path: S) -> Vec<String> {
+pub fn rt_readdir<S: AsRef<str> + Drop>(path: S) -> Vec<String> {
     let path = path.as_ref();
     match std::fs::read_dir(path) {
         Ok(rd) => rd
@@ -563,7 +564,7 @@ pub fn rt_readdir<S: AsRef<str>>(path: S) -> Vec<String> {
         Err(e) => panic!("Sys_error {}", e),
     }
 }
-pub fn rt_remove_file<S: AsRef<str>>(path: S) {
+pub fn rt_remove_file<S: AsRef<str> + Drop>(path: S) {
     let path = path.as_ref();
     if let Err(e) = std::fs::remove_file(path) {
         panic!("Sys_error {}", e);
@@ -622,11 +623,11 @@ fn rt_stat_of(path: &str, follow: bool) -> RtStat {
         ),
     }
 }
-pub fn rt_unix_stat<S: AsRef<str>>(path: S) -> RtStat {
+pub fn rt_unix_stat<S: AsRef<str> + Drop>(path: S) -> RtStat {
     let path = path.as_ref();
     rt_stat_of(path, true)
 }
-pub fn rt_unix_lstat<S: AsRef<str>>(path: S) -> RtStat {
+pub fn rt_unix_lstat<S: AsRef<str> + Drop>(path: S) -> RtStat {
     let path = path.as_ref();
     rt_stat_of(path, false)
 }
@@ -641,20 +642,20 @@ pub fn rt_unix_error_name(e: &std::io::Error) -> &'static str {
 pub fn rt_unix_error_message(e: String) -> String {
     e
 }
-pub fn rt_unix_realpath<S: AsRef<str>>(path: S) -> String {
+pub fn rt_unix_realpath<S: AsRef<str> + Drop>(path: S) -> String {
     let path = path.as_ref();
     match std::fs::canonicalize(path) {
         Ok(p) => p.to_string_lossy().into_owned(),
         Err(e) => panic!("Unix_error {} {}", rt_unix_error_name(&e), path),
     }
 }
-pub fn rt_unix_mkdir<S: AsRef<str>>(path: S, _perm: i64) {
+pub fn rt_unix_mkdir<S: AsRef<str> + Drop>(path: S, _perm: i64) {
     let path = path.as_ref();
     if let Err(e) = std::fs::create_dir(path) {
         panic!("Unix_error {} {}", rt_unix_error_name(&e), path);
     }
 }
-pub fn rt_unix_rmdir<S: AsRef<str>>(path: S) {
+pub fn rt_unix_rmdir<S: AsRef<str> + Drop>(path: S) {
     let path = path.as_ref();
     if let Err(e) = std::fs::remove_dir(path) {
         panic!("Unix_error {} {}", rt_unix_error_name(&e), path);
@@ -663,8 +664,9 @@ pub fn rt_unix_rmdir<S: AsRef<str>>(path: S) {
 pub fn rt_sleepf(seconds: f64) {
     std::thread::sleep(std::time::Duration::from_secs_f64(seconds.max(0.0)));
 }
-pub fn rt_putenv<A: AsRef<str>, B: AsRef<str>>(name: A, value: B) {
-    std::env::set_var(name.as_ref(), value.as_ref());
+pub fn rt_putenv<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(name: A, value: B) {
+    let _ = (name.as_ref(), value.as_ref());
+    panic!("RT-STUB: Unix.putenv (no std::env::set_var)")
 }
 pub fn rt_environment(_unit: ()) -> Vec<String> {
     std::env::vars().map(|(k, v)| format!("{}={}", k, v)).collect()
@@ -720,7 +722,7 @@ pub fn rt_mktime(tm: RtTm) -> (f64, RtTm) {
 }
 
 // Thread / Condition / Fun / Random / channels / conversions
-pub fn rt_thread_create<F: FnOnce(T) + Send + 'static, T: Send + 'static>(
+pub fn rt_thread_create<F: FnOnce(T) + Send + 'static + Drop, T: Send + 'static + Drop>(
     f: F,
     arg: T,
 ) -> std::thread::JoinHandle<()> {
@@ -738,7 +740,7 @@ pub fn rt_condition_signal(cond: &std::sync::Condvar) {
 pub fn rt_condition_broadcast(cond: &std::sync::Condvar) {
     cond.notify_all();
 }
-pub fn rt_protect<F: FnOnce() -> T, G: FnOnce(), T>(finally: G, f: F) -> T {
+pub fn rt_protect<F: FnOnce() -> T + Drop, G: FnOnce() + Drop, T: Drop>(finally: G, f: F) -> T {
     let result = rt_try(f);
     finally();
     match result {
@@ -757,19 +759,19 @@ pub fn rt_random_int(bound: i64) -> i64 {
     }
     (u64::from_le_bytes(buf) % bound as u64) as i64
 }
-pub fn rt_open_in<S: AsRef<str>>(path: S) -> std::fs::File {
+pub fn rt_open_in<S: AsRef<str> + Drop>(path: S) -> std::fs::File {
     let path = path.as_ref();
     std::fs::File::open(path).unwrap_or_else(|e| panic!("Sys_error {}", e))
 }
-pub fn rt_open_in_bin<S: AsRef<str>>(path: S) -> std::fs::File {
+pub fn rt_open_in_bin<S: AsRef<str> + Drop>(path: S) -> std::fs::File {
     let path = path.as_ref();
     rt_open_in(path)
 }
-pub fn rt_open_out<S: AsRef<str>>(path: S) -> std::fs::File {
+pub fn rt_open_out<S: AsRef<str> + Drop>(path: S) -> std::fs::File {
     let path = path.as_ref();
     std::fs::File::create(path).unwrap_or_else(|e| panic!("Sys_error {}", e))
 }
-pub fn rt_open_out_bin<S: AsRef<str>>(path: S) -> std::fs::File {
+pub fn rt_open_out_bin<S: AsRef<str> + Drop>(path: S) -> std::fs::File {
     let path = path.as_ref();
     rt_open_out(path)
 }
@@ -795,7 +797,7 @@ pub fn rt_in_channel_length(file: &std::fs::File) -> i64 {
 }
 pub fn rt_close_in(_file: std::fs::File) {}
 pub fn rt_close_out(_file: std::fs::File) {}
-pub fn rt_output_string<S: AsRef<str>>(file: &mut std::fs::File, s: S) {
+pub fn rt_output_string<S: AsRef<str> + Drop>(file: &mut std::fs::File, s: S) {
     use std::io::Write;
     let _ = file.write_all(s.as_ref().as_bytes());
 }
@@ -803,7 +805,7 @@ pub fn rt_flush(file: &mut std::fs::File) {
     use std::io::Write;
     let _ = file.flush();
 }
-pub fn rt_int_of_string_opt<S: AsRef<str>>(s: S) -> Option<i64> {
+pub fn rt_int_of_string_opt<S: AsRef<str> + Drop>(s: S) -> Option<i64> {
     let s = s.as_ref();
     let t = s.trim();
     if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
@@ -811,11 +813,11 @@ pub fn rt_int_of_string_opt<S: AsRef<str>>(s: S) -> Option<i64> {
     }
     t.replace('_', "").parse::<i64>().ok()
 }
-pub fn rt_int_of_string<S: AsRef<str>>(s: S) -> i64 {
+pub fn rt_int_of_string<S: AsRef<str> + Drop>(s: S) -> i64 {
     let s = s.as_ref();
     rt_int_of_string_opt(s).unwrap_or_else(|| panic!("Failure int_of_string"))
 }
-pub fn rt_float_of_string_opt<S: AsRef<str>>(s: S) -> Option<f64> {
+pub fn rt_float_of_string_opt<S: AsRef<str> + Drop>(s: S) -> Option<f64> {
     let s = s.as_ref();
     s.trim().parse::<f64>().ok()
 }

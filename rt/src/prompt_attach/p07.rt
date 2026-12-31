@@ -38,7 +38,7 @@ pub fn mentions_to_byte_offsets(entry: &HistoryEntry) -> HistoryEntry {
             if byte as usize >= text_.len() {
                 return None;
             }
-            let width = if tui_input::cp_at(text_, byte as usize) >= 0x10000 {
+            let width = if tui_input::cp_at(text_, byte) >= 0x10000 {
                 2
             } else {
                 1
@@ -46,7 +46,7 @@ pub fn mentions_to_byte_offsets(entry: &HistoryEntry) -> HistoryEntry {
             if unit + width > target {
                 return None;
             }
-            byte = tui_input::next_cp(text_, byte as usize);
+            byte = tui_input::next_cp(text_, byte);
             unit += width;
         }
     };
@@ -128,7 +128,7 @@ pub fn media_hash_of_uri(uri: &str) -> Option<String> {
 }
 
 pub fn default_blob_dir() -> String {
-    concat_path(&platform::paths_current().data, "blobs")
+    concat_path(&platform::paths::current().data, "blobs")
 }
 
 // SessionBlob.read's file side: bytes under <data>/blobs/<hash>.
@@ -537,7 +537,7 @@ pub fn js_number_of_json(value: Option<&Json>) -> f64 {
         Some(Json::Number(raw)) => raw.parse::<f64>().unwrap_or(f64::NAN),
         Some(Json::String(text_)) => js_number_of_string(text_),
         Some(value @ Json::Array(_)) => {
-            js_number_of_string(&js_string_of_json(value))
+            js_number_of_string(&js_string_of_json(&value))
         }
         Some(Json::Object(_)) => f64::NAN,
     }
@@ -546,8 +546,8 @@ pub fn js_number_of_json(value: Option<&Json>) -> f64 {
 // result[entry.path]: the property key String(entry.path), with
 // a missing path (or a scalar line) keying "undefined"
 pub fn frecency_key_of_json(json: &Json) -> String {
-    match json.find("path") {
+    match crate::json::find("path", &json) {
         None => "undefined".to_string(),
-        Some(value) => js_string_of_json(value),
+        Some(value) => js_string_of_json(&value),
     }
 }

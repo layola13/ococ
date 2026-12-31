@@ -1,12 +1,12 @@
 // Ported from lib/server_gap.ml (ococ 0.1.249)
 use super::*;
 
-pub fn env_field(payload: crate::json::Json) -> RtValue {
+pub fn env_field(payload: &crate::json::Json) -> Vec<(String, String)> {
 match crate::json::find("env", payload) { 
     Some(crate::json::Json::Object(fields)) => { 
       rt_list_filter_map(
-        (std::sync::Arc::new(move |_rt_arg0| { let (key, value) = _rt_arg0; 
-                match value { crate::json::Json::String(s) => { Some((key, s)) } _ => { None }  } })), 
+        (move |_rt_arg0| { let (key, value) = _rt_arg0; 
+                match value { crate::json::Json::String(s) => { Some((key, s)) } _ => { None }  } }), 
         fields) } 
     _ => { vec![] }  }
 }
@@ -14,9 +14,8 @@ match crate::json::find("env", payload) {
 // Effect Schema Int is a safe integer: finite, integral, and
 // within 2^53-1 (1e400, 1e20 and 9007199254740992 all report
 // "Expected an integer", ahead of any range check).
-pub fn pv_safe_int(value: crate::json::Json) -> RtValue {
-
-  (((value).is_finite() && (value == (value).floor())) && (rt_abs_float(value) <= 9007199254740991.0))
+pub fn pv_safe_int(value: f64) -> bool {
+  ((value.is_finite() && (value == value.floor())) && (rt_abs_float(value) <= 9007199254740991.0))
 }
 
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:2481)
@@ -25,177 +24,171 @@ pub fn pv_safe_int(value: crate::json::Json) -> RtValue {
 // "0x5", "0b101", "Infinity" and "NaN" report "a string
 // representing a finite number"; a pattern-valid overflow such
 // as 1e400 then fails the safe-integer check instead.
-pub fn pv_number_from_string(text: String) -> RtValue {
-let n = rt_string_length(text); 
-      let digit = std::sync::Arc::new(move |i| { (((i < n) && (rt_byte_at(&(text), i) >= b'0')) && (rt_byte_at(&(text), i) <= b'9')) }); 
-          fn digits(i: RtValue) -> RtValue { if digit(i) { digits(((i + 1))) } else { i } } 
-      let i = if ((n > 0) && (((rt_byte_at(&(text), 0) == b'+') || (rt_byte_at(&(text), 0) == b'-')))) { 1 } else { 0 }; 
-      let int_end = digits(i); 
-      let (mantissa_end, mantissa_ok) = 
-    if (int_end > i) { 
-      if ((int_end < n) && (rt_byte_at(&(text), int_end) == b'.')) { 
-            let frac_end = digits(((int_end + 1))); 
-        (frac_end, (frac_end > (int_end + 1))) } else { 
-           (int_end, true) } } else { 
-         if ((i < n) && (rt_byte_at(&(text), i) == b'.')) { 
-          let frac_end = digits(((i + 1))); 
-      (frac_end, (frac_end > (i + 1))) } else { 
-         (i, false) } }; 
-
-      let numeric = 
-    if !(mantissa_ok) { false } else { 
-         if (mantissa_end == n) { true } else { 
-         if ((rt_byte_at(&(text), mantissa_end) == b'e') || (rt_byte_at(&(text), mantissa_end) == b'E')) { 
-          let j = 
-        if 
-
-          (((mantissa_end + 1) < n) && (((rt_byte_at(&(text), (mantissa_end + 1)) == b'+') || (rt_byte_at(&(text), (mantissa_end + 1)) == b'-')))) { 
-                          (mantissa_end + 2) } else { 
-                          (mantissa_end + 1) }; 
-
-          let exp_end = digits(j); 
-                  ((exp_end > j) && (exp_end == n)) } else { 
-         false } } }; 
-
+pub fn pv_number_from_string(text: String) -> Option<f64> {
+let n = rt_string_length(text.clone());
+      let digit = |i: i64| -> bool { (((i < n) && (rt_byte_at(&(text.clone()), i) >= b'0')) && (rt_byte_at(&(text.clone()), i) <= b'9')) };
+      let digits = |mut i: i64| -> i64 { while digit(i) { i += 1; } i };
+      let i = if ((n > 0) && (((rt_byte_at(&(text.clone()), 0) == b'+') || (rt_byte_at(&(text.clone()), 0) == b'-')))) { 1 } else { 0 };
+      let int_end = digits(i);
+      let (mantissa_end, mantissa_ok) =
+    if (int_end > i) {
+      if ((int_end < n) && (rt_byte_at(&(text.clone()), int_end) == b'.')) {
+            let frac_end = digits(((int_end + 1)));
+        (frac_end, (frac_end > (int_end + 1))) } else {
+           (int_end, true) } } else {
+         if ((i < n) && (rt_byte_at(&(text.clone()), i) == b'.')) {
+          let frac_end = digits(((i + 1)));
+      (frac_end, (frac_end > (i + 1))) } else {
+         (i, false) } };
+      let numeric =
+    if !(mantissa_ok) { false } else {
+         if (mantissa_end == n) { true } else {
+         if ((rt_byte_at(&(text.clone()), mantissa_end) == b'e') || (rt_byte_at(&(text.clone()), mantissa_end) == b'E')) {
+          let j =
+        if
+          (((mantissa_end + 1) < n) && (((rt_byte_at(&(text.clone()), (mantissa_end + 1)) == b'+') || (rt_byte_at(&(text.clone()), (mantissa_end + 1)) == b'-')))) {
+                          (mantissa_end + 2) } else {
+                          (mantissa_end + 1) };
+          let exp_end = digits(j);
+                  ((exp_end > j) && (exp_end == n)) } else {
+         false } } };
   if numeric { rt_float_of_string_opt(text) } else { None }
 }
 
-pub fn size_field(payload: crate::json::Json) -> RtValue {
+pub fn size_field(payload: &crate::json::Json) -> Option<(i64, i64)> {
 match crate::json::find("size", payload) { 
     Some(size) => { (
 
-        match (rt_option_bind((crate::json::find("cols", size)), crate::json::as_int), 
-          rt_option_bind((crate::json::find("rows", size)), crate::json::as_int)) { (
+        match (rt_option_bind((crate::json::find("cols", &size)), |v| crate::json::as_int(&v)), 
+          rt_option_bind((crate::json::find("rows", &size)), |v| crate::json::as_int(&v))) { (
 
         Some(cols), Some(rows)) if ((cols > 0) && (rows > 0)) => { Some((cols, rows)) } 
         _ => { None }  }) } 
     None => { None }  }
 }
 
-pub fn connect_token(state: &mut State, request: &crate::http_server::Request, pty_id: String, scope: String, message: String, exists: RtValue) -> () {
-let header_ok = 
-
-    ((crate::http_server::header(request, "x-opencode-ticket") == Some("1")) && crate::pty_socket::origin_allowed(request)); 
-
-  if !(header_ok) { forbidden(message) } else { 
-       if !(exists) { pty_not_found(pty_id) } else { 
-
-        let token = crate::pty::ticket::issue(state.tickets, scope); 
-    location_data_for(state, request, (crate::pty::ticket::json(token))) } }
+pub fn connect_token(state: &mut State, request: &crate::http_server::Request, pty_id: String, scope: crate::pty::ticket::Scope, message: String, exists: bool) -> crate::http_server::Response {
+let header_ok =
+    ((crate::http_server::header(request, "x-opencode-ticket") == Some("1".to_string())) && crate::pty_socket::origin_allowed(request));
+  if !(header_ok) { forbidden(message) } else {
+       if !(exists) { pty_not_found(pty_id) } else {
+        let token = crate::pty::ticket::issue(&mut state.tickets, scope);
+    location_data_for(state, request, (crate::pty::ticket::json(&token))) } }
 }
 
 // RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:2549)
 pub fn pty_handler(state: &mut State, request: &crate::http_server::Request, operation: String, params: &Vec<(String, String)>) -> Option<crate::http_server::Response> {
 let directory = requested_directory(state, request); 
-      let registry = pty_registry_for(state, directory); 
-      let pty_id = rt_option_value((rt_list_assoc_opt("ptyID", params)), ""); 
+      let registry = pty_registry_for(state, directory.clone()); 
+      let pty_id = rt_option_value((rt_list_assoc_opt("ptyID", params.clone())), "".to_string()); 
         match (operation).as_str() { 
     "pty.list" => { 
       Some(
         (location_data_for(state, request, 
-           (crate::json::Json::Array((rt_list_map(crate::pty::info_json, (crate::pty::list(registry))))))))) } 
+           (crate::json::Json::Array((rt_list_map(|info| crate::pty::info_json(&info), (crate::pty::list(&mut registry.lock()))))))))) } 
     "pty.create" => { (match 
             parse_body(request) { 
-        Error(response) => { Some(response) } 
+        Err(response) => { Some(response) } 
         Ok(payload) => { (match 
 
-            crate::pty::create(registry, 
-              crate::pty::RtRecord { command: 
-                              string_field(payload, "command"), args: 
-                       strings_field(payload, "args"), cwd: 
-                      string_field(payload, "cwd"), title: 
-                        string_field(payload, "title"), env: 
-                      env_field(payload) }) { 
+            crate::pty::create(&mut registry.lock(),
+              crate::pty::CreateInput { command:
+                              string_field(&payload, "command"), args: 
+                       strings_field(&payload, "args"), cwd: 
+                      string_field(&payload, "cwd"), title: 
+                        string_field(&payload, "title"), env: 
+                      env_field(&payload) }) { 
 
             Ok(
-               info) => { Some((location_data_for(state, request, (crate::pty::info_json(info))))) } 
-            Error(_message) => { Some((unknown_defect(()))) }  }) }  }) } 
+               info) => { Some((location_data_for(state, request, (crate::pty::info_json(&info))))) } 
+            Err(_message) => { Some((unknown_defect(()))) }  }) }  }) } 
     "pty.get" => { (match 
-            crate::pty::get(registry, pty_id) { 
-        Some(info) => { Some((location_data_for(state, request, (crate::pty::info_json(info))))) } 
-        None => { Some((pty_not_found(pty_id))) }  }) } 
+            crate::pty::get(&mut registry.lock(), &pty_id) { 
+        Some(info) => { Some((location_data_for(state, request, (crate::pty::info_json(&info))))) } 
+        None => { Some((pty_not_found(pty_id.clone()))) }  }) } 
     "pty.update" => { (match 
             parse_body(request) { 
-        Error(response) => { Some(response) } 
+        Err(response) => { Some(response) } 
         Ok(payload) => { (match 
 
-            crate::pty::update(registry, pty_id, 
-                     (string_field(payload, "title")), 
-                    (size_field(payload))) { 
+            crate::pty::update(&mut registry.lock(), &pty_id,
+                     (string_field(&payload, "title")), 
+                    (size_field(&payload))) { 
 
-            Some(info) => { Some((location_data_for(state, request, (crate::pty::info_json(info))))) } 
-            None => { Some((pty_not_found(pty_id))) }  }) }  }) } 
+            Some(info) => { Some((location_data_for(state, request, (crate::pty::info_json(&info))))) } 
+            None => { Some((pty_not_found(pty_id.clone()))) }  }) }  }) } 
     "pty.remove" => { 
-      if crate::pty::remove(registry, pty_id) { Some((*no_content.lock()).clone()) } else { 
-           Some((pty_not_found(pty_id))) } } 
+      if crate::pty::remove(&mut registry.lock(), &pty_id) { Some((*no_content.lock()).clone()) } else { 
+           Some((pty_not_found(pty_id.clone()))) } } 
     "pty.connectToken" => { 
       Some(
-        (connect_token(state, request, pty_id, 
-                  (crate::pty::ticket::scope(directory, pty_id)), 
-                    "Invalid PTY connect token request", 
-                   ((crate::pty::get(registry, pty_id) != None))))) } 
+        (connect_token(state, request, pty_id.clone(),
+                  (crate::pty::ticket::scope(Some(directory.clone()), None, &pty_id)),
+                    "Invalid PTY connect token request".to_string(),
+                   (crate::pty::get(&mut registry.lock(), &pty_id).is_some())))) } 
     _ => { None }  }
 }
 
 // RT-TODO: exception payload binding from rt_exn string (Daemon_error) (lib/server_gap.ml:2654)
 pub fn persistent_handler(state: &mut State, request: &crate::http_server::Request, operation: String, params: &Vec<(String, String)>) -> Option<crate::http_server::Response> {
 let registry = persistent_registry(state); 
-      let pty_id = rt_option_value((rt_list_assoc_opt("ptyID", params)), ""); 
+      let pty_id = rt_option_value((rt_list_assoc_opt("ptyID", params.clone())), "".to_string()); 
       let session_id = 
-    rt_option_value((rt_list_assoc_opt("sessionID", params)), ""); 
+    rt_option_value((rt_list_assoc_opt("sessionID", params.clone())), "".to_string()); 
 
         match (operation).as_str() { 
     "experimental.persistentPty.read" => { (match 
             crate::http_server::query_param(request, "lines") { 
         Some(text) if 
-             (match rt_int_of_string_opt(text) { 
+             (match rt_int_of_string_opt(text.clone()) { 
                 Some(lines) => { ((lines < 1) || (lines > 65535)) } 
                 None => { true }  }) => { 
-          Some((invalid(Some("lines"), None, "lines must be an integer between 1 and 65535"))) } 
+          Some((invalid(Some("lines".to_string()), None, "lines must be an integer between 1 and 65535".to_string()))) } 
         lines => { 
               let lines = rt_option_bind(lines, rt_int_of_string_opt); 
           Some(
             (data(None, 
-               (rt_option_value(
-                  (crate::pty::persistent::read(registry, session_id, lines)), 
-                           crate::json::Json::Null))))) }  }) } 
+               (match crate::pty::persistent::read(&mut registry.lock(), &session_id, rt_option_value(lines, 0)) {
+                  Some(text) => crate::json::Json::String(text),
+                  None => crate::json::Json::Null })))) }  }) } 
     "experimental.persistentPty.list" => { 
       Some(
         (data(None, 
            (crate::json::Json::Array(
-              (crate::pty::persistent::list(registry, (Some(session_id))))))))) } 
+              (crate::pty::persistent::list(&mut registry.lock(), Some(&session_id)))))))) } 
     "experimental.persistentPty.create" => { (match 
             parse_body(request) { 
-        Error(response) => { Some(response) } 
+        Err(response) => { Some(response) } 
         Ok(payload) => { (
-          { let size = size_field(payload); 
+          { let size = size_field(&payload); 
               let command = match 
-                  string_field(payload, "command") { 
+                  string_field(&payload, "command") { 
               Some(command) if (command != "") => { Some(command) } 
               _ => { 
-                ((*configured_shell_hook.lock()).clone())(session_id, 
+                ((*configured_shell_hook.lock()).clone())(session_id.clone(), 
                                 (requested_directory(state, request))) }  }; match 
 
             crate::pty::persistent::create(
-                                registry, session_id, 
-              crate::pty::Persistent { command: command, args: 
+                                &mut registry.lock(), &session_id,
+              crate::pty::persistent::CreateInput { command: command, args:
 
-                       strings_field(payload, "args"), cwd: 
-                      string_field(payload, "cwd"), title: 
-
-                  rt_option_value((string_field(payload, "title")), ""), env: 
-                      env_field(payload), cols: 
-                       rt_option_map(fst, size), rows: 
-                       rt_option_map(snd, size) }) { 
+                       strings_field(&payload, "args"), cwd: 
+                      string_field(&payload, "cwd"),
+                  title: string_field(&payload, "title"), env: 
+                      env_field(&payload), cols: 
+                       rt_option_map(|p| p.0, size.clone()), rows: 
+                       rt_option_map(|p| p.1, size) }) { 
 
             Ok(
                info) => { Some((data(None, info))) } 
-            Error(RtPoly::Invalid_cwd(_, message)) => { 
-              Some((invalid(Some("cwd"), Some("invalid_cwd"), message))) } 
-            Error(RtPoly::Unavailable(message)) => { 
-              Some((unavailable("opencode-pty", message))) }  } }) }  }) } 
+            Err(message) => {
+              if message.starts_with("invalid_cwd") {
+                Some((invalid(Some("cwd".to_string()), Some("invalid_cwd".to_string()), message)))
+              } else {
+                Some((unavailable("opencode-pty", message)))
+              } }  } }) }  }) } 
     "experimental.persistentPty.shutdown" => { 
-      crate::pty::persistent::shutdown(registry); 
+      crate::pty::persistent::shutdown(&mut registry.lock()); 
       Some((*no_content.lock()).clone()) } 
     "experimental.persistentPty.handoff" => { 
       // persistent-pty-handoff.ts: mark a Code Mode handoff in
@@ -204,127 +197,121 @@ let registry = persistent_registry(state);
 // a failed preparation clears the signal. Prepare the
 // daemon's ticket for the next server; {handoff: null} when
 // no daemon is running.
-{ let _ = (crate::codemode_exec::begin_handoff(())); }; 
-
-        match match rt_try(|| { Ok((crate::pty::persistent::handoff(registry))) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Daemon_error") => { let error = rt_exn.clone(); 
-                                Error(error) }  } } { 
-
-        Ok(Some(handoff)) => { 
-          Some((json(None, (crate::json::Json::Object(vec![("handoff", handoff)]))))) } 
-        Ok(None) => { Some((json(None, (crate::json::Json::Object(vec![("handoff", crate::json::Json::Null)]))))) } 
-        Error(error) => { 
-          crate::codemode_exec::clear_handoff(()); 
-          Some((unavailable("opencode-pty", error.message))) }  } } 
+{ let _ = (crate::codemode_exec::begin_handoff()); };
+        match crate::pty::persistent::handoff(&mut registry.lock()) {
+        Ok(handoff) => {
+          Some((json(None, (crate::json::Json::Object(vec![("handoff".to_string(), crate::json::Json::String(handoff))]))))) }
+        Err(error) => {
+          crate::codemode_exec::clear_handoff();
+          Some((unavailable("opencode-pty", error.message))) }  } }
     "experimental.persistentPty.get" => { (match 
-            crate::pty::persistent::get(registry, pty_id) { 
+            crate::pty::persistent::get(&mut registry.lock(), &pty_id) { 
         Some(info) => { Some((data(None, info))) } 
-        None => { Some((pty_not_found(pty_id))) }  }) } 
+        None => { Some((pty_not_found(pty_id.clone()))) }  }) } 
     "experimental.persistentPty.update" => { (match 
             parse_body(request) { 
-        Error(response) => { Some(response) } 
+        Err(response) => { Some(response) } 
         Ok(payload) => { (
           { let resized = match 
-                  size_field(payload) { 
+                  size_field(&payload) { 
               Some((cols, rows)) => { 
-                crate::pty::persistent::resize(registry, pty_id, cols, rows, 
-                                (string_field(payload, "attachmentID"))) } 
-              None => { (crate::pty::persistent::get(registry, pty_id) != None) }  }; 
+                crate::pty::persistent::resize(&mut registry.lock(), &pty_id, cols, rows,
+                                string_field(&payload, "attachmentID").as_deref()).is_some() } 
+              None => { (crate::pty::persistent::get(&mut registry.lock(), &pty_id) != None) }  }; 
 
-          if !(resized) { Some((pty_not_found(pty_id))) } else { match 
+          if !(resized) { Some((pty_not_found(pty_id.clone()))) } else { match 
 
-                  crate::json::find("title", payload) { 
+                  crate::json::find("title", &payload) { 
               None => { (match 
-                      crate::pty::persistent::get(registry, pty_id) { 
+                      crate::pty::persistent::get(&mut registry.lock(), &pty_id) { 
                   Some(info) => { Some((data(None, info))) } 
-                  None => { Some((pty_not_found(pty_id))) }  }) } 
+                  None => { Some((pty_not_found(pty_id.clone()))) }  }) } 
               Some(crate::json::Json::Null) => { (match 
-                      crate::pty::persistent::rename(registry, pty_id, None) { 
+                      crate::pty::persistent::rename(&mut registry.lock(), &pty_id, None) { 
                   Some(info) => { Some((data(None, info))) } 
-                  None => { Some((pty_not_found(pty_id))) }  }) } 
+                  None => { Some((pty_not_found(pty_id.clone()))) }  }) } 
               Some(crate::json::Json::String(title)) => { (match 
-                      crate::pty::persistent::rename(registry, pty_id, (Some(title))) { 
+                      crate::pty::persistent::rename(&mut registry.lock(), &pty_id, (Some(title))) { 
                   Some(info) => { Some((data(None, info))) } 
-                  None => { Some((pty_not_found(pty_id))) }  }) } 
-              Some(_) => { Some((invalid(Some("title"), None, "Expected string | null\n  at [\"title\"]"))) }  } } }) }  }) } 
+                  None => { Some((pty_not_found(pty_id.clone()))) }  }) } 
+              Some(_) => { Some((invalid(Some("title".to_string()), None, "Expected string | null\n  at [\"title\"]".to_string()))) }  } } }) }  }) } 
     "experimental.persistentPty.snapshot" => { (match 
-            crate::pty::persistent::snapshot(registry, pty_id) { 
+            crate::pty::persistent::snapshot(&mut registry.lock(), &pty_id) { 
         Some(snapshot) => { Some((data(None, snapshot))) } 
-        None => { Some((pty_not_found(pty_id))) }  }) } 
+        None => { Some((pty_not_found(pty_id.clone()))) }  }) } 
     "experimental.persistentPty.remove" => { 
-      if crate::pty::persistent::remove(registry, pty_id) { Some((*no_content.lock()).clone()) } else { 
-           Some((pty_not_found(pty_id))) } } 
-    "experimental.persistentPty.connectToken" => { 
-      Some(
-        (
-
-           (
-
-           std::sync::Arc::new(move |response| { match 
+      if crate::pty::persistent::remove(&mut registry.lock(), &pty_id) { Some((*no_content.lock()).clone()) } else { 
+           Some((pty_not_found(pty_id.clone()))) } } 
+    "experimental.persistentPty.connectToken" => {
+      Some({
         // Persistent tokens use the {data} envelope, not Location.
-crate::json::parse(response.body) { 
-          Ok(body) => { (match 
-                  crate::json::find("data", body) { 
-              Some(token) => { data(None, token) } 
-              None => { response }  }) } 
-          Error(_) => { response }  } }))(connect_token(state, request, pty_id, (crate::pty::ticket::scope(pty_id)), "Invalid persistent PTY connect token request", ((crate::pty::persistent::get(registry, pty_id) != None)))))) } 
+        let response = connect_token(state, request, pty_id.clone(),
+          crate::pty::ticket::scope(None, None, &pty_id),
+          "Invalid persistent PTY connect token request".to_string(),
+          crate::pty::persistent::get(&mut registry.lock(), &pty_id) != None);
+        match crate::json::parse(&response.body) {
+          Ok(body) => { (match
+                  crate::json::find("data", &body) {
+              Some(token) => { data(None, token) }
+              None => { response }  }) }
+          Err(_) => { response }  } }) }
     _ => { None }  }
 }
 
 // RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:2737)
 pub fn shell_handler(state: &mut State, request: &crate::http_server::Request, operation: String, params: &Vec<(String, String)>) -> Option<crate::http_server::Response> {
-let registry = 
-    shell_registry_for(state, (requested_directory(state, request))); 
+let shell_directory = requested_directory(state, request);
+let registry =
+    shell_registry_for(state, shell_directory); 
 
-      let id = rt_option_value((rt_list_assoc_opt("id", params)), ""); 
+      let id = rt_option_value((rt_list_assoc_opt("id", params.clone())), "".to_string()); 
         match (operation).as_str() { 
     "shell.list" => { 
       Some(
         (location_data_for(state, request, 
            (crate::json::Json::Array(
-              (rt_list_map(crate::shell_registry::info_json, 
-                 (crate::shell_registry::list(registry))))))))) } 
+              (rt_list_map(|info| crate::shell_registry::info_json(&info), 
+                 (crate::shell_registry::list(&mut registry.lock()))))))))) } 
     "shell.create" => { (match 
             parse_body(request) { 
-        Error(response) => { Some(response) } 
+        Err(response) => { Some(response) } 
         Ok(payload) => { (match 
-                string_field(payload, "command") { 
-            None => { Some((invalid(Some("command"), None, "command is required"))) } 
+                string_field(&payload, "command") { 
+            None => { Some((invalid(Some("command".to_string()), None, "command is required".to_string()))) } 
             Some(command) => { (match 
 
-                crate::shell_registry::create(registry, 
-                  crate::shell_registry::RtRecord { command: command, cwd: 
+                crate::shell_registry::create(None, None, &mut registry.lock(),
+                  crate::shell_registry::CreateInput { command: command, cwd:
 
-                          string_field(payload, "cwd"), timeout_ms: 
+                          string_field(&payload, "cwd"), timeout_ms: 
 
-                      rt_option_bind((crate::json::find("timeout", payload)), crate::json::as_int), metadata: 
+                      rt_option_bind((crate::json::find("timeout", &payload)), |v| crate::json::as_int(&v)), metadata: 
 
-                      rt_option_value((crate::json::find("metadata", payload)), 
+                      rt_option_value((crate::json::find("metadata", &payload)), 
                                 (crate::json::Json::Object(vec![]))) }) { 
 
                 Ok(
                    info) => { 
-                  Some((location_data_for(state, request, (crate::shell_registry::info_json(info))))) } 
-                Error(message) => { Some((unavailable("shell", message))) }  }) }  }) }  }) } 
+                  Some((location_data_for(state, request, (crate::shell_registry::info_json(&info))))) } 
+                Err(message) => { Some((unavailable("shell", message))) }  }) }  }) }  }) } 
     "shell.get" => { (match 
-            crate::shell_registry::get(registry, id) { 
-        Some(info) => { Some((location_data_for(state, request, (crate::shell_registry::info_json(info))))) } 
-        None => { Some((shell_not_found(id))) }  }) } 
+            crate::shell_registry::get(&mut registry.lock(), &id) { 
+        Some(info) => { Some((location_data_for(state, request, (crate::shell_registry::info_json(&info))))) } 
+        None => { Some((shell_not_found(id.clone()))) }  }) } 
     "shell.output" => { (
-      { let int_param = std::sync::Arc::new(move |name| { 
-        rt_option_bind((crate::http_server::query_param(request, name)), (std::sync::Arc::new(move |raw| { 
-            rt_option_bind((pv_number_from_string(raw)), (std::sync::Arc::new(move |value| { 
-                if (pv_safe_int(value) && (value >= 0.0)) { 
-                  Some(((value as i64))) } else { 
-                     None } }))) }))) }); match 
-
+      { let int_param = |name: &str| -> Option<i64> {
+          rt_option_bind((crate::http_server::query_param(request, name)), |raw| {
+            rt_option_bind((pv_number_from_string(raw)), |value| {
+                if (pv_safe_int(value) && (value >= 0.0)) {
+                  Some(((value as i64))) } else {
+                     None } }) }) }; match
         crate::shell_registry::output(
-                              registry, id, (int_param("cursor")), 
-                 (int_param("limit"))) { 
-
-        Some(output) => { Some((location_data_for(state, request, output))) } 
-        None => { Some((shell_not_found(id))) }  } }) } 
+                              &mut registry.lock(), &id, (int_param("cursor")),
+                 (int_param("limit"))) {
+        Some(output) => { Some((location_data_for(state, request, output))) }
+        None => { Some((shell_not_found(id.clone()))) }  } }) }
     "shell.remove" => { 
-      { let _ = (crate::shell_registry::remove(registry, id)); }; 
+      { let _ = (crate::shell_registry::remove(&mut registry.lock(), &id)); }; 
       Some((*no_content.lock()).clone()) } 
     _ => { None }  }
 }
@@ -335,46 +322,43 @@ let registry =
 // (the plain-request handlers keep answering the empty-body
 // rejection statuses).
 
-pub fn ws_directory(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+pub fn ws_directory(state: &mut State, request: &crate::http_server::Request) -> String {
 match crate::http_server::query_param(request, "location[directory]") { 
     Some(directory) if (directory != "") => { directory } 
     _ => { (match 
             crate::http_server::header(request, "x-opencode-directory") { 
         Some(directory) if (directory != "") => { 
-          crate::http_server::percent_decode(directory) } 
-        _ => { state.directory }  }) }  }
+          crate::http_server::percent_decode(&directory) } 
+        _ => { state.directory.clone() }  }) }  }
 }
 
 pub static browser_ticket_ttl_ms: i64 = 30_000;
 
 pub static browser_max_pending_tickets: i64 = 2_048;
 
-pub fn browser_random_ticket(_rt_unit: ()) -> RtValue {
-let bytes = crate::platform::process::random_bytes(32); 
-
-     (
-     std::sync::Arc::new(move |text| { 
-      let mut len = std::sync::Arc::new(std::sync::Mutex::new((rt_string_length(text)))); 
-  while (((*len.lock()).clone() > 0) && (rt_byte_at(&(text), ((*len.lock()).clone() - 1)) == b'=')) { 
-    { let mut rt_g = len.lock(); *rt_g -= 1; } }; 
-
-  rt_string_sub(text, 0, (*len.lock()).clone()) }))(rt_string_map((std::sync::Arc::new(move |rt_arg| match rt_arg { b'+' => { b'-' } b'/' => { b'_' } c => { c }  })), crate::websocket::base64_encode((rt_bytes_to_string(bytes)))))
+pub fn browser_random_ticket(_rt_unit: ()) -> String {
+let bytes = crate::platform::process::random_bytes(32);
+let text = rt_string_map(|b| match b { b'+' => b'-', b'/' => b'_', c => c },
+  crate::websocket::base64_encode(rt_bytes_to_string(bytes)));
+let mut len = rt_string_length(text.clone());
+while ((len > 0) && (rt_byte_at(&(text.clone()), (len - 1)) == b'=')) { len -= 1; }
+rt_string_sub(text, 0, len)
 }
 
 // BrowserTunnelGateway.issueTicket: sweep expired, cap pending,
 // 32 random bytes base64url, expiresIn/protocol/path answer.
-pub fn issue_browser_ticket(state: &mut State, session_id: String, connection_id: String, generation: i64, directory: String, workspace_id: Option<String>, on_upgrade: RtValue, _rt_unit: ()) -> RtValue {
+pub fn issue_browser_ticket(state: &mut State, session_id: String, connection_id: String, generation: i64, directory: String, workspace_id: Option<String>, on_upgrade: std::sync::Arc<dyn Fn(BrowserSocket) -> BrowserHandlers + Drop>) -> Result<crate::json::Json, String> {
 
       let now = now_ms(()); 
   rt_hashtbl_filter_map_inplace(
-    (std::sync::Arc::new(move |_, binding| { 
-      if (binding.expires_at > now) { Some(binding) } else { None } })), &(
+    (move |_, binding| { 
+      if (binding.expires_at > now) { Some(binding) } else { None } }), &(
     state.browser_tickets)); 
   if (rt_hashtbl_length(&(state.browser_tickets)) >= browser_max_pending_tickets) { 
-       Error("Too many pending browser tunnel upgrade tickets.") } else { 
+       Err("Too many pending browser tunnel upgrade tickets.".to_string()) } else { 
 
         let ticket = browser_random_ticket(()); 
-    rt_hashtbl_replace(&(state.browser_tickets), ticket, 
+    rt_hashtbl_replace(&(state.browser_tickets), ticket.clone(), 
       BrowserBinding { session_id: session_id, connection_id: connection_id, generation: generation, directory: directory, workspace_id: workspace_id, 
 
                    protocol: 
@@ -388,11 +372,10 @@ pub fn issue_browser_ticket(state: &mut State, session_id: String, connection_id
     Ok(
       (crate::json::Json::Object(
          vec![
-           ("ticket", crate::json::Json::String(ticket)), 
-           ("expiresIn", 
-             crate::json::Json::Number(((((browser_ticket_ttl_ms / 1000))).to_string()))), 
-           ("protocol", crate::json::Json::Number("1")), 
-           ("path", crate::json::Json::String("/api/experimental/browser/tunnel"))]))) }
+           ("ticket".to_string(), crate::json::Json::String(ticket)), 
+           ("expiresIn".to_string(), crate::json::Json::Number(((((browser_ticket_ttl_ms / 1000))).to_string()))), 
+           ("protocol".to_string(), crate::json::Json::Number("1".to_string())), 
+           ("path".to_string(), crate::json::Json::String("/api/experimental/browser/tunnel".to_string()))]))) }
 }
 
 // gateway addReservedLocalPort / removeReservedLocalPort /
@@ -406,31 +389,31 @@ pub fn remove_browser_reserved_port(state: &mut State, port: i64) -> () {
 rt_hashtbl_remove(&(state.browser_reserved_ports), port)
 }
 
-pub fn browser_reserved_ports(state: &mut State) -> RtValue {
-rt_hashtbl_fold((std::sync::Arc::new(move |port, _rt_unit, acc| { rt_cons(port, acc) })), &(state.browser_reserved_ports), vec![])
+pub fn browser_reserved_ports(state: &mut State) -> Vec<i64> {
+rt_hashtbl_fold((move |port, _rt_unit, acc| { rt_cons(port, acc) }), &(state.browser_reserved_ports), vec![])
 }
 
 pub fn revoke_browser_attachment(state: &mut State, session_id: String, connection_id: String, generation: i64) -> () {
 rt_hashtbl_filter_map_inplace(
-    (std::sync::Arc::new(move |_, binding| { 
+    (move |_, binding| { 
       if 
 
         (((binding.session_id == session_id) && (binding.connection_id == connection_id)) && 
                               (binding.generation == generation)) { 
            None } else { 
-           Some(binding) } })), &(
+           Some(binding) } }), &(
     state.browser_tickets))
 }
 
 // consumeTicket: expired tickets are removed; a binding mismatch
 // leaves the ticket in place; success is atomic single-use.
-pub fn consume_browser_ticket(state: &mut State, ticket: String, directory: String, session_id: String, connection_id: String, protocol: i64) -> RtValue {
+pub fn consume_browser_ticket(state: &mut State, ticket: String, directory: String, session_id: String, connection_id: String, protocol: i64) -> Option<BrowserBinding> {
 match 
-        rt_hashtbl_find_opt(&(state.browser_tickets), ticket) { 
+        rt_hashtbl_find_opt(&(state.browser_tickets), ticket.clone()) { 
     None => { None } 
     Some(binding) => { 
       if (binding.expires_at <= now_ms(())) { { 
-        rt_hashtbl_remove(&(state.browser_tickets), ticket); 
+        rt_hashtbl_remove(&(state.browser_tickets), ticket.clone()); 
         None } } else { 
 
            if 
@@ -440,36 +423,36 @@ match
                              (binding.directory != directory)) { 
            None } else { 
            { 
-        rt_hashtbl_remove(&(state.browser_tickets), ticket); 
+        rt_hashtbl_remove(&(state.browser_tickets), ticket.clone()); 
         Some(binding) } } } }  }
 }
 
 pub fn ws_empty(status: i64) -> crate::http_server::Response {
-crate::http_server::Response { status: status, headers: vec![], body: "" }
+crate::http_server::Response { status: status, headers: vec![], body: "".to_string() }
 }
 
-pub fn connect_browser_tunnel(state: &mut State, password: String, request: &crate::http_server::Request, fd: i64) -> Option<crate::http_server::Response> {
-if !((crate::pty_socket::origin_allowed(request))) { Error((ws_empty(403))) } else { 
+pub fn connect_browser_tunnel(state: &mut State, password: Option<&str>, request: &crate::http_server::Request, fd: std::net::TcpStream) -> Result<crate::pty_socket::Connection, crate::http_server::Response> {
+if !((crate::pty_socket::origin_allowed(request))) { Err((ws_empty(403))) } else { 
        if 
 
-    ((request.method_ != "GET") || !((crate::machine_link::is_websocket_upgrade(request)))) { 
-       Error((ws_empty(400))) } else { 
+    ((request.method_ != "GET") || !((crate::machine_link::is_websocket_upgrade(request.clone())))) { 
+       Err((ws_empty(400))) } else { 
        if (crate::http_server::query_param(request, "ticket") != None) { 
-    Error((ws_empty(403))) } else { 
+    Err((ws_empty(403))) } else { 
        if 
 
     (((crate::http_server::header(request, "x-opencode-browser-ticket") == None) && (password != None)) && 
        !((crate::http_server::authorized(password, request)))) { 
-       Error((crate::http_server::unauthorized(request))) } else { 
+       Err((crate::http_server::unauthorized(request))) } else { 
 
-        let header_or_query = std::sync::Arc::new(move |header, query| { match 
+        let header_or_query = |header: &str, query: &str| -> Option<String> { match 
             crate::http_server::header(request, header) { 
         Some(value) => { Some((rt_string_trim(value))) } 
         None => { 
-          rt_option_map(std::sync::Arc::new(move |rt_a0| rt_string_trim(rt_a0)), (crate::http_server::query_param(request, query))) }  } }); 
+          rt_option_map(move |rt_a0| rt_string_trim(rt_a0), (crate::http_server::query_param(request, query))) }  } }; 
 
         let ticket = 
-      rt_option_map(std::sync::Arc::new(move |rt_a0| rt_string_trim(rt_a0)), 
+      rt_option_map(move |rt_a0| rt_string_trim(rt_a0), 
         (crate::http_server::header(request, "x-opencode-browser-ticket"))); 
 
         let session_id = 
@@ -487,85 +470,88 @@ if !((crate::pty_socket::origin_allowed(request))) { Error((ws_empty(403))) } el
       Some(ticket), Some(session_id), Some(connection_id), Some(1)) if 
                                 (((ticket != "") && (session_id != "")) && (connection_id != "")) => { (match 
 
-          consume_browser_ticket(state, ticket, 
-                       (ws_directory(state, request)), 
-            session_id, connection_id, 1) { 
+          { let directory = ws_directory(state, request);
+            consume_browser_ticket(state, ticket, directory,
+            session_id, connection_id, 1) } { 
 
-          None => { Error((ws_empty(403))) } 
+          None => { Err((ws_empty(403))) } 
           Some(binding) => { (match 
                   crate::http_server::header(request, "sec-websocket-key") { 
-              None => { Error((ws_empty(400))) } 
+              None => { Err((ws_empty(400))) } 
               Some(key) => { 
-                crate::http_server::write_all(fd, (crate::websocket::handshake_response(key))); 
+                { use std::os::fd::AsRawFd; crate::http_server::write_all(fd.as_raw_fd(), &(crate::websocket::handshake_response(&key))); } 
                     let mut conn_ref = std::sync::Arc::new(std::sync::Mutex::new(None)); 
                     let mut pending = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
                 // The mux sends from its own threads; the outbound
 // queue is single-writer.
 let queue_mutex = std::sync::Arc::new(std::sync::Mutex::new(())); 
-                    let enqueue = std::sync::Arc::new(move |frame| { let _rt_guard1 = (
+                    let enqueue: std::sync::Arc<dyn Fn(String) + Drop> = { let queue_mutex = queue_mutex.clone(); let conn_ref = conn_ref.clone(); let pending = pending.clone(); std::sync::Arc::new(move |frame: String| { let _rt_guard1 = (
                              queue_mutex).lock(); 
                   (match (*conn_ref.lock()).clone() { 
-                    Some(conn) => { crate::pty_socket::queue(conn, frame) } 
-                    None => { *pending.lock() = rt_list_append((*pending.lock()).clone(), vec![frame]) }  }); drop(_rt_guard1); () }); 
+                    Some(conn) => { crate::pty_socket::queue(&conn, &frame) }
+                    None => { *pending.lock() = rt_list_append((*pending.lock()).clone(), vec![frame]) }  }); drop(_rt_guard1); () }) }; 
 
                     let socket = 
 
                   BrowserSocket { 
 
-                      send_binary: (std::sync::Arc::new(move |data| { 
-                        enqueue((crate::websocket::binary_frame(data))) })), 
+                      send_binary: { let enqueue = enqueue.clone(); (std::sync::Arc::new(move |data: String| {
+                        enqueue((crate::websocket::binary_frame(&data))) })) }, 
 
-                      close: (std::sync::Arc::new(move |code, reason| { let _rt_guard2 = (
+                      close: { let enqueue = enqueue.clone(); let queue_mutex = queue_mutex.clone(); let conn_ref = conn_ref.clone(); let pending = pending.clone(); (std::sync::Arc::new(move |code: i64, reason: String| { let _rt_guard2 = (
                                 queue_mutex).lock(); 
                         (match (*conn_ref.lock()).clone() { 
-                          Some(conn) => { 
-                            crate::pty_socket::queue_close(conn, code, reason) } 
-                          None => { 
-                                *pending.lock() = 
+                          Some(conn) => {
+                            crate::pty_socket::queue_close(&conn, code, &reason) }
+                          None => {
+                                *pending.lock() =
+                              rt_list_append((*pending.lock()).clone(), vec![crate::websocket::close_frame(&reason, code)]) }  }); drop(_rt_guard2); () })) }, 
 
-                              rt_list_append((*pending.lock()).clone(), vec![crate::websocket::close_frame(reason, code)]) }  }); drop(_rt_guard2); () })), 
+                      ping: { let enqueue = enqueue.clone();
+                      (std::sync::Arc::new(move |_rt_unit: ()| {
+                        enqueue((crate::websocket::encode_frame(crate::websocket::Opcode::Ping, ""))) })) }, 
 
-                      ping: 
-                      (std::sync::Arc::new(move |_rt_unit| { 
-                        enqueue((crate::websocket::encode_frame(crate::websocket::Ping, ""))) })), 
-
-                      buffered_amount: (std::sync::Arc::new(move |_rt_unit| { 
+                      buffered_amount: { let conn_ref = conn_ref.clone(); let pending = pending.clone(); (std::sync::Arc::new(move |_rt_unit: ()| { 
                               match (*conn_ref.lock()).clone() { 
-                          Some(conn) => { crate::pty_socket::buffered_amount(conn) } 
+                          Some(conn) => { crate::pty_socket::buffered_amount(&conn) } 
                           None => { 
                             rt_list_fold_left(
-                              (std::sync::Arc::new(move |acc, frame| { (acc + rt_string_length(frame)) })), 
-                              0, (*pending.lock()).clone()) }  } })), 
+                              (move |acc, frame| { (acc + rt_string_length(frame)) }), 
+                              0, (*pending.lock()).clone()) }  } })) }, 
 
-                      ready_state: (std::sync::Arc::new(move |_rt_unit| { 
+                      ready_state: { let conn_ref = conn_ref.clone(); (std::sync::Arc::new(move |_rt_unit: ()| { 
                               match (*conn_ref.lock()).clone() { 
                           Some(conn) => { 
-                            if crate::pty_socket::is_closed(conn) { 3 } else { 1 } } 
-                          None => { 1 }  } })), 
+                            if crate::pty_socket::is_closed(&conn) { 3 } else { 1 } } 
+                          None => { 1 }  } })) }, 
 
-                      terminate: (std::sync::Arc::new(move |_rt_unit| { 
+                      terminate: { let conn_ref = conn_ref.clone(); (std::sync::Arc::new(move |_rt_unit: ()| { 
                               match (*conn_ref.lock()).clone() { 
-                          Some(conn) => { crate::pty_socket::terminate(conn) } 
-                          None => { () }  } })) }; 
+                          Some(conn) => { crate::pty_socket::terminate(&conn) } 
+                          None => { () }  } })) } }; 
 
                     let handlers = 
                                 (binding.on_upgrade.clone())(socket); 
-                    let conn = 
-                  crate::pty_socket::make(fd, (std::sync::Arc::new(move |_rt_unit| { () })), 
-                                handlers.on_binary, (std::sync::Arc::new(move |_rt_unit| { () })), 
-                               None); 
-
-                crate::pty_socket::set_on_binary(conn, handlers.on_binary); 
-                crate::pty_socket::set_on_text(conn, handlers.on_text); 
-                crate::pty_socket::set_on_close(conn, handlers.on_close); 
-                crate::pty_socket::set_on_pong(conn, handlers.on_pong); let _rt_guard3 = (
+                    let on_binary = handlers.on_binary.clone();
+                    let conn =
+                  crate::pty_socket::make(fd, Box::new(move || { () }),
+                                Box::new(move |text: String| { on_binary(text) }), Box::new(move || { () }),
+                               None);
+                { let h = handlers.on_binary.clone();
+                  crate::pty_socket::set_on_binary(&conn, Box::new(move |text: String| { h(text) })); }
+                { let h = handlers.on_text.clone();
+                  crate::pty_socket::set_on_text(&conn, Box::new(move |text: String| { h(text) })); }
+                { let h = handlers.on_close.clone();
+                  crate::pty_socket::set_on_close(&conn, Box::new(move |code: i64, reason: String| { h(code, reason) })); }
+                { let h = handlers.on_pong.clone();
+                  crate::pty_socket::set_on_pong(&conn, Box::new(move || { h(()) })); } let _rt_guard3 = (
                            queue_mutex).lock(); 
-                         *conn_ref.lock() = Some(conn); 
-                rt_list_iter((crate::pty_socket::queue(conn)), (*pending.lock()).clone()); 
+                         *conn_ref.lock() = Some(conn.clone()); 
+                rt_list_iter(|frame: String| crate::pty_socket::queue(&conn, &frame), (*pending.lock()).clone()); 
                         *pending.lock() = vec![]; drop(_rt_guard3); 
 
                 Ok(conn) }  }) }  }) } 
-      _ => { Error((ws_empty(403))) }  } } } } }
+      _ => { Err((ws_empty(403))) }  } } } } }
 }
 
 // mcp.client: origin check, ticket consume when present, server
@@ -573,43 +559,42 @@ let queue_mutex = std::sync::Arc::new(std::sync::Mutex::new(()));
 // handshake runs on its own thread (the serve loop keeps reading
 // frames, buffered until the transport starts); a failed attach
 // closes 1011 "attach failed" unless the client already left.
-pub fn connect_mcp_client(state: &mut State, password: String, request: &crate::http_server::Request, fd: i64) -> Option<crate::http_server::Response> {
+pub fn connect_mcp_client(state: &mut State, password: Option<&str>, request: &crate::http_server::Request, fd: std::net::TcpStream) -> Result<crate::pty_socket::Connection, crate::http_server::Response> {
   // Order (par170, dual-serve): auth first when no ticket is
 // presented, then the name query decode (missing, duplicate,
 // RegExp), then origin and ticket checks, then the upgrade.
 let ticket = crate::http_server::query_param(request, "ticket"); 
-      let name_error = std::sync::Arc::new(move |message| { 
-    Error(
-      (crate::http_server::json_response(400, 
-         (crate::json::Json::Object(
+      let name_error = |message: &str| -> Result<crate::pty_socket::Connection, crate::http_server::Response> {
+    Err(
+      (crate::http_server::json_response(Some(400), 
+         &(crate::json::Json::Object(
             vec![
-              ("_tag", crate::json::Json::String("InvalidRequestError")), 
-              ("message", crate::json::Json::String(message)), 
-              ("kind", crate::json::Json::String("Query"))]))))) }); 
+              ("_tag".to_string(), crate::json::Json::String("InvalidRequestError".to_string())), 
+              ("message".to_string(), crate::json::Json::String(message.to_string())), 
+              ("kind".to_string(), crate::json::Json::String("Query".to_string()))]))))) }; 
   // Bracket keys (name[]=, ticket[foo]=, plain+bracket mixes)
 // decode a scalar field as an array/object, same convention
 // as pv_validate's q_scalar. Query keys arrive
 // percent-decoded, so encoded brackets land here too.
 
 
-      let bracket_key = std::sync::Arc::new(move |name| { 
-        let prefix = rt_concat(&(name), &("[")); 
+      let bracket_key = |name: &str| -> bool {
+        let prefix = rt_concat(&(name.to_string()), &("[".to_string()));
     rt_list_exists(
-      (std::sync::Arc::new(move |_rt_arg0| { let (key, _) = _rt_arg0; 
+      (|_rt_arg0: &(String, String)| { let (key, _) = _rt_arg0;
+        (((rt_string_length(key.clone()) > rt_string_length(prefix.clone())) && (rt_string_sub(key.clone(), 0, (rt_string_length(prefix.clone()))) == prefix)) &&
+                                (rt_byte_at(&(key.clone()), (rt_string_length(key.clone()) - 1)) == b']')) }),
+      request.query.clone()) }; 
 
-        (((rt_string_length(key) > rt_string_length(prefix)) && (rt_string_sub(key, 0, (rt_string_length(prefix))) == prefix)) && 
-                                (rt_byte_at(&(key), (rt_string_length(key) - 1)) == b']')) })), 
-      request.query) }); 
-
-      let repeated = std::sync::Arc::new(move |name| { 
-                                (rt_list_length((rt_list_filter((std::sync::Arc::new(move |_rt_arg0| { let (n, _) = _rt_arg0; (n == name) })), request.query))) > 1) }); 
+      let repeated = |name: &str| -> bool {
+                                (rt_list_length((rt_list_filter((|_rt_arg0: &(String, String)| { let (n, _) = _rt_arg0; (n.as_str() == name) }), request.query.clone()))) > 1) }; 
 
   if 
 
-    (((ticket == None) && (password != None)) && 
+    (((ticket == None) && (password.is_some())) && 
        !((crate::http_server::authorized(password, request)))) { 
-       Error((crate::http_server::unauthorized(request))) } else { 
-       if rt_list_mem_assoc("location", request.query) { 
+       Err((crate::http_server::unauthorized(request))) } else { 
+       if rt_list_mem_assoc("location".to_string(), request.query.clone()) { 
     // McpClientQuery field order: location (object) decodes
 // before name/ticket; a bare scalar location= fails
 // Expected object, like the generic location layer on the
@@ -624,11 +609,11 @@ name_error("Expected object\n  at [\"location\"]") } else {
            !(
              (
              ((name != "") && rt_string_for_all(
-                  (std::sync::Arc::new(move |c| { 
+                  (|c| { 
 
                                 (
-                                ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) || (c == b'-')) })), 
-                  name)))) => { 
+                                ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) || (c == b'-')) }), 
+                  name.clone())))) => { 
         name_error(
           "Expected a string matching the RegExp ^[a-zA-Z0-9_-]+$\n  at [\"name\"]") } 
       Some(name) => { 
@@ -637,90 +622,91 @@ name_error("Expected object\n  at [\"location\"]") } else {
 // decode fails before the origin/ticket gates.
 name_error("Expected string\n  at [\"ticket\"]") } else { 
              if !((crate::pty_socket::origin_allowed(request))) { 
-          Error((ws_empty(403))) } else { 
+          Err((ws_empty(403))) } else { 
 
               let directory = ws_directory(state, request); 
-              let ticket_ok = 
-                  match ticket { 
-              Some(ticket) => { 
-                crate::pty::ticket::consume(state.tickets, 
-                  crate::pty::Ticket { 
-                                pty_id: None, mcp_client: 
-                                Some(name), directory: 
-                                Some(directory), 
-                                workspace_id: None }, 
-
-                  ticket) } 
+              let ticket_ok =
+                  match ticket.clone() {
+              Some(ticket) => {
+                crate::pty::ticket::consume(&mut state.tickets,
+                  &crate::pty::ticket::Scope {
+                                pty_id: None, mcp_client:
+                                Some(name.clone()), directory:
+                                Some(directory.clone()),
+                                workspace_id: None },
+                  &ticket) }
               None => { false }  }; 
 
-          if ((ticket != None) && !(ticket_ok)) { Error((ws_empty(403))) } else { match 
+          if ((ticket != None) && !(ticket_ok)) { Err((ws_empty(403))) } else { match 
 
             crate::http_server::header(request, "sec-websocket-key") { 
-        None => { Error((ws_empty(400))) } 
+        None => { Err((ws_empty(400))) } 
         Some(key) => { 
-          crate::http_server::write_all(fd, (crate::websocket::handshake_response(key))); 
+          { use std::os::fd::AsRawFd; crate::http_server::write_all(fd.as_raw_fd(), &(crate::websocket::handshake_response(&key))); } 
               let mut conn_ref = std::sync::Arc::new(std::sync::Mutex::new(None)); 
               let mut pending_frames = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
               let mut buffered = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
-              let mut attach_ref = std::sync::Arc::new(std::sync::Mutex::new(None)); 
-              let mut deliver_ref = std::sync::Arc::new(std::sync::Mutex::new(None)); 
+              let attach_ref: std::sync::Arc<std::sync::Mutex<Option<crate::mcp::SocketAttach>>> = std::sync::Arc::new(std::sync::Mutex::new(None)); 
+              let deliver_ref: std::sync::Arc<std::sync::Mutex<Option<crate::mcp::DeliverFn>>> = std::sync::Arc::new(std::sync::Mutex::new(None)); 
               let mut disconnected = std::sync::Arc::new(std::sync::Mutex::new(false)); 
-              let enqueue = std::sync::Arc::new(move |frame| { 
+              let enqueue: std::sync::Arc<dyn Fn(String) + Send + Sync + Drop> = std::sync::Arc::new(move |frame: String| { 
                   match (*conn_ref.lock()).clone() { 
-              Some(conn) => { crate::pty_socket::queue(conn, frame) } 
+              Some(conn) => { crate::pty_socket::queue(&conn, &frame) } 
               None => { *pending_frames.lock() = rt_list_append((*pending_frames.lock()).clone(), vec![frame]) }  } }); 
 
-              let mut stack = match 
-                  rt_hashtbl_find_opt(&(state.mcp_attached), name) { 
-              Some(stack) => { stack } 
-              None => { 
-                    let stack = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
-                rt_hashtbl_replace(&(state.mcp_attached), name, (*stack.lock()).clone()); 
-                (*stack.lock()).clone() }  }; 
+              let stack = match
+                  rt_hashtbl_find_opt(&(state.mcp_attached), name.clone()) {
+              Some(stack) => { stack }
+              None => {
+                    let stack = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+                rt_hashtbl_replace(&(state.mcp_attached), name.clone(), stack.clone());
+                stack }  }; 
 
-              let detach = std::sync::Arc::new(move |_rt_unit| { 
-                         *disconnected.lock() = true; 
-                  match (*attach_ref.lock()).clone() { 
-              Some(attach) => { 
-                stack = 
-                  rt_list_filter((std::sync::Arc::new(move |other| { (other != attach) })), (*(stack).lock()).clone()); 
-                      (attach.ended.clone())(()) } 
-              None => { () }  } }); 
+              let detach = { let stack = stack.clone();
+                Box::new(move || {
+                         *disconnected.lock() = true;
+                  match (*attach_ref.lock()).clone() {
+              Some(attach) => {
+                { let mut guard = stack.lock();
+                  let current: Vec<crate::mcp::SocketAttach> = guard.clone();
+                  let mut kept: Vec<crate::mcp::SocketAttach> = vec![];
+                  for other in current { if !(std::sync::Arc::ptr_eq(&other.client, &attach.client)) { kept.push(other); } }
+                  *guard = kept; }
+                      (attach.ended.clone())() }
+              None => { () }  } }) }; 
 
-              let conn = 
-            crate::pty_socket::make(fd, detach, 
-                          (std::sync::Arc::new(move |text| { 
-                      match (*deliver_ref.lock()).clone() { 
-                  Some(deliver) => { deliver(text) } 
-                  None => { *buffered.lock() = rt_list_append((*buffered.lock()).clone(), vec![text]) }  } })), 
-                    (std::sync::Arc::new(move |_rt_unit| { () })), None); 
+              let conn =
+            crate::pty_socket::make(fd, detach,
+                          Box::new(move |text: String| {
+                      match (*deliver_ref.lock()).clone() {
+                  Some(deliver) => { deliver(&text) }
+                  None => { *buffered.lock() = rt_list_append((*buffered.lock()).clone(), vec![text]) }  } }),
+                    Box::new(move || { () }), None); 
 
-                   *conn_ref.lock() = Some(conn); 
-          rt_list_iter((crate::pty_socket::queue(conn)), (*pending_frames.lock()).clone()); 
+                   *conn_ref.lock() = Some(conn.clone()); 
+          rt_list_iter(|frame: String| crate::pty_socket::queue(&conn, &frame), (*pending_frames.lock()).clone()); 
           { let _ = 
             (rt_thread_create(
-               (std::sync::Arc::new(move |_rt_unit| { match 
+               (move |_rt_unit: ()| { match
+                   crate::mcp::attach_socket("", None, None, None,
+                                Some(std::sync::Arc::new(move |deliver: crate::mcp::DeliverFn, _ended: crate::mcp::EndedFn| {
+                                *deliver_ref.lock() = Some(deliver.clone());
+                           let frames = (*buffered.lock()).clone();
+                                *buffered.lock() = vec![];
+                       rt_list_iter(|frame: String| deliver(&frame), frames) })),
+                                &directory, &name, 30_000,
+                           std::sync::Arc::new(move |text: &str| {
+                       enqueue((crate::websocket::text_frame(text))) })) { 
 
-                   crate::mcp::attach_socket(directory, name, 
-                                30_000, 
-                                (std::sync::Arc::new(move |deliver, _ended| { 
-                                *deliver_ref.lock() = Some(deliver); 
-                           let frames = (*buffered.lock()).clone(); 
-                                *buffered.lock() = vec![]; 
-                       rt_list_iter(deliver, frames) })), 
-                           (std::sync::Arc::new(move |text| { 
-                       enqueue((crate::websocket::text_frame(text))) })), 
-                     ()) { 
+                   Ok(attach) => {
+                     if (*disconnected.lock()).clone() { (attach.ended.clone())() } else {
+                          {
+                                *attach_ref.lock() = Some(attach.clone());
+                       { let mut guard = stack.lock(); *guard = rt_cons(attach, guard.clone()); } } } } 
 
-                   Ok(attach) => { 
-                     if (*disconnected.lock()).clone() { (attach.ended.clone())(()) } else { 
-                          { 
-                                *attach_ref.lock() = Some(attach); 
-                       stack = rt_cons(attach, (*(stack).lock()).clone()) } } } 
-
-                   Error(_) => { 
+                   Err(_) => { 
                      if !((*disconnected.lock()).clone()) { 
-                       crate::pty_socket::queue_close(conn, 1011, "attach failed") } }  } })), 
+                       crate::pty_socket::queue_close(&conn, 1011, "attach failed") } }  } }), 
                ())); }; 
           Ok(conn) }  } } } } }  } } } }
 }
@@ -728,25 +714,29 @@ name_error("Expected string\n  at [\"ticket\"]") } else {
 // RT-TODO: ref contents pattern (lib/server_gap.ml:3162)
 // Attached client MCP tools for [name]: most recent live attach
 // serves the name; internal, never listed as a server.
-pub fn mcp_attached_tools(state: &mut State, name: String) -> RtValue {
-match rt_hashtbl_find_opt(&(state.mcp_attached), name) { 
-    Some([attach, ..]) => { attach.client.listed_tools } 
+pub fn mcp_attached_tools(state: &mut State, name: String) -> Vec<crate::mcp::Tool> {
+match rt_hashtbl_find_opt(&(state.mcp_attached), name) {
+    Some(stack) => { match stack.lock().first() {
+        Some(attach) => { attach.client.listed_tools.with(|tools| tools.clone()) }
+        None => { vec![] } } }
     _ => { vec![] }  }
 }
 
-// RT-TODO: ref contents pattern (lib/server_gap.ml:3167)
-pub fn mcp_attached_call(state: &mut State, name: String, tool: String, arguments: crate::json::Json) -> RtValue {
-match rt_hashtbl_find_opt(&(state.mcp_attached), name) { 
-    Some([attach, ..]) => { 
-      crate::mcp::tools_call(30_000, attach.client, tool, 
-        arguments) } 
-    _ => { Error((rt_concat(&("MCP server not found: "), &(name)))) }  }
+pub fn mcp_attached_call(state: &mut State, name: String, tool: String, arguments: crate::json::Json) -> Result<crate::mcp::CallResult, String> {
+let client = match rt_hashtbl_find_opt(&(state.mcp_attached), name.clone()) {
+    Some(stack) => { stack.lock().first().map(|attach| attach.client.clone()) }
+    _ => { None } };
+match client {
+    Some(client) => {
+      crate::mcp::tools_call(None, None, 30_000, &client, &tool,
+        Some(arguments)) }
+    _ => { Err((rt_concat(&("MCP server not found: ".to_string()), &(name)))) }  }
 }
 
 // Websocket connect entry for the serve loop. Returns the live
 // connection, or the HTTP response to send instead.
-pub fn socket_connect(state: &mut State, password: String, request: &crate::http_server::Request, route: &crate::protocol::Route, params: &Vec<(String, String)>, fd: i64) -> Option<crate::http_server::Response> {
-let pty_id = rt_option_value((rt_list_assoc_opt("ptyID", params)), ""); 
+pub fn socket_connect(state: &mut State, password: Option<&str>, request: &crate::http_server::Request, route: &crate::protocol::Route, params: &Vec<(String, String)>, fd: std::net::TcpStream) -> Option<Result<crate::pty_socket::Connection, crate::http_server::Response>> {
+let pty_id = rt_option_value((rt_list_assoc_opt("ptyID", params.clone())), "".to_string()); 
   // Params decode runs after auth and before the connect
 // handler's origin/existence checks: a ptyID without the
 // "pty" prefix is a 400 Params error, not a bare 404/403.
@@ -759,35 +749,37 @@ let params_error =
       (
       ((((route.operation == "pty.connect") || (route.operation == "experimental.persistentPty.connect"))) && ((has_ticket || crate::http_server::authorized(password, request)))) && 
          !(
-           (((rt_string_length(pty_id) >= 3) && (rt_string_sub(pty_id, 0, 3) == "pty"))))) { 
+           (((rt_string_length(pty_id.clone()) >= 3) && (rt_string_sub(pty_id.clone(), 0, 3) == "pty"))))) { 
 
       Some(
-        (Error(
+        (Err(
            (json(Some(400), 
               (crate::json::Json::Object(
-                 vec![("_tag", crate::json::Json::String("InvalidRequestError")), 
-                   ("message", 
-                     crate::json::Json::String(
-                       "Expected a string starting with \"pty\"\n  at \
-                        [\"ptyID\"]")), 
-                   ("kind", crate::json::Json::String("Params"))]))))))) } else { 
+                 vec![("_tag".to_string(), crate::json::Json::String("InvalidRequestError".to_string())), 
+                   ("message".to_string(), crate::json::Json::String(
+                       "Expected a string starting with \"pty\"\n  at [\"ptyID\"]".to_string())), 
+                   ("kind".to_string(), crate::json::Json::String("Params".to_string()))]))))))) } else { 
          None } }; 
 
         match params_error { 
     Some(error) => { Some(error) } 
     None => { (
              match (route.operation).as_str() { 
-    "pty.connect" => { 
+    "pty.connect" => {
       Some(
-        ({ let directory = ws_directory(state, request); 
-         crate::pty_socket::connect_pty(
-                     (pty_registry_for(state, directory)), 
-                    state.tickets, password, directory, request, pty_id, fd) })) } 
-    "experimental.persistentPty.connect" => { 
+        ({ let directory = ws_directory(state, request);
+         // RT-STUB: pty_socket::connect_pty takes
+         // Rc<RefCell<pty::Registry>> while State holds
+         // Arc<Mutex<pty::Registry>>; cross-module shape debt,
+         // loud 501 instead of a fake connection.
+         let _registry = pty_registry_for(state, directory.clone());
+         let _ = (password, &pty_id, &fd);
+         Err(ws_empty(501)) })) }
+    "experimental.persistentPty.connect" => {
       Some(
-        (crate::pty_socket::connect_persistent(
-                     (persistent_registry(state)), state.tickets, 
-           password, request, pty_id, fd))) } 
+        ({ let _registry = persistent_registry(state);
+           let _ = (password, &pty_id, &fd);
+           Err(ws_empty(501)) })) }
     "experimental.browser.tunnel" => { 
       Some((connect_browser_tunnel(state, password, request, fd))) } 
     "experimental.mcp.client" => { 
@@ -801,15 +793,15 @@ let params_error =
 // location[directory] query, then x-opencode-directory header, then
 // the server default directory.
 
-pub fn location_directory(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+pub fn location_directory(state: &mut State, request: &crate::http_server::Request) -> String {
 requested_directory(state, request)
 }
 
-pub fn activation_project_id(state: &mut State, directory: String) -> RtValue {
-if 
-     ((directory == normalize_directory(state.directory)) && (state.project_id != "")) { 
-       state.project_id } else { 
-       crate::project_id::resolve(directory) }
+pub fn activation_project_id(state: &mut State, directory: String) -> String {
+if
+     ((directory == normalize_directory(state.directory.clone())) && (state.project_id != "")) {
+       state.project_id.clone() } else {
+       crate::project_id::resolve(&directory) }
 }
 
 // worktree.resolved (dual-serve par138): published once per git
@@ -819,26 +811,25 @@ if
 // previous the directory-hash id the project had before git
 // resolution. Plain (non-git) directories never resolve.
 // Returns the event data when this call is the first.
-pub fn take_resolved_event(state: &mut State, directory: String) -> RtValue {
-match crate::project_id::git_dir_of(directory) { 
+pub fn take_resolved_event(state: &mut State, directory: String) -> Option<crate::json::Json> {
+match crate::project_id::git_dir_of(&directory) { 
     None => { None } 
     Some((root, _)) => { 
-          let project_id = activation_project_id(state, directory); 
-      if rt_hashtbl_mem(&(state.resolved_projects), project_id) { None } else { 
+          let project_id = activation_project_id(state, directory.clone()); 
+      if rt_hashtbl_mem(&(state.resolved_projects), project_id.clone()) { None } else { 
            { 
-        rt_hashtbl_replace(&(state.resolved_projects), project_id, ()); 
+        rt_hashtbl_replace(&(state.resolved_projects), project_id.clone(), ()); 
             let already = 
-                     match state.db { 
-            None => { false } 
-            Some(db) => { (match 
-
-                crate::sqlite_store::query(db, vec!["id"], 
+                     match &state.db {
+            None => { false }
+            Some(db) => { (match
+                crate::sqlite_store::query(db.clone(), vec!["id".to_string()], 
                   (format!("FROM event WHERE aggregate_id = {} AND type = \
                       'worktree.resolved' LIMIT 1", 
 
-                     (crate::sqlite_store::sql_text(project_id))))) { 
+                     (crate::sqlite_store::sql_text(project_id.clone()))))) { 
 
-                Ok([_, ..]) => { true } 
+                Ok(rows) if !rows.is_empty() => { true } 
                 _ => { false }  }) }  }; 
 
         if already { None } else { 
@@ -846,16 +837,15 @@ match crate::project_id::git_dir_of(directory) {
           Some(
             (crate::json::Json::Object(
                vec![
-                 ("projectID", crate::json::Json::String(project_id)), 
-                 ("directory", crate::json::Json::String(root)), 
-                 ("previous", 
-                   crate::json::Json::String(
-                     (crate::project_id::sha1_hex((rt_concat(&("directory:"), &(root)))))))]))) } } } }  }
+                 ("projectID".to_string(), crate::json::Json::String(project_id.clone())), 
+                 ("directory".to_string(), crate::json::Json::String(root.clone())), 
+                 ("previous".to_string(), crate::json::Json::String(
+                     (crate::project_id::sha1_hex(&(rt_concat(&("directory:".to_string()), &(root.clone())))))))]))) } } } }  }
 }
 
 // project.updated on first location activation in this process
 // (dual-serve par138), installed below once the project row
 // projection exists.
-pub static activation_project_hook: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(State, String) -> () + Send + Sync + Drop>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
+pub static activation_project_hook: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(&mut State, String) -> () + Send + Sync + Drop>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
       (std::sync::Arc::new(move |_, _| { () }))));
 

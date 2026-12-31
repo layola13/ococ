@@ -178,6 +178,9 @@ pub mod state {
         pub owner_id: i64,
     }
 
+    // Cross-shard callers name the OCaml State.t as state::State.
+    pub type State<S, E> = T<S, E>;
+
     static NEXT_OWNER: std::sync::Mutex<i64> = std::sync::Mutex::new(1);
 
     pub fn create<S: Drop + 'static, E: Drop + 'static>(name: Option<String>,

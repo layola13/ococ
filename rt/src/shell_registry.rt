@@ -14,11 +14,10 @@
    7-day retention sweep. The server is single-threaded: registries
    poll on each operation instead of running wait fibers, which is
    also where timeout/stop escalation (SIGTERM, SIGKILL after 3s)
-   is enforced. */ pub type RtAny = String;
+   is enforced. */
 
 pub fn cons<T: Drop>(head : T, mut tail : Vec<T>) -> Vec<T> { tail.insert(0, head); tail }
 pub fn vec_concat<T: Drop>(mut a : Vec<T>, b : Vec<T>) -> Vec<T> { a.extend(b); a }
-// RT-TODO: placeholder type
 // --- OCaml stdlib helpers (body-layer pass) ---
 fn char_code(c : u8) -> i64 {
 c as i64}
@@ -251,8 +250,23 @@ pub fn check_suffix(p : &str, suffix : &str) -> bool {
 p.ends_with(suffix)}
 pub fn get_temp_dir_name() -> String {
 std::env::temp_dir().to_string_lossy().to_string()}
-pub fn temp_file(prefix : &str, suffix : &str) -> String {
-panic!("RT-STUB: Filename.temp_file {} {}", prefix, suffix)}
+pub fn temp_file(prefix: &str, suffix: &str) -> String {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().to_string_lossy().into_owned();
+        for attempt in 0..1000i64 {
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+            let path = format!("{}/{}{}-{}-{}{}", dir, prefix, std::process::id(), stamp, attempt, suffix);
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(_) => {
+                    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+                    return path;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("Filename.temp_file: {}", e),
+            }
+        }
+        panic!("Filename.temp_file: cannot create in {}", dir)
+    }
 pub fn quote(s : &str) -> String {
 format!("'{}'", s.replace('\'', "'\\''"))}
 }
@@ -297,30 +311,113 @@ std::fs::set_permissions(p, std::fs::Permissions::from_mode(perm as u32)).unwrap
 }
 pub fn environment() -> Vec <String > {
 std::env::vars().map(|(k, v) |format!("{}={}", k, v)).collect()}
-pub fn isatty(_fd : i64) -> bool {
-panic!("RT-STUB: Unix.isatty")}
-pub fn openfile(_p : &str, _flags : Vec <String >, _perm : i64) -> i64 {
-panic!("RT-STUB: Unix.openfile")}
-pub fn close(_fd : i64) {
-panic!("RT-STUB: Unix.close")}
-pub fn read(_fd : i64, _buf : &mut Vec <u8 >, _off : i64, _len : i64) -> i64 {
-panic!("RT-STUB: Unix.read")}
-pub fn write_substring(_fd : i64, _s : &str, _off : i64, _len : i64) -> i64 {
-panic!("RT-STUB: Unix.write_substring")}
-pub fn waitpid(_flags: Vec<String>, _pid: i64) -> (i64, crate::http_engine::ProcessStatus) {
-panic!("RT-STUB: Unix.waitpid subprocess")}
-pub fn pipe() ->(i64, i64) {
-panic!("RT-STUB: Unix.pipe subprocess")}
-pub fn open_process_in(_cmd : &str) -> i64 {
-panic!("RT-STUB: Unix.open_process_in subprocess")}
-pub fn close_process_in(_ic : i64) -> String {
-panic!("RT-STUB: Unix.close_process_in subprocess")}
-pub fn out_channel_of_descr(_fd : i64) -> i64 {
-panic!("RT-STUB: Unix.out_channel_of_descr")}
-pub fn set_close_on_exec(_fd : i64) {
-panic!("RT-STUB: Unix.set_close_on_exec")}
-pub fn fchmod(_fd : i64, _perm : i64) {
-panic!("RT-STUB: Unix.fchmod")}
+pub fn isatty(fd: i64) -> bool {
+        match crate::cshim::isatty(fd as i32) {
+            Ok(v) => v,
+            // ENOTTY: a valid fd that is not a terminal (OCaml
+            // Unix.isatty answers false; only EBADF raises).
+            Err(e) if e.errno == 25 => false,
+            Err(e) => panic!("Unix_error: {}", e.message()),
+        }
+    }
+pub fn openfile(p: &str, flags: Vec<String>, perm: i64) -> i64 {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        use std::os::unix::io::IntoRawFd as _;
+        let has = |f: &str| flags.iter().any(|x| x == f);
+        let mut opts = std::fs::OpenOptions::new();
+        if has("O_WRONLY") { opts.write(true); }
+        if has("O_RDWR") { opts.read(true).write(true); }
+        if !has("O_WRONLY") && !has("O_RDWR") { opts.read(true); }
+        if has("O_CREAT") { opts.create(true); }
+        if has("O_EXCL") { opts.create_new(true); }
+        if has("O_TRUNC") { opts.truncate(true); }
+        if has("O_APPEND") { opts.append(true); }
+        for flag in &flags {
+            match flag.as_str() {
+                "O_RDONLY" | "O_WRONLY" | "O_RDWR" | "O_CREAT" | "O_EXCL" | "O_TRUNC" | "O_APPEND" | "O_CLOEXEC" | "O_NONBLOCK" => {}
+                other => panic!("Unix.openfile: unsupported flag {}", other),
+            }
+        }
+        opts.mode(perm as u32);
+        match opts.open(p) {
+            Ok(file) => {
+                let fd = file.into_raw_fd();
+                if has("O_NONBLOCK") {
+                    if let Err(e) = crate::cshim::set_nonblock(fd, true) {
+                        let _ = crate::cshim::close(fd);
+                        panic!("Unix_error: {}", e.message());
+                    }
+                }
+                fd as i64
+            }
+            Err(e) => panic!("Unix_error: {}", e),
+        }
+    }
+pub fn close(fd: i64) {
+        if let Err(e) = crate::cshim::close(fd as i32) { panic!("Unix_error: {}", e.message()); }
+    }
+pub fn read(fd: i64, buf: &mut Vec<u8>, off: i64, len: i64) -> i64 {
+        use std::io::Read as _;
+        use std::os::unix::io::FromRawFd as _;
+        if off < 0 || len < 0 || off + len > buf.len() as i64 { panic!("Invalid_argument: Unix.read"); }
+        let mut file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd as i32) });
+        match file.read(&mut buf[off as usize..(off + len) as usize]) {
+            Ok(n) => n as i64,
+            Err(e) => panic!("Unix_error: {}", e),
+        }
+    }
+pub fn write_substring(fd: i64, s: &str, off: i64, len: i64) -> i64 {
+        use std::io::Write as _;
+        use std::os::unix::io::FromRawFd as _;
+        if off < 0 || len < 0 || off + len > s.len() as i64 { panic!("Invalid_argument: Unix.write_substring"); }
+        let mut file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd as i32) });
+        match file.write(&s.as_bytes()[off as usize..(off + len) as usize]) {
+            Ok(n) => n as i64,
+            Err(e) => panic!("Unix_error: {}", e),
+        }
+    }
+pub fn waitpid(flags: Vec<String>, pid: i64) -> (i64, crate::http_engine::ProcessStatus) {
+        let mut options = 0i32;
+        for flag in &flags {
+            match flag.as_str() {
+                "WNOHANG" => options |= 1,
+                "WUNTRACED" => options |= 2,
+                other => panic!("Unix.waitpid: unsupported flag {}", other),
+            }
+        }
+        match crate::cshim::wait_pid(pid as i32, options) {
+            Ok(None) => (0, crate::http_engine::ProcessStatus::WEXITED(0)),
+            Ok(Some(crate::cshim::ExitStatus::Exited(code))) =>
+                (pid, crate::http_engine::ProcessStatus::WEXITED(code as i64)),
+            Ok(Some(crate::cshim::ExitStatus::Signaled(sig))) =>
+                (pid, crate::http_engine::ProcessStatus::WSIGNALED(sig as i64)),
+            Ok(Some(crate::cshim::ExitStatus::Stopped(sig))) =>
+                (pid, crate::http_engine::ProcessStatus::WSTOPPED(sig as i64)),
+            Ok(Some(crate::cshim::ExitStatus::Continued)) =>
+                (pid, crate::http_engine::ProcessStatus::WSTOPPED(18)),
+            Err(e) => panic!("Unix_error: {}", e.message()),
+        }
+    }
+pub fn pipe() -> (i64, i64) {
+        match crate::cshim::pipe() {
+            Ok((r, w)) => (r as i64, w as i64),
+            Err(e) => panic!("Unix_error: {}", e.message()),
+        }
+    }
+pub fn open_process_in(cmd: &str) -> i64 { panic!("RT-STUB: Unix.open_process_in subprocess channel shape; use crate::cshim::spawn ({})", cmd) }
+pub fn close_process_in(ic: i64) -> String { panic!("RT-STUB: Unix.close_process_in subprocess channel shape; use crate::cshim::wait_pid ({})", ic) }
+pub fn out_channel_of_descr(fd: i64) -> i64 { panic!("RT-STUB: Unix.out_channel_of_descr channel shape; write via crate::cshim fd ({})", fd) }
+pub fn set_close_on_exec(fd: i64) {
+        if let Err(e) = crate::cshim::set_cloexec(fd as i32, true) { panic!("Unix_error: {}", e.message()); }
+    }
+pub fn fchmod(fd: i64, perm: i64) {
+        use std::os::unix::fs::PermissionsExt as _;
+        use std::os::unix::io::FromRawFd as _;
+        let file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd as i32) });
+        if let Err(e) = file.set_permissions(std::fs::Permissions::from_mode(perm as u32)) {
+            panic!("Unix_error: {}", e);
+        }
+    }
 pub const stdin : i64 = 0;
 pub const stdout : i64 = 1;
 pub const stderr : i64 = 2;
@@ -501,8 +598,9 @@ pub fn poll(registry: &mut Registry) {
             }
         }
         let pid = registry.runs[index].pid;
-        // RT-STUB: waitpid needs the C shim (rt/C-SHIM.md); create
-        // already panics loud, so no running run reaches here yet.
+        // waitpid via crate::cshim; create still panics loud on
+        // the missing setsid spawn, so no running run reaches
+        // here yet.
         let (waited, status) = unix::waitpid(vec!["WNOHANG".to_string()], pid);
         if waited == 0 { continue; }
         match status {
@@ -603,9 +701,11 @@ pub fn create(shell: Option<String>, env: Option<Vec<String>>,
     unix::chmod(&file, 0o600);
     let _env = option::value(env, crate::pty::environment_with(vec![]));
     let _argv = crate::tool_bash::shell_args(&shell, &input.command);
-    // RT-STUB: spawn (fork+setsid+chdir+exec / CreateProcess) needs
-    // the C shim (rt/C-SHIM.md); never fake a pid.
-    panic!("RT-STUB: shell_registry create spawn {} in {}", shell, cwd)
+    // RT-STUB: spawn needs fork+setsid+chdir+exec; crate::cshim::spawn
+    // has cwd/env/stdio but no setsid yet, and kill_tree signals the
+    // process group, so spawning without setsid would break stop.
+    // Loud panic, never fake a pid.
+    panic!("RT-STUB: shell_registry create spawn {} in {} (crate::cshim setsid missing)", shell, cwd)
 }
 
 pub fn stop(registry: &mut Registry, id: &str, reason: &str) -> Option<Info> {

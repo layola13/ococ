@@ -1,0 +1,292 @@
+// Ported from lib/mcp_wiring.ml (ococ 0.1.249), part 8:
+// prompt/skill loading and private connect (split from part 3).
+use super::*;
+
+pub fn load_prompts(
+    registry: &Registry,
+    server: &ServerState,
+    connection: &Connection,
+) {
+    let timeout = catalog_timeout_of(registry, server);
+    let result = match connection {
+        Connection::Local_client(client) => {
+            crate::mcp::prompts_list(timeout, client)
+        }
+        Connection::Remote_client(client) => {
+            crate::mcp_remote::prompts_list(timeout, client)
+                .map_err(|e| crate::mcp_remote::error_to_string(&e))
+        }
+    };
+    server.with(|f| {
+        f.prompts = result
+            .unwrap_or_default()
+            .iter()
+            .map(|prompt| rename_prompt(&server.name, prompt))
+            .collect();
+        f.prompts_stale = false;
+    });
+    record_changed(registry, "mcp.prompts.changed", &server.name);
+}
+
+pub fn load_skills(
+    registry: &Registry,
+    server: &ServerState,
+    connection: &Connection,
+) {
+    let timeout = catalog_timeout_of(registry, server);
+    let result = match connection {
+        Connection::Local_client(client) => {
+            crate::mcp::skills_list(timeout, client)
+        }
+        Connection::Remote_client(client) => {
+            crate::mcp_remote::skills_list(timeout, client)
+                .map_err(|e| crate::mcp_remote::error_to_string(&e))
+        }
+    };
+    server.with(|f| f.skills = result.unwrap_or_default());
+    record_changed(registry, "mcp.skills.changed", &server.name);
+}
+
+pub fn connect_private(
+    registry: &Registry,
+    server: &ServerState,
+    force_protocol: Option<crate::mcp::Protocol>,
+) -> Result<(), String> {
+    let codemode = crate::mcp::server_codemode(&server.config());
+    let on_tools_changed: crate::mcp::ChangedCallback = {
+        let registry = registry.clone();
+        let server = server.clone();
+        std::sync::Arc::new(move || refresh_tools(&registry, &server))
+    };
+    let on_prompts_changed: crate::mcp::ChangedCallback = {
+        let registry = registry.clone();
+        let server = server.clone();
+        std::sync::Arc::new(move || {
+            server.with(|f| f.prompts_stale = true);
+            record_changed(&registry, "mcp.prompts.changed", &server.name);
+        })
+    };
+    let on_resources_changed: crate::mcp::ChangedCallback = {
+        let registry = registry.clone();
+        let server = server.clone();
+        std::sync::Arc::new(move || {
+            record_changed(
+                &registry,
+                "mcp.resources.changed",
+                &server.name,
+            );
+            if let Some(connection) =
+                server.with(|f| f.connection.clone())
+            {
+                load_skills(&registry, &server, &connection);
+            }
+        })
+    };
+    let elicitation = elicitation_handler(registry);
+    let local_client_ref: std::sync::Arc<
+        std::sync::Mutex<Option<std::sync::Arc<crate::mcp::Client>>>,
+    > = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let on_local_close: crate::mcp::CloseCallback = {
+        let local_client_ref = local_client_ref.clone();
+        let registry = registry.clone();
+        let server = server.clone();
+        std::sync::Arc::new(move |message: &str| {
+            if let Some(client) =
+                local_client_ref.lock().unwrap().clone()
+            {
+                note_local_closed(
+                    &[(registry.clone(), server.clone())],
+                    &client,
+                    message,
+                );
+            }
+        })
+    };
+    let finish = |connection: Connection,
+                  title: Option<String>,
+                  instructions: Option<String>,
+                  tools_result: Result<Vec<crate::mcp::Tool>, String>|
+     -> Result<(), String> {
+        match tools_result {
+            Ok(tools) => {
+                server.with(|f| {
+                    f.connection = Some(connection.clone());
+                    f.title = title;
+                    f.instructions = instructions;
+                    f.tools = tools;
+                    f.status = crate::mcp::Status::Connected;
+                });
+                load_prompts(registry, server, &connection);
+                load_skills(registry, server, &connection);
+                capture_listing(registry, server);
+                Ok(())
+            }
+            Err(message) => {
+                close_connection(&connection);
+                server.with(|f| {
+                    f.status =
+                        crate::mcp::Status::Failed(message.clone())
+                });
+                note_connect_failure(registry, server, None);
+                Err(message)
+            }
+        }
+    };
+    match server.config() {
+        crate::mcp::ServerConfig::Local(local) => {
+            let local = match force_protocol {
+                Some(protocol) => crate::mcp::Local {
+                    protocol: Some(protocol),
+                    ..local
+                },
+                None => local,
+            };
+            match crate::mcp::connect_local_ex(
+                &registry.inner.version,
+                elicitation.clone(),
+                Some(on_tools_changed.clone()),
+                Some(on_prompts_changed.clone()),
+                Some(on_resources_changed.clone()),
+                Some(on_local_close.clone()),
+                true,
+                true,
+                true,
+                registry.inner.apps,
+                &registry.inner.directory,
+                &server.name,
+                registry.inner.global_timeout.clone(),
+                &local,
+            ) {
+                Err(failure) => {
+                    server.with(|f| {
+                        f.status = crate::mcp::Status::Failed(
+                            failure.message.clone(),
+                        )
+                    });
+                    note_connect_failure(
+                        registry,
+                        server,
+                        failure.refusal,
+                    );
+                    Err(failure.message)
+                }
+                Ok(client) => {
+                    *local_client_ref.lock().unwrap() =
+                        Some(client.clone());
+                    finish(
+                        Connection::Local_client(client.clone()),
+                        crate::mcp::server_title(&client),
+                        crate::mcp::instructions(&client),
+                        crate::mcp::tools_list(
+                            codemode,
+                            catalog_timeout_of(registry, server),
+                            &client,
+                        ),
+                    )
+                }
+            }
+        }
+        crate::mcp::ServerConfig::Remote(remote) => {
+            let remote = match force_protocol {
+                Some(protocol) => crate::mcp::Remote {
+                    protocol: Some(protocol),
+                    ..remote
+                },
+                None => remote,
+            };
+            let credential_id = match credentials_integration(server) {
+                Some(integration_id) => {
+                    latest_credential(registry, &integration_id)
+                        .map(|entry| entry.id)
+                }
+                None => None,
+            };
+            server.with(|f| f.credential_id = credential_id);
+            // Unshared remote handshakes take turns per endpoint
+            // (connection.ts endpointLoads).
+            let url = remote.url.clone();
+            with_endpoint_load(&url, || {
+                match crate::mcp_remote::connect_remote_ex(
+                    crate::mcp_remote::ConnectOptions {
+                        version: Some(registry.inner.version.clone()),
+                        provider: Some(auth_provider(registry, server)),
+                        elicitation: elicitation.clone(),
+                        on_tools_changed: Some(on_tools_changed.clone()),
+                        on_prompts_changed: Some(
+                            on_prompts_changed.clone(),
+                        ),
+                        on_resources_changed: Some(
+                            on_resources_changed.clone(),
+                        ),
+                        on_session_expired: None,
+                        events: Some(true),
+                        skills: Some(true),
+                        apps: Some(registry.inner.apps),
+                        roots: Some(true),
+                        directory: registry.inner.directory.clone(),
+                        name: server.name.clone(),
+                        global_timeout: registry
+                            .inner
+                            .global_timeout
+                            .clone(),
+                    },
+                    remote.clone(),
+                ) {
+                    Err(failure) => {
+                        server.with(|f| {
+                            f.status =
+                                crate::mcp_remote::status_of_error(
+                                    &failure.error,
+                                )
+                        });
+                        note_connect_failure(
+                            registry,
+                            server,
+                            failure.refusal,
+                        );
+                        Err(crate::mcp_remote::error_to_string(
+                            &failure.error,
+                        ))
+                    }
+                    Ok(client) => {
+                        match crate::mcp_remote::tools_list(
+                            Some(codemode),
+                            catalog_timeout_of(registry, server),
+                            &client,
+                        ) {
+                            Ok(tools) => finish(
+                                Connection::Remote_client(client.clone()),
+                                crate::mcp_remote::server_title(&client),
+                                crate::mcp_remote::instructions(&client),
+                                Ok(tools),
+                            ),
+                            Err(error) => {
+                                let result = finish(
+                                    Connection::Remote_client(
+                                        client.clone(),
+                                    ),
+                                    None,
+                                    None,
+                                    Err(
+                                        crate::mcp_remote::error_to_string(
+                                            &error,
+                                        ),
+                                    ),
+                                );
+                                result.map_err(|message| {
+                                    server.with(|f| {
+                                        f.status =
+                                            crate::mcp_remote::status_of_error(
+                                                &error,
+                                            )
+                                    });
+                                    message
+                                })
+                            }
+                        }
+                    }
+                }
+            })
+        }
+    }
+}

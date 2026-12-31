@@ -1,0 +1,203 @@
+// Ported from lib/tui_attention.ml (ococ 0.1.249), part 1:
+// feature-plugins/system/notifications.ts section, split from
+// tui_attention.rt to keep each .rt under 1000 lines.
+
+use super::*;
+
+// --- feature-plugins/system/notifications.ts ---
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct SessionInfo {
+    pub title: Option<String>,
+    pub parent_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum Event {
+    Form_created { id: String, session_id: String, title: String },
+    Form_replied(String),
+    Form_cancelled(String),
+    Permission_asked { id: String, session_id: String },
+    Permission_replied(String),
+    Execution_started(String),
+    Execution_succeeded(String),
+    Execution_interrupted(String),
+    Execution_failed { session_id: String, error_type: String,
+        message: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct NotificationsState {
+    pub errored: Vec<String>,
+    pub terminal: Vec<String>,
+    pub forms: Vec<String>,
+    pub permissions: Vec<String>,
+}
+
+pub fn notifications_empty() -> NotificationsState {
+    NotificationsState { errored: vec![], terminal: vec![], forms: vec![], permissions: vec![] } }
+
+// What one event emits: attention requests plus the
+// session-failed toast (title, message, session_id).
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Emission {
+    pub requests: Vec<Request>,
+    pub toast: Option<(String, String, String)>,
+}
+
+pub fn no_emission() -> Emission { Emission { requests: vec![], toast: None } }
+
+pub fn free_limit_types() -> Vec<String> {
+    vec!["provider.free-limit".into(), "provider.go-limit".into(), "provider.go-access".into()] }
+
+// notify(): subagents get sound only, never a desktop
+// notification; title falls back to the session title.
+pub fn plugin_request(session: &Option<SessionInfo>, message: String,
+        sound: SoundName, title: Option<String>) -> Request {
+    let is_subagent = match session {
+        Some(info) => info.parent_id.is_some(),
+        None => false,
+    };
+    Request {
+        title: match title {
+            title @ Some(_) => title,
+            None => session.as_ref().and_then(|info| info.title.clone()),
+        },
+        message,
+        notification: Some((!is_subagent, When::When_blurred)),
+        sound: Some((true, When::Always,
+            Some(sound_name_to_string(sound)), None)),
+    }
+}
+
+// One notifications.ts event. [session_of] is
+// context.data.session.get; [has_running_child] is the
+// direct-children check on execution.succeeded.
+pub fn notifications_step<F: Fn(&str) -> Option<SessionInfo> + Drop,
+        G: Fn(&str) -> bool + Drop>(
+        state: NotificationsState, session_of: F, has_running_child: G,
+        event: Event) -> (NotificationsState, Emission) {
+    fn add(list: Vec<String>, id: &str) -> Vec<String> {
+        if list::mem(&id.to_string(), &list) { list }
+        else { cons(id.to_string(), list) }
+    }
+    fn remove(list: Vec<String>, id: &str) -> Vec<String> {
+        list.into_iter().filter(|item| item != id).collect()
+    }
+    fn ended<F: Fn(&str) -> Option<SessionInfo> + Drop>(
+            state: NotificationsState, session_of: &F, session_id: &str)
+            -> (NotificationsState, Emission) {
+        if list::mem(&session_id.to_string(), &state.terminal) {
+            return (state, no_emission());
+        }
+        let mut state = state;
+        state.terminal = add(state.terminal, session_id);
+        if list::mem(&session_id.to_string(), &state.errored) {
+            state.errored = remove(state.errored, session_id);
+            return (state, no_emission());
+        }
+        let session = session_of(session_id);
+        let sound = match &session {
+            Some(info) if info.parent_id.is_some() => SoundName::Subagent_done,
+            _ => SoundName::Done,
+        };
+        (state, Emission {
+            requests: vec![plugin_request(&session, "Session done".into(),
+                sound, None)],
+            toast: None,
+        })
+    }
+    match event {
+        Event::Form_created { id, session_id, title } => {
+            if list::mem(&id, &state.forms) {
+                (state, no_emission())
+            } else {
+                let mut state = state;
+                state.forms = add(state.forms, &id);
+                let session = session_of(&session_id);
+                (state, Emission {
+                    requests: vec![plugin_request(&session,
+                        "Input needs response".into(), SoundName::Question,
+                        Some(title))],
+                    toast: None,
+                })
+            }
+        }
+        Event::Form_replied(id) | Event::Form_cancelled(id) => {
+            let mut state = state;
+            state.forms = remove(state.forms, &id);
+            (state, no_emission())
+        }
+        Event::Permission_asked { id, session_id } => {
+            if list::mem(&id, &state.permissions) {
+                (state, no_emission())
+            } else {
+                let mut state = state;
+                state.permissions = add(state.permissions, &id);
+                let session = session_of(&session_id);
+                (state, Emission {
+                    requests: vec![plugin_request(&session,
+                        "Permission needs input".into(), SoundName::Permission,
+                        None)],
+                    toast: None,
+                })
+            }
+        }
+        Event::Permission_replied(id) => {
+            let mut state = state;
+            state.permissions = remove(state.permissions, &id);
+            (state, no_emission())
+        }
+        Event::Execution_started(session_id) => {
+            let mut state = state;
+            state.errored = remove(state.errored, &session_id);
+            state.terminal = remove(state.terminal, &session_id);
+            (state, no_emission())
+        }
+        Event::Execution_succeeded(session_id) => {
+            let session = session_of(&session_id);
+            let is_subagent = match &session {
+                Some(info) => info.parent_id.is_some(),
+                None => false,
+            };
+            if !is_subagent && has_running_child(&session_id) {
+                (state, no_emission())
+            } else {
+                ended(state, &session_of, &session_id)
+            }
+        }
+        Event::Execution_interrupted(session_id) =>
+            ended(state, &session_of, &session_id),
+        Event::Execution_failed { session_id, error_type, message } => {
+            if list::mem(&session_id, &state.terminal) {
+                (state, no_emission())
+            } else if list::mem(&session_id, &state.errored) {
+                ended(state, &session_of, &session_id)
+            } else {
+                let mut state = state;
+                state.errored = add(state.errored, &session_id);
+                let emission = if list::mem(&error_type, &free_limit_types()) {
+                    no_emission()
+                } else {
+                    let session = session_of(&session_id);
+                    Emission {
+                        requests: vec![plugin_request(&session,
+                            message.clone(), SoundName::Error, None)],
+                        toast: Some(("Session failed".into(), message,
+                            session_id.clone())),
+                    }
+                };
+                let (state, ended_emission) =
+                    ended(state, &session_of, &session_id);
+                (state, Emission {
+                    requests: vec_concat(emission.requests,
+                        ended_emission.requests),
+                    toast: match emission.toast {
+                        toast @ Some(_) => toast,
+                        None => ended_emission.toast,
+                    },
+                })
+            }
+        }
+    }
+}

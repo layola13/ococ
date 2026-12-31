@@ -180,7 +180,7 @@ pub struct Credentials {
     pub session_token: Option<String>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Drop)]
 pub enum Auth_mode { Bearer, Sigv4 }
 
 // settings region, else credentials.region, AWS_REGION,

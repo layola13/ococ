@@ -6,33 +6,31 @@ pub fn load_automations(state: &mut State, db: crate::sqlite_store::SqliteStore)
 match 
     crate::sqlite_store::query(db, 
       vec![
-        "id", "project_id", "session_id", "directory", "name", 
-        "trigger", "tz", "action", "status", "next_due_at", 
-        "expires_at", "run_count", "failures", "last_run_at", 
-        "last_message_id", "last_outcome", "last_output", "timeout", 
-        "retry_at", "state", "event_position", "time_created", 
-        "time_updated"], 
+        "id".to_string(), "project_id".to_string(), "session_id".to_string(), "directory".to_string(), "name".to_string(), 
+        "trigger".to_string(), "tz".to_string(), "action".to_string(), "status".to_string(), "next_due_at".to_string(), 
+        "expires_at".to_string(), "run_count".to_string(), "failures".to_string(), "last_run_at".to_string(), 
+        "last_message_id".to_string(), "last_outcome".to_string(), "last_output".to_string(), "timeout".to_string(), 
+        "retry_at".to_string(), "state".to_string(), "event_position".to_string(), "time_created".to_string(), 
+        "time_updated".to_string()], 
 
-      "FROM automation ORDER BY time_created ASC, id ASC") { 
+      "FROM automation ORDER BY time_created ASC, id ASC".to_string()) { 
 
-    Error(_) => { () } 
+    Err(_) => { () } 
     Ok(rows) => { 
-          let opt_string = std::sync::Arc::new(move |name| { std::sync::Arc::new(move |rt_arg| match rt_arg { 
-          Some(value) => { vec![(name, crate::json::Json::String(value))] } 
-          None => { vec![] }  }) }); 
-
-          let opt_number = std::sync::Arc::new(move |name| { std::sync::Arc::new(move |rt_arg| match rt_arg { 
-          Some(value) => { vec![(name, crate::json::Json::Number(value))] } 
-          None => { vec![] }  }) }); 
-
-          let opt_json = std::sync::Arc::new(move |name, value| { match 
-              parse_json_opt(value) { 
-          Some(value) => { vec![(name, value)] } 
-          None => { vec![] }  } }); 
+          let opt_string = |name: &str, rt_arg: Option<String>| match rt_arg {
+          Some(value) => { vec![(name.to_string(), crate::json::Json::String(value.clone()))] }
+          None => { vec![] }  };
+          let opt_number = |name: &str, rt_arg: Option<String>| match rt_arg {
+          Some(value) => { vec![(name.to_string(), crate::json::Json::Number(value.clone()))] }
+          None => { vec![] }  };
+          let opt_json = |name: &str, value: Option<String>| match
+              parse_json_opt(value) {
+          Some(value) => { vec![(name.to_string(), value)] }
+          None => { vec![] }  }; 
 
           let items = 
         rt_list_filter_map(
-          (std::sync::Arc::new(move |rt_arg| match (rt_arg).as_slice() { 
+          (move |rt_arg| match (rt_arg).as_slice() { 
               [
                 Some(id), Some(project_id), session_id, Some(directory), 
                 Some(name), trigger, Some(tz), action, Some(status), 
@@ -45,67 +43,66 @@ match
                   (crate::json::Json::Object(
                      (
 
-                     rt_list_append(vec![("id", crate::json::Json::String(id)), ("name", crate::json::Json::String(name)), 
-                        ("projectID", crate::json::Json::String(project_id))], 
+                     rt_list_append(vec![("id".to_string(), crate::json::Json::String(id.clone())), ("name".to_string(), crate::json::Json::String(name.clone())), 
+                        ("projectID".to_string(), crate::json::Json::String(project_id.clone()))], 
 
-                     rt_list_append(opt_string("sessionID", session_id), 
+                     rt_list_append(opt_string("sessionID", session_id.clone()), 
 
-                     rt_list_append(vec![("directory", crate::json::Json::String(directory))], 
+                     rt_list_append(vec![("directory".to_string(), crate::json::Json::String(directory.clone()))], 
 
-                     rt_list_append(opt_json("trigger", trigger), 
+                     rt_list_append(opt_json("trigger", trigger.clone()), 
 
-                     rt_list_append(vec![("tz", crate::json::Json::String(tz))], 
-                     rt_list_append(opt_json("action", action), 
+                     rt_list_append(vec![("tz".to_string(), crate::json::Json::String(tz.clone()))], 
+                     rt_list_append(opt_json("action", action.clone()), 
 
-                     rt_list_append(vec![("status", crate::json::Json::String(status)), ("runCount", crate::json::Json::Number(run_count))], 
+                     rt_list_append(vec![("status".to_string(), crate::json::Json::String(status.clone())), ("runCount".to_string(), crate::json::Json::Number(run_count.clone()))], 
 
-                     rt_list_append((match failures { 
-                         Some("0" | "") | None => { vec![] } 
-                         Some(failures) => { 
-                           vec![("failures", crate::json::Json::Number(failures))] }  }), 
+                     rt_list_append((match failures.as_deref() {
+                         Some("0" | "") | None => { vec![] }
+                         Some(failures) => {
+                           vec![("failures".to_string(), crate::json::Json::Number(failures.to_string()))] }  }), 
 
-                     rt_list_append(opt_number("nextDueAt", next_due_at), 
-                     rt_list_append(opt_number("expiresAt", expires_at), 
-                     rt_list_append(opt_number("lastRunAt", last_run_at), 
-                     rt_list_append(opt_string("lastMessageID", last_message_id), 
-                     rt_list_append(opt_string("lastOutcome", last_outcome), 
-                     rt_list_append(opt_string("lastOutput", last_output), 
-                     rt_list_append(opt_string("timeout", timeout), 
-                     rt_list_append(opt_number("retryAt", retry_at), 
-                     rt_list_append(opt_json("state", state_json), 
-                     rt_list_append(opt_json("eventPosition", event_position), vec![
-                         ("time", 
-                           crate::json::Json::Object(
+                     rt_list_append(opt_number("nextDueAt", next_due_at.clone()), 
+                     rt_list_append(opt_number("expiresAt", expires_at.clone()), 
+                     rt_list_append(opt_number("lastRunAt", last_run_at.clone()), 
+                     rt_list_append(opt_string("lastMessageID", last_message_id.clone()), 
+                     rt_list_append(opt_string("lastOutcome", last_outcome.clone()), 
+                     rt_list_append(opt_string("lastOutput", last_output.clone()), 
+                     rt_list_append(opt_string("timeout", timeout.clone()), 
+                     rt_list_append(opt_number("retryAt", retry_at.clone()), 
+                     rt_list_append(opt_json("state", state_json.clone()), 
+                     rt_list_append(opt_json("eventPosition", event_position.clone()), vec![
+                         ("time".to_string(), crate::json::Json::Object(
                              vec![
-                               ("created", crate::json::Json::Number(created)), 
-                               ("updated", crate::json::Json::Number(updated))]))])))))))))))))))))))))) } 
+                               ("created".to_string(), crate::json::Json::Number(created.clone())), 
+                               ("updated".to_string(), crate::json::Json::Number(updated.clone()))]))])))))))))))))))))))))) } 
 
               _ => { 
-                   None }  })), 
+                   None }  }), 
           rows); 
 
-      seed(state, "automation", items) }  }
+      seed(state, "automation".to_string(), items) }  }
 }
 
 // --- env secret ---
 
-pub fn secret_scope_key(scope: String, project_id: String) -> RtValue {
-if (scope == "global") { "global" } else { 
-                  rt_concat(&("project:"), &(rt_option_value(project_id, ""))) }
+pub fn secret_scope_key(scope: &str, project_id: Option<String>) -> String {
+if (scope == "global") { "global".to_string() } else {
+                  rt_concat(&("project:"), &(rt_option_value(project_id, "".to_string()))) }
 }
 
-pub fn persist_secret(state: &mut State, item: crate::json::Json) -> () {
-match state.db { 
+pub fn persist_secret(state: &mut State, item: crate::json::Json) -> Result<(), String> {
+match &state.db { 
     None => { Ok(()) } 
     Some(_) => { (
 
-        match (string_field(item, "id"), string_field(item, "name"), 
-          string_field(item, "scope"), string_field(item, "value")) { (
+        match (string_field(&item, "id"), string_field(&item, "name"), 
+          string_field(&item, "scope"), string_field(&item, "value")) { (
 
         Some(id), Some(name), Some(scope), Some(value)) => { 
-              let project_id = string_field(item, "projectID"); 
+              let project_id = string_field(&item, "projectID"); 
               let project_result = 
-                  match project_id { 
+                  match project_id.clone() { 
               Some(project_id) if (project_id != "") => { 
                 exec_db_result(state, 
                   (
@@ -113,8 +110,8 @@ match state.db {
                   rt_concat(&("INSERT OR IGNORE INTO project (id, worktree, sandboxes, \
                     time_created, time_updated) VALUES ("), &(
 
-                  rt_concat(&(rt_string_concat(", ", vec![crate::sqlite_store::sql_text(project_id), crate::sqlite_store::sql_text(state.directory), 
-                        crate::sqlite_store::sql_text("[]"), 
+                  rt_concat(&(rt_string_concat(", ", vec![crate::sqlite_store::sql_text(project_id.clone()), crate::sqlite_store::sql_text(state.directory.clone()), 
+                        crate::sqlite_store::sql_text("[]".to_string()), 
                         ((now_ms(()))).to_string(), 
                         ((now_ms(()))).to_string()])), &(
 
@@ -122,7 +119,7 @@ match state.db {
               _ => { Ok(()) }  }; 
 
           (match project_result { 
-                        error @ Error(_) => { error } 
+                        error @ Err(_) => { error } 
              Ok(()) => { 
               let now = now_ms(()); 
           exec_db_result(state, 
@@ -131,16 +128,16 @@ match state.db {
             rt_concat(&("INSERT INTO env_secret (id, name, scope, scope_key, \
               project_id, value, time_created, time_updated) VALUES ("), &(
 
-            rt_concat(&(rt_string_concat(", ", vec![crate::sqlite_store::sql_text(id), crate::sqlite_store::sql_text(name), 
-                  crate::sqlite_store::sql_text(scope), 
-                  crate::sqlite_store::sql_text((secret_scope_key(scope, project_id))), 
-                  sql_text_opt(project_id), 
+            rt_concat(&(rt_string_concat(", ", vec![crate::sqlite_store::sql_text(id.clone()), crate::sqlite_store::sql_text(name.clone()), 
+                  crate::sqlite_store::sql_text(scope.clone()), 
+                  crate::sqlite_store::sql_text((secret_scope_key(&scope, project_id.clone()))), 
+                  sql_text_opt(project_id.clone()), 
                   crate::sqlite_store::sql_text(value), 
                   (
-                    (rt_option_value((int_field(item, "timeCreated")), 
+                    (rt_option_value((int_field(&item, "timeCreated")), 
                                 now))).to_string(), 
                   (
-                    (rt_option_value((int_field(item, "timeUpdated")), 
+                    (rt_option_value((int_field(&item, "timeUpdated")), 
                                 now))).to_string()])), &(
 
               ") ON CONFLICT(scope_key, name) DO UPDATE SET id = \
@@ -148,34 +145,34 @@ match state.db {
                excluded.project_id, value = excluded.value, \
                time_created = excluded.time_created, time_updated = \
                excluded.time_updated;")))))) }  }) } 
-        _ => { Error("secret record is incomplete") }  }) }  }
+        _ => { Err("secret record is incomplete".to_string()) }  }) }  }
 }
 
-pub fn delete_secret(state: &mut State, name: String, scope: String, project_id: String) -> () {
+pub fn delete_secret(state: &mut State, name: Option<String>, scope: Option<String>, project_id: Option<String>) -> Result<(), String> {
 match (name, scope) { (
     Some(name), Some(scope)) => { 
       exec_db_result(state, 
         (
         rt_concat(&("DELETE FROM env_secret WHERE scope_key = "), &(
-        rt_concat(&(crate::sqlite_store::sql_text((secret_scope_key(scope, project_id)))), &(rt_concat(&(" AND name = "), &(rt_concat(&(crate::sqlite_store::sql_text(name)), &(";")))))))))) } 
+        rt_concat(&(crate::sqlite_store::sql_text((secret_scope_key(&scope, project_id)))), &(rt_concat(&(" AND name = "), &(rt_concat(&(crate::sqlite_store::sql_text(name.clone())), &(";")))))))))) } 
     _ => { Ok(()) }  }
 }
 
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:1783)
-pub fn load_secrets(state: &mut State, db: crate::sqlite_store::SqliteStore) -> () {
+pub fn load_secrets(state: &mut State, db: crate::sqlite_store::SqliteStore) -> Result<(), String> {
 match 
     crate::sqlite_store::query(db, 
       vec![
-        "id", "name", "scope", "project_id", "value", "time_created", 
-        "time_updated"], 
+        "id".to_string(), "name".to_string(), "scope".to_string(), "project_id".to_string(), "value".to_string(), "time_created".to_string(), 
+        "time_updated".to_string()], 
 
-      "FROM env_secret ORDER BY name ASC, scope ASC") { 
+      "FROM env_secret ORDER BY name ASC, scope ASC".to_string()) { 
 
-    Error(error) => { Error((crate::sqlite_store::error_to_string(error))) } 
+    Err(error) => { Err((crate::sqlite_store::error_to_string(error))) } 
     Ok(rows) => { 
           let items = 
         rt_list_filter_map(
-          (std::sync::Arc::new(move |rt_arg| match (rt_arg).as_slice() { 
+          (move |rt_arg| match (rt_arg).as_slice() { 
               [
                 Some(id), Some(name), Some(scope), project_id, Some(value), 
                 Some(created), Some(updated)] => { 
@@ -184,22 +181,22 @@ match
                   (crate::json::Json::Object(
                      (
 
-                     rt_list_append(vec![("id", crate::json::Json::String(id)), ("name", crate::json::Json::String(name)), 
-                        ("scope", crate::json::Json::String(scope))], 
+                     rt_list_append(vec![("id".to_string(), crate::json::Json::String(id.clone())), ("name".to_string(), crate::json::Json::String(name.clone())), 
+                        ("scope".to_string(), crate::json::Json::String(scope.clone()))], 
 
                      rt_list_append((match project_id { 
                          Some(project_id) => { 
-                           vec![("projectID", crate::json::Json::String(project_id))] } 
+                           vec![("projectID".to_string(), crate::json::Json::String(project_id.clone()))] } 
                          None => { vec![] }  }), 
                        vec![
-                         ("value", crate::json::Json::String(value)), 
-                         ("timeCreated", crate::json::Json::Number(created)), 
-                         ("timeUpdated", crate::json::Json::Number(updated))])))))) } 
+                         ("value".to_string(), crate::json::Json::String(value.clone())), 
+                         ("timeCreated".to_string(), crate::json::Json::Number(created.clone())), 
+                         ("timeUpdated".to_string(), crate::json::Json::Number(updated.clone()))])))))) } 
 
-              _ => { None }  })), 
+              _ => { None }  }), 
           rows); 
 
-      seed(state, "secret", items); 
+      seed(state, "secret".to_string(), items); 
       Ok(()) }  }
 }
 
@@ -210,23 +207,23 @@ match
 // re-read after each mutation.
 
 pub fn credential_entry_json(entry: crate::credential::Entry) -> crate::json::Json {
-crate::credential::entry_to_json(entry)
+crate::credential::entry_to_json(&entry)
 }
 
 // A failed read is not an empty credential list: propagate so
 // handlers/startup can fail explicitly instead of presenting
 // stale or empty credentials as the stored state.
-pub fn load_credentials(state: &mut State, db: crate::sqlite_store::SqliteStore) -> () {
+pub fn load_credentials(state: &mut State, db: crate::sqlite_store::SqliteStore) -> Result<(), String> {
 match crate::sqlite_store::credential_all(db) { 
     Ok(entries) => { 
-      seed(state, "credential", (rt_list_map(std::sync::Arc::new(move |rt_a0| credential_entry_json(rt_a0)), entries))); 
+      seed(state, "credential".to_string(), (rt_list_map(move |rt_a0| credential_entry_json(rt_a0), entries))); 
       Ok(()) } 
-    Error(error) => { Error((crate::sqlite_store::error_to_string(error))) }  }
+    Err(error) => { Err((crate::sqlite_store::error_to_string(error))) }  }
 }
 
-pub fn sync_credentials(state: &mut State) -> () {
-match state.db { 
-    Some(db) => { load_credentials(state, db) } 
+pub fn sync_credentials(state: &mut State) -> Result<(), String> {
+match &state.db {
+    Some(db) => { load_credentials(state, db.clone()) }
     None => { Ok(()) }  }
 }
 
@@ -236,52 +233,51 @@ match state.db {
 // Seeded rows carry status/shared-identity annotations; reuse a
 // seeded credential row when its credential still exists so those
 // survive, drop rows whose credential was removed.
-pub fn integration_with_connections(state: &mut State, item: crate::json::Json) -> RtValue {
-match string_field(item, "id") { 
+pub fn integration_with_connections(state: &mut State, item: crate::json::Json) -> crate::json::Json {
+match string_field(&item, "id") { 
     None => { item } 
     Some(integration_id) => { 
       { let _ = (sync_credentials(state)); }; 
-          let credentials = (*((collection(state, "credential"))).lock()).clone(); 
+          let credentials = (*((collection(state, "credential".to_string()))).lock()).clone(); 
           let seeded = match 
-              crate::json::find("connections", item) { 
+              crate::json::find("connections", &item) { 
           Some(crate::json::Json::Array(rows)) => { rows } 
           _ => { vec![] }  }; 
 
-          let seeded_credential = std::sync::Arc::new(move |id| { 
+          let seeded_c = seeded.clone();
+          let seeded_credential = move |id: String| {
         rt_list_find_opt(
-          (std::sync::Arc::new(move |row| { 
-
-            ((string_field(row, "type") == Some("credential")) && (string_field(row, "id") == Some(id))) })), 
-          seeded) }); 
+          (move |row| {
+            ((string_field(&row, "type") == Some("credential".to_string())) && (string_field(&row, "id") == Some(id.clone()))) }),
+          seeded_c.clone()) }; 
 
           let own = 
 
            rt_list_map(
 
                     (
-                     std::sync::Arc::new(move |cred| { 
+                     move |cred| { 
                    let id = 
-                 rt_option_value((string_field(cred, "id")), ""); match 
+                 rt_option_value((string_field(&cred, "id")), "".to_string()); match 
 
-                     seeded_credential(id) { 
+                     seeded_credential(id.clone()) { 
                  Some(row) => { row } 
                  None => { 
                        let method_name = match 
-                           crate::json::find("value", cred) { 
+                           crate::json::find("value", &cred) { 
                        Some(value) => { 
-                         rt_option_value((string_field(value, "type")), 
-                                "key") } 
-                       None => { "key" }  }; 
+                         rt_option_value((string_field(&value, "type")),
+                                "key".to_string()) }
+                       None => { "key".to_string() }  }; 
 
                    crate::json::Json::Object(
                      vec![
-                       ("type", crate::json::Json::String("credential")), 
-                       ("id", crate::json::Json::String(id)), 
-                       ("label", 
-                         crate::json::Json::String(
-                           (rt_option_value((string_field(cred, "label")), 
-                                "default")))), 
-                       ("method", crate::json::Json::String(method_name))]) }  } })), rt_list_rev(rt_list_filter((std::sync::Arc::new(move |cred| { (string_field(cred, "integrationID") == Some(integration_id)) })), credentials))); 
+                       ("type".to_string(), crate::json::Json::String("credential".to_string())), 
+                       ("id".to_string(), crate::json::Json::String(id.clone())), 
+                       ("label".to_string(), crate::json::Json::String(
+                           (rt_option_value((string_field(&cred, "label")),
+                                "default".to_string())))), 
+                       ("method".to_string(), crate::json::Json::String(method_name))]) }  } }), rt_list_rev(rt_list_filter(({ let iid = integration_id.clone(); move |cred| { (string_field(&cred, "integrationID") == Some(iid.clone())) } }), credentials.clone()))); 
       // Shared sign-in rows (experimental.identity) belong to
 // another integration's credentials; keep them while that
 // credential exists, ahead of own rows (core order).
@@ -289,34 +285,34 @@ match string_field(item, "id") {
 
           let shared = 
         rt_list_filter(
-          (std::sync::Arc::new(move |row| { 
+          (move |row| { 
 
-            (((string_field(row, "type") == Some("credential")) && (match crate::json::find("experimental", row) { 
+            (((string_field(&row, "type") == Some("credential".to_string())) && (match crate::json::find("experimental", &row) { 
                  Some(experimental) => { 
-                                (string_field(experimental, "identity") != None) } 
+                                (string_field(&experimental, "identity") != None) } 
                  None => { false }  })) && 
                rt_list_exists(
-                 (std::sync::Arc::new(move |cred| { (string_field(cred, "id") == string_field(row, "id")) })), 
-                 credentials)) })), 
-          seeded); 
+                 ({ let row_id = string_field(&row, "id"); move |cred: &crate::json::Json| { (string_field(cred, "id") == row_id.clone()) } }), 
+                 credentials.clone())) }),
+          seeded.clone()); 
 
           let env = 
         rt_list_filter(
-          (std::sync::Arc::new(move |row| { (string_field(row, "type") == Some("env")) })), 
-          seeded); 
+          (move |row| { (string_field(&row, "type") == Some("env".to_string())) }), 
+          seeded.clone());
 
       merge(
         (crate::json::Json::Object(
-           vec![("connections", crate::json::Json::Array((rt_list_append(shared, rt_list_append(own, env)))))])), 
+           vec![("connections".to_string(), crate::json::Json::Array((rt_list_append(shared, rt_list_append(own, env)))))])), 
         item) }  }
 }
 
 // Effect.die in core (unknown oauth/key/command method) surfaces
 // as 500 UnknownError with a ref, not a tagged client error.
-pub fn unknown_defect(_rt_unit: ()) -> RtValue {
+pub fn unknown_defect(_rt_unit: ()) -> crate::http_server::Response {
 error("UnknownError", 
-    vec![("ref", crate::json::Json::String((unknown_error_ref(()))))], 
-    "Server failed to handle the request. Check server logs for details.")
+    vec![("ref".to_string(), crate::json::Json::String((unknown_error_ref(()))))], 
+    "Server failed to handle the request. Check server logs for details.".to_string())
 }
 
 // credential.updated / credential.switched (core credential
@@ -328,22 +324,22 @@ error("UnknownError",
 // activate publishes switched only when the active row changes;
 // remove publishes updated, plus switched to the fallback (or
 // null) when the removed row was active.
-pub fn credential_event(state: &mut State, type_: String, integration_id: String, credential_id: String) -> RtValue {
+pub fn credential_event(state: &mut State, type_: String, integration_id: String, credential_id: Option<String>) -> () {
 record_event(state, type_, 
     (crate::json::Json::Object(
        vec![
-         ("integrationID", crate::json::Json::String(integration_id)), 
-         ("credentialID", 
+         ("integrationID".to_string(), crate::json::Json::String(integration_id)), 
+         ("credentialID".to_string(), 
                  match credential_id { 
-             Some(id) => { crate::json::Json::String(id) } 
+             Some(id) => { crate::json::Json::String(id.clone()) } 
              None => { crate::json::Json::Null }  })])))
 }
 
-pub fn credential_created_events(state: &mut State, integration_id: String, credential_id: String, active: bool) -> RtValue {
-credential_event(state, "credential.updated", integration_id, 
-    (Some(credential_id))); 
-  if active { 
-    credential_event(state, "credential.switched", integration_id, 
+pub fn credential_created_events(state: &mut State, integration_id: String, credential_id: String, active: bool) -> () {
+credential_event(state, "credential.updated".to_string(), integration_id.clone(),
+    (Some(credential_id.clone())));
+  if active {
+    credential_event(state, "credential.switched".to_string(), integration_id,
       (Some(credential_id))) }
 }
 
@@ -351,204 +347,170 @@ credential_event(state, "credential.updated", integration_id,
 // Integration connect stores a credential (integration.ts
 // connection.key / connection.external): key value with form
 // answers as metadata, or an external reference by methodID.
-pub fn store_connect_credential(state: &mut State, integration_id: String, label: String, value: crate::json::Json) -> () {
+pub fn store_connect_credential(state: &mut State, integration_id: String, label: Option<String>, value: crate::credential::Value) -> Result<(), String> {
   // core createCredential: an unlabeled connect credential is
 // named after the integration, deduplicated "Name", "Name 2",
 // ... (credential.create keeps its own "default").
-let label = 
-          match label { 
-      Some(_) => { label } 
-      None => { 
-        { let _ = (sync_credentials(state)); }; 
-            let name = match 
-
+let label =
+          match label {
+      Some(l) => { Some(l) }
+      None => {
+        { let _ = (sync_credentials(state)); };
+            let name = match
             rt_list_find_opt(
-              (std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(integration_id)) })), 
-              (*((collection(state, "integration"))).lock()).clone()) { 
-
-            Some(item) => { 
-              rt_option_value((string_field(item, "name")), integration_id) } 
-            None => { integration_id }  }; 
-
-            let labels = 
-
+              ({ let iid = integration_id.clone(); move |item| { (string_field(&item, "id") == Some(iid.clone())) } }),
+              (*((collection(state, "integration".to_string()))).lock()).clone()) {
+            Some(item) => {
+              rt_option_value((string_field(&item, "name")), integration_id.clone()) }
+            None => { integration_id.clone() }  };
+            let labels =
              rt_list_filter_map(
-
-                             (std::sync::Arc::new(move |cred| { string_field(cred, "label") })), rt_list_filter((std::sync::Arc::new(move |cred| { (string_field(cred, "integrationID") == Some(integration_id)) })), (*((collection(state, "credential"))).lock()).clone())); 
-
-                fn pick(index: i64) -> RtValue { 
-              let candidate = 
-            if (index == 0) { name } else { 
-                      rt_concat(&(name), &(rt_concat(&(" "), &((((index + 1))).to_string())))) }; 
-
-          if rt_list_mem(candidate, labels) { pick(((index + 1))) } else { candidate } } 
-
-        Some((pick(0))) }  }; 
-
-             match state.db { 
-    Some(db) => { (match 
-
-        crate::sqlite_store::credential_create(db, label, integration_id, value) { 
-
-        Ok(entry) => { 
-          credential_created_events(state, integration_id, entry.id, 
-            entry.active); 
-          sync_credentials(state) } 
-        Error(error) => { Error((crate::sqlite_store::error_to_string(error))) }  }) } 
-    None => { 
-          let mut credentials = collection(state, "credential"); 
-          let entry_id = crate::credential::create_id(()); 
-          let entry = 
+                             (move |cred| { string_field(&cred, "label") }), rt_list_filter(({ let iid = integration_id.clone(); move |cred| { (string_field(&cred, "integrationID") == Some(iid.clone())) } }), (*((collection(state, "credential".to_string()))).lock()).clone()));
+            let mut index = 0;
+            let picked = loop {
+              let candidate =
+            if (index == 0) { name.clone() } else {
+                      rt_concat(&(name.clone()), &(rt_concat(&(" "), &((((index + 1))).to_string())))) };
+          if rt_list_mem(candidate.clone(), labels.clone()) { index += 1; } else { break candidate; } };
+        Some(picked) }  };
+             match &state.db {
+    Some(db) => { (match
+        crate::sqlite_store::credential_create(db.clone(), None, label, None, integration_id.clone(), value) {
+        Ok(entry) => {
+          credential_created_events(state, integration_id, entry.id.clone(),
+            entry.active);
+          sync_credentials(state) }
+        Err(error) => { Err((crate::sqlite_store::error_to_string(error))) }  }) }
+    None => {
+          let credentials = collection(state, "credential".to_string());
+          let entry_id = crate::credential::create_id();
+          let entry =
         crate::json::Json::Object(
           vec![
-            ("id", crate::json::Json::String(entry_id)), 
-            ("integrationID", crate::json::Json::String(integration_id)), 
-            ("label", 
-              crate::json::Json::String((rt_option_value(label, "default")))), 
-            ("active", crate::json::Json::Bool(true)), 
-            ("value", crate::credential::value_to_json(value))]); 
-
-                  *credentials.lock() = 
-
+            ("id".to_string(), crate::json::Json::String(entry_id.clone())),
+            ("integrationID".to_string(), crate::json::Json::String(integration_id.clone())),
+            ("label".to_string(), crate::json::Json::String((rt_option_value(label, "default".to_string())))),
+            ("active".to_string(), crate::json::Json::Bool(true)),
+            ("value".to_string(), crate::credential::value_to_json(&value))]);
+                  *credentials.lock() =
         rt_list_append(rt_list_map(
-          (std::sync::Arc::new(move |item| { 
-            if (string_field(item, "integrationID") == Some(integration_id)) { 
-              merge((crate::json::Json::Object(vec![("active", crate::json::Json::Bool(false))])), item) } else { 
-                 item } })), 
-           (*credentials.lock()).clone()), 
-          vec![entry]); 
-      credential_created_events(state, integration_id, entry_id, true); 
+          ({ let iid = integration_id.clone(); move |item| {
+            if (string_field(&item, "integrationID") == Some(iid.clone())) {
+              merge((crate::json::Json::Object(vec![("active".to_string(), crate::json::Json::Bool(false))])), item) } else {
+                 item } } }),
+           (*credentials.lock()).clone()),
+          vec![entry]);
+      credential_created_events(state, integration_id, entry_id, true);
       Ok(()) }  }
 }
 
 // --- push (kv) ---
 
-pub fn push_device_stored_json(device: PushDevice) -> crate::json::Json {
+pub fn push_device_stored_json(device: &PushDevice) -> crate::json::Json {
 crate::json::Json::Object(
     vec![
-      ("id", crate::json::Json::String(device.id)), 
-      ("name", crate::json::Json::String(device.name)), 
-      ("platform", crate::json::Json::String(device.platform)), 
-      ("callbackURL", crate::json::Json::String(device.callback_url)), 
-      ("expiresAt", crate::json::Json::Number(((device.expires_at).to_string()))), 
-      ("phoneKey", crate::json::Json::String(device.phone_key)), 
-      ("serverKey", crate::json::Json::String(device.server_key)), 
-      ("secret", crate::json::Json::String(device.secret)), 
-      ("settings", 
-        crate::json::Json::Object(vec![("default", crate::json::Json::String(device.default_level))])), 
-      ("sessions", crate::json::Json::Object(device.sessions)), 
-      ("paused", crate::json::Json::Bool(device.paused)), 
-      ("createdAt", crate::json::Json::Number(((device.created).to_string()))), 
-      ("updatedAt", crate::json::Json::Number(((device.updated).to_string())))])
+      ("id".to_string(), crate::json::Json::String(device.id.clone())), 
+      ("name".to_string(), crate::json::Json::String(device.name.clone())), 
+      ("platform".to_string(), crate::json::Json::String(device.platform.clone())), 
+      ("callbackURL".to_string(), crate::json::Json::String(device.callback_url.clone())), 
+      ("expiresAt".to_string(), crate::json::Json::Number(((device.expires_at).to_string()))), 
+      ("phoneKey".to_string(), crate::json::Json::String(device.phone_key.clone())), 
+      ("serverKey".to_string(), crate::json::Json::String(device.server_key.clone())), 
+      ("secret".to_string(), crate::json::Json::String(device.secret.clone())), 
+      ("settings".to_string(), crate::json::Json::Object(vec![("default".to_string(), crate::json::Json::String(device.default_level.clone()))])), 
+      ("sessions".to_string(), crate::json::Json::Object(device.sessions.clone())), 
+      ("paused".to_string(), crate::json::Json::Bool(device.paused)), 
+      ("createdAt".to_string(), crate::json::Json::Number(((device.created).to_string()))), 
+      ("updatedAt".to_string(), crate::json::Json::Number(((device.updated).to_string())))])
 }
 
 pub fn persist_push(state: &mut State) -> () {
-match state.db { 
-    None => { () } 
-    Some(db) => { 
-      crate::kv::set(db, "push:settings", state.push_settings); 
+match &state.db {
+    None => { () }
+    Some(db) => {
+      crate::kv::set(db.clone(), "push:settings", state.push_settings.clone()); 
           let live = 
         rt_hashtbl_fold(
-          (std::sync::Arc::new(move |id, device, acc| { rt_cons((id, device), acc) })), &(
+          (move |id, device, acc| { rt_cons((id, device), acc) }), &(
           state.push_devices), vec![]); 
 
+      let db2 = db.clone();
       rt_list_iter(
-        (std::sync::Arc::new(move |_rt_arg0| { let (id, device) = _rt_arg0; 
-          crate::kv::set(db, (rt_concat(&("push:device:"), &(id))), (push_device_stored_json(device))) })), 
+        (move |_rt_arg0| { let (id, device) = _rt_arg0;
+          crate::kv::set(db2.clone(), &(rt_concat(&("push:device:"), &(id))), (push_device_stored_json(&device))) }),
         live); 
+      let db3 = db.clone(); let devices = state.push_devices.lock().clone();
       rt_list_iter(
-        (std::sync::Arc::new(move |entry| { 
-              let id = 
-            rt_string_sub(entry.key, 12, ((rt_string_length(entry.key) - 12))); 
-
-          if !((rt_hashtbl_mem(&(state.push_devices), id))) { 
-            crate::kv::remove(db, entry.key) } })), 
-        (crate::kv::scan_all(db, "push:device:"))); 
+        (move |entry| {
+              let id =
+            rt_string_sub(entry.key.clone(), 12, ((rt_string_length(entry.key.clone()) - 12)));
+          if !(devices.contains_key(&id)) {
+            crate::kv::remove(db3.clone(), &entry.key) } }),
+        (crate::kv::scan_all(db.clone(), "push:device:"))); 
+      let db4 = db.clone();
       rt_hashtbl_iter(
-        (std::sync::Arc::new(move |session_id, bell| { 
-          crate::kv::set(db, (rt_concat(&("push:session:"), &(session_id))), bell) })), &(
+        (move |session_id, bell| {
+          crate::kv::set(db4.clone(), &(rt_concat(&("push:session:"), &(session_id))), bell) }), &(
         state.push_session_bells)); 
+      let db5 = db.clone(); let bells = state.push_session_bells.lock().clone();
       rt_list_iter(
-        (std::sync::Arc::new(move |entry| { 
-              let session_id = 
-            rt_string_sub(entry.key, 13, ((rt_string_length(entry.key) - 13))); 
-
-          if !((rt_hashtbl_mem(&(state.push_session_bells), session_id))) { 
-            crate::kv::remove(db, entry.key) } })), 
-        (crate::kv::scan_all(db, "push:session:"))) }  }
+        (move |entry| {
+              let session_id =
+            rt_string_sub(entry.key.clone(), 13, ((rt_string_length(entry.key.clone()) - 13)));
+          if !(bells.contains_key(&session_id)) {
+            crate::kv::remove(db5.clone(), &entry.key) } }),
+        (crate::kv::scan_all(db.clone(), "push:session:"))) }  }
 }
 
 pub fn load_push(state: &mut State, db: crate::sqlite_store::SqliteStore) -> () {
-(match crate::kv::get(db, "push:settings") { 
-    Some(settings) => { state.push_settings = settings } 
-    None => { () }  }); 
-  rt_hashtbl_clear(&(state.push_devices)); 
-  rt_list_iter(
-    (std::sync::Arc::new(move |entry| { 
-          let value = entry.value; 
-
-        match (string_field(value, "id"), string_field(value, "name"), 
-          string_field(value, "platform")) { (
-
-        Some(id), Some(name), Some(platform)) => { 
-              let sessions = match 
-                  crate::json::find("sessions", value) { 
-              Some(crate::json::Json::Object(fields)) => { fields } 
-              _ => { vec![] }  }; 
-
-          rt_hashtbl_replace(&(state.push_devices), id, 
-            PushDevice { id: id, name: name, platform: platform, callback_url: 
-
-                rt_option_value(
-
-                             (
-                              string_field(value, "callbackURL")), ""), phone_key: 
-
-                rt_option_value((string_field(value, "phoneKey")), ""), server_key: 
-
-                rt_option_value((string_field(value, "serverKey")), ""), secret: 
-
-                rt_option_value((string_field(value, "secret")), ""), expires_at: 
-
-                rt_option_value((int_field(value, "expiresAt")), 0), 
-
-                default_level: (match crate::json::find("settings", value) { 
-                  Some(settings) => { 
-                    rt_option_value((string_field(settings, "default")), 
-                               "all") } 
-                  None => { "all" }  }), 
-
-                paused: (match crate::json::find("paused", value) { 
-                  Some(crate::json::Json::Bool(paused)) => { paused } 
-                  _ => { false }  }), sessions: sessions, created: 
-
-                rt_option_value(
-                             (int_field(value, "createdAt")), 0), updated: 
-
-                rt_option_value((int_field(value, "updatedAt")), 0) }) } 
-
-        _ => { () }  } })), 
-    (crate::kv::scan_all(db, "push:device:"))); 
-  rt_hashtbl_clear(&(state.push_session_bells)); 
-  rt_list_iter(
-    (std::sync::Arc::new(move |entry| { 
-          let session_id = 
-        rt_string_sub(entry.key, 13, ((rt_string_length(entry.key) - 13))); 
-
-      rt_hashtbl_replace(&(state.push_session_bells), session_id, entry.value) })), 
-    (crate::kv::scan_all(db, "push:session:")))
+(match crate::kv::get(db.clone(), "push:settings") {
+    Some(settings) => { state.push_settings = settings }
+    None => { () }  });
+  rt_hashtbl_clear(&(state.push_devices));
+  for entry in crate::kv::scan_all(db.clone(), "push:device:") {
+          let value = entry.value;
+        match (string_field(&value, "id"), string_field(&value, "name"),
+          string_field(&value, "platform")) { (
+        Some(id), Some(name), Some(platform)) => {
+              let sessions = match
+                  crate::json::find("sessions", &value) {
+              Some(crate::json::Json::Object(fields)) => { fields }
+              _ => { vec![] }  };
+          rt_hashtbl_replace(&(state.push_devices), id.clone(),
+            PushDevice { id: id, name: name, platform: platform, callback_url:
+                rt_option_value((string_field(&value, "callbackURL")), "".to_string()), phone_key:
+                rt_option_value((string_field(&value, "phoneKey")), "".to_string()), server_key:
+                rt_option_value((string_field(&value, "serverKey")), "".to_string()), secret:
+                rt_option_value((string_field(&value, "secret")), "".to_string()), expires_at:
+                rt_option_value((int_field(&value, "expiresAt")), 0),
+                default_level: (match crate::json::find("settings", &value) {
+                  Some(settings) => {
+                    rt_option_value((string_field(&settings, "default")),
+                               "all".to_string()) }
+                  None => { "all".to_string() }  }),
+                paused: (match crate::json::find("paused", &value) {
+                  Some(crate::json::Json::Bool(paused)) => { paused }
+                  _ => { false }  }), sessions: sessions, created:
+                rt_option_value((int_field(&value, "createdAt")), 0), updated:
+                rt_option_value((int_field(&value, "updatedAt")), 0) }) }
+        _ => { () }  } }
+  rt_hashtbl_clear(&(state.push_session_bells));
+  for entry in crate::kv::scan_all(db.clone(), "push:session:") {
+          let session_id =
+        rt_string_sub(entry.key.clone(), 13, ((rt_string_length(entry.key.clone()) - 13)));
+      rt_hashtbl_replace(&(state.push_session_bells), session_id, entry.value) }
 }
 
 pub fn load_persisted(state: &mut State, db: crate::sqlite_store::SqliteStore) -> () {
-load_artifacts(state, db); 
-  load_automations(state, db); 
-  (match load_secrets(state, db) { 
+load_artifacts(state, db.clone()); 
+  load_automations(state, db.clone()); 
+  (match load_secrets(state, db.clone()) { 
      Ok(()) => { () } 
-     Error(message) => { 
+     Err(message) => { 
        panic!("{}", (rt_concat(&("failed to load stored secrets: "), &(message)))) }  }); 
-  (match load_credentials(state, db) { 
+  (match load_credentials(state, db.clone()) { 
      Ok(()) => { () } 
-     Error(message) => { 
+     Err(message) => { 
        panic!("{}", (rt_concat(&("failed to load stored credentials: "), &(message)))) }  }); 
   load_push(state, db)
 }
@@ -559,202 +521,192 @@ pub fn rt_init_2148() {
 }
 
 // Not-found tags/messages per group (errors.ts + handlers).
-pub fn strip_experimental(operation: String) -> RtValue {
+pub fn strip_experimental(operation: String) -> String {
 let prefix = "experimental."; 
   if 
 
-    ((rt_string_length(operation) > rt_string_length(prefix)) && (rt_string_sub(operation, 0, (rt_string_length(prefix))) == prefix)) { 
+    ((rt_string_length(operation.clone()) > rt_string_length(prefix)) && (rt_string_sub(operation.clone(), 0, (rt_string_length(prefix))) == prefix)) { 
 
-    rt_string_sub(operation, (rt_string_length(prefix)), 
-      ((rt_string_length(operation) - rt_string_length(prefix)))) } else { 
+    rt_string_sub(operation.clone(), (rt_string_length(prefix)), 
+      ((rt_string_length(operation.clone()) - rt_string_length(prefix)))) } else { 
        operation }
 }
 
 pub fn not_found(operation: String, id: String) -> crate::http_server::Response {
-let operation = strip_experimental(operation); 
-      let (tag, label, field) = 
-          match operation { 
+let operation = strip_experimental(operation);
+      let (tag, label, field) =
+          match operation.as_str() { 
       _ if 
-             ((rt_string_length(operation) >= 9) && (rt_string_sub(operation, 0, 9) == "artifact.")) => { 
+             ((rt_string_length(operation.clone()) >= 9) && (rt_string_sub(operation.clone(), 0, 9) == "artifact.")) => { 
         ("ArtifactNotFoundError", "Artifact", "artifactID") } 
       _ if 
-             ((rt_string_length(operation) >= 11) && (rt_string_sub(operation, 0, 11) == "automation.")) => { 
+             ((rt_string_length(operation.clone()) >= 11) && (rt_string_sub(operation.clone(), 0, 11) == "automation.")) => { 
         ("AutomationNotFoundError", "Automation", "automationID") } 
       _ if 
-             ((rt_string_length(operation) >= 5) && (rt_string_sub(operation, 0, 5) == "blob.")) => { 
+             ((rt_string_length(operation.clone()) >= 5) && (rt_string_sub(operation.clone(), 0, 5) == "blob.")) => { 
         ("BlobNotFoundError", "Blob", "blobID") } 
       _ if 
-             ((rt_string_length(operation) >= 8) && (rt_string_sub(operation, 0, 8) == "project.")) => { 
+             ((rt_string_length(operation.clone()) >= 8) && (rt_string_sub(operation.clone(), 0, 8) == "project.")) => { 
         ("ProjectNotFoundError", "Project", "projectID") } 
       _ if 
-             ((rt_string_length(operation) >= 6) && (rt_string_sub(operation, 0, 6) == "shell.")) => { 
+             ((rt_string_length(operation.clone()) >= 6) && (rt_string_sub(operation.clone(), 0, 6) == "shell.")) => { 
         ("ShellNotFoundError", "Shell", "id") } 
       _ if 
 
-             (((rt_string_length(operation) >= 4) && (rt_string_sub(operation, 0, 4) == "pty.")) || 
-                ((rt_string_length(operation) >= 14) && (rt_string_sub(operation, 0, 14) == "persistentPty."))) => { 
+             (((rt_string_length(operation.clone()) >= 4) && (rt_string_sub(operation.clone(), 0, 4) == "pty.")) || 
+                ((rt_string_length(operation.clone()) >= 14) && (rt_string_sub(operation.clone(), 0, 14) == "persistentPty."))) => { 
         ("PtyNotFoundError", "Pty", "ptyID") } 
       _ if 
-             ((rt_string_length(operation) >= 5) && (rt_string_sub(operation, 0, 5) == "push.")) => { 
+             ((rt_string_length(operation.clone()) >= 5) && (rt_string_sub(operation.clone(), 0, 5) == "push.")) => { 
         ("PushDeviceNotFoundError", "Push device", "deviceID") } 
       _ if 
-             ((rt_string_length(operation) >= 6) && (rt_string_sub(operation, 0, 6) == "skill.")) => { 
+             ((rt_string_length(operation.clone()) >= 6) && (rt_string_sub(operation.clone(), 0, 6) == "skill.")) => { 
         ("SkillNotFoundError", "Skill", "skillID") } 
       _ if 
-             ((rt_string_length(operation) >= 7) && (rt_string_sub(operation, 0, 7) == "plugin.")) => { 
+             ((rt_string_length(operation.clone()) >= 7) && (rt_string_sub(operation.clone(), 0, 7) == "plugin.")) => { 
         ("PluginNotFoundError", "Plugin", "pluginID") } 
       _ if 
-             ((rt_string_length(operation) >= 4) && (rt_string_sub(operation, 0, 4) == "mcp.")) => { 
+             ((rt_string_length(operation.clone()) >= 4) && (rt_string_sub(operation.clone(), 0, 4) == "mcp.")) => { 
         ("McpServerNotFoundError", "MCP server", "server") } 
       _ if 
-             ((rt_string_length(operation) >= 12) && (rt_string_sub(operation, 0, 12) == "integration.")) => { 
+             ((rt_string_length(operation.clone()) >= 12) && (rt_string_sub(operation.clone(), 0, 12) == "integration.")) => { 
         ("IntegrationNotFoundError", "Integration", "integrationID") } 
       _ if 
-             ((rt_string_length(operation) >= 11) && (rt_string_sub(operation, 0, 11) == "permission.")) => { 
+             ((rt_string_length(operation.clone()) >= 11) && (rt_string_sub(operation.clone(), 0, 11) == "permission.")) => { 
         ("PermissionSavedNotFoundError", "Permission", "id") } 
       _ if 
-             ((rt_string_length(operation) >= 5) && (rt_string_sub(operation, 0, 5) == "form.")) => { 
+             ((rt_string_length(operation.clone()) >= 5) && (rt_string_sub(operation.clone(), 0, 5) == "form.")) => { 
         ("FormNotFoundError", "Form", "formID") } 
       _ => { ("UnknownError", "Resource", "id") }  }; 
 
   if (tag == "UnknownError") { 
     error(tag, 
-      vec![("ref", crate::json::Json::String((unknown_error_ref(()))))], 
-      "Unexpected server error. Check server logs for details.") } else { 
+      vec![("ref".to_string(), crate::json::Json::String((unknown_error_ref(()))))], 
+      "Unexpected server error. Check server logs for details.".to_string()) } else { 
 
-    error(tag, vec![(field, crate::json::Json::String(id))], 
+    error(tag, vec![(field.to_string(), crate::json::Json::String(id.clone()))], 
       (format!("{} not found: {}", label, id))) }
 }
 
-pub fn collection_name(operation: String) -> RtValue {
+pub fn collection_name(operation: String) -> String {
 let operation = strip_experimental(operation); 
         match (operation).as_str() { 
     "permission.saved.list" | "permission.saved.remove" => { 
-      "permission_saved" } 
-    "permission.request.list" | "permission.request.get" => { "permission" } 
+      "permission_saved".to_string() } 
+    "permission.request.list" | "permission.request.get" => { "permission".to_string() } 
     _ => { (match 
-            rt_string_index_opt(operation, b'.') { 
-        Some(i) => { rt_string_sub(operation, 0, i) } 
+            rt_string_index_opt(operation.clone(), b'.') { 
+        Some(i) => { rt_string_sub(operation.clone(), 0, i) } 
         None => { operation }  }) }  }
 }
 
-pub fn id_param(params: &Vec<(String, String)>) -> RtValue {
+pub fn id_param(params: &Vec<(String, String)>) -> Option<String> {
 rt_list_find_map(
-    (std::sync::Arc::new(move |name| { rt_list_assoc_opt(name, params) })), 
+    ({ let params = params.clone(); move |name: String| { rt_list_assoc_opt(&name, params.clone()) } }), 
     vec![
-      "artifactID", 
-      "automationID", 
-      "blobID", 
-      "credentialID", 
-      "projectID", 
-      "ptyID", 
-      "deviceID", 
-      "skillID", 
-      "server", 
-      "integrationID", 
-      "id", 
-      "name"])
+      "artifactID".to_string(), 
+      "automationID".to_string(), 
+      "blobID".to_string(), 
+      "credentialID".to_string(), 
+      "projectID".to_string(), 
+      "ptyID".to_string(), 
+      "deviceID".to_string(), 
+      "skillID".to_string(), 
+      "server".to_string(), 
+      "integrationID".to_string(), 
+      "id".to_string(), 
+      "name".to_string()])
 }
 
 // CRUD over a named collection. [wrap] picks the envelope:
 // Location.response for location-scoped groups, {data} otherwise.
-pub fn crud(state: &mut State, request: &crate::http_server::Request, route: &crate::protocol::Route, params: &Vec<(String, String)>, wrap: RtValue) -> RtValue {
-let operation = route.operation; 
-      let name = collection_name(operation); 
-      let mut items = collection(state, name); 
-      let suffix = match 
-          rt_string_rindex_opt(operation, b'.') { 
-      Some(i) => { 
-        rt_string_sub(operation, ((i + 1)), (((rt_string_length(operation) - i) - 1))) } 
-      None => { operation }  }; 
-
-        match (suffix).as_str() { 
-    "list" | "providers" => { 
+pub fn crud(state: &mut State, request: &crate::http_server::Request, route: &crate::protocol::Route, params: &Vec<(String, String)>, wrap: &dyn Fn(crate::json::Json) -> crate::http_server::Response) -> Option<crate::http_server::Response> {
+let operation = route.operation.clone();
+      let name = collection_name(operation.clone());
+      let items = collection(state, name.clone());
+      let suffix = match
+          rt_string_rindex_opt(operation.clone(), b'.') {
+      Some(i) => {
+        rt_string_sub(operation.clone(), ((i + 1)), (((rt_string_length(operation.clone()) - i) - 1))) }
+      None => { operation.clone() }  };
+        match (suffix).as_str() {
+    "list" | "providers" => {
       // ManagedPolicy: earliest-loaded statement wins (seeded
 // policies are entry order); skill.use deny removes the
 // skill, integration.connect deny hides the integration
 // except MCP rows.
-let denied = std::sync::Arc::new(move |action, resource| { 
-                                (policy_effect(state, action, resource) == Some("deny")) }); 
-
-          let items = 
-              match (operation).as_str() { 
-          "skill.list" => { 
-            rt_list_filter(
-              (std::sync::Arc::new(move |item| { match 
-                      item_id(item) { 
-                  Some(id) => { !((denied("skill.use", id))) } 
-                  None => { true }  } })), 
-              (skill_rows(state, request))) } 
-          "integration.list" => { 
-            rt_list_map((std::sync::Arc::new(move |rt_a0| integration_with_connections(state, rt_a0))), 
-              (rt_list_filter(
-              (std::sync::Arc::new(move |item| { 
-                    let is_mcp = match 
-                        crate::json::find("metadata", item) { 
-                    Some(metadata) => { 
-                                (string_field(metadata, "source") == Some("mcp")) } 
-                    None => { false }  }; 
-
-                (is_mcp || match 
-
-                      item_id(item) { 
-                  Some(id) => { !((denied("integration.connect", id))) } 
-                  None => { true }  }) })), 
-              (*(items).lock()).clone()))) } 
+          let rows =
+              match (operation).as_str() {
+          "skill.list" => {
+            let mut out = vec![];
+            for item in skill_rows(state, request) {
+                      match item_id(&item) {
+                  Some(id) => { if policy_effect(state, "skill.use", &id) != Some("deny".to_string()) { out.push(item); } }
+                  None => { out.push(item); }  } }
+            out }
+          "integration.list" => {
+            let mut out = vec![];
+            for item in (*items.lock()).clone() {
+                    let is_mcp = match
+                        crate::json::find("metadata", &item) {
+                    Some(metadata) => {
+                                (string_field(&metadata, "source") == Some("mcp".to_string())) }
+                    None => { false }  };
+                if is_mcp || match item_id(&item) {
+                  Some(id) => { policy_effect(state, "integration.connect", &id) != Some("deny".to_string()) }
+                  None => { true }  } {
+                    out.push(integration_with_connections(state, item)); } }
+            out }
           "mcp.list" => { (
-                       match state.mcp_provider { 
-              Some(provider) => { 
-                        (provider.mcp_list.clone())((requested_directory(state, request))) } 
-              None => { (*(items).lock()).clone() }  }) } 
-          _ => { (*(items).lock()).clone() }  }; 
-
-      Some((wrap((crate::json::Json::Array(items))))) } 
-    "create" | "add" => { (match 
-            parse_body(request) { 
-        Error(response) => { Some(response) } 
-        Ok(payload) => { 
-              let id = 
-            rt_option_value((string_field(payload, "id")), 
-                       (next_id(state, name))); 
-
-              let item = with_id(payload, id); 
-                *items.lock() = rt_list_append((*items.lock()).clone(), vec![item]); 
-          Some((wrap(item))) }  }) } 
-    "get" => { (match 
-            id_param(params) { 
-        Some(id) => { (match 
-                find_item(state, name, id) { 
-            Some(item) => { Some((wrap(item))) } 
-            None => { Some((not_found(operation, id))) }  }) } 
-        None => { Some((invalid(None, None, "id is required"))) }  }) } 
+                       match &state.mcp_provider {
+              Some(provider) => {
+                        (provider.mcp_list.clone())((requested_directory(state, request))) }
+              None => { (*items.lock()).clone() }  }) }
+          _ => { (*items.lock()).clone() }  };
+      Some(wrap(crate::json::Json::Array(rows))) }
+    "create" | "add" => { (match
+            parse_body(request) {
+        Err(response) => { Some(response) }
+        Ok(payload) => {
+              let id =
+            rt_option_value((string_field(&payload, "id")),
+                       (next_id(state, name.clone())));
+              let item = with_id(payload, id);
+                *items.lock() = rt_list_append((*items.lock()).clone(), vec![item.clone()]);
+          Some(wrap(item)) }  }) }
+    "get" => { (match
+            id_param(params) {
+        Some(id) => { (match
+                find_item(state, name.clone(), id.clone()) {
+            Some(item) => { Some(wrap(item)) }
+            None => { Some((not_found(operation.clone(), id))) }  }) }
+        None => { Some((invalid(None, None, "id is required".to_string()))) }  }) }
     "update" => { (
             match (id_param(params), parse_body(request)) { (
-        Some(id), Ok(payload)) => { (match 
-                find_item(state, name, id) { 
-            Some(item) => { 
-                  let updated = merge(payload, item); 
-                    *items.lock() = 
+        Some(id), Ok(payload)) => { (match
+                find_item(state, name.clone(), id.clone()) {
+            Some(item) => {
+                  let updated = merge(payload, item);
+                    *items.lock() =
                 rt_list_map(
-                  (std::sync::Arc::new(move |candidate| { 
-                    if (item_id(candidate) == Some(id)) { updated } else { 
-                         candidate } })), 
-                   (*items.lock()).clone()); 
-              Some((wrap(updated))) } 
-            None => { Some((not_found(operation, id))) }  }) } (
-        _, Error(response)) => { Some(response) } (
-        None, _) => { Some((invalid(None, None, "id is required"))) }  }) } 
-    "remove" | "delete" => { (match 
-            id_param(params) { 
-        Some(id) => { 
-          if (find_item(state, name, id) == None) { 
-            Some((not_found(operation, id))) } else { 
-               { 
-                  *items.lock() = 
-              rt_list_filter((std::sync::Arc::new(move |item| { (item_id(item) != Some(id)) })), (*items.lock()).clone()); 
-            Some((*no_content.lock()).clone()) } } } 
-
-        None => { Some((invalid(None, None, "id is required"))) }  }) } 
+                  ({ let id = id.clone(); let updated = updated.clone(); move |candidate| {
+                    if (item_id(&candidate) == Some(id.clone())) { updated.clone() } else {
+                         candidate } } }),
+                   (*items.lock()).clone());
+              Some(wrap(updated)) }
+            None => { Some((not_found(operation.clone(), id))) }  }) } (
+        _, Err(response)) => { Some(response) } (
+        None, _) => { Some((invalid(None, None, "id is required".to_string()))) }  }) }
+    "remove" | "delete" => { (match
+            id_param(params) {
+        Some(id) => {
+          if (find_item(state, name.clone(), id.clone()) == None) {
+            Some((not_found(operation.clone(), id))) } else {
+               {
+                  *items.lock() =
+              rt_list_filter(({ let id = id.clone(); move |item| { (item_id(item) != Some(id.clone())) } }), (*items.lock()).clone());
+            Some((*no_content.lock()).clone()) } } }
+        None => { Some((invalid(None, None, "id is required".to_string()))) }  }) }
     _ => { None }  }
 }
 
@@ -765,90 +717,69 @@ let denied = std::sync::Arc::new(move |action, resource| {
 // the snapshot into the requested absolute directory or the log
 // directory, owner-only, and return path/pid/memory. The OCaml heap
 // has no V8 snapshot format; the file carries Gc statistics.
-pub fn heap_dump(state: &mut State, request: &crate::http_server::Request) -> RtValue {
-let directory = crate::http_server::query_param(request, "directory"); 
-        match directory { 
-    Some(dir) if ((dir == "") || (rt_byte_at(&(dir), 0) != b'/')) => { 
-      invalid(Some("directory"), None, "directory must be an absolute path") } 
-    _ => { 
-          let directory = 
-        rt_option_value(directory, (crate::platform::paths::current(())).log); 
-
-          let now = rt_unix_time(()); 
-          let tm = rt_gmtime(now); 
-          let ms = (((((now - rt_floor(now))) * 1000.0)) as i64); 
-          let stamp = 
-        format!("{:04}-{:02}-{:02}T{:02}{:02}{:02}{:03}Z", ((tm.tm_year + 1900)), 
-          ((tm.tm_mon + 1)), tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, ms); 
-
-          let pid = rt_getpid(()); 
-          let path = 
-        rt_filename_concat(directory, 
-          (format!("heap-{}-{}.heapsnapshot", pid, stamp))); 
-
-          let rss = match 
-              crate::credential_chain::read_file("/proc/self/status") { 
-          Some(text) => { 
-            rt_list_find_map(
-              (std::sync::Arc::new(move |line| { 
-                if ((rt_string_length(line) > 6) && (rt_string_sub(line, 0, 6) == "VmRSS:")) { 
-
-                    match (
-
-                       rt_list_filter((std::sync::Arc::new(move |part| { (part != "") })), rt_split_on_char(b' ', (rt_string_trim(line))))).as_slice() { 
-
-                      [_, kb, ..] => { 
-                      rt_option_map((std::sync::Arc::new(move |kb| { (kb * 1024) })), (rt_int_of_string_opt(kb))) } 
-                    _ => { None }  } } else { 
-                     None } })), 
-              (rt_split_on_char(b'\n', text))) } 
-          None => { None }  }; 
-
-          let stat = rt_gc_quick_stat(()); 
-          let word = (64 / 8); 
-          let heap_total = (stat.heap_words * word); 
-          let heap_used = (stat.live_words * word); 
-      (match rt_try(|| { 
-                 fn mkdir_p(dir: String) -> () { 
-           if (((dir != "/") && (dir != ".")) && !((rt_file_exists(dir)))) { { 
-             mkdir_p((rt_filename_dirname(dir))); 
-             rt_unix_mkdir(dir, 0o755) } } } 
-
-         mkdir_p(
-                 directory); 
-             let fd = 
-           rt_unix_openfile(path, vec![RtUnixConst::OCloexec, RtUnixConst::OWronly, RtUnixConst::OCreat, RtUnixConst::OExcl], 0o600); 
-
-         rt_unix_fchmod(fd, 0o600); 
-         crate::http_server::write_all(fd, 
-           (format!("{{\"pid\":{},\"rss\":{},\"heapTotal\":{},\"heapUsed\":{}}}\n", 
-                                pid, 
-              (rt_option_value(rss, heap_total)), 
-              heap_total, heap_used))); 
-         rt_unix_close(fd); 
-         { let _ = state; }; 
-         json(None, 
+pub fn heap_dump(state: &mut State, request: &crate::http_server::Request) -> crate::http_server::Response {
+let directory = crate::http_server::query_param(request, "directory");
+        match directory.clone() {
+    Some(dir) if ((dir == "") || (rt_byte_at(&(dir), 0) != b'/')) => {
+      invalid(Some("directory".to_string()), None, "directory must be an absolute path".to_string()) }
+    _ => {
+          let directory =
+        rt_option_value(directory, (crate::platform::paths::current()).log);
+          let now = rt_unix_time(());
+          let tm = rt_gmtime(now);
+          let ms = (((((now - rt_floor(now))) * 1000.0)) as i64);
+          let stamp =
+        format!("{:04}-{:02}-{:02}T{:02}{:02}{:02}{:03}Z", ((tm.tm_year + 1900)),
+          ((tm.tm_mon + 1)), tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, ms);
+          let pid = rt_getpid(());
+          let path =
+        rt_filename_concat(directory.clone(),
+          (format!("heap-{}-{}.heapsnapshot", pid, stamp)));
+          let rss = match
+              crate::credential_chain::read_file("/proc/self/status") {
+          Some(text) => {
+            let mut found = None;
+            for line in rt_split_on_char(b'\n', text) {
+                if ((rt_string_length(line.clone()) > 6) && (rt_string_sub(line.clone(), 0, 6) == "VmRSS:")) {
+                    let parts: Vec<String> = rt_split_on_char(b' ', (rt_string_trim(line))).into_iter().filter(|part| part != "").collect();
+                    if parts.len() >= 2 {
+                      found = rt_int_of_string_opt(parts[1].clone()).map(|kb| kb * 1024); } } }
+            found }
+          None => { None }  };
+          let stat = rt_gc_quick_stat(());
+          let word = (64 / 8);
+          let heap_total = (stat.heap_words * word);
+          let heap_used = (stat.live_words * word);
+      (match rt_try({ let directory = directory.clone(); let path = path.clone();
+                      move || {
+         mkdir_p(directory.clone());
+             let fd =
+           rt_unix_openfile(path.clone(), vec![RtUnixConst::OCloexec, RtUnixConst::OWronly, RtUnixConst::OCreat, RtUnixConst::OExcl], 0o600);
+         rt_unix_fchmod(fd, 0o600);
+         crate::http_server::write_all(fd as i32,
+           &(format!("{{\"pid\":{},\"rss\":{},\"heapTotal\":{},\"heapUsed\":{}}}\n",
+                                pid,
+              (rt_option_value(rss, heap_total)),
+              heap_total, heap_used)));
+         rt_unix_close(fd);
+         json(None,
            (crate::json::Json::Object(
               vec![
-                ("path", crate::json::Json::String(path)), 
-                ("pid", crate::json::Json::Number(((pid).to_string()))), 
-                ("memory", 
-                  crate::json::Json::Object(
+                ("path".to_string(), crate::json::Json::String(path.clone())),
+                ("pid".to_string(), crate::json::Json::Number(((pid).to_string()))),
+                ("memory".to_string(), crate::json::Json::Object(
                     vec![
-                      ("rss", 
-                        crate::json::Json::Number(
+                      ("rss".to_string(), crate::json::Json::Number(
                           ((
-                             (rt_option_value(rss, heap_total))).to_string()))), 
-                      ("heapTotal", crate::json::Json::Number(((heap_total).to_string()))), 
-                      ("heapUsed", crate::json::Json::Number(((heap_used).to_string()))), 
-                      ("external", crate::json::Json::Number("0")), 
-                      ("arrayBuffers", crate::json::Json::Number("0"))]))]))) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { let err = rt_exn.clone(); 
-
+                             (rt_option_value(rss, heap_total))).to_string()))),
+                      ("heapTotal".to_string(), crate::json::Json::Number(((heap_total).to_string()))),
+                      ("heapUsed".to_string(), crate::json::Json::Number(((heap_used).to_string()))),
+                      ("external".to_string(), crate::json::Json::Number("0".to_string())),
+                      ("arrayBuffers".to_string(), crate::json::Json::Number("0".to_string()))]))]))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { let err = rt_exn.clone();
          error(
-
-               "UnknownError", 
-           vec![("ref", crate::json::Json::String((unknown_error_ref(()))))], 
-           (rt_concat(&("Failed to write heap snapshot: "), &(rt_unix_error_message(err))))) }  } }) }  }
+               "UnknownError",
+           vec![("ref".to_string(), crate::json::Json::String((unknown_error_ref(()))))],
+           (rt_concat(&("Failed to write heap snapshot: "), &(rt_unix_error_message(err))))) } _ => { panic!("{}", rt_exn) }  } }) }  }
 }
 
 // --- pty / persistentPty / shell (handlers/{pty,persistent-pty,
@@ -856,20 +787,19 @@ let directory = crate::http_server::query_param(request, "directory");
 
 pub fn pty_not_found(pty_id: String) -> crate::http_server::Response {
 error("PtyNotFoundError", 
-    vec![("ptyID", crate::json::Json::String(pty_id))], 
+    vec![("ptyID".to_string(), crate::json::Json::String(pty_id.clone()))],
     (rt_concat(&("PTY session not found: "), &(pty_id))))
 }
 
 pub fn shell_not_found(id: String) -> crate::http_server::Response {
 error("ShellNotFoundError", 
-    vec![("id", crate::json::Json::String(id))], 
+    vec![("id".to_string(), crate::json::Json::String(id.clone()))], 
     (rt_concat(&("Shell command not found: "), &(id))))
 }
 
-pub fn strings_field(payload: crate::json::Json, name: String) -> RtValue {
-match crate::json::find(name, payload) { 
-    Some(crate::json::Json::Array(items)) => { 
-      rt_list_filter_map((std::sync::Arc::new(move |rt_arg| match rt_arg { crate::json::Json::String(s) => { Some(s) } _ => { None }  })), items) } 
+pub fn strings_field(payload: &crate::json::Json, name: &str) -> Vec<String> {
+match crate::json::find(name, payload) {
+    Some(crate::json::Json::Array(items)) => {
+      rt_list_filter_map((move |rt_arg| match rt_arg { crate::json::Json::String(s) => { Some(s) } _ => { None }  }), items) }
     _ => { vec![] }  }
 }
-

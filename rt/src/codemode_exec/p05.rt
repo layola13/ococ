@@ -1,719 +1,852 @@
 pub type RtAny = String; // RT-TODO: placeholder type
 use super::*; // RT-TODO: cross-part names (split module)
-pub fn execute_call(host: super::Host, run: super::RunState, entry: RtAny, method_name: String, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
-  let mut outcome =
+pub fn execute_call( host: &mut Host, run: &std::sync::Arc<std::sync::Mutex<RunState>>, entry: &JournalEntry,
+    method_name: &str, params: &crate::message::Json, ) -> Result<crate::message::Json, Diagnostic> {
     match method_name {
-    "tool" => (
-        let mut path = entry.name;
-        match resolve_tool(host,path) {
-        None => Error (unknown_tool(host.entries,path)),
-        Some(tool) => 
-          let mut path = tool.path;
-          let mut input = 
-            if tool.freeform {
-              match entry.input {
-              crate::message::Json::String((s)) => crate::message::Json::Object([ ("input", crate::message::Json::String(s)) ])
-              other => other
-            } else { entry.input
-          match tool_kind(host,path) {
-          Durable phases => (
-              match phases.start entry.key input {
-              Error d => Error d,
-              Ok(data) => 
-                  let mut detached = 
-                    with_run_lock(run,||
-                        entry.phase == Durable_started data;
-                        run.detached)
-                  if detached { (
-                    /* Suspended while start ran is refused, so this is
-                       an interrupt/end: cancel the started work. */
-                    let mut cancel = 
-                      with_run_lock(run,||
-                          if entry.cancel_done { false } else { (
-                            entry.cancel_done == true;
-                            true))
-                    if cancel { (/*RT-TODO: try*/ phases.cancel data { // RT-TODO: with _ -> ());
-                    Error (diagnostic("ExecutionFailure","interrupted")))
-                  } else { phases.wait entry.key data)
-          Plain | Idempotent => host.handler.call_tool path input)
-    "search" => Ok((search(host.entries,entry.input)))
-    ( "bun_file_text" | "bun_file_bytes" | "bun_file_exists"
-      "bun_file_stat" | "bun_file_delete" | "bun_write" | "bun_glob" ) => 
-        bun_call(host,method_name,params)
-    "fetch_begin" => (
-        let mut url = crate::codemode_fetch::strip_fragment((string_field(params,"url")));
-        if crate::codemode_exec::rt_string_length(&url) >= 11 && crate::codemode_exec::rt_string_sub(&url,0,11) == "opencode://" {
-          match crate::codemode::api_path(url) {
-          Error message => Error (diagnostic("ExecutionFailure",message)),
-          Ok(path) => (
-              /* fetchOpencode: shell permission for the equivalent
-                 `opencode api` command, before the request runs;
-                 Corrected feedback reaches the program as the
-                 rejection message (cli formats it). */
-              let mut authorized = 
-                match host.api_authorize {
-                None => Ok(()),
-                Some(authorize) => 
-                    let mut method_ = 
-                      let mut given = string_field(params,"method");
-                      crate::codemode_exec::rt_string_uppercase_ascii(if given == "" { "GET" } else { given,authorize,url,method_,path)
-              match authorized {
-              Error message =>, 
-                  Error (diagnostic("ExecutionFailure",message))
-              Ok () => (
-                  match host.api {
-                  Some((api)) => (
-                      let mut method_ = 
-                        let mut given = string_field(params,"method");
-                        crate::codemode_exec::rt_string_uppercase_ascii((if given == "" { "GET" } else { given))
-                      let mut headers = 
-                        match field_of(params,"headers") {
-                        Some((crate::message::Json::Array(pairs))) => 
-                            crate::codemode_exec::rt_list_filter_map(match __arg { // RT-TODO: function
-                                crate::message::Json::Array
-                                    [ crate::message::Json::String(name), crate::message::Json::String value ] =>,
-                                    Some(name, Value)
-                                _ => None,pairs,Some) (crate::message::Json::Object((fields))) => 
-                            crate::codemode_exec::rt_list_filter_map(,name, value,
-                                match value {
-                                crate::message::Json::String(value) => Some(name, Value),
-                                _ => None,fields),
-                        _ => []
-                      let mut body = 
-                        if method_ = "GET" || method_ = "HEAD" { None } else {
-                          match field_of(params,"body") {
-                          Some((crate::message::Json::String(body))) => 
-                              Some((if
-                                   field_of(params,"bodyBase64")
-                                   == Some(crate::message::Json::Bool(true))
-                                 {
-                                   crate::codemode_exec::rt_option_value(crate::catalog_fetch::base64_decode(body), ""
-                                 } else { body))
-                          _ => None
-                      match
-                        api(ApiRequest)ApiRequest{ api_method: method_, api_path: path, api_headers: headers, api_body: body }
-                      { // RT-TODO: with
-                      Ok(response) => 
-                          Ok(crate::message::Json::Object
-                               [
-                                 ( "api",
-                                   crate::message::Json::Object
-                                     [
-                                       ( "status",
-                                         crate::message::Json::Int response.api_status ),
-                                       ( "statusText",
-                                         crate::message::Json::String
-                                           response.api_status_text ),
-                                       ("url", crate::message::Json::String(url)),
-                                       ("redirected", crate::message::Json::Bool(false)),
-                                       ( "headers",
-                                         crate::message::Json::Array
-                                           (crate::codemode_exec::rt_list_map(|name, value|
-                                                crate::message::Json::Array
-                                                  [
-                                                    crate::message::Json::String name,
-                                                    crate::message::Json::String value,
-                                                  ],response
-                                                .api_response_headers)) ),
-                                       ( "body",
-                                         crate::message::Json::String
-                                           response.api_response_body ),
-                                     ] ),
-                               ],Error) d => Error d)
-                  None => 
-                      Error
-                        (diagnostic("ExecutionFailure",crate::codemode::api_unavailable_message))))
-        } else {
-          match crate::codemode_fetch::validate_initial(url) {
-          Error message => Error (diagnostic("ExecutionFailure",message)),
-          Ok(url) => (
-              match host.fetch_authorize {
-              Some((authorize)) => (
-                  match authorize(url, (crate::permission::site(url)) {
-                  Error message =>, 
-                      Error (diagnostic("ExecutionFailure",message))
-                  Ok () => 
-                      Ok((crate::message::Json::Object [ ("seq", crate::message::Json::Int entry.seq) ]))),
-              None => 
-                  Ok((crate::message::Json::Object [ ("seq", crate::message::Json::Int entry.seq) ])))),
-    "agent" if host.agent_durable != None => (
-        let mut durable = crate::codemode_exec::rt_option_get(host.agent_durable);
-        let mut args = 
-          match field_of(params,"args") {
-          Some((crate::message::Json::Array(items))) => items, _ => []
-        match durable.agent_start args {
-        Error d => Error d,
-        Ok(data) => 
-            let mut detached = 
-              with_run_lock(run,||
-                  entry.phase == Durable_started data;
-                  run.detached)
-            if detached { (
-              let mut cancel = 
-                with_run_lock(run,||
-                    if entry.cancel_done { false } else { (
-                      entry.cancel_done == true;
-                      true))
-              if cancel { (/*RT-TODO: try*/ durable.agent_cancel data { // RT-TODO: with _ -> ());
-              Error (diagnostic("ExecutionFailure","interrupted")))
-            } else { durable.agent_wait data args)
-    "fetch_check" => (
-        let mut next = string_field(params,"url");
-        let mut from = string_field(params,"redirectedFrom");
-        match crate::codemode_fetch::validate_redirect(from,next) {
-        Error message => Error (diagnostic("ExecutionFailure",message)),
-        Ok(next) => (
-            match host.fetch_assert_not_denied {
-            Some((assert_not_denied)) => (
-                match assert_not_denied( next( from({
-                Error message =>, 
-                    Error (diagnostic("ExecutionFailure",message))
-                Ok () => Ok(crate::message::Json::Object [ ("url", crate::message::Json::String(next)) ])),
-            None => Ok(crate::message::Json::Object [ ("url", crate::message::Json::String(next)) ]))),
-    ("agent" | "llm" | "agent_start" | "worker") as kind => (
-        match host.handler.agents {
-        None => 
-            Error,
-              (diagnostic("ExecutionFailure","agent() and llm() are not available in this session."))
-        Some(agents) => 
-            let mut args = 
-              match field_of(params,"args") {
-              Some(crate::message::Json::Array(items)) => items, _ => []
-            let mut wrap = match __arg { // RT-TODO: function
-              Ok(v) => Ok(v),
-              Error message => Error (diagnostic("ToolFailure",message))
-            wrap
-              (match kind {
-              "agent" => agents.agent args,
-              "llm" => agents.llm args,
-              "agent_start" => agents.agent_start args,
-              _ => 
-                  let mut op = string_field(params,"op");
-                  let mut id = string_field(params,"id");
-                  agents.worker op (crate::message::Json::String id /*RT-TODO: cons ::*/ , Args)))
-    other => 
-        Error (diagnostic("ExecutionFailure",format!("{}{}", "unknown reverse method ", other)))
-  outcome
-
+        "tool" => {
+            let path = entry.name.clone();
+            match resolve_tool(host, &path) {
+                None => Err(unknown_tool(&host.entries, &path)), Some(tool) => {
+                    let path = tool.path.clone();
+                    let input = if tool.freeform {
+                        match &entry.input {
+                            crate::message::Json::String(s) => {
+                                crate::message::Json::Object(vec![( "input".to_string(),
+                                    crate::message::Json::String(s.clone()), )])
+                            }
+                            other => other.clone(),
+                        }
+                    } else {
+                        entry.input.clone()
+                    };
+                    match tool_kind(host, &path) {
+                        CallKind::Durable(phases) => match (phases.start)(entry.key.clone(), input) {
+                            Err(d) => Err(d), Ok(data) => {
+                                let detached = with_run_lock(run, |run| {
+                                    if let Some(e) =
+                                        run.journal.iter_mut().find(|e| e.seq == entry.seq)
+                                    {
+                                        e.phase = CallPhase::Durable_started(data.clone());
+                                    }
+                                    run.detached
+                                });
+                                if detached {
+                                    /* Suspended while start ran is refused, so this is
+                                       an interrupt/end: cancel the started work. */
+                                    let cancel = with_run_lock(run, |run| {
+                                        match run.journal.iter_mut().find(|e| e.seq == entry.seq) {
+                                            Some(e) if !e.cancel_done => {
+                                                e.cancel_done = true;
+                                                true
+                                            }
+                                            _ => false,
+                                        }
+                                    });
+                                    if cancel {
+                                        (phases.cancel)(data);
+                                    }
+                                    Err(diagnostic(None, None, None, "ExecutionFailure".to_string(),
+                                        "interrupted".to_string(), ))
+                                } else {
+                                    (phases.wait)(entry.key.clone(), data)
+                                }
+                            }
+                        }, CallKind::Plain | CallKind::Idempotent => {
+                            (host.handler.call_tool)(path, input)
+                        }
+                    }
+                }
+            }
+        }
+        "search" => Ok(search(&host.entries, &entry.input)),
+        "bun_file_text" | "bun_file_bytes" | "bun_file_exists" | "bun_file_stat"
+        | "bun_file_delete" | "bun_write" | "bun_glob" => bun_call(host, method_name, params), "fetch_begin" => {
+            let url = crate::codemode_fetch::strip_fragment(string_field(params, "url"));
+            if url.len() >= 11 && &url[..11] == "opencode://" {
+                match crate::codemode::api_path(url.clone()) {
+                    Err(message) => Err(diagnostic(None, None, None, "ExecutionFailure".to_string(), message, )),
+                    Ok(path) => {
+                        /* fetchOpencode: shell permission for the equivalent
+                           `opencode api` command, before the request runs;
+                           Corrected feedback reaches the program as the
+                           rejection message (cli formats it). */
+                        let method_of = |params: &crate::message::Json| -> String {
+                            let given = string_field(params, "method");
+                            if given.is_empty() { "GET".to_string() } else { given }
+                                .to_ascii_uppercase()
+                        };
+                        let authorized = match &host.api_authorize {
+                            None => Ok(()), Some(authorize) => {
+                                authorize(url.clone(), method_of(params), path.clone())
+                            }
+                        };
+                        match authorized {
+                            Err(message) => Err(diagnostic( None, None, None, "ExecutionFailure".to_string(), message,
+                            )), Ok(()) => match &host.api {
+                                Some(api) => {
+                                    let method_ = method_of(params);
+                                    let headers = match field_of(params, "headers") {
+                                        Some(crate::message::Json::Array(pairs)) => pairs
+                                            .iter()
+                                            .filter_map(|pair| match pair {
+                                                crate::message::Json::Array(items)
+                                                    if items.len() == 2 => {
+                                                    match (&items[0], &items[1]) {
+                                                        ( crate::message::Json::String(name),
+                                                            crate::message::Json::String(value),
+                                                        ) => Some((name.clone(), value.clone())), _ => None,
+                                                    }
+                                                }
+                                                _ => None,
+                                            })
+                                            .collect(), Some(crate::message::Json::Object(fields)) => fields
+                                            .iter()
+                                            .filter_map(|(name, value)| match value {
+                                                crate::message::Json::String(value) => {
+                                                    Some((name.clone(), value.clone()))
+                                                }
+                                                _ => None,
+                                            })
+                                            .collect(), _ => Vec::new(),
+                                    };
+                                    let body = if method_ == "GET" || method_ == "HEAD" {
+                                        None
+                                    } else {
+                                        match field_of(params, "body") {
+                                            Some(crate::message::Json::String(body)) => {
+                                                Some( if field_of(params, "bodyBase64")
+                                                        == Some(crate::message::Json::Bool(true))
+                                                    {
+                                                        crate::catalog_fetch::base64_decode(&body)
+                                                            .unwrap_or_default()
+                                                    } else {
+                                                        body
+                                                    }, )
+                                            }
+                                            _ => None,
+                                        }
+                                    };
+                                    match api(ApiRequest {
+                                        api_method: method_, api_path: path, api_headers: headers, api_body: body,
+                                    }) {
+                                        Ok(response) => Ok(crate::message::Json::Object(vec![( "api".to_string(),
+                                            crate::message::Json::Object(vec![
+                                                ("status".to_string(), crate::message::Json::Int(response.api_status)),
+                                                ("statusText".to_string(), crate::message::Json::String(response.api_status_text)),
+                                                ("url".to_string(), crate::message::Json::String(url)),
+                                                ("redirected".to_string(), crate::message::Json::Bool(false)), (
+                                                    "headers".to_string(), crate::message::Json::Array(
+                                                        response.api_response_headers.iter().map(|(name, value)| {
+                                                            crate::message::Json::Array(vec![
+                                                                crate::message::Json::String(name.clone()),
+                                                                crate::message::Json::String(value.clone()), ])
+                                                        }).collect(), ), ),
+                                                ("body".to_string(), crate::message::Json::String(response.api_response_body)),
+                                            ]), )])), Err(d) => Err(d),
+                                    }
+                                }
+                                None => Err(diagnostic(None, None, None, "ExecutionFailure".to_string(),
+                                    crate::codemode::api_unavailable_message.to_string(), )),
+                            },
+                        }
+                    }
+                }
+            } else {
+                match crate::codemode_fetch::validate_initial(url) {
+                    Err(message) => Err(diagnostic(None, None, None, "ExecutionFailure".to_string(), message, )),
+                    Ok(url) => match &host.fetch_authorize {
+                        Some(authorize) => {
+                            match authorize(url.clone(), crate::permission::site(&url)) {
+                                Err(message) => Err(diagnostic(None, None, None, "ExecutionFailure".to_string(), message,
+                                )), Ok(()) => Ok(crate::message::Json::Object(vec![( "seq".to_string(),
+                                    crate::message::Json::Int(entry.seq), )])),
+                            }
+                        }
+                        None => Ok(crate::message::Json::Object(vec![( "seq".to_string(),
+                            crate::message::Json::Int(entry.seq), )])),
+                    },
+                }
+            }
+        }
+        "agent" if host.agent_durable.is_some() => {
+            let durable = host.agent_durable.clone().unwrap();
+            let args = match field_of(params, "args") {
+                Some(crate::message::Json::Array(items)) => items, _ => Vec::new(),
+            };
+            match (durable.agent_start)(args.clone()) {
+                Err(d) => Err(d), Ok(data) => {
+                    let detached = with_run_lock(run, |run| {
+                        if let Some(e) = run.journal.iter_mut().find(|e| e.seq == entry.seq) {
+                            e.phase = CallPhase::Durable_started(data.clone());
+                        }
+                        run.detached
+                    });
+                    if detached {
+                        let cancel = with_run_lock(run, |run| {
+                            match run.journal.iter_mut().find(|e| e.seq == entry.seq) {
+                                Some(e) if !e.cancel_done => {
+                                    e.cancel_done = true;
+                                    true
+                                }
+                                _ => false,
+                            }
+                        });
+                        if cancel {
+                            (durable.agent_cancel)(data);
+                        }
+                        Err(diagnostic(None, None, None, "ExecutionFailure".to_string(), "interrupted".to_string(), ))
+                    } else {
+                        (durable.agent_wait)(data, args)
+                    }
+                }
+            }
+        }
+        "fetch_check" => {
+            let next = string_field(params, "url");
+            let from = string_field(params, "redirectedFrom");
+            match crate::codemode_fetch::validate_redirect(from.clone(), next) {
+                Err(message) => Err(diagnostic(None, None, None, "ExecutionFailure".to_string(), message, )),
+                Ok(next) => match &host.fetch_assert_not_denied {
+                    Some(assert_not_denied) => match assert_not_denied(next.clone(), from) {
+                        Err(message) => Err(diagnostic(None, None, None, "ExecutionFailure".to_string(), message, )),
+                        Ok(()) => Ok(crate::message::Json::Object(vec![( "url".to_string(),
+                            crate::message::Json::String(next), )])),
+                    }, None => Ok(crate::message::Json::Object(vec![( "url".to_string(),
+                        crate::message::Json::String(next), )])),
+                },
+            }
+        }
+        "agent" | "llm" | "agent_start" | "worker" => match &host.handler.agents {
+            None => Err(diagnostic( None, None, None, "ExecutionFailure".to_string(),
+                "agent() and llm() are not available in this session.".to_string(), )), Some(agents) => {
+                let args = match field_of(params, "args") {
+                    Some(crate::message::Json::Array(items)) => items, _ => Vec::new(),
+                };
+                let result = match method_name {
+                    "agent" => (agents.agent)(args), "llm" => (agents.llm)(args),
+                    "agent_start" => (agents.agent_start)(args), _ => {
+                        let op = string_field(params, "op");
+                        let id = string_field(params, "id");
+                        let mut worker_args = vec![crate::message::Json::String(id)];
+                        worker_args.extend(args);
+                        (agents.worker)(op, worker_args)
+                    }
+                };
+                match result {
+                    Ok(v) => Ok(v), Err(message) => {
+                        Err(diagnostic(None, None, None, "ToolFailure".to_string(), message))
+                    }
+                }
+            }
+        }, other => Err(diagnostic( None, None, None, "ExecutionFailure".to_string(),
+            format!("unknown reverse method {}", other), )),
+    }
+}
 /* Run one admitted host call synchronously and return its outcome
    (the deleted JS host received it over NDJSON; the OCaml evaluator
    calls in-process, on [all] threads for parallel calls). Admission
    (seq, journal, limit) happens in [admit]/[over_limit] before. */
-
-
-
-}}}}})}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-pub fn reverse_call(host: super::Host, run: super::RunState, entry: RtAny, method_name: String, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
-  let mut replayed = 
-    with_run_lock(run,||
-        match crate::codemode_exec::rt_hashtbl_find_opt(run.replay,entry.seq) {
-        Some(saved) if saved == entry => (
-            match entry.phase {
-            Settled outcome => Some(outcome),
-            Durable_started _ | Running_idempotent | Running_blocking =>, 
-                None)
-        _ => None)
-  let mut outcome = 
+pub fn reverse_call( host: &mut Host, run: &std::sync::Arc<std::sync::Mutex<RunState>>, entry: &JournalEntry,
+    method_name: &str, params: &crate::message::Json, ) -> Result<crate::message::Json, Diagnostic> {
+    let replayed = with_run_lock(run, |run| match run.replay.get(&entry.seq) {
+        Some(saved) => match &saved.phase {
+            CallPhase::Settled(outcome) => Some(outcome.clone()), CallPhase::Durable_started(_)
+            | CallPhase::Running_idempotent
+            | CallPhase::Running_blocking => None,
+        }, None => None,
+    });
     match replayed {
-    Some((outcome)) => 
-        /* Completed before the suspend: recorded outcome, no rerun,
-           no second admission against maxToolCalls. */
-        if entry.counted {
-          record_call(host,entry,match outcome { Ok(_) => "completed", Error _ => "error");
-        (match (method_name, Outcome) {
-        "fetch_begin", Ok((crate::message::Json::Object(fields)))
-          if !(crate::codemode_exec::rt_list_mem_assoc("api",fields)) =>
-            Ok((crate::message::Json::Object [ ("replayed", crate::message::Json::Object(fields)) ])),
-        _ => outcome),
-    None => (
-        let mut saved_phase = 
-          with_run_lock(run,|| entry.phase)
-        match (method_name, SavedPhase) {
-        "agent", Durable_started data => (
-            /* Resume reconnects through wait(data); start never reruns. */
-            match host.agent_durable {
-            Some((durable)) => 
-                let mut args = 
-                  match field_of(entry.input,"args") {
-                  Some((crate::message::Json::Array(items))) => items, _ => []
-                let mut outcome = durable.agent_wait data args;
-                settle(host,run,entry,outcome);
-                outcome,
-            None => 
-                Error,
-                  (diagnostic("ExecutionFailure")
-                     "cannot resume because that |__arg| match __arg { is no longer a \
-                      durable function"))
-        "tool", Durable_started data => (
-            /* Resume reconnects through wait(data); start never reruns. */
-            match tool_kind(host,entry.name) {
-            Durable phases => 
-                let mut outcome = phases.wait entry.key data;
-                settle(host,run,entry,outcome);
-                outcome(Plain), Idempotent => 
-                Error
-                  (diagnostic("ExecutionFailure","cannot resume because that function is no longer a \
-                      durable function"))),
-        "fetch_begin", Settled _ => assert(false),
-        _ => 
-            let mut detached = with_run_lock(run,|| run.detached);
-            let mut outcome = 
-              if detached {
-                Error (diagnostic("ExecutionFailure","interrupted"))
-              } else {
-                match fire_before(host,entry) {
-                Error d => Error d,
-                Ok() => execute_call(host,run,entry,method_name,params)
-            /* fetch_begin for a real HTTP request settles at fetch_end. */
-            let mut pending_fetch = 
-              method_name = "fetch_begin"
-              match && (match outcome {
-                 Ok(crate::message::Json::Object(fields)) => 
-                     crate::codemode_exec::rt_list_mem_assoc("seq",fields),
-                 _ => false)
-            if *pending_fetch({ settle(host,run,entry,outcome);
-            outcome)
-  outcome
-
+        Some(outcome) => {
+            /* Completed before the suspend: recorded outcome, no rerun,
+               no second admission against maxToolCalls. */
+            if entry.counted {
+                record_call( host, entry, match &outcome {
+                        Ok(_) => "completed", Err(_) => "error",
+                    }, );
+            }
+            match (method_name, &outcome) {
+                ("fetch_begin", Ok(crate::message::Json::Object(fields)))
+                    if !fields.iter().any(|(k, _)| k == "api") => {
+                    Ok(crate::message::Json::Object(vec![( "replayed".to_string(),
+                        crate::message::Json::Object(fields.clone()), )]))
+                }
+                _ => outcome,
+            }
+        }
+        None => {
+            let saved_phase = journal_entry(run, entry.seq)
+                .map(|e| e.phase)
+                .unwrap_or(CallPhase::Running_blocking);
+            match (method_name, saved_phase) {
+                ("agent", CallPhase::Durable_started(data)) => {
+                    /* Resume reconnects through wait(data); start never reruns. */
+                    match &host.agent_durable {
+                        Some(durable) => {
+                            let args = match field_of(&entry.input, "args") {
+                                Some(crate::message::Json::Array(items)) => items, _ => Vec::new(),
+                            };
+                            let outcome = (durable.agent_wait)(data, args);
+                            settle(host, run, entry.seq, outcome.clone());
+                            outcome
+                        }
+                        None => Err(diagnostic(None, None, None, "ExecutionFailure".to_string(),
+                            "cannot resume because that function is no longer a durable function"
+                                .to_string(), )),
+                    }
+                }
+                ("tool", CallPhase::Durable_started(data)) => {
+                    /* Resume reconnects through wait(data); start never reruns. */
+                    match tool_kind(host, &entry.name) {
+                        CallKind::Durable(phases) => {
+                            let outcome = (phases.wait)(entry.key.clone(), data);
+                            settle(host, run, entry.seq, outcome.clone());
+                            outcome
+                        }
+                        CallKind::Plain | CallKind::Idempotent => Err(diagnostic(None, None, None,
+                            "ExecutionFailure".to_string(),
+                            "cannot resume because that function is no longer a durable function"
+                                .to_string(), )),
+                    }
+                }
+                ("fetch_begin", CallPhase::Settled(_)) => {
+                    panic!("assert false: fetch_begin settled in reverse_call")
+                }
+                _ => {
+                    let detached = with_run_lock(run, |run| run.detached);
+                    let outcome = if detached {
+                        Err(diagnostic(None, None, None, "ExecutionFailure".to_string(), "interrupted".to_string(), ))
+                    } else {
+                        match fire_before(host, run, entry.seq) {
+                            Err(d) => Err(d), Ok(()) => execute_call(host, run, entry, method_name, params),
+                        }
+                    };
+                    /* fetch_begin for a real HTTP request settles at fetch_end. */
+                    let pending_fetch = method_name == "fetch_begin"
+                        && match &outcome {
+                            Ok(crate::message::Json::Object(fields)) => {
+                                fields.iter().any(|(k, _)| k == "seq")
+                            }
+                            _ => false,
+                        };
+                    if !pending_fetch {
+                        settle(host, run, entry.seq, outcome.clone());
+                    }
+                    outcome
+                }
+            }
+        }
+    }
+}
 /* Admit a reverse call: assign its seq/key in call order, journal
    it, and enforce maxToolCalls. A call over the limit is not
    admitted and does not appear in toolCalls. */
-
-
-
-})}}}}}}}}}}}}}}
-pub fn admit(host: super::Host, run: super::RunState, method_name: String, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
-  let display = |__arg0, __arg1, __arg2, kind| { classify(host,method_name,params) }
-  let mut entry = 
-    with_run_lock(run,||
-      let mut seq = run.next_seq;
-      run.next_seq = seq + 1;
-      match crate::codemode_exec::rt_hashtbl_find_opt(run.replay,seq) {
-      Some(saved) => 
-          /* Replay of a saved call: same entry, same key. */
-          saved,
-      None => 
-          let mut entry = 
-            JournalEntry{ seq, key: run.run_id + format!(("{}{}", ":", crate::codemode_exec::rt_string_of_int),seq), display, name, method_name, input: journal_input(method_name,params), counted, durable:
-                (match kind { Durable _ => true, Plain, Idempotent => false)
-                || (method_name == "agent" && host.agent_durable != None);
-              phase =
-                match (match kind {
-                Idempotent => Running_idempotent,
-                Plain | Durable _ => Running_blocking);
-              cancel_done = false;
-              before_done = false;
-              after_done = false;
+pub fn admit( host: &Host, run: &std::sync::Arc<std::sync::Mutex<RunState>>, method_name: &str,
+    params: &crate::message::Json, ) -> JournalEntry {
+    let (display, name, counted, kind) = classify(host, method_name, params);
+    let entry = with_run_lock(run, |run| {
+        let seq = run.next_seq;
+        run.next_seq = seq + 1;
+        match run.replay.get(&seq) {
+            Some(saved) => saved.clone(), /* Replay of a saved call: same entry, same key. */
+            None => {
+                let entry = JournalEntry {
+                    seq, key: format!("{}:{}", run.run_id, seq), display, name, method_name: method_name.to_string(),
+                    input: journal_input(method_name, params), counted, durable: matches!(kind, CallKind::Durable(_))
+                        || (method_name == "agent" && host.agent_durable.is_some()), phase: match kind {
+                        CallKind::Idempotent => CallPhase::Running_idempotent,
+                        CallKind::Plain | CallKind::Durable(_) => CallPhase::Running_blocking,
+                    }, cancel_done: false, before_done: false, after_done: false,
+                };
+                run.journal.push(entry.clone());
+                entry
             }
-          run.journal = run.journal + [ entry ];
-          entry)
-  if counted || row_of_entry(crate::codemode_exec::rt_ref(0),entry) != None {
-    notify_diff_changed(host.diffs);
-  entry
-
-
-
-
-}} }}}
-pub fn over_limit(host: super::Host, run: super::RunState, entry: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  entry.counted
-  &&
-  match host.limits.max_tool_calls {
-  None => false,
-  Some(crate::codemode_exec::rt_max) => 
-      with_run_lock(run,||
-          match crate::codemode_exec::rt_hashtbl_find_opt(run.replay,entry.seq) {
-          Some(saved) if saved == entry => false,
-          _ => 
-              if run.admitted >= crate::codemode_exec::rt_max({ (
-                entry.phase ==
-                  Settled
-                    (Error
-                       (diagnostic("ToolCallLimitExceeded",format!( "Tool call limit of {}(exceeded).",crate::codemode_exec::rt_max))));
-                run.journal =
-                  crate::codemode_exec::rt_list_filter(|e| e.seq != entry.seq,run.journal),
-                True)
-              }) else { (
-                run.admitted == run.admitted + 1;
-                host.call_count = run.admitted;
-                false))
-
+        }
+    });
+    /* progressHooks tool.before: the running row publishes at once
+       (outside the run lock; the publisher reads rows under it). */
+    let mut shown = 0;
+    if counted || row_of_entry(&mut shown, &entry).is_some() {
+        notify_diff_changed(&host.diffs.lock());
+    }
+    entry
+}
+pub fn over_limit( host: &mut Host, run: &std::sync::Arc<std::sync::Mutex<RunState>>, entry: &JournalEntry,
+) -> bool {
+    if !entry.counted {
+        return false;
+    }
+    match host.limits.max_tool_calls {
+        None => false, Some(max) => {
+            let (over, admitted) = with_run_lock(run, |run| {
+                if run.replay.contains_key(&entry.seq) {
+                    (false, run.admitted)
+                } else if run.admitted >= max {
+                    if let Some(e) = run.journal.iter_mut().find(|e| e.seq == entry.seq) {
+                        e.phase = CallPhase::Settled(Err(diagnostic(None, None, None,
+                            "ToolCallLimitExceeded".to_string(), format!("Tool call limit of {} exceeded.", max), )));
+                    }
+                    run.journal.retain(|e| e.seq != entry.seq);
+                    (true, run.admitted)
+                } else {
+                    run.admitted += 1;
+                    (false, run.admitted)
+                }
+            });
+            if !over && !with_run_lock(run, |run| run.replay.contains_key(&entry.seq)) {
+                host.call_count.store(admitted, std::sync::atomic::Ordering::SeqCst);
+            }
+            over
+        }
+    }
+}
 /* Cancel started durable work left in flight when a run ends or is
    interrupted for real. Never called on suspend. */
-
-
-}}}}
-pub fn cancel_started(host: super::Host, run: super::RunState) -> RtAny /*RT-TODO: return type*/ {
-  /* A durable call admitted just before the program ended may still
-     be in start on its thread; wait for it to settle into started
-     (or finish) so its work is cancelled, not leaked. */
-  let mut deadline = crate::codemode_exec::rt_unix_gettimeofday() + 2.;
-  let wait_starts = || {  };
-    let mut pending = 
-      with_run_lock(run,||
-          crate::codemode_exec::rt_list_exists(|entry|
-              entry.durable
-              &&
-              match entry.phase {
-              Running_blocking => true,
-              Running_idempotent | Durable_started _ | Settled _ => false,run.journal))
-    if pending && crate::codemode_exec::rt_unix_gettimeofday() < deadline({ (
-      crate::codemode_exec::rt_thread_delay(0.001),
-      wait_starts())
-  wait_starts ();
-  let mut started = 
-    with_run_lock(run,||
+pub fn cancel_started(host: &Host, run: &std::sync::Arc<std::sync::Mutex<RunState>>) {
+    /* A durable call admitted just before the program ended may still
+       be in start on its thread; wait for it to settle into started
+       (or finish) so its work is cancelled, not leaked. */
+    let deadline = crate::codemode_exec::rt_unix_gettimeofday() + 2.0;
+    loop {
+        let pending = with_run_lock(run, |run| {
+            run.journal.iter().any(|entry| {
+                entry.durable && matches!(entry.phase, CallPhase::Running_blocking)
+            })
+        });
+        if pending && crate::codemode_exec::rt_unix_gettimeofday() < deadline {
+            std::thread::sleep(std::time::Duration::from_secs_f64(0.001));
+        } else {
+            break;
+        }
+    }
+    let started: Vec<(JournalEntry, crate::message::Json)> = with_run_lock(run, |run| {
         run.detached = true;
-        crate::codemode_exec::rt_list_filter_map(|entry|
-            match entry.phase {
-            Durable_started data if *entry.cancel_done => 
-                entry.cancel_done = true;,
-                Some(entry, Data)
-            _ => None,run.journal),crate::codemode_exec::rt_list_iter,entry, data,
-      if entry.method_name == "agent" {
-        match host.agent_durable {
-        Some(durable) => (/*RT-TODO: try*/ durable.agent_cancel data { // RT-TODO: with _ -> ())
-        None => ()
-      } else {
-        match tool_kind(host,entry.name) {
-        Durable phases => (/*RT-TODO: try*/ phases.cancel data { // RT-TODO: with _ -> ())
-        Plain | Idempotent => ())
-    started;
-  /* Calls still in flight when the run ends or is interrupted for
-     real settle their after hook as interrupted, once. */
-  let mut in_flight = 
-    with_run_lock(run,||
-        crate::codemode_exec::rt_list_filter(|entry|
-            match entry.phase {
-            Settled _ => false,
-            Running_blocking | Running_idempotent | Durable_started _ => 
-                true,run.journal),crate::codemode_exec::rt_list_iter,,entry, fire_after(host,entry,Interrupted_result),in_flight)
-
-
-
-}}}}}}}})}}
-pub fn blocking_calls(run: super::RunState) -> RtAny /*RT-TODO: return type*/ {
-  with_run_lock(run,||
-      crate::codemode_exec::rt_list_filter_map(|entry|
-          match entry.phase {
-          Running_blocking => Some(entry.key, entry.display),
-          Running_idempotent | Durable_started _ | Settled _ => None,run.journal))
-
+        let mut started = Vec::new();
+        for entry in run.journal.iter_mut() {
+            if let CallPhase::Durable_started(data) = &entry.phase {
+                if !entry.cancel_done {
+                    entry.cancel_done = true;
+                    started.push((entry.clone(), data.clone()));
+                }
+            }
+        }
+        started
+    });
+    for (entry, data) in &started {
+        if entry.method_name == "agent" {
+            if let Some(durable) = &host.agent_durable {
+                (durable.agent_cancel)(data.clone());
+            }
+        } else if let CallKind::Durable(phases) = tool_kind(host, &entry.name) {
+            (phases.cancel)(data.clone());
+        }
+    }
+    /* Calls still in flight when the run ends or is interrupted for
+       real settle their after hook as interrupted, once. */
+    let in_flight: Vec<i64> = with_run_lock(run, |run| {
+        run.journal
+            .iter()
+            .filter(|entry| !matches!(entry.phase, CallPhase::Settled(_)))
+            .map(|entry| entry.seq)
+            .collect()
+    });
+    for seq in in_flight {
+        fire_after(host, run, seq, &CallResult::Interrupted_result);
+    }
+}
+pub fn blocking_calls( run: &std::sync::Arc<std::sync::Mutex<RunState>>, ) -> Vec<(String, String)> {
+    with_run_lock(run, |run| {
+        run.journal
+            .iter()
+            .filter_map(|entry| match entry.phase {
+                CallPhase::Running_blocking => {
+                    Some((entry.key.clone(), entry.display.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    })
+}
 /* ---------- compile / execute ---------- */
-
+#[derive(Drop, Clone, Copy, PartialEq, Eq)]
+pub enum CodemodeLanguage {
+    Js, Ocaml,
+}
 /* Language dispatch: OPENCODE_CODEMODE=ocaml|js forces a language
    (js now only selects the migration error below); otherwise the
-   crate::codemode_ocaml::looks_like_ocaml heuristic decides. Every entry
+   Codemode_ocaml.looks_like_ocaml heuristic decides. Every entry
    point (execute, compile, run_program) dispatches through here. */
-
-
-}}
-pub fn codemode_language(code: String) -> RtAny /*RT-TODO: return type*/ {
-  match crate::codemode_exec::rt_sys_getenv_opt("OPENCODE_CODEMODE") {
-  Some("js") => Js,
-  Some("ocaml") => Ocaml,
-  _ => if crate::codemode_ocaml::looks_like_ocaml(code) { Ocaml } else { Js }}}
-pub fn js_migration_diagnostic() -> RtAny /*RT-TODO: return type*/ {
-  diagnostic("ExecutionFailure","JS/TS codemode program is ! supported: opencode(-fast,removed) \
-     the Bun/Node codemode runtime. Migrate the program to OCaml \
-     codemode: let result = tools.read {{\"path\":\"README.md\"}|}} ; \
-     return result((tools.<path> <input>, search \"query\", \
-     inputs.<name>, session_id, log \"msg\").")
-
-
+pub fn codemode_language(code: &str) -> CodemodeLanguage {
+    match std::env::var("OPENCODE_CODEMODE").ok().as_deref() {
+        Some("js") => CodemodeLanguage::Js, Some("ocaml") => CodemodeLanguage::Ocaml, _ => {
+            if crate::codemode_ocaml::looks_like_ocaml(code) {
+                CodemodeLanguage::Ocaml
+            } else {
+                CodemodeLanguage::Js
+            }
+        }
+    }
 }
-pub fn js_migration_failure() -> super::Outcome /*RT-TODO: return type*/ {
-  Failure{ error: js_migration_diagnostic, logs: [], truncated: false, tool_calls: [] }
-
-
+/* JS/TS codemode programs are never run or silently skipped: the
+   Bun/Node host is deleted, so they fail with this migration error
+   (same style as the JS/TS plugin migration error). */
+pub fn js_migration_diagnostic() -> Diagnostic {
+    diagnostic(None, None, None, "ExecutionFailure".to_string(),
+        "JS/TS codemode program is not supported: opencode-fast removed the Bun/Node codemode runtime. Migrate the program to OCaml codemode: let result = tools.read {|{\"path\":\"README.md\"}|} in return result (tools.<path> <input>, search \"query\", inputs.<name>, session_id, log \"msg\")."
+            .to_string(), )
 }
-pub fn compile(_host: RtAny, code: String) -> RtAny /*RT-TODO: return type*/ {
-  match crate::codemode::parse_input_blocks(code) {
-  Error e => Error (diagnostic( e.line e.column e.kind e.message),
-  Ok(parsed) => (
-      match codemode_language(parsed.code) {
-      Js => Error js_migration_diagnostic,
-      Ocaml => (
-          /*RT-TODO: try*/
-            let mut _ = (crate::codemode_ocaml::parse(parsed.code));
-            Ok()
-          { // RT-TODO: with crate::codemode_ocaml::Eval_error message ->
-            Error (diagnostic("ParseError",message))))
-
-
-
-}}}}
-pub fn truncate_output(limits: RtAny, value: crate::json::Json, logs: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  match limits.max_output_bytes {
-  None => (value, Logs, False),
-  Some(crate::codemode_exec::rt_max) => 
-      let mut text = crate::codemode::json_compact(value);
-      if crate::codemode_exec::rt_string_length(&text) <= crate::codemode_exec::rt_max({ (value, Logs, False)
-      }) else {
-        ( crate::message::Json::String (crate::tui_util::utf8_byte_prefix(text,crate::codemode_exec::rt_max)),
-          Logs,
-          true )
-
-
-
-}}}
-pub fn uuid_counter() -> RtAny /*RT-TODO: return type*/ {
-    crate::codemode_exec::rt_ref(0)
-
-
+pub fn js_migration_failure() -> Outcome {
+    Outcome::Failure {
+        error: js_migration_diagnostic(), logs: Vec::new(), truncated: false, tool_calls: Vec::new(),
+    }
 }
-pub fn new_run_id() -> RtAny /*RT-TODO: return type*/ {
-  uuid_counter += 1;
-  let mut seed = 
-    crate::codemode_exec::rt_int_of_float(crate::codemode_exec::rt_unix_gettimeofday() * 1000.)
-    + (crate::codemode_exec::rt_unix_getpid() << 16) + (*uuid_counter * 2654435761)
-  let mut state = crate::codemode_exec::rt_ref(seed);
-  let next = || {  };
-    state = (*state * 1103515245 + 12345) & 0x7fffffff;
-    *state(format,! "%04x%04x-%04x-4%03x-%04x-%04x%04x%04x",next() & 0xffff,next() & 0xffff,next() & 0xffff,next() & 0xfff,0x8000 | (next() & 0x3fff),next() & 0xffff) (next() & 0xffff) (next() & 0xffff)
-
+pub fn compile(_host: &Host, code: &str) -> Result<(), Diagnostic> {
+    match crate::codemode::parse_input_blocks(code.to_string()) {
+        Err(e) => Err(diagnostic( Some(e.line), Some(e.column), None, e.kind, e.message, )),
+        Ok(parsed) => match codemode_language(&parsed.code) {
+            CodemodeLanguage::Js => Err(js_migration_diagnostic()),
+            CodemodeLanguage::Ocaml => match crate::codemode_ocaml::parse(&parsed.code) {
+                Ok(_) => Ok(()), Err(message) => {
+                    Err(diagnostic(None, None, None, "ParseError".to_string(), message))
+                }
+            },
+        },
+    }
 }
-pub fn seed_of_run_id(run_id: String) -> RtAny /*RT-TODO: return type*/ {
-  let mut hash = crate::codemode_exec::rt_ref(2166136261);
-  crate::codemode_exec::rt_string_iter(|c| hash == (*hash + u8::code(c)) * 16777619 & 0xffffffff,run_id);
-  if *hash == 0 { 1 } else { *hash
-
+pub fn truncate_output( limits: &Limits, value: crate::message::Json, logs: Vec<String>,
+) -> (crate::message::Json, Vec<String>, bool) {
+    match limits.max_output_bytes {
+        None => (value, logs, false), Some(max) => {
+            let text = crate::codemode::json_compact(value.clone());
+            if text.len() as i64 <= max {
+                (value, logs, false)
+            } else {
+                ( crate::message::Json::String(crate::tui_util::utf8_byte_prefix(&text, max)), logs, true, )
+            }
+        }
+    }
+}
+pub fn uuid_counter() -> &'static std::sync::atomic::AtomicI64 {
+    static COUNTER: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+    &COUNTER
+}
+pub fn new_run_id() -> String {
+    let counter = uuid_counter().fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let seed = ((crate::codemode_exec::rt_unix_gettimeofday() * 1000.0) as i64)
+        ^ ((std::process::id() as i64) << 16)
+        ^ counter.wrapping_mul(2654435761);
+    let mut state = seed;
+    let mut next = move || -> i64 {
+        state = (state.wrapping_mul(1103515245).wrapping_add(12345)) & 0x7fffffff;
+        state
+    };
+    format!( "{:04x}{:04x}-{:04x}-4{:03x}-{:04x}-{:04x}{:04x}{:04x}", next() & 0xffff, next() & 0xffff,
+        next() & 0xffff, next() & 0xfff, 0x8000 | (next() & 0x3fff), next() & 0xffff, next() & 0xffff, next() & 0xffff
+    )
+}
+pub fn seed_of_run_id(run_id: &str) -> i64 {
+    let mut hash: u32 = 2166136261;
+    for c in run_id.bytes() {
+        hash = (hash ^ c as u32).wrapping_mul(16777619);
+    }
+    if hash == 0 {
+        1
+    } else {
+        hash as i64
+    }
+}
 /* ---------- OCaml codemode ---------- */
-
-
 /* ---------- extension globals (fetch / agents / bun) ---------- */
-
 /* fetch.ts response shape for the OCaml surface: the streaming
    response's data fields plus the body text (json_of_string it). */
+pub fn merge_headers(headers: Vec<(String, String)>) -> Vec<(String, String)> {
+    let mut acc: Vec<(String, String)> = Vec::new();
+    for (name, value) in headers {
+        match acc.iter().position(|(n, _)| n == &name) {
+            Some(index) => {
+                let existing = acc.remove(index).1;
+                acc.insert(0, (name, format!("{}, {}", existing, value)));
+            }
+            None => acc.push((name, value)),
+        }
+    }
+    acc
 }
-}
-pub fn merge_headers(headers: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  crate::codemode_exec::rt_list_fold_left(fun(acc,name, value) ->
-      match crate::codemode_exec::rt_list_assoc_opt(name,acc) {
-      Some(existing) => 
-          (name, existing + format!("{}{}", ", ", value))
-          /*RT-TODO: cons ::*/ , crate::codemode_exec::rt_list_remove_assoc(name,acc),
-      None => acc /*RT-TODO: list append @*/ + [ (name, value) ],[],headers)
-
 /* fetch.ts StreamingResponse data fields; [body] is present only
    once collected (journal replay / settled), [__handle] names the
    live body for fetch_read/fetch_text/fetch_cancel. */
+pub fn fetch_response_json( reason: Option<String>, handle: Option<String>, status: i64, headers: &[(String, String)],
+    url: &str, redirected: bool, body: Option<String>, ) -> crate::message::Json {
+    let reason = reason.unwrap_or_default();
+    let mut fields = vec![
+        ("status".to_string(), crate::message::Json::Int(status)), ( "statusText".to_string(),
+            crate::message::Json::String(if !reason.is_empty() {
+                reason
+            } else {
+                crate::http_server::reason(status)
+            }), ), ("ok".to_string(), crate::message::Json::Bool(status >= 200 && status < 300)), (
+            "headers".to_string(), crate::message::Json::Object( merge_headers(headers.to_vec())
+                    .into_iter()
+                    .map(|(name, value)| (name, crate::message::Json::String(value)))
+                    .collect(), ), ), ("url".to_string(), crate::message::Json::String(url.to_string())),
+        ("redirected".to_string(), crate::message::Json::Bool(redirected)), ];
+    if let Some(body) = body {
+        fields.push(("body".to_string(), crate::message::Json::String(body)));
+    }
+    if let Some(handle) = handle {
+        fields.push(("__handle".to_string(), crate::message::Json::String(handle)));
+    }
+    crate::message::Json::Object(fields)
 }
+pub fn fetch_init( args: &[crate::message::Json],
+) -> Result<(String, String, Vec<(String, String)>, Option<String>, String), String> {
+    let (url, init) = match args {
+        [crate::message::Json::String(url), init, ..] => (url.clone(), init.clone()),
+        [crate::message::Json::String(url)] => {
+            (url.clone(), crate::message::Json::Object(Vec::new()))
+        }
+        _ => (String::new(), crate::message::Json::Object(Vec::new())),
+    };
+    let field = |name: &str| field_of(&init, name);
+    let method_ = match field("method") {
+        None => Ok("GET".to_string()), Some(crate::message::Json::String(m)) => Ok(m.to_ascii_uppercase()),
+        Some(_) => Err("fetch method must be a string".to_string()),
+    };
+    let stringify = |value: &crate::message::Json| -> Option<String> {
+        match value {
+            crate::message::Json::String(s) => Some(s.clone()), crate::message::Json::Int(n) => Some(n.to_string()),
+            crate::message::Json::Float(f) => Some(format!("{}", f)),
+            crate::message::Json::Bool(b) => Some(b.to_string()), _ => None,
+        }
+    };
+    let headers = match field("headers") {
+        None | Some(crate::message::Json::Null) => Ok(Vec::new()), Some(crate::message::Json::Object(fields)) => {
+            let mut acc: Result<Vec<(String, String)>, String> = Ok(Vec::new());
+            for (name, value) in &fields {
+                match (&mut acc, stringify(value)) {
+                    (Ok(pairs), Some(value)) => pairs.push((name.clone(), value)), (Ok(_), None) => {
+                        acc = Err(format!( "The \"headers.{}\" property must be of type string", name
+                        ))
+                    }
+                    (Err(_), _) => {}
+                }
+            }
+            acc
+        }
+        Some(crate::message::Json::Array(pairs)) => {
+            let mut acc: Result<Vec<(String, String)>, String> = Ok(Vec::new());
+            for pair in &pairs {
+                let parsed = match pair {
+                    crate::message::Json::Array(items) if items.len() == 2 => {
+                        match (&items[0], stringify(&items[1])) {
+                            (crate::message::Json::String(name), Some(value)) => {
+                                Some((name.clone(), value))
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                match (&mut acc, parsed) {
+                    (Ok(pairs), Some(pair)) => pairs.push(pair), (Ok(_), None) => {
+                        acc = Err("The \"headers\" entries must be string pairs".to_string())
+                    }
+                    (Err(_), _) => {}
+                }
+            }
+            acc
+        }
+        Some(_) => Err("The \"headers\" property must be an object or array".to_string()),
+    };
+    /* fetch.ts: body whitelist, checked before permission; null is
+       no body; GET/HEAD with a body is rejected by global fetch. */
+    let body = match field("body") {
+        None | Some(crate::message::Json::Null) => Ok(None),
+        Some(crate::message::Json::String(body)) => Ok(Some(body)), Some(_) => Err(
+            "A fetch body must be a string, a Uint8Array, an ArrayBuffer, URLSearchParams, or a file from Bun.file()."
+                .to_string(), ),
+    };
+    let redirect = match field("redirect") {
+        None => Ok("follow".to_string()), Some(crate::message::Json::String(r))
+            if r == "follow" || r == "manual" || r == "error" => {
+            Ok(r)
+        }
+        Some(crate::message::Json::String(r)) => Err(format!(
+            "The \"redirect\" property must be \"follow\", \"manual\", or \"error\", got \"{}\"", r
+        )), Some(_) => Err("The \"redirect\" property must be a string".to_string()),
+    };
+    match (method_, headers, body, redirect) {
+        (Err(message), _, _, _) => Err(message), (_, Err(message), _, _) => Err(message),
+        (_, _, Err(message), _) => Err(message), (_, _, _, Err(message)) => Err(message),
+        (Ok(method_), Ok(headers), Ok(body), Ok(redirect)) => {
+            if (method_ == "GET" || method_ == "HEAD") && body.is_some() {
+                Err("Request with GET/HEAD method cannot have body".to_string())
+            } else {
+                Ok((url, method_, headers, body, redirect))
+            }
+        }
+    }
 }
-pub fn fetch_response_json(reason: Option<String>, handle: Option<RtAny>, status: String, headers: RtAny, url: String, redirected: RtAny, body: Option<RtAny>) -> crate::json::Json /*RT-TODO: return type*/ {
-    // RT-TODO: signature spill: ?(reason = "") ?handle ~status ~headers ~url ~redirected ?body () =
-  crate::message::Json::Object
-    ([
-       ("status", crate::message::Json::Int(status)),
-       ( "statusText",
-         crate::message::Json::String
-           (if reason != "" { reason } else { crate::http_server::reason(status)) );
-       ("ok", crate::message::Json::Bool (status >= 200 && status < 300));
-       ( "headers",
-         crate::message::Json::Object
-           (crate::codemode_exec::rt_list_map(fun(name, value) -> (name, crate::message::Json::String(value)),merge_headers(headers))) );
-       ("url", crate::message::Json::String(url));
-       ("redirected", crate::message::Json::Bool(redirected));
-     ]
-    match /*RT-TODO: list append @*/ + (match body {
-       Some(body) => [ ("body", crate::message::Json::String(body)) ],
-       None => [])
-    /*RT-TODO: list append @*/ +
-    match handle {
-    Some(handle) => [ ("__handle", crate::message::Json::String(handle)) ],
-    None => [])
-}
-}}}
-pub fn fetch_init(args: Vec<String>) -> RtAny /*RT-TODO: return type*/ {
-  let url = |__arg0, init| {  };
-    match args { crate::message::Json::String url /*RT-TODO: cons ::*/ , init /*RT-TODO: cons ::*/ , _ => (url, init),
-    [ crate::message::Json::String url ] => (url, crate::message::Json::Object []),
-    _ => ("", crate::message::Json::Object [])
-  let field =,name, { field_of(init,name) in };
-  let mut method_ = 
-    match field("method") {
-    None => Ok("GET")
-    Some (crate::message::Json::String(m)) => Ok(crate::codemode_exec::rt_string_uppercase_ascii(&m)),
-    Some(_) => Error "fetch method must be a string"
-  let mut stringify = match __arg { // RT-TODO: function
-    crate::message::Json::String(s) => Some(s)
-    crate::message::Json::Int(n) => Some(crate::codemode_exec::rt_string_of_int(n))
-    crate::message::Json::Float(f) => Some(format!( "{}",f))
-    crate::message::Json::Bool(b) => Some(crate::codemode_exec::rt_string_of_bool(b)),
-    _ => None
-  let mut headers = 
-    match field("headers") {
-    None | Some(crate::message::Json::Null) => Ok([],Some) (crate::message::Json::Object(fields)) => 
-        crate::codemode_exec::rt_list_fold_left(fun(acc) (name, value) =>
-            match (acc, stringify(value)) {
-            Ok(pairs), Some(value) => Ok(pairs /*RT-TODO: list append @*/ + [ (name, value) ]),
-            Ok(_), None =>, 
-                Error
-                  (format!(,
-                     "The \"headers.{}\" property must be of type string",name))
-            Error _, _ => acc,Ok([]),fields,Some) (crate::message::Json::Array(pairs)) => 
-        crate::codemode_exec::rt_list_fold_left(,acc, pair,
-            match (acc, pair) {
-            Ok(pairs), crate::message::Json::Array [ crate::message::Json::String(name), value ] => (
-                match stringify(value) {
-                Some(value) => Ok(pairs /*RT-TODO: list append @*/ + [ (name, value) ]),
-                None =>, 
-                    Error "The \"headers\" entries must be string pairs")
-            Ok(_), _ => Error "The \"headers\" entries must be string pairs",
-            Error _, _ => acc,Ok([]),pairs),
-    Some(_) => Error "The \"headers\" property must be an object or array"
-  /* fetch.ts: body whitelist, checked before permission; null is
-     no body; GET/HEAD with a body is rejected by global fetch. */
-  let mut body = 
-    match field("body") {
-    None | Some(crate::message::Json::Null) => Ok(None)
-    Some (crate::message::Json::String(body)) => Ok(Some(body)),
-    Some(_) => 
-        Error
-          "A fetch body must be a string, a Uint8Array, an ArrayBuffer,            URLSearchParams, or a file from Bun.file()."
-  let mut redirect = 
-    match field("redirect") {
-    None => Ok("follow")
-    Some (crate::message::Json::String ("follow", "manual", "error" as r)) => Ok(r)
-    Some (crate::message::Json::String(r)) => 
-        Error
-          (format!(,
-             "The \"redirect\" property must be \"follow\", \"manual\", or               \"error\", got \"{}\"",r))
-    Some(_) => Error "The \"redirect\" property must be a string"
-  match (method_, headers, body, redirect) {
-  Error message, _, _, _ => Error message,
-  _, Error message, _, _ => Error message,
-  _, _, Error message, _ => Error message,
-  _, _, _, Error message => Error message
-  Ok(method_), Ok(headers), Ok(body), Ok(redirect) => 
-      if (method_ == "GET" || method_ == "HEAD") && body != None {
-        Error "Request { // RT-TODO: with GET/HEAD method cannot have body"
-      } else { Ok(url, method_, headers, body, redirect)
-
 /* Resolve a redirect Location against the current URL (RFC 3986
    subset: absolute, scheme-relative, absolute-path, relative). */
-}
-}}}}}}}}}}}
-pub fn resolve_location(base: RtAny, location: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  if crate::codemode_fetch::scheme_of(location) != None { location } else {
-    let mut origin = crate::codemode_fetch::origin_of(base);
-    if crate::codemode_exec::rt_string_length(&location) >= 2 && crate::codemode_exec::rt_string_sub(&location,0,2) == "//" {
-      let mut scheme = 
-        match crate::codemode_exec::rt_string_index_opt(&base,b':') {
-        Some(i) => crate::codemode_exec::rt_string_sub(&base,0,i),
-        None => "https"
-      scheme + format!("{}{}", ":", location)
-    } else { if location != "" && location([0]) == b'/' { origin + location
+pub fn resolve_location(base: &str, location: &str) -> String {
+    if crate::codemode_fetch::scheme_of(location.to_string()).is_some() {
+        location.to_string()
     } else {
-      let mut path = 
-        let mut after_origin = 
-          crate::codemode_exec::rt_string_sub(&base,crate::codemode_exec::rt_string_length(&origin),crate::codemode_exec::rt_string_length(&base,- crate::codemode_exec::rt_string_length,origin))
-        match crate::codemode_exec::rt_string_rindex_opt(&after_origin,b'/') {
-        Some(i) => crate::codemode_exec::rt_string_sub(&after_origin,0,i + 1),
-        None => "/"
-      origin + path + location
-
+        let origin = crate::codemode_fetch::origin_of(base.to_string());
+        if location.len() >= 2 && &location[..2] == "//" {
+            let scheme = match base.find(':') {
+                Some(i) => &base[..i], None => "https",
+            };
+            format!("{}:{}", scheme, location)
+        } else if location.starts_with('/') {
+            format!("{}{}", origin, location)
+        } else {
+            let after_origin = &base[origin.len()..];
+            let path = match after_origin.rfind('/') {
+                Some(i) => &after_origin[..i + 1], None => "/",
+            };
+            format!("{}{}{}", origin, path, location)
+        }
+    }
+}
 /* fetch.ts request loop: manual redirects, each hop checked
    (assertNotDenied), 30s timeout, redirected() method/header
-   rules. [check ~url ~redirected_from] is the per-hop gate. */
+   rules. [check] is the per-hop gate. Subprocess goes through
+   http_engine::spawn_stream (curl), which owns the spawn. */
+pub fn perform_fetch( host: &mut Host, check: &dyn Fn(String, String) -> Result<(), String>, url: &str, method_: &str,
+    headers: &[(String, String)], body: Option<String>, redirect: &str,
+) -> Result<crate::message::Json, Diagnostic> {
+    let deadline = crate::codemode_exec::rt_unix_gettimeofday()
+        + crate::codemode_fetch::timeout_ms as f64 / 1000.0;
+    fn loop_fetch( host: &mut Host, check: &dyn Fn(String, String) -> Result<(), String>, deadline: f64,
+        redirects: i64, target: String, method_: String, headers: Vec<(String, String)>, body: Option<String>,
+        redirect: &str, ) -> Result<crate::message::Json, Diagnostic> {
+        let curl_argv = |_config: &str, head: &str| -> Vec<String> {
+            let mut argv: Vec<String> = [
+                "curl", "-q", "-sS", "-D", head, "-N", "--compressed", "--max-redirs", "0", "-X", &method_, ]
+            .iter()
+            .map(|x| x.to_string())
+            .collect();
+            for (name, value) in &headers {
+                argv.push("-H".to_string());
+                argv.push(format!("{}: {}", name, value));
+            }
+            if body.is_some() {
+                argv.push("--data-binary".to_string());
+                argv.push("@-".to_string());
+            }
+            argv.push("--".to_string());
+            argv.push(target.clone());
+            argv
+        };
+        match crate::http_engine::spawn_stream( None, None, &method_, &target, &headers, body.as_deref(), 0,
+            &curl_argv, ) {
+            Err(message) => {
+                Err(diagnostic(None, None, None, "ExecutionFailure".to_string(), message))
+            }
+            Ok(spawned) => match crate::http_engine::read_head(Some(deadline), &spawned) {
+                Err(crate::http_engine::StreamError::Timeout) => {
+                    crate::http_engine::abort_stream(spawned);
+                    Err(diagnostic(None, None, None, "ExecutionFailure".to_string(),
+                        format!("fetch timed out after {}ms", crate::codemode_fetch::timeout_ms), ))
+                }
+                Err(crate::http_engine::StreamError::Eof_without_head(detail)) => {
+                    let (status, stderr) = crate::http_engine::finish_stream(spawned);
+                    let detail = if !detail.is_empty() {
+                        detail
+                    } else {
+                        stderr.trim().to_string()
+                    };
+                    Err(diagnostic(None, None, None, "ExecutionFailure".to_string(), if !detail.is_empty() {
+                            detail
+                        } else {
+                            format!( "fetch failed with exit code {}", crate::http_engine::exit_code(status)
+                            )
+                        }, ))
+                }
+                Ok(head) => {
+                    let status = head.status;
+                    let response_headers = head.headers.clone();
+                    let location = response_headers
+                        .iter()
+                        .find(|(name, _)| name == "location")
+                        .map(|(_, value)| value.clone());
+                    if !crate::codemode_fetch::is_redirect_status(status)
+                        || location.is_none()
+                        || redirect == "manual"
+                    {
+                        host.fetch_counter += 1;
+                        let handle_id = format!("fetch-{}", host.fetch_counter);
+                        let json = fetch_response_json( Some(head.reason.clone()), Some(handle_id.clone()), status,
+                            &response_headers, &target, redirects > 0, None, );
+                        host.fetch_handles.insert( handle_id, FetchHandle {
+                                spawned: Some(Box::new(spawned)), prefix: head.prefix.clone(), deadline, done_: false,
+                                read_any: false, collected: String::new(), settle: None, head_json: json.clone(),
+                            }, );
+                        Ok(json)
+                    } else {
+                        /* fetch.ts: response.body?.cancel() on redirect hops;
+                           the hop body is never downloaded. */
+                        crate::http_engine::abort_stream(spawned);
+                        if redirect == "error" {
+                            Err(diagnostic( None, None, None, "ExecutionFailure".to_string(), format!(
+                                    "fetch got a redirect from {} with redirect: \"error\".", target
+                                ), ))
+                        } else if redirects >= crate::codemode_fetch::max_redirects {
+                            Err(diagnostic( None, None, None, "ExecutionFailure".to_string(), format!(
+                                    "Too many redirects (more than {})", crate::codemode_fetch::max_redirects
+                                ), ))
+                        } else {
+                            let next = crate::codemode_fetch::strip_fragment(
+                                resolve_location(&target, &location.unwrap()), );
+                            match crate::codemode_fetch::validate_redirect( target.clone(), next, ) {
+                                Err(message) => Err(diagnostic(None, None, None, "ExecutionFailure".to_string(),
+                                    message, )), Ok(next) => match check(next.clone(), target.clone()) {
+                                    Err(message) => Err(diagnostic(None, None, None, "ExecutionFailure".to_string(),
+                                        message, )), Ok(()) => {
+                                        let (method_, to_get) =
+                                            crate::codemode_fetch::redirected_method( status, method_.clone(), );
+                                        let headers = {
+                                            let headers = if to_get {
+                                                headers
+                                                    .iter()
+                                                    .filter(|(name, _)| {
+                                                        ![
+                                                            "content-type", "content-length", "content-encoding",
+                                                            "content-language", "content-location", ]
+                                                        .contains( &name.to_ascii_lowercase().as_str(), )
+                                                    })
+                                                    .cloned()
+                                                    .collect::<Vec<(String, String)>>()
+                                            } else {
+                                                headers.clone()
+                                            };
+                                            if crate::codemode_fetch::origin_of(target.clone())
+                                                != crate::codemode_fetch::origin_of(next.clone())
+                                            {
+                                                headers
+                                                    .iter()
+                                                    .filter(|(name, _)| {
+                                                        ![
+                                                            "authorization", "cookie", "proxy-authorization", ]
+                                                        .contains( &name.to_ascii_lowercase().as_str(), )
+                                                    })
+                                                    .cloned()
+                                                    .collect()
+                                            } else {
+                                                headers
+                                            }
+                                        };
+                                        loop_fetch( host, check, deadline, redirects + 1, next, method_, headers,
+                                            if to_get { None } else { body }, redirect, )
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            },
+        }
+    }
+    loop_fetch( host, check, deadline, 0, url.to_string(), method_.to_string(), headers.to_vec(), body, redirect, )
 }
-}}}}}
-pub fn perform_fetch(host: super::Host, check: RtAny, url: String, method_: RtAny, headers: RtAny, body: RtAny, redirect: RtAny, __arg7: RtAny, __arg8: RtAny, result: RtAny) -> Vec<RtAny> /*RT-TODO: return type*/ { // RT-TODO: pattern params (check, (url, (method_, (headers, (body, (redirect, _, (Message.json, diagnostic), result))))))
-  let mut deadline = 
-    crate::codemode_exec::rt_unix_gettimeofday() + (crate::codemode_exec::rt_float_of_int(crate::codemode_fetch::timeout_ms) / 1000.)
-  let loop = |redirects, target, method_, headers, body| {  };
-    let curl_argv = |_config, head| {  };
-      [ "curl", "-q", "-sS", "-D", head, "-N", "--compressed",
-        "--max-redirs", "0", "-X", method_ ]
-      /*RT-TODO: list append @*/ + crate::codemode_exec::rt_list_concat_map(fun(name, value) -> [ "-H", name + format!("{}{}", ": ", value) ],headers)
-      /*RT-TODO: list append @*/ + (match body { Some(_) => [ "--data-binary", "@-" ], None => [] })
-      /*RT-TODO: list append @*/ + [ "--", target ]
-    match
-      crate::http_engine::spawn_stream(method_, target(headers,body, 0
-        curl_argv ()
-    { // RT-TODO: with
-    Error message => Error (diagnostic("ExecutionFailure",message)),
-    Ok(spawned) => (
-        match crate::http_engine::read_head(deadline,spawned) {
-        Error crate::http_engine::Timeout => 
-            pub crate: :http_engine::abort_stream(spawned),
-            Error
-              (diagnostic("ExecutionFailure",format!( "fetch timed out after {}ms",crate::codemode_fetch::timeout_ms))),
-        Error (crate::http_engine::Eof_without_head(detail)) => 
-            let status =,__arg0, stderr, { crate::http_engine::finish_stream(spawned) in };
-            let mut detail = 
-              if detail != "" { detail } else { crate::codemode_exec::rt_string_trim(&stderr,Error
-              (diagnostic("ExecutionFailure",if detail != "" { detail } else {
-                    format!( "fetch failed {{ // RT-TODO: with exit code {}",crate::http_engine::exit_code status))))
-        Ok(head) => 
-            let mut status = head.status;
-            let mut response_headers = head.headers;
-            let mut location = crate::codemode_exec::rt_list_assoc_opt("location",response_headers);
-            if
-              (!(crate::codemode_fetch::is_redirect_status(status)))
-              || location == None || redirect == "manual"
-            { {
-              host.fetch_counter = host.fetch_counter + 1;
-              let mut handle_id = 
-                format!( "fetch-{}",host.fetch_counter)
-              let mut json = 
-                fetch_response_json( head.reason handle_id(status, response_headers( target( (redirects > 0) None ()
-              crate::codemode_exec::rt_hashtbl_replace(&mut host.fetch_handles,handle_id,FetchHandle){ spawned: Some(spawned), prefix: head.prefix, deadline, done_: false, read_any: false, collected: crate::codemode_exec::rt_buffer_create(8192), settle: None, head_json: json };
-              Ok(json)
-}
-            } else { {
-              /* fetch.ts: response.body?.cancel() on redirect hops;
-                 the hop body is never downloaded. */
-              pub crate: :http_engine::abort_stream(spawned),
-              if redirect == "error" {
-                Error
-                  (diagnostic("ExecutionFailure",format!(
-                        "fetch got a redirect from {} {{{{ // RT-TODO: with redirect: \"error\".",target)))
-              } else { if redirects >= crate::codemode_fetch::max_redirects({
-                Error
-                  (diagnostic("ExecutionFailure",format!( "Too many redirects (more than {})",crate::codemode_fetch::max_redirects)))
-              }) else {
-                let mut next = 
-                  crate::codemode_fetch::strip_fragment(resolve_location(target,crate::codemode_exec::rt_option_get(location)))
-                match crate::codemode_fetch::validate_redirect( target(next) {
-                Error message => 
-                    Error (diagnostic("ExecutionFailure",message)),
-                Ok(next) => (
-                    match check( next( target({
-                    Error message =>, 
-                        Error (diagnostic("ExecutionFailure",message))
-                    Ok () => 
-                        let method_ =,__arg0, to_get, {  };
-                          crate::codemode_fetch::redirected_method(status,method_)
-                        let mut headers = 
-                          let mut headers = 
-                            if to_get {
-                              crate::codemode_exec::rt_list_filter(fun(name, _) ->
-                                  !
-                                    (crate::codemode_exec::rt_list_mem(crate::codemode_exec::rt_string_lowercase_ascii name,[
-                                         "content-type",
-                                         "content-length",
-                                         "content-encoding",
-                                         "content-language",
-                                         "content-location",
-                                       ])),headers)
-                            } else { headers
-                          if
-                            crate::codemode_fetch::origin_of(target)
-                            != crate::codemode_fetch::origin_of(next)
-                          {
-                            crate::codemode_exec::rt_list_filter(fun(name, _) ->
-                                !
-                                  (crate::codemode_exec::rt_list_mem(crate::codemode_exec::rt_string_lowercase_ascii name,[
-                                       "authorization",
-                                       "cookie",
-                                       "proxy-authorization",
-                                     ])),headers)
-                          } else { headers(loop,redirects + 1,next,method_,headers,if to_get { None } else { body))
-            })
-  loop 0 url method_ headers body
-
-/* StreamingResponse body operations. A body is single-consume:
-   fetch_read takes chunks until done, fetch_text/fetch_json
-   collect the rest (only before any read), fetch_cancel drops
-   it. The 30s deadline covers reads, not just the head. */)))))}}}}}}}}}}}}}

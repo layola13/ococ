@@ -1,6 +1,4 @@
-// Ported from lib/model_preference.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
-pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
+// Ported from lib/model_preference.ml (ococ 0.1.249).
 
 /* model-preference.ts + context/local.tsx: state/model.json
    {recent, favorite, variant} per-model preferences. Variant
@@ -18,260 +16,309 @@ pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
    order, a duplicate key keeping its first position and its
    last value (JSON.parse). Numbers re-spell the JS way and a
    non-finite number (1e999) writes back as null.  */
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Model {
     pub provider_id: String,
     pub model_id: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ModelPreference {
     pub recent: Vec<Model>,
     pub favorite: Vec<Model>,
     pub variant: Vec<(String, String)>,
+    // unknown root fields, kept
     pub extra: Vec<(String, crate::json::Json)>,
+    // root key order as written back
     pub order: Vec<String>,
 }
 
-// unknown root fields, kept
-// root key order as written back
-pub fn empty() {
-    ModelPreference { recent: Vec::new(), favorite: Vec::new(), variant: Vec::new(), extra: Vec::new(), order: vec!["recent", "favorite", "variant"] }
+pub type T = ModelPreference;
+
+pub fn empty() -> ModelPreference {
+    ModelPreference {
+        recent: Vec::new(),
+        favorite: Vec::new(),
+        variant: Vec::new(),
+        extra: Vec::new(),
+        order: vec![
+            "recent".to_string(),
+            "favorite".to_string(),
+            "variant".to_string(),
+        ],
+    }
 }
 
-pub fn key(model: RtTodo) {
-    format!("{}{}", model.provider_id, format!("{}{}", "/", model.model_id))
+pub fn key(model: &Model) -> String {
+    format!("{}/{}", model.provider_id, model.model_id)
 }
 
-pub fn normalize_variant(__arg: RtTodo) {
-    match __arg {
+pub fn normalize_variant(value: Option<String>) -> Option<String> {
+    match value.as_deref() {
         Some("default") => None,
-        value => value,
+        _ => value,
     }
 }
 
 /* JS canonical array index: "0", or a decimal without a leading
-   zero below 2^32 - 1.  */
-pub fn array_index(name: RtTodo) {
-    {
-        let len = (name.len() as i64);
-        if ((len == 0) || (len > 10)) {
-            None
-        } else {
-            if ((len > 1) && (name[(0) as usize] == b'0')) {
-                None
-            } else {
-                if (!name.bytes().all(|c| ((c >= b'0') && (c <= b'9')))) {
-                    None
-                } else {
-                    match /* RT-TODO: stdlib Int64.of_string_opt */ crate::ocaml_std::int64::of_string_opt(name) {
-                        Some(value) if (value < 4294967295) => Some(value),
-                        _ => None,
-                    }
-                }
-            }
+   zero below 2^32 - 1. */
+pub fn array_index(name: &str) -> Option<i64> {
+    let len = name.len();
+    if len == 0 || len > 10 {
+        None
+    } else if len > 1 && name.starts_with('0') {
+        None
+    } else if !name.bytes().all(|c| c.is_ascii_digit()) {
+        None
+    } else {
+        match name.parse::<i64>() {
+            Ok(value) if value < 4294967295 => Some(value),
+            _ => None,
         }
     }
 }
 
-pub fn js_order(fields: RtTodo) {
-    {
-        let (indexed, rest) = fields.iter().cloned().partition(|x| (|__p0| {
-            let (name, _) = __p0;
-            ((array_index)(name) != None)
-        })(x.clone()));
-        { let mut v = { let mut v = indexed.clone(); v.sort_by(|a, b| match (|__p0, __p1| {
-            let (a, _) = __p0;
-            let (b, _) = __p1;
-            ((array_index)(a).unwrap_or(0)).cmp(&(array_index)(b).unwrap_or(0)) as i64
-        })(a.clone(), b.clone()) { n if n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); v }.clone(); v.extend(rest); v }
+pub fn js_order<V: Clone + Drop>(
+    fields: Vec<(String, V)>,
+) -> Vec<(String, V)> {
+    let mut indexed: Vec<(String, V)> = Vec::new();
+    let mut rest: Vec<(String, V)> = Vec::new();
+    for field in fields {
+        if array_index(&field.0).is_some() {
+            indexed.push(field);
+        } else {
+            rest.push(field);
+        }
     }
+    indexed.sort_by_key(|(name, _)| array_index(name).unwrap_or(0));
+    indexed.extend(rest);
+    indexed
 }
 
 /* JSON.parse object: duplicate keys keep the first position and
-   the last value.  */
-pub fn dedup(fields: RtTodo) {
-    {
-        fn go(seen: RtTodo, __arg: RtTodo) {
-            match __arg {
-                [] => Vec::new(),
-                /* RT-TODO: cons pattern head/tail */ [(name, _), ..] /* tail: rest */ if seen.contains(&name) => (go)(seen, rest),
-                /* RT-TODO: cons pattern head/tail */ [(name, _), ..] /* tail: rest */ => {
-                    let value = fields.iter().cloned().fold(fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")), |acc, x| (|acc, __p1| {
-                        let (other, value) = __p1;
-                        if (other == name) {
-                            value
-                        } else {
-                            acc
-                        }
-                    })(acc, x));
-                    { let mut v = vec![(name, value)]; v.extend((go)({ let mut v = vec![name]; v.extend(seen); v }, rest)); v }
-                },
+   the last value. */
+pub fn dedup<V: Clone + Drop>(fields: Vec<(String, V)>) -> Vec<(String, V)> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out: Vec<(String, V)> = Vec::new();
+    for (name, _) in &fields {
+        if seen.contains(name) {
+            continue;
+        }
+        seen.push(name.clone());
+        let mut value: Option<V> = None;
+        for (other, candidate) in &fields {
+            if other == name {
+                value = Some(candidate.clone());
             }
         }
-        (js_order)((go)(Vec::new(), fields))
+        if let Some(value) = value {
+            out.push((name.clone(), value));
+        }
     }
+    js_order(out)
 }
 
-pub fn normalize_json(__arg: RtTodo) {
-    match __arg {
-        crate::json::Json::Object(fields) => crate::json::Json::Object((dedup)(fields).iter().cloned().map(|__p0| {
-            let (name, value) = __p0;
-            (name, (normalize_json)(value))
-        }).collect::<Vec<_>>()),
-        crate::json::Json::Array(items) => crate::json::Json::Array(items.iter().cloned().map(normalize_json).collect::<Vec<_>>()),
-        crate::json::Json::Number(raw) => match (float_of_string_opt)(raw) {
-            Some(value) if (value).is_finite() => crate::json::Json::Number(crate::json::js_number_text(value)),
+pub fn normalize_json(value: crate::json::Json) -> crate::json::Json {
+    match value {
+        crate::json::Json::Object(fields) => crate::json::Json::Object(
+            dedup(fields)
+                .into_iter()
+                .map(|(name, value)| (name, normalize_json(value)))
+                .collect(),
+        ),
+        crate::json::Json::Array(items) => crate::json::Json::Array(
+            items.into_iter().map(normalize_json).collect(),
+        ),
+        crate::json::Json::Number(raw) => match raw.parse::<f64>() {
+            Ok(value) if value.is_finite() => {
+                crate::json::Json::Number(crate::json::js_number_text(value))
+            }
             _ => crate::json::Json::Null,
         },
         value => value,
     }
 }
 
-pub fn decode(json: crate::json::Json) {
-    {
-        let root = match json {
-            crate::json::Json::Object(fields) => (dedup)(fields),
-            _ => Vec::new(),
-        };
-        {
-            fn lookup(name: RtTodo) {
-                root.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone())
-            }
-            {
-                fn models(name: RtTodo) {
-                    match (lookup)(name) {
-                        Some(crate::json::Json::Array(items)) => items.iter().cloned().filter_map(|item| {
-                            let fields = match item {
-                                crate::json::Json::Object(fields) => (dedup)(fields),
-                                _ => Vec::new(),
-                            };
-                            match (fields.iter().find(|(k, _)| *k == "providerID").map(|(_, v)| v.clone()).and_then(crate::json::as_string), fields.iter().find(|(k, _)| *k == "modelID").map(|(_, v)| v.clone()).and_then(crate::json::as_string)) {
-                                (Some(provider_id), Some(model_id)) if ((provider_id != "") && (model_id != "")) => Some(Model { provider_id, model_id }),
-                                _ => None,
-                            }
-                        }).collect::<Vec<_>>(),
-                        _ => Vec::new(),
-                    }
-                }
-                {
-                    let variant = match (lookup)("variant") {
-                        Some(crate::json::Json::Object(fields)) => (dedup)(fields).iter().cloned().filter_map(|__p0| {
-                            let (name, value) = __p0;
-                            match crate::json::as_string(value) {
-                                Some(value) if ((name != "") && (value != "")) => Some(name, value),
-                                _ => None,
-                            }
-                        }).collect::<Vec<_>>(),
+pub fn decode(json: crate::json::Json) -> ModelPreference {
+    let root = match json {
+        crate::json::Json::Object(fields) => dedup(fields),
+        _ => Vec::new(),
+    };
+    let lookup = |name: &str| -> Option<crate::json::Json> {
+        root.iter()
+            .find(|(other, _)| other == name)
+            .map(|(_, value)| value.clone())
+    };
+    let models = |name: &str| -> Vec<Model> {
+        match lookup(name) {
+            Some(crate::json::Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| {
+                    let fields = match item {
+                        crate::json::Json::Object(fields) => {
+                            dedup(fields.clone())
+                        }
                         _ => Vec::new(),
                     };
-                    {
-                        let known = vec!["recent", "favorite", "variant"];
-                        ModelPreference { recent: (models)("recent"), favorite: (models)("favorite"), variant, extra: root.iter().cloned().filter(|x| (|__p0| {
-                            let (name, _) = __p0;
-                            (!known.contains(&name))
-                        })(x.clone())).collect::<Vec<_>>().iter().cloned().map(|__p0| {
-                            let (name, value) = __p0;
-                            (name, (normalize_json)(value))
-                        }).collect::<Vec<_>>(), order: { let mut v = root.iter().cloned().map(fst).collect::<Vec<_>>().clone(); v.extend(known.iter().cloned().filter(|x| (|name| (!root.iter().any(|(k, _)| *k == name)))(x.clone())).collect::<Vec<_>>()); v } }
-                    }
-                }
-            }
-        }
-    }
-}
-
-pub fn encode(pref: RtTodo) {
-    {
-        fn models(list: RtTodo) {
-            crate::json::Json::Array(list.iter().cloned().map(|model| crate::json::Json::Object(vec![("providerID", crate::json::Json::String(model.provider_id)), ("modelID", crate::json::Json::String(model.model_id))])).collect::<Vec<_>>())
-        }
-        {
-            fn field(name: RtTodo) {
-                match name {
-                    "recent" => Some(name, (models)(pref.recent)),
-                    "favorite" => Some(name, (models)(pref.favorite)),
-                    "variant" => Some(name, crate::json::Json::Object((js_order)(pref.variant.iter().cloned().map(|__p0| {
-                        let (name, value) = __p0;
-                        (name, crate::json::Json::String(value))
-                    }).collect::<Vec<_>>()))),
-                    _ => pref.extra.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()).map(|value| (name, value)),
-                }
-            }
-            {
-                let names = { let mut v = pref.order.clone(); v.extend({ let mut v = vec!["recent", "favorite", "variant"].clone(); v.extend(pref.extra.iter().cloned().map(fst).collect::<Vec<_>>()); v }.iter().cloned().filter(|x| (|name| (!pref.order.contains(&name)))(x.clone())).collect::<Vec<_>>()); v };
-                crate::json::Json::Object((js_order)(names.iter().cloned().filter_map(field).collect::<Vec<_>>()))
-            }
-        }
-    }
-}
-
-pub fn file_path(_unit: ()) {
-    format!("{}/{}", crate::platform::paths::of_env(crate::sys::getenv_opt).Platform.state, "model.json")
-}
-
-pub fn load(_unit: (), path: RtTodo) {
-    {
-        let path = path.unwrap_or((file_path)(()));
-        /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
-            let channel = (open_in_bin)(path);
-            {
-                let text = { let __r = (|()| (really_input_string)(channel, (in_channel_length)(channel)))(); (|()| (close_in_noerr)(channel))(); __r };
-                match crate::json::parse(text) {
-                    Ok(json) => (decode)(json),
-                    Error(_) => empty,
-                }
-            }
-        }) })() {
-            Ok(__v) => __v,
-            Err(__exn) => match __exn {
-                _ => empty,
-            },
-        }
-    }
-}
-
-pub fn save(pref: RtTodo, path: RtTodo) {
-    {
-        let path = path.unwrap_or((file_path)(()));
-        /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
-            let dir = std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string());
-            {
-                // writeText mkdirs recursively
-                fn mkdir_p(dir: RtTodo) {
-                    if (((dir != "") && (dir != ".")) && (!std::path::Path::new(&dir).exists())) {
+                    let field = |name: &str| -> Option<String> {
+                        fields
+                            .iter()
+                            .find(|(other, _)| other == name)
+                            .and_then(|(_, value)| {
+                                crate::json::as_string(value)
+                            })
+                    };
+                    match (field("providerID"), field("modelID")) {
+                        (Some(provider_id), Some(model_id))
+                            if !provider_id.is_empty()
+                                && !model_id.is_empty() =>
                         {
-                            (mkdir_p)(std::path::Path::new(&dir).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string()));
-                            /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(std::fs::create_dir(dir).unwrap_or_else(|_| panic!("Unix.mkdir"))) })() {
-                                Ok(__v) => __v,
-                                Err(__exn) => match __exn {
-                                    crate::unix::Unix_error(_) => (),
-                                },
-                            }
-                        };
-                    }
-                }
-                {
-                    (mkdir_p)(dir);
-                    {
-                        let tmp = format!("{}{}", path, ".tmp");
-                        {
-                            let channel = (open_out_bin)(tmp);
-                            {
-                                { let __r = (|()| (output_string)(channel, crate::json::to_string((encode)(pref))))(); (|()| (close_out_noerr)(channel))(); __r };
-                                std::fs::rename(tmp, path).unwrap_or_else(|_| panic!("Unix.rename"))
-                            }
+                            Some(Model { provider_id, model_id })
                         }
+                        _ => None,
                     }
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    let variant = match lookup("variant") {
+        Some(crate::json::Json::Object(fields)) => dedup(fields)
+            .into_iter()
+            .filter_map(|(name, value)| match crate::json::as_string(&value) {
+                Some(value) if !name.is_empty() && !value.is_empty() => {
+                    Some((name, value))
                 }
-            }
-        }) })() {
-            Ok(__v) => __v,
-            Err(__exn) => match __exn {
-                _ => (),
-            },
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let known = ["recent", "favorite", "variant"];
+    let mut order: Vec<String> =
+        root.iter().map(|(name, _)| name.clone()).collect();
+    for name in known {
+        if !root.iter().any(|(other, _)| other == name) {
+            order.push(name.to_string());
         }
     }
+    ModelPreference {
+        recent: models("recent"),
+        favorite: models("favorite"),
+        variant,
+        extra: root
+            .into_iter()
+            .filter(|(name, _)| !known.contains(&name.as_str()))
+            .map(|(name, value)| (name, normalize_json(value)))
+            .collect(),
+        order,
+    }
+}
+
+pub fn encode(pref: &ModelPreference) -> crate::json::Json {
+    let models = |list: &Vec<Model>| -> crate::json::Json {
+        crate::json::Json::Array(
+            list.iter()
+                .map(|model| {
+                    crate::json::Json::Object(vec![
+                        (
+                            "providerID".to_string(),
+                            crate::json::Json::String(
+                                model.provider_id.clone(),
+                            ),
+                        ),
+                        (
+                            "modelID".to_string(),
+                            crate::json::Json::String(model.model_id.clone()),
+                        ),
+                    ])
+                })
+                .collect(),
+        )
+    };
+    let field = |name: &str| -> Option<(String, crate::json::Json)> {
+        match name {
+            "recent" => Some((name.to_string(), models(&pref.recent))),
+            "favorite" => Some((name.to_string(), models(&pref.favorite))),
+            "variant" => Some((
+                name.to_string(),
+                crate::json::Json::Object(js_order(
+                    pref.variant
+                        .iter()
+                        .map(|(name, value)| {
+                            (
+                                name.clone(),
+                                crate::json::Json::String(value.clone()),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                )),
+            )),
+            _ => pref
+                .extra
+                .iter()
+                .find(|(other, _)| other == name)
+                .map(|(_, value)| (name.to_string(), value.clone())),
+        }
+    };
+    let mut names = pref.order.clone();
+    let mut tail: Vec<String> = vec![
+        "recent".to_string(),
+        "favorite".to_string(),
+        "variant".to_string(),
+    ];
+    tail.extend(pref.extra.iter().map(|(name, _)| name.clone()));
+    for name in tail {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    crate::json::Json::Object(js_order(
+        names.iter().filter_map(|name| field(name)).collect::<Vec<_>>(),
+    ))
+}
+
+pub fn file_path() -> String {
+    crate::platform::paths::join(
+        &crate::platform::paths::current().state,
+        "model.json",
+    )
+}
+
+// OCaml: load ?path (); the _at form carries the explicit path.
+pub fn load_at(path: &str) -> ModelPreference {
+    match std::fs::read_to_string(path) {
+        Ok(text) => match crate::json::parse(&text) {
+            Ok(json) => decode(json),
+            Err(_) => empty(),
+        },
+        Err(_) => empty(),
+    }
+}
+
+pub fn load() -> ModelPreference {
+    load_at(&file_path())
+}
+
+// OCaml: save ?path pref; failures are swallowed, as there.
+pub fn save_at(path: &str, pref: &ModelPreference) {
+    let dir = match path.rfind('/') {
+        Some(0) => "/".to_string(),
+        Some(i) => path[..i].to_string(),
+        None => ".".to_string(),
+    };
+    // writeText mkdirs recursively
+    if !dir.is_empty() && dir != "." {
+        let _ = std::fs::create_dir_all(&dir);
+    }
+    let tmp = format!("{}.tmp", path);
+    if std::fs::write(&tmp, crate::json::to_string(&encode(pref))).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
+pub fn save(pref: &ModelPreference) {
+    save_at(&file_path(), pref)
 }
 
 /* context/local.tsx preferredSelection (dialogs/model.rs
@@ -280,131 +327,159 @@ pub fn save(pref: RtTodo, path: RtTodo) {
    current agent's configured variant when its model is this one,
    else the config model variant on the same condition. The
    result is normalized ("default" reads as no variant); callers
-   with the model's variant list filter to a real variant.  */
-pub fn preferred_variant(pref: RtTodo, agent_model: RtTodo, config_model: RtTodo, model: RtTodo) {
-    {
-        let configured = |__arg| match __arg {
-            Some(ref_) if ((ref_.provider_id == model.provider_id) && (ref_.model_id == model.model_id)) => ref_.variant,
-            _ => None,
-        };
-        {
-            let raw = match pref.variant.iter().find(|(k, _)| *k == (key)(model)).map(|(_, v)| v.clone()) {
-                saved @ Some(_) => saved,
-                None => match (configured)(agent_model) {
-                    variant @ Some(_) => variant,
-                    None => (configured)(config_model),
-                },
-            };
-            (normalize_variant)(raw)
-        }
-    }
-}
-
-pub fn resolve_variant(pref: RtTodo, model: RtTodo) {
-    (preferred_variant)(pref, None, None, model)
-}
-
-pub fn save_variant(model: RtTodo, value: RtTodo, path: RtTodo) {
-    {
-        let pref = (load)(path, ());
-        {
-            let stored = (normalize_variant)(value).unwrap_or("default");
-            {
-                /* saveVariant spreads {...current.variant, [key]: next}: an
-     existing key keeps its position, a new one appends. The
-     write then goes through patch(), whose variants() drops an
-     empty value (model-preference.ts patch/variants; cli-rs
-     model_pref.rs update re-sanitizes the staged patch, with a
-     test that saving "" leaves variant {}), so saving an empty
-     variant removes the model's entry instead of writing "".  */
-                let variant = if (stored == "") {
-                    pref.variant.iter().cloned().filter(|x| (|__p0| {
-                        let (name, _) = __p0;
-                        (name != (key)(model))
-                    })(x.clone())).collect::<Vec<_>>()
-                } else {
-                    if pref.variant.iter().any(|(k, _)| *k == (key)(model)) {
-                        pref.variant.iter().cloned().map(|__p0| {
-                            let (name, value) = __p0;
-                            if (name == (key)(model)) {
-                                (name, stored)
-                            } else {
-                                (name, value)
-                            }
-                        }).collect::<Vec<_>>()
-                    } else {
-                        { let mut v = pref.variant.clone(); v.extend(vec![((key)(model), stored)]); v }
-                    }
-                };
-                (save)(path, { variant, ..pref.clone() })
-            }
-        }
-    }
-}
-
-pub fn recent_models(model: RtTodo, recent: RtTodo) {
-    {
-        let mut seen = std::collections::HashMap::new();
-        { let mut v = vec![model]; v.extend(recent); v }.iter().cloned().filter(|x| (|item| {
-            let name = (key)(item);
-            if seen.contains_key(&name) {
-                false
-            } else {
+   with the model's variant list filter to a real variant. */
+pub fn preferred_variant(
+    pref: ModelPreference,
+    agent_model: Option<crate::model_ref::ModelRef>,
+    config_model: Option<crate::model_ref::ModelRef>,
+    model: Model,
+) -> Option<String> {
+    let configured =
+        |reference: Option<crate::model_ref::ModelRef>| -> Option<String> {
+            match reference {
+                Some(reference)
+                    if reference.provider_id == model.provider_id
+                        && reference.model_id == model.model_id =>
                 {
-                    { seen.insert(name, ()); };
-                    true
+                    reference.variant
                 }
+                _ => None,
             }
-        })(x.clone())).collect::<Vec<_>>().iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < 10))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>()
+        };
+    let saved = pref
+        .variant
+        .iter()
+        .find(|(name, _)| *name == key(&model))
+        .map(|(_, value)| value.clone());
+    let raw = match saved {
+        Some(_) => saved,
+        None => match configured(agent_model) {
+            Some(variant) => Some(variant),
+            None => configured(config_model),
+        },
+    };
+    normalize_variant(raw)
+}
+
+pub fn resolve_variant(
+    pref: ModelPreference,
+    model: Model,
+) -> Option<String> {
+    preferred_variant(pref, None, None, model)
+}
+
+// OCaml: save_variant ?path model value.
+pub fn save_variant_at(path: &str, model: Model, value: Option<String>) {
+    let mut pref = load_at(path);
+    let stored = normalize_variant(value).unwrap_or_else(|| "default".to_string());
+    /* saveVariant spreads {...current.variant, [key]: next}: an
+       existing key keeps its position, a new one appends. The
+       write then goes through patch(), whose variants() drops an
+       empty value (model-preference.ts patch/variants; cli-rs
+       model_pref.rs update re-sanitizes the staged patch, with a
+       test that saving "" leaves variant {}), so saving an empty
+       variant removes the model's entry instead of writing "". */
+    let model_key = key(&model);
+    if stored.is_empty() {
+        pref.variant.retain(|(name, _)| *name != model_key);
+    } else if pref.variant.iter().any(|(name, _)| *name == model_key) {
+        for (name, value) in pref.variant.iter_mut() {
+            if *name == model_key {
+                *value = stored.clone();
+            }
+        }
+    } else {
+        pref.variant.push((model_key, stored));
     }
+    save_at(path, &pref)
+}
+
+pub fn save_variant(model: Model, value: Option<String>) {
+    save_variant_at(&file_path(), model, value)
+}
+
+pub fn recent_models(model: Model, recent: Vec<Model>) -> Vec<Model> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out: Vec<Model> = Vec::new();
+    for item in std::iter::once(model).chain(recent.into_iter()) {
+        let name = key(&item);
+        if !seen.contains(&name) {
+            seen.push(name);
+            out.push(item);
+        }
+    }
+    out.truncate(10);
+    out
 }
 
 /* patch() also re-sanitizes recent/favorite through models():
    an entry with an empty provider or model id is dropped on
    write, however it got into the list (addRecent/setFavorite
-   of such a model write nothing for it).  */
-pub fn sanitized_models(models: RtTodo) {
-    models.iter().cloned().filter(|x| (|model| ((model.provider_id != "") && (model.model_id != "")))(x.clone())).collect::<Vec<_>>()
+   of such a model write nothing for it). */
+pub fn sanitized_models(models: Vec<Model>) -> Vec<Model> {
+    models
+        .into_iter()
+        .filter(|model| {
+            !model.provider_id.is_empty() && !model.model_id.is_empty()
+        })
+        .collect()
 }
 
-pub fn add_recent(model: RtTodo, path: RtTodo) {
-    {
-        let pref = (load)(path, ());
-        (save)(path, { recent: (sanitized_models)((recent_models)(model, pref.recent)), ..pref.clone() })
-    }
+// OCaml: add_recent ?path model.
+pub fn add_recent_at(path: &str, model: Model) {
+    let mut pref = load_at(path);
+    pref.recent = sanitized_models(recent_models(model, pref.recent.clone()));
+    save_at(path, &pref)
 }
 
-pub fn favorite_models(model: RtTodo, favorite: RtTodo, enabled: RtTodo) {
-    {
-        let current = favorite.iter().cloned().filter(|x| (|item| ((key)(item) != (key)(model)))(x.clone())).collect::<Vec<_>>();
-        if enabled {
-            { let mut v = vec![model]; v.extend(current); v }
-        } else {
-            current
-        }
-    }
+pub fn add_recent(model: Model) {
+    add_recent_at(&file_path(), model)
 }
 
-pub fn set_favorite(model: RtTodo, enabled: RtTodo, path: RtTodo) {
-    {
-        let pref = (load)(path, ());
-        (save)(path, { favorite: (sanitized_models)((favorite_models)(model, pref.favorite, enabled)), ..pref.clone() })
+pub fn favorite_models(
+    model: Model,
+    favorite: Vec<Model>,
+    enabled: bool,
+) -> Vec<Model> {
+    let model_key = key(&model);
+    let mut current: Vec<Model> = favorite
+        .into_iter()
+        .filter(|item| key(item) != model_key)
+        .collect();
+    if enabled {
+        current.insert(0, model);
     }
+    current
+}
+
+// OCaml: set_favorite ?path model enabled.
+pub fn set_favorite_at(path: &str, model: Model, enabled: bool) {
+    let mut pref = load_at(path);
+    pref.favorite =
+        sanitized_models(favorite_models(model, pref.favorite.clone(), enabled));
+    save_at(path, &pref)
+}
+
+pub fn set_favorite(model: Model, enabled: bool) {
+    set_favorite_at(&file_path(), model, enabled)
 }
 
 /* local.model.toggleFavorite: existence reads the provider/model
    pair, not the joined key -- with "a/b"+"c" favorited, toggling
    its key twin "a"+"b/c" turns on (and favorite_models then
-   replaces the twin, since its removal is by key)  */
-pub fn toggle_favorite(model: RtTodo, path: RtTodo) {
-    {
-        let pref = (load)(path, ());
-        {
-            let enabled = (!pref.favorite.iter().cloned().any(|item| ((item.provider_id == model.provider_id) && (item.model_id == model.model_id))));
-            {
-                (save)(path, { favorite: (sanitized_models)((favorite_models)(model, pref.favorite, enabled)), ..pref.clone() });
-                enabled
-            }
-        }
-    }
+   replaces the twin, since its removal is by key) */
+pub fn toggle_favorite_at(path: &str, model: Model) -> bool {
+    let mut pref = load_at(path);
+    let enabled = !pref.favorite.iter().any(|item| {
+        item.provider_id == model.provider_id
+            && item.model_id == model.model_id
+    });
+    pref.favorite =
+        sanitized_models(favorite_models(model, pref.favorite.clone(), enabled));
+    save_at(path, &pref);
+    enabled
+}
+
+pub fn toggle_favorite(model: Model) -> bool {
+    toggle_favorite_at(&file_path(), model)
 }

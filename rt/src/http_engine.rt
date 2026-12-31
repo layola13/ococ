@@ -1,76 +1,4 @@
 // Ported from lib/http_engine.ml (ococ 0.1.249)
-// Copy phase: no compile/run/proof. OCaml-inferred types are
-// marked RtTodo; compile phase replaces them with real types.
-// Labelled/optional OCaml args are positionalised in OCaml order;
-// cross-module call sites may need None padding for omitted optionals.
-// RT-TODO categories in this module (counts): bytes-blit x2, cons-pattern x6, ctor-owning-type x8, list-pattern x1, match-exception-arm x7, module-init x1, nested-fn-capture x16, param-type x61, pipe-complex x2, polyvariant x7, reserved-name x21, return-type x37, try-exception-identity x19
-// RT-STUBs in this module: filename_temp_file, obj_magic, sys_Signal_ignore, sys_set_signal, sys_sigpipe, unix_EAGAIN, unix_EINTR, unix_O_CLOEXEC, unix_O_RDWR, unix_SEEK_SET, unix_Unix_error, unix_WNOHANG, unix_close, unix_error_message, unix_fstat, unix_lseek, unix_openfile, unix_pipe, unix_read, unix_set_close_on_exec, unix_unlink, unix_waitpid, unix_write_substring
-pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
-
-#[derive(Clone, Debug)]
-pub enum ProcessStatus { WEXITED(i64), WSIGNALED(i64), WSTOPPED(i64) } // Unix.process_status
-// OCaml stdlib shape helpers (copy phase; compile phase may inline).
-pub fn rt_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
-pub fn rt_bytes_blit<T>(_: T, _: i64, _: i64, _: i64) { panic!("RT-TODO: Bytes.blit"); }
-pub fn rt_cons<T>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
-pub fn rt_filter<T, F: FnMut(&T) -> bool>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
-pub fn rt_filter_map<T, U, F: FnMut(T) -> Option<U>>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
-pub fn rt_fold_left<A, T, F: FnMut(A, T) -> A>(mut f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, |acc, x| f(acc, x)) }
-pub fn rt_gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
-pub fn rt_id<T>(x: T) -> T { x }
-pub fn rt_ignore<T>(_: T) {}
-pub fn rt_iter<T, F: FnMut(T)>(mut f: F, xs: Vec<T>) { for x in xs { f(x); } }
-pub fn rt_map<T, U, F: FnMut(T) -> U>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-pub fn rt_string_index_opt(s: String, c: u8) -> Option<i64> { s.bytes().position(|b| b == c).map(|i| i as i64) }
-pub fn rt_string_iter<F: FnMut(u8)>(mut f: F, s: String) { for b in s.bytes() { f(b); } }
-pub fn rt_thread_join(h: std::thread::JoinHandle<()>) { let _ = h.join(); }
-pub fn rt_try<T, F: FnOnce() -> T>(f: F) -> Result<T, String> { std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| "OCaml exception".to_string()) }
-// RT-STUB: Filename.temp_file
-pub fn filename_temp_file(_prefix: String, _suffix: String) -> String { panic!("RT-STUB: Filename.temp_file"); }
-// RT-STUB: Obj.magic (fd -> int cast at call sites)
-pub fn obj_magic<T>(x: T) -> i64 { let _ = x; panic!("RT-STUB: Obj.magic"); }
-// RT-STUB: Sys.Signal_ignore
-pub const sys_Signal_ignore: i64 = 0;
-// RT-STUB: Sys.set_signal (Sys.sigpipe / Sys.Signal_ignore are separate stub consts)
-pub fn sys_set_signal(_signal: i64, _behaviour: i64) { panic!("RT-STUB: Sys.set_signal"); }
-// RT-STUB: Sys.sigpipe
-pub const sys_sigpipe: i64 = 0;
-// RT-STUB: Unix.EAGAIN (flag/error constant, value unpinned)
-pub const unix_EAGAIN: i64 = 0;
-// RT-STUB: Unix.EINTR (flag/error constant, value unpinned)
-pub const unix_EINTR: i64 = 0;
-// RT-STUB: Unix.O_CLOEXEC (flag/error constant, value unpinned)
-pub const unix_O_CLOEXEC: i64 = 0;
-// RT-STUB: Unix.O_RDWR (flag/error constant, value unpinned)
-pub const unix_O_RDWR: i64 = 0;
-// RT-STUB: Unix.SEEK_SET (flag/error constant, value unpinned)
-pub const unix_SEEK_SET: i64 = 0;
-// RT-STUB: Unix.Unix_error (flag/error constant, value unpinned)
-pub const unix_Unix_error: i64 = 0;
-// RT-STUB: Unix.WNOHANG (flag/error constant, value unpinned)
-pub const unix_WNOHANG: i64 = 0;
-// RT-STUB: Unix.close
-pub fn unix_close(_a0: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.close"); }
-// RT-STUB: Unix.error_message
-pub fn unix_error_message(_a0: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.error_message"); }
-// RT-STUB: Unix.fstat
-pub fn unix_fstat(_a0: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.fstat"); }
-// RT-STUB: Unix.lseek
-pub fn unix_lseek(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.lseek"); }
-// RT-STUB: Unix.openfile
-pub fn unix_openfile(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.openfile"); }
-// RT-STUB: Unix.pipe
-pub fn unix_pipe(_a0: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.pipe"); }
-// RT-STUB: Unix.read
-pub fn unix_read(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo, _a3: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.read"); }
-// RT-STUB: Unix.set_close_on_exec
-pub fn unix_set_close_on_exec(_a0: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.set_close_on_exec"); }
-// RT-STUB: Unix.unlink
-pub fn unix_unlink(_a0: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.unlink"); }
-// RT-STUB: Unix.waitpid
-pub fn unix_waitpid(_a0: RtTodo, _a1: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.waitpid"); }
-// RT-STUB: Unix.write_substring
-pub fn unix_write_substring(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo, _a3: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.write_substring"); }
 
 // Generic HTTP subprocess engine: sqrequest first, curl fallback.
 //
@@ -98,22 +26,38 @@ pub fn unix_write_substring(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo, _a3: RtTodo) 
 // sqrequest takes headers/body on stdin, and curl callers keep
 // their config-pipe / stdin shapes via the argv callback (the
 // config pipe path is handed to it).
+//
+// Subprocess/fd work goes through crate::cshim (rt/C-SHIM.md);
+// readiness is poll(2) (cshim has no select surface).
+
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub enum ProcessStatus {
+    WEXITED(i64),
+    WSIGNALED(i64),
+    WSTOPPED(i64),
+} // Unix.process_status
+
 // See bin/main: EPIPE, not SIGPIPE death, when a child
 // exits early. Module init so library callers are covered.
-// RT-TODO: OCaml module init; crate root must call rt_init()
 pub fn rt_init() {
-    (match rt_try(|| { sys_set_signal(sys_sigpipe, sys_Signal_ignore) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* Invalid_argument(_) */ () } })
+    // SIGPIPE = 13 on the Linux target.
+    let _ = crate::cshim::signal_ignore(13);
 }
 
+#[derive(Drop)]
 pub struct Spawned {
     pub pid: i64,
-    pub out: i64,
-    pub err_fd: i64,
+    pub out: i32,
+    pub err_fd: i32,
     pub err_path: Option<String>,
     pub engine: crate::sqrequest::Engine,
-    pub writer: std::thread::JoinHandle<()>,
-    pub writer_done: Box<bool>,
-    pub head_fd: Option<i64>,
+    pub writer: Option<std::thread::JoinHandle<()>>,
+    pub writer_done: Arc<AtomicBool>,
+    pub head_fd: Option<i32>,
 }
 // curl -D header pipe (spawn_stream): curl buffers the -i head
 // until the first body byte on Content-Length responses, so
@@ -121,7 +65,7 @@ pub struct Spawned {
 // body from [out]. sqrequest streams head+body on [out] and
 // leaves this unused.
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Collected {
     pub raw: String,
     pub stderr: String,
@@ -136,29 +80,89 @@ pub struct Collected {
 // after the last one) and [raw] is the body only, so a large
 // body is never copied out of a head+body string.
 
-pub fn curl_escape(value: RtTodo) -> RtTodo {
-    let mut buf = String::with_capacity((((value).len() as i64 + 8)) as usize);
-    rt_string_iter(|c| match c {
-        b'"' => (buf).push_str(&"\\\"",
-        b'\\' => (buf).push_str(&"\\\\"),
-        b'\n' | b'\r' => (),
-        c => (buf).push((c) as char),
-    }), value);
-    (buf).clone()
+fn gettimeofday() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+fn close_fd(fd: i32) {
+    let _ = crate::cshim::close(fd);
+}
+
+fn fd_file(fd: i32) -> std::mem::ManuallyDrop<std::fs::File> {
+    use std::os::unix::io::FromRawFd;
+    std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd) })
+}
+
+#[repr(C)]
+#[derive(Drop)]
+struct PollFd {
+    fd: i32,
+    events: i16,
+    revents: i16,
+}
+
+unsafe extern "C" {
+    fn poll(fds: *mut PollFd, nfds: u64, timeout_ms: i32) -> i32;
+    fn __errno_location() -> *mut i32;
+}
+
+// Wait until [fd] is readable or [wait] seconds pass (negative =
+// forever). True when readable (or on error, so the read surfaces
+// it), false on timeout. EINTR retries inside the budget.
+fn wait_readable(fd: i32, wait: f64) -> bool {
+    let deadline = if wait < 0.0 { None } else { Some(gettimeofday() + wait) };
+    loop {
+        let timeout_ms = match deadline {
+            None => -1,
+            Some(deadline) => {
+                let remaining = deadline - gettimeofday();
+                if remaining <= 0.0 {
+                    return false;
+                }
+                (remaining * 1000.0).ceil() as i32
+            }
+        };
+        let mut pfd = PollFd { fd, events: 1 /* POLLIN */, revents: 0 };
+        let rc = unsafe { poll(&mut pfd, 1, timeout_ms) };
+        if rc > 0 {
+            return true;
+        }
+        if rc == 0 {
+            return false;
+        }
+        // rc < 0: EINTR (4) retries; anything else lets the read fail.
+        if unsafe { *__errno_location() } != 4 {
+            return true;
+        }
+    }
+}
+
+pub fn curl_escape(value: &str) -> String {
+    let mut buf = String::with_capacity(value.len() + 8);
+    for c in value.bytes() {
+        match c {
+            b'"' => buf.push_str("\\\""),
+            b'\\' => buf.push_str("\\\\"),
+            b'\n' | b'\r' => {}
+            c => buf.push(c as char),
+        }
+    }
+    buf
 }
 
 // curl config text for [headers] (the -K pipe shape).
-pub fn curl_config(headers: RtTodo) -> RtTodo {
-    (rt_map(|(name, value)| format!("header = \"{}: {}\"\n", name, (curl_escape(value))), headers)).join("")
+pub fn curl_config(headers: &[(String, String)]) -> String {
+    headers
+        .iter()
+        .map(|(name, value)| format!("header = \"{}: {}\"\n", name, curl_escape(value)))
+        .collect()
 }
 
-pub fn write_all(fd: RtTodo, text: RtTodo) -> RtTodo {
-    fn loop_(pos: RtTodo) {
-        if pos < (text).len() as i64 {
-            loop_((pos + unix_write_substring(fd, text, pos, ((text).len() as i64 - pos))))
-        }
-    }
-    loop_(0)
+pub fn write_all(fd: i32, text: &str) -> std::io::Result<()> {
+    fd_file(fd).write_all(text.as_bytes())
 }
 
 // Headers as sqrequest sees them: content-length is recomputed
@@ -167,212 +171,266 @@ pub fn write_all(fd: RtTodo, text: RtTodo) -> RtTodo {
 // curl idiom for suppressing Expect: 100-continue, not a header
 // to send. Duplicates are preserved as [[name,value],...] pairs;
 // sqrequest merges them case-insensitively like Bun fetch.
-pub fn sq_headers(headers: RtTodo) -> RtTodo {
-    rt_filter(|(name, value)| {
-        let lower = (name).to_ascii_lowercase();
-        (lower != "content-length") && !((lower == "expect") && ((value).trim().to_string() == ""))
-    }, headers)
+pub fn sq_headers(headers: &[(String, String)]) -> Vec<(String, String)> {
+    headers
+        .iter()
+        .filter(|(name, value)| {
+            let lower = name.to_ascii_lowercase();
+            lower != "content-length" && !(lower == "expect" && value.trim().is_empty())
+        })
+        .cloned()
+        .collect()
 }
 
-pub fn sq_meta(method_: RtTodo, url: RtTodo, headers: RtTodo, redirects: RtTodo) -> RtTodo {
-    let pairs = (rt_map(|(name, value)| format!("[\"{}\",\"{}\"]", (crate::sqrequest::json_escape(name)), (crate::sqrequest::json_escape(value))), sq_headers(headers))).join(",");
+pub fn sq_meta(
+    method_: &str, url: &str, headers: &[(String, String)], redirects: i64,
+) -> String {
+    let pairs = sq_headers(headers)
+        .iter()
+        .map(|(name, value)| format!(
+            "[\"{}\",\"{}\"]",
+            crate::sqrequest::json_escape(name),
+            crate::sqrequest::json_escape(value)))
+        .collect::<Vec<_>>()
+        .join(",");
     format!(
-        "{{\"url\":\"{}\",\"method\":\"{}\",\"headers\":[{}],\"redirects\":{}}}\n", (crate::sqrequest::json_escape(url)), (crate::sqrequest::json_escape(method_)),
+        "{{\"url\":\"{}\",\"method\":\"{}\",\"headers\":[{}],\"redirects\":{}}}\n",
+        crate::sqrequest::json_escape(url),
+        crate::sqrequest::json_escape(method_),
         pairs, redirects
     )
+}
+
+// Debug-log shape for a non-provider request: method + URL
+// with query and userinfo stripped (host/path only, same
+// caliber as provider_transport debug_host_path).
+pub fn debug_url(url: &str) -> String {
+    let url = match url.find('?') {
+        Some(i) => &url[..i],
+        None => url,
+    };
+    match url.find('@') {
+        None => url.to_string(),
+        Some(at) => match url.find('/') {
+            Some(slash) if slash < at => url.to_string(),
+            _ => {
+                let scheme_end = url.find("://").map(|i| i + 3).unwrap_or(0);
+                format!("{}{}", &url[..scheme_end], &url[at + 1..])
+            }
+        },
+    }
+}
+
+fn temp_err_file() -> std::io::Result<(i32, Option<String>)> {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::IntoRawFd;
+    for attempt in 0..100 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = format!(
+            "{}/opencode-http-{}-{}-{}.err",
+            std::env::temp_dir().display(),
+            std::process::id(), nanos, attempt);
+        match std::fs::OpenOptions::new()
+            .read(true).write(true).create_new(true).mode(0o600)
+            .open(&path)
+        {
+            Ok(file) => {
+                // POSIX unlinks the open temp file immediately;
+                // Windows refuses while the fd is open, so there
+                // the path is kept and unlinked on close.
+                let kept = match std::fs::remove_file(&path) {
+                    Ok(()) => None,
+                    Err(_) => Some(path),
+                };
+                return Ok((file.into_raw_fd(), kept));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists, "temp err file"))
 }
 
 // Spawn one request. [body] is the request body ([None] =
 // bodyless); [stdin_text] is what the curl argv reads on stdin
 // (defaults to the body). [curl_argv] receives the config-pipe
-// path ("/dev/fd/N") and returns the full curl argv including
-// argv[0]; it is only called on the curl engine. [redirects] is
-// the redirect budget for sqrequest (0 = manual, like
+// path ("/dev/fd/N") and the head-pipe path ("" when not
+// streaming) and returns the full curl argv including argv[0];
+// it is only called on the curl engine. [redirects] is the
+// redirect budget for sqrequest (0 = manual, like
 // --max-redirs 0); the curl argv carries its own redirect flags.
-// Debug-log shape for a non-provider request: method + URL
-// with query and userinfo stripped (host/path only, same
-// caliber as provider_transport debug_host_path). Windows run
-// 52077527969's server log showed transport resolves at
-// +2s/+4s/+36s... with no URL, so the hanging request could
-// not be identified from the gate log.
-pub fn debug_url(url: RtTodo) -> RtTodo {
-    let url = match rt_string_index_opt(url, b'?') {
-        Some(i) => (url)[(0) as usize..((0) + (i)) as usize].to_string(),
-        None => url,
-    };
-    match rt_string_index_opt(url, b'@') {
-        None => url,
-        Some(at) => {
-            {
-                match rt_string_index_opt(url, b'/') {
-                Some(slash) if slash < at => url,
-                _ => {
-                    let scheme_end = {
-                        fn go(i: RtTodo) -> RtTodo {
-                            if ((i + 2) < (url).len() as i64) && ((url)[(i) as usize..((i) + (3)) as usize].to_string() == "://") {
-                                i + 3
-                            } else if i < (url).len() as i64 { go((i + 1)) } else { 0 }
-                        }
-                        go(0)
-                    };
-                    format!(
-                        "{}{}", (url)[(0) as usize..((0) + (scheme_end)) as usize].to_string(),
-                        (url)[((at + 1)) as usize..(((at + 1)) + ((((url).len() as i64 - at) - 1))) as usize].to_string()
-                    )
-                }
-            }
-            }
-        }
-    }
-}
-
 pub fn spawn_gen(
-    curl_path: Option<RtTodo>, stdin_text: Option<RtTodo>, method_: RtTodo, url: RtTodo, headers: RtTodo, body: RtTodo, redirects: RtTodo, curl_argv: RtTodo,
-    separate_head: RtTodo
-) -> RtTodo {
-    let curl_path = curl_path.unwrap_or_else(|| "curl");
-    {
-        if crate::debug_log::enabled() {
-        crate::debug_log::logf("http request method={} url={}", method_, (debug_url(url)))
+    curl_path: Option<&str>,
+    stdin_text: Option<&str>,
+    method_: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: Option<&str>,
+    redirects: i64,
+    curl_argv: &dyn Fn(&str, &str) -> Vec<String>,
+    separate_head: bool,
+) -> Result<Spawned, String> {
+    let curl_path = curl_path.unwrap_or("curl");
+    if crate::debug_log::enabled() {
+        crate::debug_log::log(&format!(
+            "http request method={} url={}", method_, debug_url(url)));
     }
-    };
     let engine = crate::sqrequest::resolve(curl_path);
-    let (config_r, config_w) = unix_pipe(false);
-    unix_set_close_on_exec(config_w);
-    let (body_r, body_w) = unix_pipe(true);
-    let (out_r, out_w) = unix_pipe(true);
+    let pipe = |cloexec: bool| -> Result<(i32, i32), String> {
+        let (r, w) = crate::cshim::pipe().map_err(|e| e.message())?;
+        if cloexec {
+            let _ = crate::cshim::set_cloexec(r, true);
+            let _ = crate::cshim::set_cloexec(w, true);
+        }
+        Ok((r, w))
+    };
+    let (config_r, config_w) = pipe(false)?;
+    let _ = crate::cshim::set_cloexec(config_w, true);
+    let (body_r, body_w) = pipe(true)?;
+    let (out_r, out_w) = pipe(true)?;
     let (head_r, head_w) = if separate_head {
-        let (r, w) = unix_pipe(false);
-        unix_set_close_on_exec(r);
-        ((Some(r), Some(w)))
+        let (r, w) = pipe(false)?;
+        let _ = crate::cshim::set_cloexec(r, true);
+        (Some(r), Some(w))
     } else {
-        ((None, None))
+        (None, None)
     };
     // Every parent end is close-on-exec: a leaked write end keeps
     // the child's stdin/config from EOF or the reader from EOF
     // after the child exits (the hang class fixed per call site
     // before this seam existed).
-    rt_iter(unix_set_close_on_exec, vec![body_r, body_w, out_r, out_w]);
-    let err_path = filename_temp_file("opencode-http-", ".err");
-    let err_fd = unix_openfile(err_path, vec![unix_O_CLOEXEC, unix_O_RDWR], 0o600);
-    // POSIX unlinks the open temp file immediately; Windows
-    // refuses (EACCES) while the fd is open, so there the path
-    // is kept and unlinked when the fd closes (close_err).
-    let err_path = match rt_try(|| { unix_unlink(err_path); None }) { Ok(__rt_value) => __rt_value, Err(_) => { /* unix_Unix_error(_) */ Some(err_path) } };
-    unix_set_close_on_exec(err_fd);
-    let (program, (args, stdin_payload)) = match engine {
-        crate::sqrequest::Sqrequest(path) => {
-            ((path, vec![path, "--curl-compat"], format!("{}{}", sq_meta(method_, url, headers, redirects), (body).unwrap_or(""))))
-        }
-        crate::sqrequest::Curl => {
-            ((curl_path, (curl_argv((format!("/dev/fd/{}", obj_magic(config_r) /* : i64 */)), {
-                match head_w {
-                Some(fd) => format!("/dev/fd/{}", obj_magic(fd) /* : i64 */),
-                None => "",
+    for fd in [body_r, body_w, out_r, out_w] {
+        let _ = crate::cshim::set_cloexec(fd, true);
+    }
+    let (err_fd, err_path) = temp_err_file().map_err(|e| e.to_string())?;
+    let _ = crate::cshim::set_cloexec(err_fd, true);
+    let (args, stdin_payload) = match &engine {
+        crate::sqrequest::Engine::Sqrequest(path) => (
+            vec![path.clone(), "--curl-compat".to_string()],
+            format!("{}{}", sq_meta(method_, url, headers, redirects), body.unwrap_or("")),
+        ),
+        crate::sqrequest::Engine::Curl => (
+            curl_argv(
+                &format!("/dev/fd/{}", config_r),
+                &head_w.map(|fd| format!("/dev/fd/{}", fd)).unwrap_or_default()),
+            stdin_text.unwrap_or_else(|| body.unwrap_or("")).to_string(),
+        ),
+    };
+    let opts = crate::cshim::SpawnOptions {
+        argv: args,
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Fd(body_r),
+        stdout: crate::cshim::Stdio::Fd(out_w),
+        stderr: crate::cshim::Stdio::Fd(err_fd),
+    };
+    let child = match crate::cshim::spawn(&opts) {
+        Ok(child) => child,
+        Err(e) => {
+            for fd in [config_r, config_w, body_r, body_w, out_r, out_w, err_fd] {
+                close_fd(fd);
             }
-            })), (stdin_text).unwrap_or(((body).unwrap_or("")))))
+            if let Some(fd) = head_r { close_fd(fd); }
+            if let Some(fd) = head_w { close_fd(fd); }
+            if let Some(path) = &err_path {
+                let _ = std::fs::remove_file(path);
+            }
+            return Err(e.message());
         }
     };
-    match {
-        match rt_try(|| {
-        Ok((crate::platform::process::create_process(program, args, body_r, out_w, err_fd)))
-    }) {
-        Ok(__rt_value) => __rt_value,
-        Err(_) => { /* RT-TODO: OCaml exception pattern unix_Unix_error((err, _, _)) */
-            Error((unix_error_message(err)))
-        }
+    close_fd(config_r);
+    close_fd(body_r);
+    close_fd(out_w);
+    if let Some(fd) = head_w { close_fd(fd); }
+    // Config first: curl reads it before sending. On the
+    // sqrequest engine nobody reads it; closing is enough.
+    if matches!(engine, crate::sqrequest::Engine::Curl) {
+        let _ = write_all(config_w, &curl_config(headers));
     }
-    } {
-        Error(message) => {
-            rt_iter(
-                (|fd| match rt_try(|| { unix_close(fd) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } }),
-                (rt_append(vec![config_r, config_w, body_r, body_w, out_r, out_w, err_fd], rt_filter_map(rt_id, vec![head_r, head_w])))
-            );
-            {
-                match err_path {
-                Some(path) => (match rt_try(|| { unix_unlink(path) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } }),
-                None => (),
-            }
-            };
-            Error(message)
-        }
-        Ok(pid) => {
-            unix_close(config_r);
-            unix_close(body_r);
-            unix_close(out_w);
-            {
-                match head_w {
-                Some(fd) => unix_close(fd),
-                None => (),
-            }
-            };
-            // Config first: curl reads it before sending. On the
-            // sqrequest engine nobody reads it; closing is enough.
-            {
-                match engine {
-                crate::sqrequest::Curl => {
-                    (match rt_try(|| { write_all(config_w, (curl_config(headers))) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } })
-                }
-                crate::sqrequest::Sqrequest(_) => (),
-            }
-            };
-            unix_close(config_w);
-            // Writer thread: inline write-then-read deadlocks when the
-            // child fills stdout before consuming a >64KiB stdin.
-            let mut writer_done = Box::new(false);
-            let writer = std::thread::spawn(move || (|_| {
-                (match rt_try(|| { write_all(body_w, stdin_payload) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } });
-                (match rt_try(|| { unix_close(body_w) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } });
-                *writer_done = true
-            })(()));
-            Ok {
-                pid,
-                out: out_r,
-                err_fd,
-                err_path,
-                engine,
-                writer,
-                writer_done,
-                head_fd: head_r,
-            }
-        }
-    }
+    close_fd(config_w);
+    // Writer thread: inline write-then-read deadlocks when the
+    // child fills stdout before consuming a >64KiB stdin.
+    let writer_done = Arc::new(AtomicBool::new(false));
+    let done = writer_done.clone();
+    let writer = std::thread::spawn(move || {
+        let _ = write_all(body_w, &stdin_payload);
+        close_fd(body_w);
+        done.store(true, Ordering::SeqCst);
+    });
+    Ok(Spawned {
+        pid: child.pid as i64,
+        out: out_r,
+        err_fd,
+        err_path,
+        engine,
+        writer: Some(writer),
+        writer_done,
+        head_fd: head_r,
+    })
 }
 
 pub fn spawn(
-    curl_path: Option<RtTodo>, stdin_text: Option<RtTodo>, method_: RtTodo, url: RtTodo, headers: RtTodo, body: RtTodo, redirects: RtTodo, curl_argv: RtTodo
-) -> RtTodo {
-    spawn_gen(curl_path, stdin_text, method_, url, headers, body, redirects, (|config, _head| curl_argv(config)), false)
+    curl_path: Option<&str>,
+    stdin_text: Option<&str>,
+    method_: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: Option<&str>,
+    redirects: i64,
+    curl_argv: &dyn Fn(&str) -> Vec<String>,
+) -> Result<Spawned, String> {
+    spawn_gen(curl_path, stdin_text, method_, url, headers, body, redirects,
+        &|config, _head| curl_argv(config), false)
 }
 
 // Streaming spawn: [curl_argv config head] should pass
 // [-D head] (and no [-i]) so the head arrives before the body.
 pub fn spawn_stream(
-    curl_path: Option<RtTodo>, stdin_text: Option<RtTodo>, method_: RtTodo, url: RtTodo, headers: RtTodo, body: RtTodo, redirects: RtTodo, curl_argv: RtTodo
-) -> RtTodo {
-    spawn_gen(curl_path, stdin_text, method_, url, headers, body, redirects, curl_argv, true)
+    curl_path: Option<&str>,
+    stdin_text: Option<&str>,
+    method_: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: Option<&str>,
+    redirects: i64,
+    curl_argv: &dyn Fn(&str, &str) -> Vec<String>,
+) -> Result<Spawned, String> {
+    spawn_gen(curl_path, stdin_text, method_, url, headers, body, redirects,
+        curl_argv, true)
 }
 
-pub fn read_stderr(err_fd: RtTodo) -> RtTodo {
-    match rt_try(|| {
-        let size = (unix_fstat(err_fd)).st_size;
-        rt_ignore((unix_lseek(err_fd, 0, unix_SEEK_SET)));
-        let bytes = vec![0u8; (size) as usize];
-        fn fill(offset: RtTodo) -> RtTodo {
-            if offset < size {
-                let n = unix_read(err_fd, bytes, offset, (size - offset));
-                if n == 0 { offset } else { fill((offset + n)) }
-            } else {
-                offset
-            }
+pub fn read_stderr(err_fd: i32) -> String {
+    use std::io::{Seek, SeekFrom};
+    let mut file = fd_file(err_fd);
+    let size = match file.metadata() {
+        Ok(m) => m.len() as usize,
+        Err(_) => return String::new(),
+    };
+    if file.seek(SeekFrom::Start(0)).is_err() {
+        return String::new();
+    }
+    let mut bytes = vec![0u8; size];
+    let mut got = 0;
+    while got < size {
+        match file.read(&mut bytes[got..]) {
+            Ok(0) => break,
+            Ok(n) => got += n,
+            Err(_) => break,
         }
-        let got = fill(0);
-        String::from_utf8_lossy(&(bytes)[(0) as usize..((0) + (got)) as usize]).into_owned()
-    }) {
-        Ok(__rt_value) => __rt_value,
-        Err(_) => { /* RT-TODO: OCaml exception pattern _ */
-            ""
-        }
+    }
+    String::from_utf8_lossy(&bytes[..got]).into_owned()
+}
+
+fn status_of(status: crate::cshim::ExitStatus) -> ProcessStatus {
+    match status {
+        crate::cshim::ExitStatus::Exited(code) => ProcessStatus::WEXITED(code as i64),
+        crate::cshim::ExitStatus::Signaled(sig) => ProcessStatus::WSIGNALED(sig as i64),
+        crate::cshim::ExitStatus::Stopped(sig) => ProcessStatus::WSTOPPED(sig as i64),
+        crate::cshim::ExitStatus::Continued => ProcessStatus::WEXITED(127),
     }
 }
 
@@ -381,261 +439,237 @@ pub fn read_stderr(err_fd: RtTodo) -> RtTodo {
 // to block [collect] in waitpid forever -- the catalog refresh
 // thread (and any caller joining it) froze with it. Poll
 // WNOHANG for a short grace after EOF, then SIGKILL.
-pub fn reap_bounded(grace: Option<RtTodo>, pid: RtTodo) -> RtTodo {
-    let grace = grace.unwrap_or_else(|| 2.0);
-    let deadline = rt_gettimeofday() + grace;
-    fn loop_() -> RtTodo {
-        match rt_try(|| unix_waitpid(vec![unix_WNOHANG], pid)) {
-            Ok(__rt_value) => match __rt_value {
-                (0, _) => {
-                    if rt_gettimeofday() >= deadline {
-                        {
-                            (match rt_try(|| { crate::platform::process::kill(pid, crate::platform::process::Kill) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } });
-                            match rt_try(|| { ((unix_waitpid(Vec::new(), pid))).1 }) {
-                                Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ ProcessStatus::WEXITED(127) }
-                            }
-                        }
-                    } else {
-                        {
-                            std::thread::sleep(std::time::Duration::from_secs_f64(0.01));
-                            loop_()
-                        }
-                    }
+pub fn reap_bounded(grace: Option<f64>, pid: i64) -> ProcessStatus {
+    let deadline = gettimeofday() + grace.unwrap_or(2.0);
+    loop {
+        match crate::cshim::wait_pid(pid as i32, 1 /* WNOHANG */) {
+            Ok(Some(status)) => return status_of(status),
+            Ok(None) => {
+                if gettimeofday() >= deadline {
+                    let _ = crate::cshim::kill_pid(pid as i32, 9);
+                    return match crate::cshim::wait_pid(pid as i32, 0) {
+                        Ok(Some(status)) => status_of(status),
+                        _ => ProcessStatus::WEXITED(127),
+                    };
                 }
-                (_, status) => status,
-            },
-            Err(_) => { /* OCaml exception pattern unix_Unix_error(_) */
-                ProcessStatus::WEXITED(127)
+                std::thread::sleep(std::time::Duration::from_secs_f64(0.01));
             }
+            Err(_) => return ProcessStatus::WEXITED(127),
         }
     }
-    loop_()
 }
 
 // Bounded writer join: the writer can block on a full stdin
 // pipe whose read end a grandchild inherited; abandoning the
 // thread after a grace beats freezing the caller forever.
-pub fn join_writer_bounded(grace: Option<RtTodo>, spawned: RtTodo) {
-    let grace = grace.unwrap_or_else(|| 2.0);
-    let deadline = rt_gettimeofday() + grace;
-    while (!(*(spawned.writer_done))) && (rt_gettimeofday() < deadline) {
-        std::thread::sleep(std::time::Duration::from_secs_f64(0.01))
-    };
-    if *(spawned.writer_done) {
-        match rt_try(|| { rt_thread_join(spawned.writer) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } }
+pub fn join_writer_bounded(grace: Option<f64>, spawned: &mut Spawned) {
+    let deadline = gettimeofday() + grace.unwrap_or(2.0);
+    while !spawned.writer_done.load(Ordering::SeqCst) && gettimeofday() < deadline {
+        std::thread::sleep(std::time::Duration::from_secs_f64(0.01));
+    }
+    if spawned.writer_done.load(Ordering::SeqCst) {
+        if let Some(writer) = spawned.writer.take() {
+            let _ = writer.join();
+        }
     }
 }
 
-pub fn close_err(spawned: RtTodo) -> RtTodo {
-    (match rt_try(|| { unix_close(spawned.err_fd) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } });
-    match spawned.err_path {
-        Some(path) => (match rt_try(|| { unix_unlink(path) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } }),
-        None => (),
+pub fn close_err(spawned: &Spawned) {
+    close_fd(spawned.err_fd);
+    if let Some(path) = &spawned.err_path {
+        let _ = std::fs::remove_file(path);
     }
 }
 
-pub fn kill(spawned: RtTodo) -> RtTodo {
-    (match rt_try(|| { crate::platform::process::kill(spawned.pid, crate::platform::process::Kill) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } });
-    rt_ignore((reap_bounded(None, spawned.pid)));
-    (match rt_try(|| { unix_close(spawned.out) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } });
-    {
-        match spawned.head_fd {
-        Some(fd) => (match rt_try(|| { unix_close(fd) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } }),
-        None => (),
+pub fn kill(spawned: &Spawned) {
+    let _ = crate::cshim::kill_pid(spawned.pid as i32, 9);
+    let _ = reap_bounded(None, spawned.pid);
+    close_fd(spawned.out);
+    if let Some(fd) = spawned.head_fd {
+        close_fd(fd);
     }
-    };
-    close_err(spawned)
+    close_err(spawned);
+}
+
+// End offset of the last curl -i header block in [text] (the
+// index of its blank line) and where the body starts, when the
+// whole head is inside [text]; a block followed by "HTTP/" is an
+// interim/proxy/redirect block.
+pub fn final_head_end(text: &str) -> Option<(i64, i64)> {
+    let bytes = text.as_bytes();
+    let mut from = 0usize;
+    loop {
+        // find blank line \r\n\r\n at or after from
+        let mut at = None;
+        let mut i = from;
+        while i + 4 <= bytes.len() {
+            if &bytes[i..i + 4] == b"\r\n\r\n" {
+                at = Some(i);
+                break;
+            }
+            i += 1;
+        }
+        let at = at?;
+        let body = at + 4;
+        if body + 5 <= bytes.len() && &text[body..body + 5] == "HTTP/" {
+            from = body;
+            continue;
+        }
+        if body + 5 > bytes.len() && body < bytes.len() {
+            // cannot tell yet whether another block follows
+            return None;
+        }
+        return Some((at as i64, body as i64));
+    }
 }
 
 // Collect a spawned response: raw curl -i bytes, stderr, exit
 // status. [deadline] (gettimeofday) kills the child on expiry;
 // [cap] keeps at most that many raw bytes and kills the child
 // past it (too_large), so oversized bodies stay bounded.
-// End offset of the last curl -i header block in [text] (the
-// index of its blank line) and where the body starts, when the
-// whole head is inside [text]; a block followed by "HTTP/" is an
-// interim/proxy/redirect block.
-pub fn final_head_end(text: RtTodo) -> RtTodo {
-    let length = (text).len() as i64;
-    fn blank(from: RtTodo) -> RtTodo {
-        if (from + 4) > length {
-            None
-        } else if (((text.as_bytes()[from as usize] == b'\r') && (text.as_bytes()[from + 1 as usize] == b'\n')) && (text.as_bytes()[from + 2 as usize] == b'\r')) &&
-            (text.as_bytes()[from + 3 as usize] == b'\n') {
-            Some(from)
-        } else {
-            blank((from + 1))
-        }
-    }
-    fn go(from: RtTodo) -> RtTodo {
-        match blank(from) {
-            None => None,
-            Some(at) => {
-                let body = at + 4;
-                if ((body + 5) <= length) && ((text)[(body) as usize..((body) + (5)) as usize].to_string() == "HTTP/") {
-                    go(body)
-                } else if ((body + 5) > length) && (body < length) { None } else { Some(((at, body))) }
-            }
-        }
-    }
-    // cannot tell yet whether another block follows
-    go(0)
-}
-
-pub fn collect(deadline: Option<RtTodo>, cap: Option<RtTodo>, split_head: Option<RtTodo>, spawned: RtTodo) -> RtTodo {
-    let split_head = split_head.unwrap_or_else(|| false);
-    crate::platform::process::set_nonblock(spawned.out);
+pub fn collect(
+    deadline: Option<f64>, cap: Option<i64>, split_head: Option<bool>,
+    mut spawned: Spawned,
+) -> Collected {
+    let split_head = split_head.unwrap_or(false);
+    let _ = crate::cshim::set_nonblock(spawned.out, true);
     // Read chunks kept as-is and joined once into an exactly sized
     // string: a Buffer doubles past the body (8 MB capacity for the
     // 7 MB models.dev catalog, 4 + 8 MB live while it grows) and
     // Buffer.contents then copies it again (~15.5 MB transient vs
     // ~14.2 MB here, and no 4/8 MB major-heap holes).
-    let mut parts = Box::new(Vec::new());
-    let mut total = Box::new(0);
-    fn add_part(chunk: RtTodo, n: RtTodo) {
-        if n > 0 {
-            {
-                *parts = rt_cons((chunk)[(0) as usize..((0) + (n)) as usize].to_vec(), *parts);
-                *total = *total + n
-            }
-        }
-    }
-    let chunk = vec![0u8; (65536) as usize];
-    let mut timed_out = Box::new(false);
-    let mut too_large = Box::new(false);
-    fn loop_() -> RtTodo {
+    let mut parts: Vec<Vec<u8>> = Vec::new(); // newest first
+    let mut total: i64 = 0;
+    let mut timed_out = false;
+    let mut too_large = false;
+    let mut chunk = vec![0u8; 65536];
+    loop {
         let wait = match deadline {
             None => -1.0,
             Some(deadline) => {
-                let remaining = deadline - rt_gettimeofday();
+                let remaining = deadline - gettimeofday();
                 if remaining <= 0.0 {
-                    {
-                        *timed_out = true;
-                        0.0
-                    }
-                } else {
-                    remaining
+                    timed_out = true;
+                    break;
                 }
+                remaining
             }
         };
-        if *timed_out {
-            ()
-        } else {
-            match rt_try(|| crate::platform::process::select(vec![spawned.out], Vec::new(), Vec::new(), wait)) {
-                Ok(__rt_value) => match __rt_value {
-                    ([], _, _) => *timed_out = true,
-                    _ => {
-                        {
-                            match rt_try(|| unix_read(spawned.out, chunk, 0, ((chunk).len() as i64))) {
-                            Ok(__rt_value) => match __rt_value {
-                                0 => (),
-                                n => {
-                                    {
-                                        match cap {
-                                        Some(cap) if (*total + n) > cap => { *too_large = true; let keep = (0).max((cap - *total)); add_part(chunk, keep) }
-                                        _ => add_part(chunk, n),
-                                    }
-                                    };
-                                    if *too_large { () } else { loop_() }
-                                }
-                            },
-                            Err(__rt_exn) => match __rt_exn.as_str() {
-                                /* unix_Unix_error((unix_EAGAIN, _, _)) */ _ if false /* RT-TODO: distinguish exception pattern */ => {
-                                    loop_()
-                                }
-                                /* unix_Unix_error(_) */ _ => {
-                                    ()
-                                }
-                            }
+        if !wait_readable(spawned.out, wait) {
+            timed_out = true;
+            break;
+        }
+        match fd_file(spawned.out).read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let n = n as i64;
+                match cap {
+                    Some(cap) if total + n > cap => {
+                        too_large = true;
+                        let keep = (cap - total).max(0);
+                        if keep > 0 {
+                            parts.insert(0, chunk[..keep as usize].to_vec());
+                            total += keep;
                         }
-                        }
+                        break;
                     }
-                },
-                Err(_) => { /* OCaml exception pattern unix_Unix_error((unix_EINTR, _, _)) */
-                    loop_()
+                    _ => {
+                        parts.insert(0, chunk[..n as usize].to_vec());
+                        total += n;
+                    }
                 }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock
+                || e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
         }
     }
-    loop_();
-    if *timed_out || *too_large {
-        (match rt_try(|| { crate::platform::process::kill(spawned.pid, crate::platform::process::Kill) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } })
-    };
+    if timed_out || too_large {
+        let _ = crate::cshim::kill_pid(spawned.pid as i32, 9);
+    }
     let status = reap_bounded(None, spawned.pid);
-    join_writer_bounded(None, spawned);
-    unix_close(spawned.out);
+    join_writer_bounded(None, &mut spawned);
+    close_fd(spawned.out);
     let stderr = read_stderr(spawned.err_fd);
-    close_err(spawned);
+    close_err(&spawned);
     // bytes [skip, total) of the chunks, joined into one string
-    fn join(skip: RtTodo) -> RtTodo {
-        let size = *total - skip;
+    let join = |skip: i64| -> String {
+        let size = total - skip;
         if size <= 0 {
-            ""
-        } else {
-            match *parts {
-                [only] if skip == 0 => String::from_utf8_lossy(&only).into_owned(),
-                parts => {
-                    let out = vec![0u8; (size) as usize];
-                    rt_ignore((rt_fold_left(|stop, part| {
-                        let start = stop - (part).len() as i64;
-                        let from = (start).max(skip);
-                        if from < stop { rt_bytes_blit(part, (from - start), out, (from - skip), (stop - from)); };
-                        start
-                    }, *total, parts)));
-                    String::from_utf8_lossy(&out).into_owned()
-                }
-            }
+            return String::new();
         }
-    }
+        if parts.len() == 1 && skip == 0 {
+            return String::from_utf8_lossy(&parts[0]).into_owned();
+        }
+        let mut out = vec![0u8; size as usize];
+        let mut stop = total;
+        for part in &parts {
+            let start = stop - part.len() as i64;
+            let from = start.max(skip);
+            if from < stop {
+                out[(from - skip) as usize..(stop - skip) as usize]
+                    .copy_from_slice(&part[(from - start) as usize..]);
+            }
+            stop = start;
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    };
     let (head, raw) = if !split_head {
-        ((None, join(0)))
+        (None, join(0))
     } else {
         // heads are small: look for the final one in the first
         // 64 KB; anything else keeps the plain head+body shape
-        let prefix_length = (*total).min(65536);
-        let prefix = {
-            let buf = vec![0u8; (prefix_length) as usize];
-            rt_ignore((rt_fold_left(|stop, part| {
-                let start = stop - (part).len() as i64;
-                {
-                    if start < prefix_length {
-                    let len = (stop).min(prefix_length) - start;
-                    rt_bytes_blit(part, 0, buf, start, len)
+        let prefix_length = total.min(65536);
+        let mut buf = vec![0u8; prefix_length as usize];
+        let mut stop = total;
+        for part in &parts {
+            let start = stop - part.len() as i64;
+            if start < prefix_length {
+                let len = stop.min(prefix_length) - start;
+                if len > 0 {
+                    buf[start as usize..(start + len) as usize]
+                        .copy_from_slice(&part[..len as usize]);
                 }
-                };
-                start
-            }, *total, *parts)));
-            String::from_utf8_lossy(&buf).into_owned()
-        };
-        match final_head_end(prefix) {
-            Some((at, body)) => ((Some(((prefix)[(0) as usize..((0) + (at)) as usize].to_string())), join(body))),
-            None => ((None, join(0))),
+            }
+            stop = start;
+        }
+        let prefix = String::from_utf8_lossy(&buf).into_owned();
+        match final_head_end(&prefix) {
+            Some((at, body)) => (Some(prefix[..at as usize].to_string()), join(body)),
+            None => (None, join(0)),
         }
     };
-    *parts = Vec::new();
     Collected {
         head,
         raw,
         stderr,
         status,
-        timed_out: *timed_out,
-        too_large: *too_large,
-        engine: spawned.engine,
+        timed_out,
+        too_large,
+        engine: spawned.engine.clone(),
     }
 }
 
 // spawn + collect in one call.
 pub fn request(
-    curl_path: Option<RtTodo>, stdin_text: Option<RtTodo>, deadline: Option<RtTodo>, cap: Option<RtTodo>, split_head: Option<RtTodo>, method_: RtTodo, url: RtTodo,
-    headers: RtTodo, body: RtTodo, redirects: RtTodo, curl_argv: RtTodo
-) -> RtTodo {
-    match spawn(curl_path, stdin_text, method_, url, headers, body, redirects, curl_argv) {
-        error @ Error(_) => error,
-        Ok(spawned) => Ok((collect(deadline, cap, split_head, spawned))),
-    }
+    curl_path: Option<&str>,
+    stdin_text: Option<&str>,
+    deadline: Option<f64>,
+    cap: Option<i64>,
+    split_head: Option<bool>,
+    method_: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: Option<&str>,
+    redirects: i64,
+    curl_argv: &dyn Fn(&str) -> Vec<String>,
+) -> Result<Collected, String> {
+    let spawned = spawn(curl_path, stdin_text, method_, url, headers, body,
+        redirects, curl_argv)?;
+    Ok(collect(deadline, cap, split_head, spawned))
 }
 
-pub fn exit_code(status: RtTodo) -> RtTodo {
+pub fn exit_code(status: ProcessStatus) -> i64 {
     match status {
         ProcessStatus::WEXITED(code) => code,
         ProcessStatus::WSIGNALED(signal) => 128 + signal,
@@ -643,74 +677,62 @@ pub fn exit_code(status: RtTodo) -> RtTodo {
     }
 }
 
+fn find_header_end(raw: &str) -> Option<(usize, usize)> {
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + 6 <= bytes.len() && &bytes[i..i + 6] == b"\r\r\n\r\r\n" {
+            return Some((i, 6));
+        }
+        if i + 4 <= bytes.len() && &bytes[i..i + 4] == b"\r\n\r\n" {
+            return Some((i, 4));
+        }
+        if i + 2 <= bytes.len() && &bytes[i..i + 2] == b"\n\n" {
+            return Some((i, 2));
+        }
+        i += 1;
+    }
+    None
+}
+
+fn parse_header_lines(lines: &[String]) -> Vec<(String, String)> {
+    lines.iter().filter_map(|line| {
+        line.find(':').map(|i| (
+            line[..i].trim().to_ascii_lowercase(),
+            line[i + 1..].trim().to_string(),
+        ))
+    }).collect()
+}
+
 // Split a curl -i shaped response into (status, headers, body),
 // skipping interim 1xx and proxy CONNECT header blocks. For
 // callers that only need status/body; sites with their own
 // header semantics keep their parsers.
-pub fn split_head(raw: RtTodo) -> RtTodo {
-    fn find_header_end(i: RtTodo) -> RtTodo {
-        if ((i + 6) <= (raw).len() as i64) && ((raw)[(i) as usize..((i) + (6)) as usize].to_string() == "\r\r\n\r\r\n") {
-            Some(((i, 6)))
-        } else if ((i + 4) <= (raw).len() as i64) && ((raw)[(i) as usize..((i) + (4)) as usize].to_string() == "\r\n\r\n") {
-            Some(((i, 4)))
-        } else if ((i + 2) <= (raw).len() as i64) && ((raw)[(i) as usize..((i) + (2)) as usize].to_string() == "\n\n") {
-            Some(((i, 2)))
-        } else if i < (raw).len() as i64 { find_header_end((i + 1)) } else { None }
-    }
-    fn go(raw: RtTodo) -> RtTodo {
-        match find_header_end(0) {
-            None => None,
-            Some((index, sep)) => {
-                let head = (raw)[(0) as usize..((0) + (index)) as usize].to_string();
-                let body = (raw)[((index + sep)) as usize..(((index + sep)) + ((((raw).len() as i64 - index) - sep))) as usize].to_string();
-                let lines = rt_map(|__rt_s: String| __rt_s.trim().to_string(), (head).split((b'\n') as char).map(|s| s.to_string()).collect::<Vec<_>>());
-                {
-                    match lines {
-                    [status_line, header_lines @ ..] => {
-                        {
-                            match (status_line).split((b' ') as char).map(|s| s.to_string()).collect::<Vec<_>>() {
-                            [_, [code, _ @ ..] @ ..] => {
-                                {
-                                    match (code).parse::<i64>().ok() {
-                                    Some(code) if (code >= 100) && (code < 200) => go(body),
-                                    Some(200) if |s| {
-                                        let needle = "connection established";
-                                        fn contains(i: RtTodo) -> RtTodo {
-                                            ((i + (needle).len() as i64) <= (s).len() as i64) &&
-                                                (((s)[(i) as usize..((i) + (((needle).len() as i64))) as usize].to_string() == needle) || contains((i + 1)))
-                                        }
-                                        contains(0)
-                                    }((status_line).to_ascii_lowercase()) => {
-                                        go(body)
-                                    }
-                                    Some(code) => {
-                                        let headers = rt_filter_map(|line| match rt_string_index_opt(line, b':') {
-                                            Some(i) => {
-                                                Some((((((((line)[(0) as usize..((0) + (i)) as usize].to_string())).trim().to_string())).to_ascii_lowercase(), (((line)[((i + 1)) as usize..(((i + 1)) + ((((line).len() as i64 - i) - 1))) as usize].to_string())).trim().to_string())))
-                                            }
-                                            None => None,
-                                        }, header_lines);
-                                        Some(((code, headers, body)))
-                                    }
-                                    None => None,
-                                }
-                                }
-                            }
-                            _ => None,
-                        }
-                        }
-                    }
-                    [] => None,
-                }
-                }
-            }
+pub fn split_head(raw: &str) -> Option<(i64, Vec<(String, String)>, String)> {
+    let mut raw = raw;
+    loop {
+        let (index, sep) = find_header_end(raw)?;
+        let head = &raw[..index];
+        let body = &raw[index + sep..];
+        let lines: Vec<String> = head.split('\n').map(|s| s.trim().to_string()).collect();
+        let (status_line, header_lines) = lines.split_first()?;
+        let parts: Vec<&str> = status_line.split(' ').collect();
+        let code: i64 = parts.get(1)?.parse().ok()?;
+        if (100..200).contains(&code) {
+            raw = body;
+            continue;
         }
+        if code == 200
+            && status_line.to_ascii_lowercase().contains("connection established") {
+            raw = body;
+            continue;
+        }
+        return Some((code, parse_header_lines(header_lines), body.to_string()));
     }
-    go(raw)
 }
 
 // ---------- streaming (codemode fetch.ts StreamingResponse) ----------
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Head {
     pub status: i64,
     pub reason: String,
@@ -719,76 +741,45 @@ pub struct Head {
 }
 // body bytes already read past the head
 
+#[derive(Clone, Debug, Drop)]
+pub enum ParseHead {
+    Head(Head),
+    Interim(String),
+    Bad(String),
+}
+
 // Parse one head block; [None] when more bytes are needed,
-// [`Interim rest] for 1xx / proxy CONNECT blocks to skip.
-pub fn parse_head(raw: RtTodo) -> RtTodo {
-    fn find_end(i: RtTodo) -> RtTodo {
-        if ((i + 6) <= (raw).len() as i64) && ((raw)[(i) as usize..((i) + (6)) as usize].to_string() == "\r\r\n\r\r\n") {
-            Some(((i, 6)))
-        } else if ((i + 4) <= (raw).len() as i64) && ((raw)[(i) as usize..((i) + (4)) as usize].to_string() == "\r\n\r\n") {
-            Some(((i, 4)))
-        } else if ((i + 2) <= (raw).len() as i64) && ((raw)[(i) as usize..((i) + (2)) as usize].to_string() == "\n\n") {
-            Some(((i, 2)))
-        } else if i < (raw).len() as i64 { find_end((i + 1)) } else { None }
+// [Interim rest] for 1xx / proxy CONNECT blocks to skip.
+pub fn parse_head(raw: &str) -> Option<ParseHead> {
+    let (index, sep) = find_header_end(raw)?;
+    let head_text = &raw[..index];
+    let rest = &raw[index + sep..];
+    let lines: Vec<String> = head_text.split('\n').map(|s| s.trim().to_string()).collect();
+    let Some((status_line, header_lines)) = lines.split_first() else {
+        return Some(ParseHead::Bad(String::new()));
+    };
+    let parts: Vec<&str> = status_line.split(' ').collect();
+    if parts.len() < 2 {
+        return Some(ParseHead::Bad(status_line.clone()));
     }
-    match find_end(0) {
-        None => None,
-        Some((index, sep)) => {
-            let head_text = (raw)[(0) as usize..((0) + (index)) as usize].to_string();
-            let rest = (raw)[((index + sep)) as usize..(((index + sep)) + ((((raw).len() as i64 - index) - sep))) as usize].to_string();
-            let lines = rt_map(|__rt_s: String| __rt_s.trim().to_string(), (head_text).split((b'\n') as char).map(|s| s.to_string()).collect::<Vec<_>>());
-            {
-                match lines {
-                [status_line, header_lines @ ..] => {
-                    {
-                        {
-                        let parts = (status_line).split((b' ') as char).map(|s| s.to_string()).collect::<Vec<_>>();
-                        match parts {
-                            [_, [code, reason_parts @ ..] @ ..] => {
-                                {
-                                    match (code).parse::<i64>().ok() {
-                                    Some(code) if (code >= 100) && (code < 200) => Some(((Interim)(rest))),
-                                    Some(200) if |s| {
-                                        let needle = "connection established";
-                                        fn contains(i: RtTodo) -> RtTodo {
-                                            ((i + (needle).len() as i64) <= (s).len() as i64) &&
-                                                (((s)[(i) as usize..((i) + (((needle).len() as i64))) as usize].to_string() == needle) || contains((i + 1)))
-                                        }
-                                        contains(0)
-                                    }((status_line).to_ascii_lowercase()) => {
-                                        Some(((Interim)(rest)))
-                                    }
-                                    Some(code) => {
-                                        let headers = rt_filter_map(|line| match rt_string_index_opt(line, b':') {
-                                            Some(i) => {
-                                                Some((((((((line)[(0) as usize..((0) + (i)) as usize].to_string())).trim().to_string())).to_ascii_lowercase(), (((line)[((i + 1)) as usize..(((i + 1)) + ((((line).len() as i64 - i) - 1))) as usize].to_string())).trim().to_string())))
-                                            }
-                                            None => None,
-                                        }, header_lines);
-                                        Some(((Head)(Head {
-                                            status: code,
-                                            reason: (reason_parts).join(" "),
-                                            headers,
-                                            prefix: rest,
-                                        })))
-                                    }
-                                    None => Some(((Bad)(status_line))),
-                                }
-                                }
-                            }
-                            _ => Some(((Bad)(status_line))),
-                        }
-                    }
-                    }
-                }
-                [] => Some(((Bad)(""))),
-            }
-            }
+    match parts[1].parse::<i64>() {
+        Ok(code) if (100..200).contains(&code) => {
+            Some(ParseHead::Interim(rest.to_string()))
         }
+        Ok(200) if status_line.to_ascii_lowercase().contains("connection established") => {
+            Some(ParseHead::Interim(rest.to_string()))
+        }
+        Ok(code) => Some(ParseHead::Head(Head {
+            status: code,
+            reason: parts[2..].join(" "),
+            headers: parse_header_lines(header_lines),
+            prefix: rest.to_string(),
+        })),
+        Err(_) => Some(ParseHead::Bad(status_line.clone())),
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub enum StreamError {
     Timeout,
     Eof_without_head(String),
@@ -797,122 +788,102 @@ pub enum StreamError {
 // Read until the response head arrives (fetch.ts returns the
 // StreamingResponse at headers, body still live). The child stays
 // running; [read_chunk]/[finish_stream]/[abort_stream] own it.
-pub fn read_head(deadline: Option<RtTodo>, spawned: Spawned) -> RtTodo {
-    let source = match ((spawned.engine, spawned.head_fd)) {
-        (crate::sqrequest::Curl, Some(fd)) => fd,
+pub fn read_head(deadline: Option<f64>, spawned: &Spawned) -> Result<Head, StreamError> {
+    let source = match (&spawned.engine, spawned.head_fd) {
+        (crate::sqrequest::Engine::Curl, Some(fd)) => fd,
         _ => spawned.out,
     };
-    crate::platform::process::set_nonblock(source);
-    let mut raw = String::with_capacity((4096) as usize);
-    let chunk = vec![0u8; (65536) as usize];
-    fn loop_() -> RtTodo {
-        match parse_head(((raw).clone())) {
-            Some(Head(head)) => Ok(head),
-            Some(Interim(rest)) => { (raw).clear(); (raw).push_str(&rest); loop_() }
-            Some(Bad(line)) => Error((Eof_without_head(line))),
-            None => {
-                let wait = match deadline {
-                    None => -1.0,
-                    Some(deadline) => deadline - rt_gettimeofday(),
-                };
-                if (wait <= 0.0) && (deadline != None) {
-                    Error(Timeout)
-                } else {
-                    match rt_try(|| crate::platform::process::select(vec![source], Vec::new(), Vec::new(), wait)) {
-                        Ok(__rt_value) => match __rt_value {
-                            ([], _, _) => Error(Timeout),
-                            _ => {
-                                {
-                                    match rt_try(|| unix_read(source, chunk, 0, ((chunk).len() as i64))) {
-                                    Ok(__rt_value) => match __rt_value {
-                                        0 => Error((Eof_without_head((((read_stderr(spawned.err_fd))).trim().to_string())))),
-                                        n => {
-                                            (raw).push_str(&String::from_utf8_lossy(&(chunk)[(0) as usize..((0) + (n)) as usize]));
-                                            if (raw).len() as i64 > (1024 * 1024) {
-                                                Error((Eof_without_head("response head too large")))
-                                            } else {
-                                                loop_()
-                                            }
-                                        }
-                                    },
-                                    Err(__rt_exn) => match __rt_exn.as_str() {
-                                        /* unix_Unix_error((unix_EAGAIN, _, _)) */ _ if false /* RT-TODO: distinguish exception pattern */ => {
-                                            loop_()
-                                        }
-                                        /* unix_Unix_error((err, _, _)) */ _ => {
-                                            Error((Eof_without_head((unix_error_message(err)))))
-                                        }
-                                    }
-                                }
-                                }
-                            }
-                        },
-                        Err(_) => { /* OCaml exception pattern unix_Unix_error((unix_EINTR, _, _)) */
-                            loop_()
-                        }
-                    }
+    let _ = crate::cshim::set_nonblock(source, true);
+    let mut raw = String::with_capacity(4096);
+    let mut chunk = vec![0u8; 65536];
+    loop {
+        match parse_head(&raw) {
+            Some(ParseHead::Head(head)) => return Ok(head),
+            Some(ParseHead::Interim(rest)) => {
+                raw.clear();
+                raw.push_str(&rest);
+                continue;
+            }
+            Some(ParseHead::Bad(line)) => {
+                return Err(StreamError::Eof_without_head(line));
+            }
+            None => {}
+        }
+        let wait = match deadline {
+            None => -1.0,
+            Some(deadline) => deadline - gettimeofday(),
+        };
+        if wait <= 0.0 && deadline.is_some() {
+            return Err(StreamError::Timeout);
+        }
+        if !wait_readable(source, wait) {
+            return Err(StreamError::Timeout);
+        }
+        match fd_file(source).read(&mut chunk) {
+            Ok(0) => {
+                return Err(StreamError::Eof_without_head(
+                    read_stderr(spawned.err_fd).trim().to_string()));
+            }
+            Ok(n) => {
+                raw.push_str(&String::from_utf8_lossy(&chunk[..n]));
+                if raw.len() > 1024 * 1024 {
+                    return Err(StreamError::Eof_without_head(
+                        "response head too large".to_string()));
                 }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock
+                || e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => {
+                return Err(StreamError::Eof_without_head(e.to_string()));
             }
         }
     }
-    loop_()
 }
 
 // One body chunk: [Ok (Some bytes)], [Ok None] at EOF,
 // [Error Timeout] past the deadline.
-pub fn read_chunk(deadline: Option<RtTodo>, max: Option<RtTodo>, spawned: RtTodo) -> RtTodo {
-    let max = max.unwrap_or_else(|| 65536);
-    let chunk = vec![0u8; (((max).min(65536))) as usize];
-    fn loop_() -> RtTodo {
+pub fn read_chunk(
+    deadline: Option<f64>, max: Option<i64>, spawned: &Spawned,
+) -> Result<Option<String>, StreamError> {
+    let max = max.unwrap_or(65536);
+    let mut chunk = vec![0u8; max.min(65536).max(0) as usize];
+    loop {
         let wait = match deadline {
             None => -1.0,
-            Some(deadline) => deadline - rt_gettimeofday(),
+            Some(deadline) => deadline - gettimeofday(),
         };
-        if (wait <= 0.0) && (deadline != None) {
-            Error(Timeout)
-        } else {
-            match rt_try(|| crate::platform::process::select(vec![spawned.out], Vec::new(), Vec::new(), wait)) {
-                Ok(__rt_value) => match __rt_value {
-                    ([], _, _) => Error(Timeout),
-                    _ => {
-                        {
-                            match rt_try(|| unix_read(spawned.out, chunk, 0, ((chunk).len() as i64))) {
-                            Ok(__rt_value) => match __rt_value {
-                                0 => Ok(None),
-                                n => Ok((Some((String::from_utf8_lossy(&(chunk)[(0) as usize..((0) + (n)) as usize]).into_owned())))),
-                            },
-                            Err(__rt_exn) => match __rt_exn.as_str() {
-                                /* unix_Unix_error((unix_EAGAIN, _, _)) */ _ if false /* RT-TODO: distinguish exception pattern */ => {
-                                    loop_()
-                                }
-                                /* unix_Unix_error(_) */ _ => {
-                                    Ok(None)
-                                }
-                            }
-                        }
-                        }
-                    }
-                },
-                Err(_) => { /* OCaml exception pattern unix_Unix_error((unix_EINTR, _, _)) */
-                    loop_()
-                }
+        if wait <= 0.0 && deadline.is_some() {
+            return Err(StreamError::Timeout);
+        }
+        if !wait_readable(spawned.out, wait) {
+            return Err(StreamError::Timeout);
+        }
+        match fd_file(spawned.out).read(&mut chunk) {
+            Ok(0) => return Ok(None),
+            Ok(n) => {
+                return Ok(Some(
+                    String::from_utf8_lossy(&chunk[..n]).into_owned()));
             }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock
+                || e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Ok(None),
         }
     }
-    loop_()
 }
 
 // Reap after EOF: exit status + stderr.
-pub fn finish_stream(spawned: RtTodo) -> RtTodo {
+pub fn finish_stream(mut spawned: Spawned) -> (ProcessStatus, String) {
     let status = reap_bounded(None, spawned.pid);
-    join_writer_bounded(None, spawned);
-    (match rt_try(|| { unix_close(spawned.out) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } });
+    join_writer_bounded(None, &mut spawned);
+    close_fd(spawned.out);
     let stderr = read_stderr(spawned.err_fd);
-    close_err(spawned);
-    ((status, stderr))
+    close_err(&spawned);
+    (status, stderr)
 }
 
 // Cancel a live body (reader.cancel / redirect hop): kill the
 // child so no further bytes are produced or downloaded.
-pub fn abort_stream(spawned: RtTodo) -> RtTodo { kill(spawned); join_writer_bounded(None, spawned) }
-
+pub fn abort_stream(mut spawned: Spawned) {
+    kill(&spawned);
+    join_writer_bounded(None, &mut spawned);
+}

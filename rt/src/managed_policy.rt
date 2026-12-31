@@ -13,7 +13,7 @@ use crate::json::Json;
 use crate::permission::ManagedStatement;
 
 fn json_string_field(policy: &Json, name: &str) -> Option<String> {
-    crate::json::find(name, policy.clone()).and_then(crate::json::as_string)
+    crate::json::find(name, policy).and_then(|value| crate::json::as_string(&value))
 }
 
 pub fn statements_of_json(
@@ -64,7 +64,7 @@ pub fn statements_of_entries(entries: &[ConfigEntry]) -> Vec<ManagedStatement> {
                     None => Some(String::new()),
                 };
                 let mut v = statements_of_json(
-                    Some(crate::permission::policy_blocked_message(org)),
+                    Some(crate::permission::policy_blocked_message(org.as_deref())),
                     info.policies.as_deref().unwrap_or(&[]),
                 );
                 v.reverse();
@@ -160,8 +160,8 @@ pub fn plugin_denied(
 ) -> bool {
     let matches = |statement: &ManagedStatement| -> bool {
         if statement.m_effect == "deny" {
-            crate::permission::wildcard_match(target, &statement.m_resource)
-                || crate::permission::wildcard_match(spec, &statement.m_resource)
+            crate::permission::wildcard_match(None, target, &statement.m_resource)
+                || crate::permission::wildcard_match(None, spec, &statement.m_resource)
         } else if statement.m_resource != "*"
             && (statement.m_resource.contains('*')
                 || statement.m_resource.contains('?'))
@@ -170,7 +170,7 @@ pub fn plugin_denied(
         {
             false
         } else {
-            crate::permission::wildcard_match(target, &statement.m_resource)
+            crate::permission::wildcard_match(None, target, &statement.m_resource)
         }
     };
     match statements

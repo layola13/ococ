@@ -24,7 +24,6 @@ pub struct Request {
     pub body: String,
 }
 
-
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Response {
     pub status: i64,
@@ -32,209 +31,183 @@ pub struct Response {
     pub body: String,
 }
 
+pub type Handler = std::sync::Arc<dyn Fn(Request, crate::protocol::Route, Vec<(String, String)>) -> Option<Response> + Send + Sync + Drop>;
 
-pub type Handler = Box<dyn Fn(Request, crate::protocol::Route, Vec<(String, String)>) -> Option<Response> + Drop>;
-
-
-pub fn header(request: Request, name: String) -> Option<String> {
-  rt_list_assoc_opt((rt_string_lowercase_ascii(name)), request.headers)
+pub fn header(request: &Request, name: &str) -> Option<String> {
+    request.headers.iter()
+        .find(|(n, _)| n == &name.to_ascii_lowercase())
+        .map(|(_, v)| v.clone())
 }
 
-
-pub fn query_param(request: Request, name: String) -> Option<String> {
- rt_list_assoc_opt(name, request.query)
+pub fn query_param(request: &Request, name: &str) -> Option<String> {
+    request.query.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone())
 }
 
-
-pub fn percent_decode(s: String) -> String {
-  let mut buf = rt_buffer_create((rt_string_length(s))) ;
-  let mut hex = |c|
+fn hex_val(c: u8) -> i64 {
     match c {
-    b'0' .. b'9' => rt_char_code(c) - rt_char_code(b'0'),
-    b'a' .. b'f' => rt_char_code(c) - rt_char_code(b'a') + 10,
-    b'A' .. b'F' => rt_char_code(c) - rt_char_code(b'A') + 10,
-    _ => -1,
+        b'0'..=b'9' => (c - b'0') as i64,
+        b'a'..=b'f' => (c - b'a') as i64 + 10,
+        b'A'..=b'F' => (c - b'A') as i64 + 10,
+        _ => -1,
     }
-  ;
-  let mut go = |i|
-    if i < rt_string_length(s) {
-      if s.as_bytes()[(i) as usize] == b'%' && i + 2 < rt_string_length(s) { {
-        let hi = hex( s.as_bytes()[(i + 1) as usize]); let lo = hex( s.as_bytes()[(i + 2) as usize]) ;
-        if hi >= 0 && lo >= 0 { {
-          rt_buffer_add_char(&mut buf, (rt_char_chr(((hi * 16) + lo))));
-          go (i + 3)
-        }
-        } else { {
-          rt_buffer_add_char(&mut buf, s.as_bytes()[(i) as usize]);
-          go (i + 1)
-}}
-      } else { if s.as_bytes()[(i) as usize] == b'+' { {
-        rt_buffer_add_char(&mut buf, b' ');
-        go (i + 1)
-      }
-      } else { {
-        rt_buffer_add_char(&mut buf, s.as_bytes()[(i) as usize]);
-        go (i + 1)
-      }
-  ;
-  go( 0);
-  rt_buffer_contents(&buf)
 }
 
-
-}}}}
-pub fn parse_query(qs: String) -> Vec<(String, String)> {
-  if qs == "" { Vec::new()
-  } else {
-    rt_list_map(|part|
-           match rt_string_index_opt(part, b'=') {
-           Some(i) =>
-               ( percent_decode (rt_string_sub(part, 0, i)),
-                 percent_decode
-                   (rt_string_sub(part, (i + 1), (rt_string_length(part) - i - 1))) ),
-           None => (percent_decode( part), "".to_string()), rt_list_filter((|part| part != ""), rt_string_split_on_char(b'&', qs))),
-}}
-
-
+pub fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut buf = String::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = hex_val(bytes[i + 1]);
+            let lo = hex_val(bytes[i + 2]);
+            if hi >= 0 && lo >= 0 {
+                buf.push(((hi * 16 + lo) as u8) as char);
+                i += 3;
+            } else {
+                buf.push(bytes[i] as char);
+                i += 1;
+            }
+        } else if bytes[i] == b'+' {
+            buf.push(' ');
+            i += 1;
+        } else {
+            buf.push(bytes[i] as char);
+            i += 1;
+        }
+    }
+    buf
 }
-pub fn split_target(target: String) -> (String, Vec<(String, String)>) {
-  // WHATWG URL: a fragment in the request target is dropped
-// before routing (/api/info#frag routes as /api/info).
-  let target =
-    match rt_string_index_opt(target, b'#') {
-    Some(i) => rt_string_sub(target, 0, i),
-    None => target,
-    }
-  ;
-  match rt_string_index_opt(target, b'?') {
-  Some(i) =>
-      ( rt_string_sub(target, 0, i),
-        parse_query (rt_string_sub(target, (i + 1), (rt_string_length(target) - i - 1)))
-      ),
-  None => (target, Vec::new()),
-}}
 
-
-pub fn percent_decode_path(s: String) -> Option<RtTodo> {
-  // URL pathname decoding: %XX only, b'+' stays literal. Encoded
-// separators (%2F/%5C), delimiters (%3F/%23) and the percent
-// sign itself (%25) stay encoded so segment boundaries survive
-// and the router's single param decode yields a%2f for
-// a%252f, not a/ (par162 dual-serve; new URL().pathname keeps
-// them, fs/read decodes verbatim). The first segment is
-// matched raw
-// against the api/auth prefixes by the original router, so a
-// percent-encoded spelling (/%61pi/info) is not an API path
-// and falls through to the web shell.
-  let mut buf = rt_buffer_create((rt_string_length(s))) ;
-  let mut hex = |c|
-    match c {
-    b'0' .. b'9' => rt_char_code(c) - rt_char_code(b'0'),
-    b'a' .. b'f' => rt_char_code(c) - rt_char_code(b'a') + 10,
-    b'A' .. b'F' => rt_char_code(c) - rt_char_code(b'A') + 10,
-    _ => -1,
+pub fn parse_query(qs: &str) -> Vec<(String, String)> {
+    if qs.is_empty() {
+        Vec::new()
+    } else {
+        qs.split('&').filter(|part| !part.is_empty()).map(|part| {
+            match part.find('=') {
+                Some(i) => (percent_decode(&part[..i]), percent_decode(&part[i + 1..])),
+                None => (percent_decode(part), String::new()),
+            }
+        }).collect()
     }
-  ;
-  let mut go = |i|
-    if i < rt_string_length(s) {
-      if s.as_bytes()[(i) as usize] == b'%' && i + 2 < rt_string_length(s) {
-        let hi = hex( s.as_bytes()[(i + 1) as usize]); let lo = hex( s.as_bytes()[(i + 2) as usize]) ;
-        if hi >= 0 && lo >= 0 && (hi * 16) + lo != 0x2f
-           && (hi * 16) + lo != 0x5c && (hi * 16) + lo != 0x3f
-           && (hi * 16) + lo != 0x23 && (hi * 16) + lo != 0x25 { {
-          rt_buffer_add_char(&mut buf, (rt_char_chr(((hi * 16) + lo))));
-          go (i + 3)
+}
+
+pub fn split_target(target: &str) -> (String, Vec<(String, String)>) {
+    // WHATWG URL: a fragment in the request target is dropped
+    // before routing (/api/info#frag routes as /api/info).
+    let target = match target.find('#') {
+        Some(i) => &target[..i],
+        None => target,
+    };
+    match target.find('?') {
+        Some(i) => (target[..i].to_string(), parse_query(&target[i + 1..])),
+        None => (target.to_string(), Vec::new()),
+    }
+}
+
+pub fn percent_decode_path(s: &str) -> String {
+    // URL pathname decoding: %XX only, '+' stays literal. Encoded
+    // separators (%2F/%5C), delimiters (%3F/%23) and the percent
+    // sign itself (%25) stay encoded so segment boundaries survive
+    // and the router's single param decode yields a%2f for
+    // a%252f, not a/ (par162 dual-serve; new URL().pathname keeps
+    // them, fs/read decodes verbatim). The first segment is
+    // matched raw against the api/auth prefixes by the original
+    // router, so a percent-encoded spelling (/%61pi/info) is not
+    // an API path and falls through to the web shell.
+    let bytes = s.as_bytes();
+    let mut buf = String::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = hex_val(bytes[i + 1]);
+            let lo = hex_val(bytes[i + 2]);
+            let v = hi * 16 + lo;
+            if hi >= 0 && lo >= 0 && v != 0x2f && v != 0x5c && v != 0x3f
+                && v != 0x23 && v != 0x25 {
+                buf.push((v as u8) as char);
+                i += 3;
+            } else if hi >= 0 && lo >= 0 {
+                buf.push_str(&s[i..i + 3]);
+                i += 3;
+            } else {
+                buf.push(bytes[i] as char);
+                i += 1;
+            }
+        } else {
+            buf.push(bytes[i] as char);
+            i += 1;
         }
-        } else { if hi >= 0 && lo >= 0 { {
-          rt_buffer_add_substring(&mut buf, s, i, 3);
-          go (i + 3)
+    }
+    let decoded = buf;
+    if s.len() > 1 && bytes[0] == b'/' && bytes[1] != b'/' {
+        let first_raw = match s[1..].find('/') {
+            Some(i) => &s[1..1 + i],
+            None => &s[1..],
+        };
+        let first_decoded = match decoded[1..].find('/') {
+            Some(i) => &decoded[1..1 + i],
+            None => &decoded[1..],
+        };
+        if (first_decoded == "api" || first_decoded == "auth")
+            && first_raw != first_decoded {
+            return s.to_string();
         }
-        } else { {
-          rt_buffer_add_char(&mut buf, s.as_bytes()[(i) as usize]);
-          go (i + 1)
-        }
-      } else { {
-        rt_buffer_add_char(&mut buf, s.as_bytes()[(i) as usize]);
-        go (i + 1)
-      }
-  ;
-  go( 0);
-  let decoded = rt_buffer_contents(&buf) ;
-  if
-    rt_string_length(s) > 1 && s.as_bytes()[(0) as usize] == b'/' && s.as_bytes()[(1) as usize] != b'/'
-    && {let first_raw =
-          match rt_string_index_from_opt(s, 1, b'/') {
-          Some(i) => rt_string_sub(s, 1, (i - 1)),
-          None => rt_string_sub(s, 1, (rt_string_length(s) - 1)),
-          }
-        ;
-        let first_decoded =
-          match rt_string_index_from_opt(decoded, 1, b'/') {
-          Some(i) => rt_string_sub(decoded, 1, (i - 1)),
-          None => rt_string_sub(decoded, 1, (rt_string_length(decoded) - 1)),
-          }
-        ;
-        (first_decoded == "api" || first_decoded == "auth")
-        && first_raw != first_decoded}
-  { s
-  } else { decoded
+    }
+    decoded
+}
 
 // Router strict-decodes every path segment
 // (decodeURIComponent): an undecodable segment (%zz, %c3%28,
 // a%2) never reaches a handler or the location middleware and
 // is a bare 404, even when location[directory] is itself
 // missing/file/NUL (par173 dual-serve).
+pub fn bad_path_segment(request: &Request) -> bool {
+    let path = header(request, "x-raw-path")
+        .unwrap_or_else(|| request.path.clone());
+    path.split('/').any(|segment| {
+        if segment.is_empty() {
+            return false;
+        }
+        let bytes = segment.as_bytes();
+        let mut buf: Vec<u8> = Vec::new();
+        let mut i = 0usize;
+        let mut ok = true;
+        while i < bytes.len() {
+            if bytes[i] == b'%' {
+                if i + 2 >= bytes.len() {
+                    ok = false;
+                    break;
+                }
+                let hi = hex_val(bytes[i + 1]);
+                let lo = hex_val(bytes[i + 2]);
+                if hi < 0 || lo < 0 {
+                    ok = false;
+                    break;
+                }
+                buf.push((hi * 16 + lo) as u8);
+                i += 3;
+            } else {
+                buf.push(bytes[i]);
+                i += 1;
+            }
+        }
+        !(ok && std::str::from_utf8(&buf).is_ok())
+    })
 }
 
-
-}}}}}
-pub fn bad_path_segment(request: Request) -> Vec<RtTodo> {
-  let path =
-    rt_option_value(header( request, "x-raw-path".to_string()), request.path);
-  rt_list_exists(|segment|
-         segment != ""
-         &&
-         let mut hex = |c|
-           match c {
-           b'0' .. b'9' => rt_char_code(c) - rt_char_code(b'0'),
-           b'a' .. b'f' => rt_char_code(c) - rt_char_code(b'a') + 10,
-           b'A' .. b'F' => rt_char_code(c) - rt_char_code(b'A') + 10,
-           _ => -1,
-           }
-         ;
-         let mut buf = rt_buffer_create((rt_string_length(segment))) ;
-         let mut go = |i|
-           if i >= rt_string_length(segment) {
-             rt_string_is_valid_utf_8((rt_buffer_contents(&buf)))
-           } else { if segment.as_bytes()[(i) as usize] == b'%' {
-             if i + 2 >= rt_string_length(segment) { false
-             } else {
-               let hi = hex( segment.as_bytes()[(i + 1) as usize]); let lo = hex( segment.as_bytes()[(i + 2) as usize]) ;
-               if hi < 0 || lo < 0 { false
-               } else { {
-                 rt_buffer_add_char(&mut buf, (rt_char_chr(((hi * 16) + lo))));
-                 go (i + 3)
-               }
-           } else { {
-             rt_buffer_add_char(&mut buf, segment.as_bytes()[(i) as usize]);
-             go (i + 1)
-           }
-         ;
-         !(go( 0)), rt_string_split_on_char(b'/', path))
+pub fn trim(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut a = 0usize;
+    while a < bytes.len() && (bytes[a] == b' ' || bytes[a] == b'\t') {
+        a += 1;
+    }
+    let mut b = bytes.len();
+    while b > 0 && (bytes[b - 1] == b' ' || bytes[b - 1] == b'\t'
+        || bytes[b - 1] == b'\r') {
+        b -= 1;
+    }
+    if b <= a { String::new() } else { s[a..b].to_string() }
 }
-
-
-}}}}
-pub fn trim(s: String) -> String {
-  let len = rt_string_length(s) ;
-  let mut start = |i| if i < len && (s.as_bytes()[(i) as usize] == b' ' || s.as_bytes()[(i) as usize] == b'\t') { start (i + 1) } else { i ;
-  let mut stop = |i|
-    if i > 0 && (s.as_bytes()[(i - 1) as usize] == b' ' || s.as_bytes()[(i - 1) as usize] == b'\t' || s.as_bytes()[(i - 1) as usize] == b'\r')
-    { stop (i - 1)
-    } else { i
-  ;
-  let a = start( 0); let b = stop( len) ;
-  if b <= a { "" } else { rt_string_sub(s, a, (b - a))
 
 // Node llhttp request parsing: version must be HTTP/1.0 or 1.1,
 // HTTP/1.1 requires Host, header lines need a colon and a token
@@ -242,699 +215,619 @@ pub fn trim(s: String) -> String {
 // merge with ", " (cookie with "; "), chunked bodies dechunk,
 // Content-Length bodies truncate exactly. The version rides in
 // a pseudo header for keep-alive decisions.
-}
-
-
-}}}
-pub fn decode_chunked(body: String) -> Result<RtTodo, RtTodo> {
-  let n = rt_string_length(body) ;
-  let mut buf = rt_buffer_create(256) ;
-  let mut line_end = |i|
-    if i >= n { None
-    } else { if body.as_bytes()[(i) as usize] == b'\n' { Some(i)
-    } else { line_end (i + 1)
-  ;
-  let mut go = |pos|
-    match line_end( pos) {
-    None => Err("incomplete chunked body".to_string()),
-    Some(eol) =>
-        let line = trim (rt_string_sub(body, pos, (eol - pos))) ;
-        let size_text =
-          match rt_string_index_opt(line, b';') {
-          Some(i) => trim (rt_string_sub(line, 0, i)),
-          None => line,
-          }
-        ;
-        (match int_of_string_opt (rt_str_concat("0x".to_string(), size_text)) {
-         None => Err("invalid chunk size".to_string()),
-         Some( 0) => Ok(rt_buffer_contents(&buf)),
-         Some(size) =>
-             let start = eol + 1 ;
-             if start + size > n { Err("incomplete chunked body".to_string())
-             } else { {
-               rt_buffer_add_substring(&mut buf, body, start, size);
-               let after = start + size ;
-               let after =
-                 if after + 1 < n && body.as_bytes()[(after) as usize] == b'\r'
-                    && body.as_bytes()[(after + 1) as usize] == b'\n'
-                 { after + 2
-                 } else { if after < n && body.as_bytes()[(after) as usize] == b'\n' { after + 1
-                 } else { after
-               ;
-               go( after)
-             }),
-        },
+pub fn decode_chunked(body: &str) -> Result<String, String> {
+    let bytes = body.as_bytes();
+    let n = bytes.len();
+    let mut buf = String::new();
+    let mut pos = 0usize;
+    loop {
+        let eol = match bytes[pos..].iter().position(|c| *c == b'\n') {
+            None => return Err("incomplete chunked body".to_string()),
+            Some(rel) => pos + rel,
+        };
+        let line = trim(&body[pos..eol]);
+        let size_text = match line.find(';') {
+            Some(i) => trim(&line[..i]),
+            None => line,
+        };
+        let size = match i64::from_str_radix(&size_text, 16) {
+            Ok(v) if !size_text.is_empty()
+                && size_text.bytes().all(|c| c.is_ascii_hexdigit()) => v,
+            _ => return Err("invalid chunk size".to_string()),
+        };
+        if size == 0 {
+            return Ok(buf);
+        }
+        let start = eol + 1;
+        if start + size as usize > n {
+            return Err("incomplete chunked body".to_string());
+        }
+        buf.push_str(&body[start..start + size as usize]);
+        let after = start + size as usize;
+        pos = if after + 1 < n && bytes[after] == b'\r' && bytes[after + 1] == b'\n' {
+            after + 2
+        } else if after < n && bytes[after] == b'\n' {
+            after + 1
+        } else {
+            after
+        };
     }
-  ;
-  go( 0)
+}
 
 // Request-target forms (par162 dual-serve): origin-form must
-// start with b'/', absolute-form (scheme://authority/path) routes
+// start with '/', absolute-form (scheme://authority/path) routes
 // on its path; anything else (api/info, *, \api\info) is Node's
 // bare 400.
+pub fn normalize_target(target: &str) -> Option<String> {
+    let bytes = target.as_bytes();
+    let n = bytes.len();
+    if n > 0 && bytes[0] == b'/' {
+        return Some(target.to_string());
+    }
+    let mut scheme_end: Option<usize> = None;
+    let mut i = 0usize;
+    while i < n {
+        if i + 2 < n && bytes[i] == b':' && bytes[i + 1] == b'/'
+            && bytes[i + 2] == b'/' {
+            scheme_end = Some(i);
+            break;
+        } else if bytes[i] != b'/' && bytes[i] != b'?' && bytes[i] != b'#' {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    match scheme_end {
+        Some(i) if i > 0 => {
+            let authority_start = i + 3;
+            if authority_start >= n {
+                return None;
+            }
+            let mut j = authority_start;
+            loop {
+                if j >= n {
+                    return Some("/".to_string());
+                } else if bytes[j] == b'/' {
+                    return Some(target[j..].to_string());
+                } else if bytes[j] == b'?' || bytes[j] == b'#' {
+                    return Some(format!("/{}", &target[j..]));
+                } else {
+                    j += 1;
+                }
+            }
+        }
+        _ => None,
+    }
 }
 
-
-}}}}}
-pub fn normalize_target(target: String) -> Option<RtTodo> {
-  let n = rt_string_length(target) ;
-  if n > 0 && target.as_bytes()[(0) as usize] == b'/' { Some(target)
-  } else {
-    let mut find_scheme_end = |i|
-      if i + 2 < n && target.as_bytes()[(i) as usize] == b':' && target.as_bytes()[(i + 1) as usize] == b'/'
-         && target.as_bytes()[(i + 2) as usize] == b'/'
-      { Some(i)
-      } else { if i < n && target.as_bytes()[(i) as usize] != b'/' && target.as_bytes()[(i) as usize] != b'?'
-              && target.as_bytes()[(i) as usize] != b'#'
-      { find_scheme_end (i + 1)
-      } else { None
-    ;
-    match find_scheme_end( 0) {
-    Some(i) if i > 0 =>
-        let authority_start = i + 3 ;
-        let mut find_path = |j|
-          if j >= n { Some("/".to_string())
-          } else { if target.as_bytes()[(j) as usize] == b'/' {
-            Some(rt_string_sub(target, j, (n - j)))
-          } else { if target.as_bytes()[(j) as usize] == b'?' || target.as_bytes()[(j) as usize] == b'#' {
-            Some(rt_str_concat("/".to_string(), rt_string_sub(target, j, (n - j))))
-          } else { find_path (j + 1)
-        ;
-        if authority_start >= n { None } else { find_path( authority_start),
-    _ => None,
-}}
-
-
-}}}}}}}
-pub fn parse_request(raw: String) -> Result<RtTodo, RtTodo> {
-  let header_end =
-    let n = rt_string_length(raw) ;
-    let mut find = |i|
-      if i >= n { None
-      } else { if
-        raw.as_bytes()[(i) as usize] == b'\r' && i + 3 < n && raw.as_bytes()[(i + 1) as usize] == b'\n'
-        && raw.as_bytes()[(i + 2) as usize] == b'\r' && raw.as_bytes()[(i + 3) as usize] == b'\n'
-      { Some((i, i + 4))
-      } else { if raw.as_bytes()[(i) as usize] == b'\n' && i + 1 < n && raw.as_bytes()[(i + 1) as usize] == b'\n' {
-        Some((i, i + 2))
-      } else { find (i + 1)
-    ;
-    find( 0)
-  ;
-  match header_end {
-  None => Err("incomplete request headers".to_string()),
-  Some((head_len, body_start)) => {
-      let head = rt_string_sub(raw, 0, head_len) ;
-      let raw_body =
-        rt_string_sub(raw, body_start, (rt_string_length(raw) - body_start))
-      ;
-      let lines =
-        rt_list_map(|line|
-               if
-                 rt_string_length(line) > 0
-                 && line.as_bytes()[(rt_string_length(line) - 1) as usize] == b'\r'
-               { rt_string_sub(line, 0, (rt_string_length(line) - 1))
-               } else { line, rt_string_split_on_char(b'\n', head))
-      ;
-      match lines {
-      Vec::new() => Err("empty request".to_string()),
-      [request_line, header_lines @ ..] => (
-          match rt_string_split_on_char(b' ', (trim( request_line))) {
-          | [ method_, target, version ]
-            if /*RT-TODO guard*/ (version == "HTTP/1.1" || version == "HTTP/1.0")
-                 // Node's llhttp only knows its method table: an
-// unknown or lowercase method is a bare 400
-// before routing (dual-serve v2.5.1, par164).
-                 && rt_list_mem(method_)
-                      [
-                        "ACL", "BIND", "CHECKOUT", "CONNECT", "COPY",
-                        "DELETE", "GET", "HEAD", "LINK", "LOCK",
-                        "M-SEARCH", "MERGE", "MKACTIVITY", "MKCALENDAR",
-                        "MKCOL", "MOVE", "NOTIFY", "OPTIONS", "PATCH",
-                        "POST", "PROPFIND", "PROPPATCH", "PURGE", "PUT",
-                        "QUERY", "REBIND", "REPORT", "SEARCH", "SOURCE",
-                        "SUBSCRIBE", "TRACE", "UNBIND", "UNLINK", "UNLOCK",
-                        "UNSUBSCRIBE",
-                      ] -> {
-              let mut token_char = |c|
-                match c {
-                b'a' .. b'z' | b'A' .. b'Z' | b'0' .. b'9' => true,
+pub fn parse_request(raw: &str) -> Result<Request, String> {
+    let bytes = raw.as_bytes();
+    let n = bytes.len();
+    let mut header_end: Option<(usize, usize)> = None;
+    let mut i = 0usize;
+    while i < n {
+        if bytes[i] == b'\r' && i + 3 < n && bytes[i + 1] == b'\n'
+            && bytes[i + 2] == b'\r' && bytes[i + 3] == b'\n' {
+            header_end = Some((i, i + 4));
+            break;
+        } else if bytes[i] == b'\n' && i + 1 < n && bytes[i + 1] == b'\n' {
+            header_end = Some((i, i + 2));
+            break;
+        } else {
+            i += 1;
+        }
+    }
+    let (head_len, body_start) = match header_end {
+        None => return Err("incomplete request headers".to_string()),
+        Some(v) => v,
+    };
+    let head = &raw[..head_len];
+    let raw_body = &raw[body_start..];
+    let lines: Vec<String> = head.split('\n').map(|line| {
+        if line.ends_with('\r') {
+            line[..line.len() - 1].to_string()
+        } else {
+            line.to_string()
+        }
+    }).collect();
+    if lines.is_empty() {
+        return Err("empty request".to_string());
+    }
+    let request_line = lines[0].clone();
+    let header_lines: Vec<String> = lines[1..].to_vec();
+    let parts: Vec<String> = trim(&request_line)
+        .split(' ').map(|s| s.to_string()).collect();
+    if parts.len() != 3 {
+        return Err("malformed request line".to_string());
+    }
+    let method_ = parts[0].clone();
+    let target = parts[1].clone();
+    let version = parts[2].clone();
+    // Node's llhttp only knows its method table: an unknown or
+    // lowercase method is a bare 400 before routing (dual-serve
+    // v2.5.1, par164).
+    let methods = [
+        "ACL", "BIND", "CHECKOUT", "CONNECT", "COPY", "DELETE", "GET",
+        "HEAD", "LINK", "LOCK", "M-SEARCH", "MERGE", "MKACTIVITY",
+        "MKCALENDAR", "MKCOL", "MOVE", "NOTIFY", "OPTIONS", "PATCH",
+        "POST", "PROPFIND", "PROPPATCH", "PURGE", "PUT", "QUERY",
+        "REBIND", "REPORT", "SEARCH", "SOURCE", "SUBSCRIBE", "TRACE",
+        "UNBIND", "UNLINK", "UNLOCK", "UNSUBSCRIBE",
+    ];
+    if !((version == "HTTP/1.1" || version == "HTTP/1.0")
+        && methods.contains(&method_.as_str())) {
+        return Err("unsupported HTTP version".to_string());
+    }
+    let token_char = |c: u8| {
+        c.is_ascii_alphanumeric()
+            || matches!(c, b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*'
+                | b'+' | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~')
+    };
+    let mut parsed_rev: Vec<(String, String)> = Vec::new();
+    for line in &header_lines {
+        if line.is_empty() {
+            continue;
+        }
+        let idx = match line.find(':') {
+            None => return Err("malformed header line".to_string()),
+            Some(v) => v,
+        };
+        let name = trim(&line[..idx]).to_ascii_lowercase();
+        if name.is_empty() || !name.bytes().all(token_char) {
+            return Err("malformed header name".to_string());
+        }
+        let value = trim(&line[idx + 1..]);
+        // llhttp header values: HTAB, SP, VCHAR and obs-text only;
+        // other control bytes are a bare 400 (par165 dual-serve).
+        if !value.bytes().all(|c| c == b'\t' || (c >= b' ' && c != 0x7f)) {
+            return Err("malformed header value".to_string());
+        }
+        parsed_rev.push((name, value));
+    }
+    let parsed = parsed_rev;
+    let lengths: Vec<String> = parsed.iter()
+        .filter(|(name, _)| name == "content-length")
+        .map(|(_, value)| value.clone()).collect();
+    let length_ok = match lengths.first() {
+        None => true,
+        Some(first) => lengths.iter().all(|value| value == first)
+            && matches!(trim(first).parse::<i64>(), Ok(n) if n >= 0),
+    };
+    if !length_ok {
+        return Err("invalid content-length".to_string());
+    }
+    if version == "HTTP/1.1"
+        && !parsed.iter().any(|(name, _)| name == "host") {
+        return Err("missing host header".to_string());
+    }
+    let mut headers: Vec<(String, String)> = Vec::new();
+    for (name, value) in parsed.iter()
+        .filter(|(name, _)| name != "x-ococ-remote-loopback") {
+        match headers.iter().position(|(n, _)| n == name) {
+            None => headers.push((name.clone(), value.clone())),
+            Some(pos) => {
+                // Node drops duplicates of these headers (first
+                // wins); the rest join with ", " (cookie "; ")
+                // (par165).
+                let drop_dup = [
+                    "age", "authorization", "content-length",
+                    "content-type", "etag", "expires", "from", "host",
+                    "if-modified-since", "if-unmodified-since",
+                    "last-modified", "location", "max-forwards",
+                    "proxy-authorization", "referer", "retry-after",
+                    "server", "user-agent",
+                ];
+                if !drop_dup.contains(&name.as_str()) {
+                    let separator = if name == "cookie" { "; " } else { ", " };
+                    let existing = headers[pos].1.clone();
+                    headers[pos].1 = format!("{}{}{}", existing, separator, value);
                 }
-                | b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-'
-                b'.' | b'^' | b'_' | b'`' | b'|' | b'~' => true
-                _ => false
-              ;
-              let mut parse_headers = |acc| match arg0 {
-                Vec::new() => Ok(rt_list_rev(acc)),
-                ["", rest @ ..] => parse_headers( acc, rest),
-                [line, rest @ ..] => (
-                    match rt_string_index_opt(line, b':') {
-                    None => Err("malformed header line".to_string()),
-                    Some(i) =>
-                        let name =
-                          rt_string_lowercase_ascii
-                            (trim (rt_string_sub(line, 0, i)))
-                        ;
-                        if
-                          name:  ""
-                          || !(rt_string_for_all(token_char, name))
-                        { Err("malformed header name".to_string())
-                        } else {
-                          let value =
-                            trim
-                              (rt_string_sub(line, (i + 1))
-                                 (rt_string_length(line) - i - 1))
-                          ;
-                          // llhttp header values: HTAB, SP, VCHAR
-// and obs-text only; other control bytes
-// are a bare 400 (par165 dual-serve).
-                          if
-                            !(rt_string_for_all
-                                 (|c|
-                                   c:  b'\t'
-                                   || (c >= b' ' && c != '\x7f'))
-                                 value)
-                          { Err("malformed header value".to_string())
-                          } else {
-                            parse_headers (rt_cons((name, value), acc)) rest),
-}}
-              ;
-              match parse_headers( Vec::new(), header_lines) {
-              error @ Err( _) => error,
-              Ok(parsed) =>
-                  let lengths =
-                    rt_list_filter_map
-                      (|(name, value)|
-                        if name == "content-length" { Some(value)
-                        } else { None)
-                      parsed
-                  ;
-                  let length_ok =
-                    match lengths {
-                    Vec::new() => true,
-                    [first, rest @ ..] =>
-                        rt_list_for_all((|value| value == first), rest)
-                        && (match int_of_string_opt (trim( first)) {
-                            Some(n) => n >= 0,
-                            None => false,
-                        },
-                    }
-                  ;
-                  if !length_ok( {
-                    Err "invalid content-length"
-                  }) else { if
-                    version:  "HTTP/1.1"
-                    && !(rt_list_mem_assoc("host".to_string(), parsed))
-                  { Err("missing host header".to_string())
-                  } else {
-                    let headers =
-                      rt_list_fold_left
-                        (|(acc, name, value)|
-                          match rt_list_assoc_opt(name, acc) {
-                          None => rt_append(acc, vec![ (name, value) ]),
-                          Some(existing) =>
-                              // Node drops duplicates of these
-// headers (first wins); the rest join
-// with ", " (cookie "; ") (par165).
-                              if
-                                rt_list_mem(name)
-                                  [
-                                    "age", "authorization",
-                                    "content-length", "content-type_",
-                                    "etag", "expires", "from", "host",
-                                    "if-modified-since",
-                                    "if-unmodified-since",
-                                    "last-modified", "location",
-                                    "max-forwards",
-                                    "proxy-authorization", "referer",
-                                    "retry-after", "server",
-                                    "user-agent",
-                                  ]
-                              { acc
-                              } else {
-                              let separator =
-                                if name == "cookie" { "; " } else { ", "
-                              ;
-                              rt_list_map
-                                (|(n, v)|
-                                  if n == name {
-                                    (n, rt_str_concat(rt_str_concat(existing, separator), value))
-                                  } else { (n, v))
-                                acc),
-                          }
-                        Vec::new()
-                        (rt_list_filter
-                           (|(name, _)|
-                             name != "x-ococ-remote-loopback")
-                           parsed)
-                    ;
-                    let chunked =
-                      match rt_list_assoc_opt("transfer-encoding".to_string(), headers) {
-                      Some(value) =>
-                          rt_string_lowercase_ascii(value) == "chunked"
-                          || rt_string_lowercase_ascii
-                               (trim
-                                  (match
-                                     rt_string_rindex_opt(value, b',')
-                                   /*RT-TODO with*/
-                                   Some(i) =>
-                                       rt_string_sub(value((i + 1))
-                                         (rt_string_length(value) - i - 1)
-                                   None => value))
-                             == "chunked",
-                      None => false,
-                      }
-                    ;
-                    let body_result =
-                      // Expect: 100-continue on a route that does
-// not read the body: read_request returned
-// the head alone (par179).
-                      if rt_list_mem_assoc("x-expect-unread".to_string(), headers) {
-                        Ok("".to_string())
-                      } else { if chunked { decode_chunked( raw_body)
-                      } else {
-                        match lengths {
-                        [first, _ @ ..] =>
-                            let n =
-                              rt_option_value
-                                (int_of_string_opt (trim( first)))
-                                , 0
-                            ;
-                            if rt_string_length(raw_body) < n {
-                              Err("The upload ended before its body was complete".to_string())
-                            } else { Ok(rt_string_sub(raw_body, 0, n)),
-                        Vec::new() => Ok(raw_body),
-                        }
-                    ;
-                    (match body_result {
-                     error @ Err( _) => error,
-                     Ok(body) => (
-                         match
-                           // CONNECT authority-form targets parse;
-// the accept loops close the socket with
-// no response, as Node does with no
-// connect handler (par164).
-                           if
-                             // llhttp rejects control bytes and
-// HTAB in the request target (par165).
-                             !(rt_string_for_all
-                                  (|c| c > b' ' && c != '\x7f')
-                                  target)
-                           { None
-                           } else { if method_ == "CONNECT" { Some(target)
-                           } else { normalize_target( target)
-                         /*RT-TODO with*/
-                         None => Err("invalid request target".to_string(), Some(target)) =>
-                         let (raw_path, query) = split_target( target) ;
-                         let path = percent_decode_path( raw_path) ;
-                         Ok(
-                           {
-                             method_;
-                             path;
-                             query;
-                             headers: 
-                               // The web fallback classifies on the
-// raw target (web-ui.ts reads
-// request.url / URL pathname, where
-// percent encoding survives); routing
-// keeps the decoded path. The pseudo
-// header is ours: a client-supplied
-// one is rt_cons(dropped.
-                               ("x-http-version".to_string(), version), rt_cons(("x-raw-path".to_string(), raw_path), rt_list_filter))
-                                    (|(name, _)| name != "x-raw-path")
-                                    headers;
-                             body;
-                           }))}),
-                    },
-              }
-          [ _, _, _ ] => Err("unsupported HTTP version".to_string()),
-          _ => Err("malformed request line".to_string())})
+            }
+        }
+    }
+    let chunked = match headers.iter()
+        .find(|(n, _)| n == "transfer-encoding").map(|(_, v)| v.clone()) {
+        Some(value) => {
+            value.to_ascii_lowercase() == "chunked"
+                || trim(match value.rfind(',') {
+                    Some(i) => &value[i + 1..],
+                    None => &value,
+                }).to_ascii_lowercase() == "chunked"
+        }
+        None => false,
+    };
+    // Expect: 100-continue on a route that does not read the
+    // body: read_request returned the head alone (par179).
+    let body = if headers.iter().any(|(n, _)| n == "x-expect-unread") {
+        String::new()
+    } else if chunked {
+        decode_chunked(raw_body)?
+    } else {
+        match lengths.first() {
+            Some(first) => {
+                let len = trim(first).parse::<i64>().unwrap_or(0);
+                if (raw_body.len() as i64) < len {
+                    return Err(
+                        "The upload ended before its body was complete"
+                            .to_string());
+                }
+                raw_body[..len as usize].to_string()
+            }
+            None => raw_body.to_string(),
+        }
+    };
+    // CONNECT authority-form targets parse; the accept loops
+    // close the socket with no response, as Node does with no
+    // connect handler (par164). llhttp rejects control bytes and
+    // HTAB in the request target (par165).
+    let normalized = if !target.bytes().all(|c| c > b' ' && c != 0x7f) {
+        None
+    } else if method_ == "CONNECT" {
+        Some(target.clone())
+    } else {
+        normalize_target(&target)
+    };
+    let target = match normalized {
+        None => return Err("invalid request target".to_string()),
+        Some(v) => v,
+    };
+    let (raw_path, query) = split_target(&target);
+    let path = percent_decode_path(&raw_path);
+    // The web fallback classifies on the raw target (web-ui.ts
+    // reads request.url / URL pathname, where percent encoding
+    // survives); routing keeps the decoded path. The pseudo
+    // header is ours: a client-supplied one is dropped.
+    let mut final_headers = vec![
+        ("x-http-version".to_string(), version),
+        ("x-raw-path".to_string(), raw_path),
+    ];
+    final_headers.extend(headers.into_iter()
+        .filter(|(name, _)| name != "x-raw-path"));
+    Ok(Request { method_, path, query, headers: final_headers, body })
+}
 
-// JS Number(string_) lexing (Effect NumberFromString): trims,
+// JS Number(string) lexing (Effect NumberFromString): trims,
 // empty is 0, 0x/0b/0o literals, decimal exponent; underscores
 // and bare words are NaN.
-          },
-      },
-}}
+pub fn js_number_of_string(raw: &str) -> Option<f64> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return Some(0.0);
+    }
+    if text == "Infinity" || text == "+Infinity" {
+        return Some(f64::INFINITY);
+    }
+    if text == "-Infinity" {
+        return Some(f64::NEG_INFINITY);
+    }
+    let lower = text.to_ascii_lowercase();
+    let radix = |prefix: &str, base: i64, digits: &str| -> Option<f64> {
+        if lower.len() > 2 && &lower[..2] == prefix
+            && lower[2..].bytes().all(|c| digits.as_bytes().contains(&c)) {
+            let mut acc = 0.0f64;
+            for c in lower[2..].bytes() {
+                let digit = match c {
+                    b'0'..=b'9' => (c - b'0') as i64,
+                    b'a'..=b'f' => (c - b'a') as i64 + 10,
+                    _ => 0,
+                };
+                acc = acc * base as f64 + digit as f64;
+            }
+            Some(acc)
+        } else {
+            None
+        }
+    };
+    if let Some(v) = radix("0x", 16, "0123456789abcdef") {
+        return Some(v);
+    }
+    if let Some(v) = radix("0b", 2, "01") {
+        return Some(v);
+    }
+    if let Some(v) = radix("0o", 8, "01234567") {
+        return Some(v);
+    }
+    if text.contains('_') || text.contains('x') || text.contains('X') {
+        return None;
+    }
+    match text.parse::<f64>() {
+        Ok(value) if value == value => Some(value),
+        _ => None,
+    }
+}
 
+pub fn json_response(status: Option<i64>, value: &crate::json::Json) -> Response {
+    Response {
+        status: status.unwrap_or(200),
+        headers: vec![("content-type".to_string(),
+                       "application/json".to_string())],
+        body: crate::json::to_string(value),
+    }
+}
 
-}}}}}}}}}}}}}}}}}
-pub fn js_number_of_string(raw: String) -> (RtTodo, RtTodo) {
-  let text = rt_string_trim(raw) ;
-  if text == "" { Some( 0.0)
-  } else { if text == "Infinity" || text == "+Infinity" { Some(infinity)
-  } else { if text == "-Infinity" { Some(neg_infinity)
-  } else {
-    let lower = rt_string_lowercase_ascii(text) ;
-    let mut radix = |prefix, base, digits|
-      if
-        rt_string_length(lower) > 2
-        && rt_string_sub(lower, 0, 2) == prefix
-        && rt_string_for_all
-             (|c| rt_string_contains(digits, c))
-             (rt_string_sub(lower, 2, (rt_string_length(lower) - 2)))
-      {
-        let digits_text =
-          rt_string_sub(lower, 2, (rt_string_length(lower) - 2))
-        ;
-        Some
-          (rt_string_fold_left
-             (|acc, c|
-               let digit =
-                 match c {
-                 b'0' .. b'9' => rt_char_code(c) - rt_char_code(b'0'),
-                 b'a' .. b'f' => rt_char_code(c) - rt_char_code(b'a') + 10,
-                 _ => 0,
-                 }
-               ;
-               (acc * float_of_int( base)) + float_of_int( digit))
-             0.0 digits_text)
-      } else { if rt_string_length(lower) > 2 && rt_string_sub(lower, 0, 2) == prefix
-      { None
-      } else { {let _ = base; None}
-    ;
-    match radix("0x".to_string(), 16, "0123456789abcdef".to_string()) {
-    value @ Some( _) => value(None => (
-        match radix("0b".to_string(), 2, "01".to_string()) {
-        value @ Some( _) => value(None => (
-            match radix("0o".to_string(), 8, "01234567".to_string()) {
-            value @ Some( _) => value(None =>
-                if
-                  rt_string_contains(text, b'_')
-                  || rt_string_contains(text, b'x')
-                  || rt_string_contains(text, b'X')
-                { None
-                } else {
-                  match float_of_string_opt( text) {
-                  Some(value) if value == value => Some(value),
-                  _ => None)),
-                  },
-            },
-        },
-}}
-
-
-}}}}}}
-pub fn json_response(status: Option<i64>, value: crate::json::Json) -> Response {
-  let status = rt_option_value(status, 200);
-  Response { status, headers:  vec![ ("content-type_".to_string(), "application/json".to_string()) ], body:  crate::json::to_string(value) }}
-
-
-pub fn error_response(tag: String, message: String) -> Response {
-  let status = rt_option_value(crate::protocol::error_status(tag), 500);
-  json_response( status
-    (crate::json::Json::Object(vec![ ("_tag".to_string(), crate::json::Json::String(tag)), ("message".to_string(), crate::json::Json::String(message)) ])))
+pub fn error_response(tag: &str, message: &str) -> Response {
+    let status = crate::protocol::error_status(tag).unwrap_or(500);
+    json_response(Some(status), &crate::json::Json::Object(vec![
+        ("_tag".to_string(), crate::json::Json::String(tag.to_string())),
+        ("message".to_string(),
+         crate::json::Json::String(message.to_string())),
+    ]))
+}
 
 // middleware/defect-response.ts + schema-error.ts: an unhandled
-// handler defect answers 500 UnknownError {message, ref_} where ref_
-// is err_<first 8 of a uuid>; the stack trace goes to the server
-// log annotated with ref_ and route, never to the client. A storage
-// failure (core/database/storage-failure.ts) is the one reason a
-// person can act on, so its message replaces the generic one.
-}
-
-
+// handler defect answers 500 UnknownError {message, ref} where
+// ref is err_<first 8 of a uuid>; the stack trace goes to the
+// server log annotated with ref and route, never to the client.
+// A storage failure (core/database/storage-failure.ts) is the
+// one reason a person can act on, so its message replaces the
+// generic one.
 pub fn defect_ref() -> String {
-  let bytes = rt_bytes_create(4) ;
-  match rt_try(|| { rt_bytes_blit((crate::platform::process::random_bytes(4)), 0, bytes, 0, 4) }) { Ok(__v) => __v, Err(_) => { let seed =
-       rt_str_concat(int_of_float (rt_unix_gettimeofday() * 1_000_000.0), rt_unix_getpid(()))
-     ;
-     for i in (0)..=(3) { 
-       rt_bytes_set(bytes, i, (rt_char_chr(((seed >> (i * 8)) & 0xff))))
-     } } };
-  let mut buf = rt_buffer_create(12) ;
-  rt_buffer_add_string(&mut buf, "err_".to_string());
-  rt_bytes_iter
-    (|c| rt_buffer_add_string(&mut buf, format!("{{}}", (rt_char_code(c)))))
-    bytes;
-  rt_buffer_contents(&buf)
-
-// StorageFailure.messages keyed by SQLite primary result code; the
-// replica's sqlite failures surface as text, so match the engine
-// wording and any embedded result code.
+    let mut bytes = vec![0u8; 4];
+    match std::panic::catch_unwind(|| {
+        crate::platform::process::random_bytes(4)
+    }) {
+        Ok(random) => {
+            bytes.copy_from_slice(&random[..4.min(random.len())]);
+        }
+        Err(_) => {
+            let seed = (rt_unix_gettimeofday() * 1_000_000.0) as i64
+                ^ rt_unix_getpid();
+            for i in 0..=3i64 {
+                bytes[i as usize] = ((seed >> (i * 8)) & 0xff) as u8;
+            }
+        }
+    }
+    let mut buf = "err_".to_string();
+    for c in &bytes {
+        buf.push_str(&format!("{:02x}", c));
+    }
+    buf
 }
 
-
-pub fn storage_failure_message(text: String) -> bool {
-  let lower = rt_string_lowercase_ascii(text) ;
-  let mut contains = |needle|
-    let n = rt_string_length(needle); let m = rt_string_length(lower) ;
-    let mut go = |i|
-      i + n <= m && (rt_string_sub(lower, i, n) == needle || go (i + 1))
-    ;
-    n:  0 || go( 0)
-  ;
-  if contains( "database is locked") || contains( "database table is locked")
-     || contains( "sqlite_busy") || contains("sqlite_locked".to_string(), { Some "Storage is in use by another process"
-  }) else { if contains( "readonly") || contains( "read-only")
-          || contains("sqlite_readonly".to_string(), { Some "Storage is read-only"
-  }) else { if contains( "disk i/o") || contains("sqlite_ioerr".to_string(), {
-    Some "Storage couldn't be read or written"
-  }) else { if contains( "malformed") || contains( "not a database")
-          || contains( "sqlite_corrupt") || contains("sqlite_notadb".to_string(), { Some "Storage is damaged"
-  }) else { if contains( "database or disk is full") || contains("sqlite_full".to_string(), {
-    Some "Storage is full"
-  }) else { if contains( "unable to open database") || contains("sqlite_cantopen".to_string(), { Some "Storage couldn't be opened"
-  }) else { None
-
-// Log sink for defect stack traces; serve wiring may redirect it.
-// Default mirrors Effect.logError("request failed".to_string(), cause) with
-// ref_/route annotations: one line per defect on stderr().
+// StorageFailure.messages keyed by SQLite primary result code;
+// the replica's sqlite failures surface as text, so match the
+// engine wording and any embedded result code.
+pub fn storage_failure_message(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    let contains = |needle: &str| lower.contains(needle);
+    if contains("database is locked") || contains("database table is locked")
+        || contains("sqlite_busy") || contains("sqlite_locked") {
+        Some("Storage is in use by another process".to_string())
+    } else if contains("readonly") || contains("read-only")
+        || contains("sqlite_readonly") {
+        Some("Storage is read-only".to_string())
+    } else if contains("disk i/o") || contains("sqlite_ioerr") {
+        Some("Storage couldn't be read or written".to_string())
+    } else if contains("malformed") || contains("not a database")
+        || contains("sqlite_corrupt") || contains("sqlite_notadb") {
+        Some("Storage is damaged".to_string())
+    } else if contains("database or disk is full") || contains("sqlite_full") {
+        Some("Storage is full".to_string())
+    } else if contains("unable to open database")
+        || contains("sqlite_cantopen") {
+        Some("Storage couldn't be opened".to_string())
+    } else {
+        None
+    }
 }
 
+// Log sink for defect stack traces; serve wiring may redirect
+// it. Default mirrors Effect.logError("request failed", cause)
+// with ref/route annotations: one line per defect on stderr.
+pub static DEFECT_LOG: std::sync::Mutex<Option<Box<dyn Fn(&str) + Send + Drop>>> =
+    std::sync::Mutex::new(None);
 
-}}}}}}
-pub static DEFECT_LOG: std::sync::Mutex<Option<Box<dyn Fn(String) -> () + Drop>>> = std::sync::Mutex::new(None);
-pub fn defect_log() -> Option<Box<dyn Fn(String) -> () + Drop>> { panic!("RT-STUB: fn-ref global defect_log() getter, call-site rewrite pending") }
+pub fn defect_log(line: &str) {
+    let guard = DEFECT_LOG.lock();
+    match &*guard {
+        Some(f) => f(line),
+        None => {
+            eprint!("{}\n", line);
+            let _ = std::io::Write::flush(&mut std::io::stderr());
+        }
+    }
+}
 
-
-pub fn defect_response(request: Request, exn: RtTodo) -> Response {
-  let ref_ = defect_ref () ;
-  let stack = rt_printexc_get_backtrace(()) ;
-  let cause = rt_printexc_to_string(exn) ;
-  crate::debug_log::logf("defect ref_={} route={} {} cause={} stack={}".to_string(), ref_)
-    request.method_ request.path cause stack;
-  defect_log
-    (format!("request failed ref_={{}} route={{}} {{}} cause={{}}{{}}", ref_)
-       request.method_ request.path cause
-       (if stack == "" { "" } else { rt_str_concat("\n".to_string(), stack)));
-  let message =
-    rt_option_value(storage_failure_message( cause), "Server failed to handle the request. Check server logs for details.".to_string());
-  json_response(500
-    (crate::json::Json::Object(vec![
-         ("_tag".to_string(), crate::json::Json::String("UnknownError".to_string())),
-         ("message".to_string(), crate::json::Json::String(message)),
-         ("ref_".to_string(), crate::json::Json::String(ref_)),
-       ]))
+pub fn defect_response(request: &Request, cause: &str) -> Response {
+    let ref_ = defect_ref();
+    let stack = rt_printexc_get_backtrace();
+    crate::debug_log::log(&format!(
+        "defect ref={} route={} {} cause={} stack={}",
+        ref_, request.method_, request.path, cause, stack));
+    defect_log(&format!(
+        "request failed ref={} route={} {} cause={}{}",
+        ref_, request.method_, request.path, cause,
+        if stack.is_empty() { String::new() } else { format!("\n{}", stack) }));
+    let message = storage_failure_message(cause).unwrap_or_else(|| {
+        "Server failed to handle the request. Check server logs for details."
+            .to_string()
+    });
+    json_response(Some(500), &crate::json::Json::Object(vec![
+        ("_tag".to_string(),
+         crate::json::Json::String("UnknownError".to_string())),
+        ("message".to_string(), crate::json::Json::String(message)),
+        ("ref".to_string(), crate::json::Json::String(ref_)),
+    ]))
+}
 
 // schema-error.ts response-encoding failure shape.
-}
-
-
-}
-pub fn encode_failure_response(kind: String, endpoint: String, route: String, reason: String) -> Response {
-  let ref_ = defect_ref () ;
-  let reason =
-    if rt_string_length(reason) <= 1024 { reason
+pub fn encode_failure_response(kind: &str, endpoint: &str, route: &str,
+                               reason: &str) -> Response {
+    let ref_ = defect_ref();
+    let reason = if reason.len() <= 1024 {
+        reason.to_string()
     } else {
-      rt_str_concat(rt_string_sub(reason(0, 1024), format)!("... ({{}} more chars)".to_string(), (rt_string_length(reason) - 1024))
-  ;
-  defect_log
-    (crate::printf::sprintf
-       "failed to encode response ref_={} kind={} endpoint={} route={} reason={}"
-       ref_ kind endpoint route reason);
-  json_response(500
-    (crate::json::Json::Object(vec![
-         ("_tag".to_string(), crate::json::Json::String("UnknownError".to_string())),
-         ("message".to_string(),
-           crate::json::Json::String
-             "Server failed to encode its response. Check server logs for details." ),
-         ("ref_".to_string(), crate::json::Json::String(ref_)),
-       ]))
+        format!("{}... ({} more chars)", &reason[..1024], reason.len() - 1024)
+    };
+    defect_log(&format!(
+        "failed to encode response ref={} kind={} endpoint={} route={} reason={}",
+        ref_, kind, endpoint, route, reason));
+    json_response(Some(500), &crate::json::Json::Object(vec![
+        ("_tag".to_string(),
+         crate::json::Json::String("UnknownError".to_string())),
+        ("message".to_string(), crate::json::Json::String(
+            "Server failed to encode its response. Check server logs for details."
+                .to_string())),
+        ("ref".to_string(), crate::json::Json::String(ref_)),
+    ]))
 }
 
-
-}
-pub fn base64_decode(s: RtTodo) -> String {
-  let table =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-  ;
-  let mut value = |c|
-    match rt_string_index_opt(table, c) { Some(i) => i, None => -1 }
-  ;
-  let clean =
-    crate::string::of_seq(rt_list_filter((|c| c != b'=' && c != b'\n' && c != b'\r' && c != b' '), crate::string::to_seq(s)));
-  let mut buf = rt_buffer_create((rt_string_length(clean) * 3 / 4 + 3)) ;
-  let mut go = |i, acc, bits|
-    if i >= rt_string_length(clean) { Some(rt_buffer_contents(&buf))
-    } else {
-      let v = value( clean.as_bytes()[(i) as usize]) ;
-      if v < 0 { None
-      } else { {
-        let acc = (acc << 6) | v; let bits = bits + 6 ;
-        if bits >= 8 { {
-          let bits = bits - 8 ;
-          rt_buffer_add_char(&mut buf, (rt_char_chr(((acc >> bits) & 0xff))));
-          go (i + 1) (acc( & (, (1 << bits), - 1))) bits
+pub fn base64_decode(s: &str) -> Option<String> {
+    let table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let clean: String = s.chars()
+        .filter(|c| *c != '=' && *c != '\n' && *c != '\r' && *c != ' ')
+        .collect();
+    let mut buf = String::new();
+    let mut acc: i64 = 0;
+    let mut bits: i64 = 0;
+    for c in clean.bytes() {
+        let v = match table.as_bytes().iter().position(|x| *x == c) {
+            Some(i) => i as i64,
+            None => return None,
+        };
+        acc = (acc << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            buf.push((((acc >> bits) & 0xff) as u8) as char);
+            acc &= (1i64 << bits) - 1;
         }
-        } else { go (i + 1) acc bits
-      }
-  ;
-  go( 0, 0, 0)
-}
-
-
-}}}
-pub static SERVER_PORT: std::sync::Mutex<Option<i64>> = std::sync::Mutex::new(None);
-pub fn server_port() -> Option<i64> { SERVER_PORT.lock().unwrap().clone() }
-
-
-pub fn set_server_port(port: i64) -> () {
- *SERVER_PORT.lock().unwrap() = Some(port)
-}
-
-
-pub fn credential_of_request(request: Request) -> (RtTodo, RtTodo) {
-  let mut decode = |encoded|
-    match base64_decode( encoded) {
-    Some(decoded) => (
-        match rt_string_index_opt(decoded, b':') {
-        Some(i) =>
-            ( rt_string_sub(decoded, 0, i),
-              rt_string_sub(decoded, (i + 1), (rt_string_length(decoded) - i - 1)) ),
-        None => ("".to_string(), "".to_string())),
-        },
-    None => ("".to_string(), "".to_string()),
     }
-  ;
-  match query_param( request, "auth_token".to_string()) {
-  Some(token) if token != "" => decode( token),
-  _ => (
-      match header( request, "authorization".to_string()) {
-      Some(value) =>
-          let len = rt_string_length(value) ;
-          if
-            len > 6
-            && rt_string_lowercase_ascii((rt_string_sub(value(0, 5))) == "basic"
-            && (value.as_bytes()[(5) as usize] == b' ' || value.as_bytes()[(5) as usize] == b'\t')
-          { decode (trim (rt_string_sub(value(6, (len - 6))))
-          } else { ("".to_string(), "".to_string()),
-      None => ("".to_string(), "".to_string())),
-      },
-}}
-
-
-}
-pub fn unauthorized(request: Request) -> Vec<RtTodo> {
-  let challenge =
-    match header( request, "sec-fetch-mode".to_string()) {
-    None | Some("navigate".to_string()) => true,
-    Some(_) => false,
-    }
-  ;
-  let base = error_response("UnauthorizedError".to_string(), "Authentication required".to_string()) ;
-  if challenge {
-    {
-      base /*RT-TODO with*/
-      rt_cons(headers: 
-        ("www-authenticate".to_string(), "Basic realm=\"Secure Area\"".to_string()), base.headers);
-    }
-  } else { base
+    Some(buf)
 }
 
+pub static SERVER_PORT: std::sync::Mutex<Option<i64>> =
+    std::sync::Mutex::new(None);
 
+pub fn server_port() -> Option<i64> { *SERVER_PORT.lock() }
+
+pub fn set_server_port(port: i64) {
+    *SERVER_PORT.lock() = Some(port);
 }
-pub fn cookie_authorized(request: Request, expected: RtTodo) -> Option<RtTodo> {
-  let port =
-    match server_port() {
-    Some(port) => Some(port),
-    None => (
-        match header( request, "host".to_string()) {
-        Some(host) => (
-            match rt_string_rindex_opt(host, b':') {
-            Some(i) =>
-                int_of_string_opt
-                  (rt_string_sub(host, (i + 1), (rt_string_length(host) - i - 1))),
-            None => None,
+
+pub fn credential_of_request(request: &Request) -> (String, String) {
+    let decode = |encoded: &str| -> (String, String) {
+        match base64_decode(encoded) {
+            Some(decoded) => match decoded.find(':') {
+                Some(i) => (decoded[..i].to_string(),
+                            decoded[i + 1..].to_string()),
+                None => (String::new(), String::new()),
             },
-        None => None,
+            None => (String::new(), String::new()),
+        }
+    };
+    match query_param(request, "auth_token") {
+        Some(token) if !token.is_empty() => decode(&token),
+        _ => match header(request, "authorization") {
+            Some(value) => {
+                let len = value.len();
+                if len > 6
+                    && value[..5].to_ascii_lowercase() == "basic"
+                    && (value.as_bytes()[5] == b' '
+                        || value.as_bytes()[5] == b'\t') {
+                    decode(&trim(&value[6..]))
+                } else {
+                    (String::new(), String::new())
+                }
+            }
+            None => (String::new(), String::new()),
         },
     }
-  ;
-  match (port, header( request, "cookie".to_string())) {
-  (Some(port), Some(cookie)) =>
-      let name = rt_str_concat("opencode_session_".to_string(), string_of_int( port)) ;
-      rt_list_exists(|part|
-             match rt_string_index_opt((trim( part)), b'=') {
-             Some(i) =>
-                 let part = trim( part) ;
-                 rt_string_sub(part, 0, i) == name
-                 && crate::server_auth::verify_session
-                      (rt_string_sub(part, (i + 1))
-                         (rt_string_length(part) - i - 1))
-                      { crate::server_auth::password == Some(expected);
-                        username:  "opencode".to_string() },
-             None => false, rt_string_split_on_char(b';', cookie)),
-             },
-  _ => false
-
-// Peer loopback marker: handle_client injects this header
-// from getpeername; parse_request strips any client-sent
-// copy, so it cannot be spoofed over the wire. Gates the
-// cxu-web no-password local entry.
-}}
-
-
-pub fn remote_loopback(request: Request) -> bool {
-  rt_list_assoc_opt("x-ococ-remote-loopback".to_string(), request.headers)
-  == Some("1".to_string())
 }
 
-
-pub fn authorized(password: RtTodo, request: Request) -> Option<RtTodo> {
-  match password {
-  None | Some("".to_string()) => true,
-  Some(expected) =>
-      let (username, password) = credential_of_request( request) ;
-      crate::server_auth::authorized(username, password)
-        { crate::server_auth::password == Some(expected); username:  "opencode".to_string() }
-      || cookie_authorized( request, expected),
-}}
-
-
-pub fn event_frame(event: crate::json::Json) -> String {
- rt_str_concat(rt_str_concat("data: ".to_string(), crate::json::to_string(event)), "\n\n".to_string())
+pub fn unauthorized(request: &Request) -> Response {
+    let challenge = match header(request, "sec-fetch-mode") {
+        None => true,
+        Some(v) => v == "navigate",
+    };
+    let mut base = error_response("UnauthorizedError",
+                                  "Authentication required");
+    if challenge {
+        base.headers.insert(0, ("www-authenticate".to_string(),
+            "Basic realm=\"Secure Area\"".to_string()));
+    }
+    base
 }
 
+pub fn cookie_authorized(request: &Request, expected: &str) -> bool {
+    let port = match server_port() {
+        Some(port) => Some(port),
+        None => match header(request, "host") {
+            Some(host) => match host.rfind(':') {
+                Some(i) => host[i + 1..].trim().parse::<i64>().ok(),
+                None => None,
+            },
+            None => None,
+        },
+    };
+    match (port, header(request, "cookie")) {
+        (Some(port), Some(cookie)) => {
+            let name = format!("opencode_session_{}", port);
+            let config = crate::server_auth::Config {
+                password: Some(expected.to_string()),
+                username: "opencode".to_string(),
+            };
+            cookie.split(';').any(|part| {
+                let part = trim(part);
+                match part.find('=') {
+                    Some(i) => &part[..i] == name.as_str()
+                        && crate::server_auth::verify_session(
+                            &part[i + 1..], &config),
+                    None => false,
+                }
+            })
+        }
+        _ => false,
+    }
+}
 
-pub fn heartbeat_frame() -> String {
- ": heartbeat\n\n".to_string()
-} // RT-TODO: value binding, call-site shape
+// Peer loopback marker: handle_client injects this header from
+// getpeername; parse_request strips any client-sent copy, so it
+// cannot be spoofed over the wire. Gates the cxu-web
+// no-password local entry.
+pub fn remote_loopback(request: &Request) -> bool {
+    request.headers.iter()
+        .find(|(n, _)| n == "x-ococ-remote-loopback")
+        .map(|(_, v)| v.as_str()) == Some("1")
+}
 
+pub fn authorized(password: Option<&str>, request: &Request) -> bool {
+    match password {
+        None => true,
+        Some("") => true,
+        Some(expected) => {
+            let (username, password) = credential_of_request(request);
+            let config = crate::server_auth::Config {
+                password: Some(expected.to_string()),
+                username: "opencode".to_string(),
+            };
+            crate::server_auth::authorized(&username, &password, &config)
+                || cookie_authorized(request, expected)
+        }
+    }
+}
 
-pub fn sse_headers() -> Vec<String> {
-  vec![
-    ("cache-control".to_string(), "no-cache, no-transform".to_string()),
-    ("x-accel-buffering".to_string(), "no".to_string()),
-    ("x-content-type_-options".to_string(), "nosniff".to_string()),
-    ("content-type_".to_string(), "text/event-stream".to_string()),
-  ]
-} // RT-TODO: value binding, call-site shape
+pub fn event_frame(event: &crate::json::Json) -> String {
+    format!("data: {}\n\n", crate::json::to_string(event))
+}
 
+pub fn heartbeat_frame() -> String { ": heartbeat\n\n".to_string() }
 
-pub fn stream_counter() -> i64 {
- 0
+pub fn sse_headers() -> Vec<(String, String)> {
+    vec![
+        ("cache-control".to_string(), "no-cache, no-transform".to_string()),
+        ("x-accel-buffering".to_string(), "no".to_string()),
+        ("x-content-type-options".to_string(), "nosniff".to_string()),
+        ("content-type".to_string(), "text/event-stream".to_string()),
+    ]
+}
 
-// event.subscribe types query decode (protocol/groups/event.ts
-// EventSubscribeQuery): types is optional ArrayEnsure(Union
-// [Literals, rpc. template]), so a repeated plain key is the
-// array form and the bracket forms ParsedSearchParams nests
-// decode the same way as the model.list types / session asset
-// type_ family -- types[]=v and types[0]=v are array elements
-// in request order, types[foo]=v decodes types as an object
-// and fails query decode. Query keys arrive percent-decoded,
-// so encoded brackets land here too. Returns (element values
-// in request order, object-bracket key count, array form
-// present -- repeated plain or any bracket-array key).
-} // RT-TODO: value binding, call-site shape
+pub static STREAM_COUNTER: std::sync::Mutex<i64> = std::sync::Mutex::new(0);
 
+pub fn stream_counter() -> i64 { *STREAM_COUNTER.lock() }
+
+pub fn incr_stream_counter() -> i64 {
+    let mut guard = STREAM_COUNTER.lock();
+    *guard += 1;
+    *guard
+}

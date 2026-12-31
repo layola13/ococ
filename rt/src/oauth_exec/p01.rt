@@ -553,8 +553,8 @@ pub struct Pending {
 }
 
 pub struct CommandPending {
-    pub command_integration_id: String, pub command_label: Option<String>, pub command_expires_ms: i64, pub command_outcome: RefCell<Option<Outcome>>,
-    pub command_message: RefCell<String>, pub command_poll: Box<dyn Fn()>, pub command_cancel: Box<dyn Fn()>,
+    pub command_integration_id: String, pub command_label: Option<String>, pub command_expires_ms: i64, pub command_outcome: std::rc::Rc<RefCell<Option<Outcome>>>,
+    pub command_message: std::rc::Rc<RefCell<String>>, pub command_poll: Box<dyn Fn()>, pub command_cancel: Box<dyn Fn()>,
 }
 
 pub struct Executor {
@@ -641,16 +641,47 @@ pub fn pasted(state: &str, text: &str) -> Result<Pasted, String> {
 // thread feeds stdin_text, read stdout to EOF, waitpid; returns
 // (process_status, stdout) with WEXITED 127 for empty argv (and
 // for a Windows CreateProcess failure). Here the status is the
-// exit code. Subprocess spawn is the C shim route
-// (rt/C-SHIM.md): rattle std has no process::Command, so a
-// non-empty argv panics loudly instead of faking a result.
-pub fn run_capture( argv: &[String], _stdin_text: &str, ) -> (i64, String) {
+// exit code (128+signal when signalled). Spawn through
+// crate::cshim (rt/C-SHIM.md).
+pub fn run_capture(argv: &[String], stdin_text: &str) -> (i64, String) {
+    use std::io::{Read as _, Write as _};
+    use std::os::unix::io::FromRawFd as _;
     if argv.is_empty() {
-        (127, String::new())
-    } else {
-        panic!( "RT-STUB: oauth_exec::run_capture subprocess spawn ({}), C shim not landed", argv[0]
-        )
+        return (127, String::new());
     }
+    let child = match crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv: argv.to_vec(),
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Pipe,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Null,
+    }) {
+        Ok(child) => child,
+        Err(_) if crate::platform::is_windows() => {
+            return (127, String::new())
+        }
+        Err(error) => panic!("Unix_error: {}", error.message()),
+    };
+    let stdin_fd = child.stdin.expect("piped stdin");
+    let stdin_text = stdin_text.to_string();
+    let writer = std::thread::spawn(move || {
+        let mut file = unsafe { std::fs::File::from_raw_fd(stdin_fd) };
+        let _ = file.write_all(stdin_text.as_bytes());
+    });
+    let stdout_fd = child.stdout.expect("piped stdout");
+    let mut out_file = unsafe { std::fs::File::from_raw_fd(stdout_fd) };
+    let mut buf: Vec<u8> = Vec::new();
+    let _ = out_file.read_to_end(&mut buf);
+    let _ = writer.join();
+    let status = match child.wait() {
+        Ok(crate::cshim::ExitStatus::Exited(code)) => code as i64,
+        Ok(crate::cshim::ExitStatus::Signaled(sig)) => 128 + sig as i64,
+        Ok(crate::cshim::ExitStatus::Stopped(sig)) => 128 + sig as i64,
+        Ok(crate::cshim::ExitStatus::Continued) => 127,
+        Err(error) => panic!("Unix_error: {}", error.message()),
+    };
+    (status, String::from_utf8_lossy(&buf).into_owned())
 }
 
 pub fn with_temp_file<T, F>(contents: &[u8], f: F) -> Result<T, String>
@@ -686,7 +717,8 @@ where
         ));
     }
     // try f path with exn -> Error (Printexc.to_string exn); an
-    // RT-STUB panic stays loud rather than becoming an Error.
+    // An RT-STUB panic (e.g. machine_link::run_openssl) stays
+    // loud rather than becoming an Error.
     let result = std::panic::catch_unwind( std::panic::AssertUnwindSafe(|| f(&path)), );
     let _ = std::fs::remove_file(&path);
     match result {

@@ -9,7 +9,7 @@ use crate::json::Json;
 use super::*;
 
 pub fn video_create(env: &Env, payload: &Json) -> Result<Json, crate::server_media::GenError> {
-    let ref_ = crate::server_media::model_ref(payload.clone()).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
+    let ref_ = crate::server_media::model_ref(&payload).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
     match resolve(env, &ref_, "video") {
         Ok(resolved) => {
             match require_secret(&resolved) {
@@ -58,8 +58,8 @@ pub fn video_create(env: &Env, payload: &Json) -> Result<Json, crate::server_med
                                     None
                                 }
                             };
-                            let frame_of = |name: &str| crate::json::find(name.to_string(), payload.clone()).and_then(|value| frame_of_json(value));
-                            let references = match crate::json::find("references".to_string(), payload.clone()) {
+                            let frame_of = |name: &str| crate::json::find(name, &payload).and_then(|value| frame_of_json(value));
+                            let references = match crate::json::find("references", &payload) {
                                 Some(Json::Array(items)) => {
                                     items.into_iter().filter_map(frame_of_json).collect::<Vec<_>>()
                                 }
@@ -67,8 +67,8 @@ pub fn video_create(env: &Env, payload: &Json) -> Result<Json, crate::server_med
                                     Vec::new()
                                 }
                             };
-                            let native = merge_opt(settings_native(&resolved), crate::json::find("native".to_string(), payload.clone()));
-                            let body_result = crate::ai_media_jobs::video_body(&{ let mut options = crate::ai_media_jobs::video_options(&resolved.model.model_id, &string_field(payload.clone(), "prompt").unwrap_or_default()); options.provider = protocol.clone(); options.start_frame = frame_of("start"); options.end_frame = frame_of("end"); options.references = references; options.duration = float_field(payload.clone(), "duration"); options.aspect = string_field(payload.clone(), "aspect"); options.resolution = string_field(payload.clone(), "resolution"); options.sound = match crate::json::find("sound".to_string(), payload.clone()) { Some(Json::Bool(sound)) => Some(sound), _ => None }; options.native = native.clone(); options });
+                            let native = merge_opt(settings_native(&resolved), crate::json::find("native", &payload));
+                            let body_result = crate::ai_media_jobs::video_body(&{ let mut options = crate::ai_media_jobs::video_options(&resolved.model.model_id, &string_field(payload.clone(), "prompt").unwrap_or_default()); options.provider = protocol.clone(); options.start_frame = frame_of("start"); options.end_frame = frame_of("end"); options.references = references; options.duration = float_field(payload.clone(), "duration"); options.aspect = string_field(payload.clone(), "aspect"); options.resolution = string_field(payload.clone(), "resolution"); options.sound = match crate::json::find("sound", &payload) { Some(Json::Bool(sound)) => Some(sound), _ => None }; options.native = native.clone(); options });
                             match body_result {
                                 Err(e) => {
                                     Err(crate::server_media::GenError::Invalid_request { message: e.message.clone(), field: None })
@@ -85,7 +85,7 @@ pub fn video_create(env: &Env, payload: &Json) -> Result<Json, crate::server_med
                                     let start_path = if (protocol == "xai") { crate::ai_media_jobs::xai_video_path(native.as_ref()).to_string() } else { start_path.to_string() };
                                     let url = append_query(join_url(base.clone(), start_path), http_query_of(payload));
                                     let mut all_headers = vec![("User-Agent".to_string(), env.user_agent.clone())]; all_headers.extend(headers_for(&resolved, &secret)); all_headers.extend(http_headers_of(payload));
-                                    let request = crate::provider_transport::make_request(&url, &crate::json::to_string(body), all_headers, auth_of(&resolved, &secret), crate::provider_transport::default_timeouts(), "curl", "POST", "application/json", None, true);
+                                    let request = crate::provider_transport::make_request(&url, &crate::json::to_string(&body), all_headers, auth_of(&resolved, &secret), crate::provider_transport::default_timeouts(), "curl", "POST", "application/json", None, true);
                                     match (env.http)(&request) {
                                         Err(error) => {
                                             Err(provider_error(&ref_.provider, &error))
@@ -103,7 +103,7 @@ pub fn video_create(env: &Env, payload: &Json) -> Result<Json, crate::server_med
                                                             string_field(json.clone(), "task_id")
                                                         }
                                                         "meta" => {
-                                                            match crate::json::find("status".to_string(), json.clone()) {
+                                                            match crate::json::find("status", &json) {
                                                                 None | Some(Json::Null) | Some(Json::String(_)) => {
                                                                     string_field(json.clone(), "id")
                                                                 }
@@ -118,7 +118,7 @@ pub fn video_create(env: &Env, payload: &Json) -> Result<Json, crate::server_med
                                                     };
                                                     let start_status = {
                                                         let doc = if (protocol == "minimax") {
-                                                            match crate::json::find("task".to_string(), json.clone()) {
+                                                            match crate::json::find("task", &json) {
                                                                 Some(task @ Json::Object(_)) => {
                                                                     task
                                                                 }
@@ -161,10 +161,10 @@ pub fn video_create(env: &Env, payload: &Json) -> Result<Json, crate::server_med
                                                         }
                                                         Some(provider_id) => {
                                                             let id = format!("video_{}", crate::message::identifier::descending());
-                                                            env.video_jobs.lock().unwrap().insert(id.clone(), (ref_.clone(), provider_id.clone()));
+                                                            env.video_jobs.lock().insert(id.clone(), (ref_.clone(), provider_id.clone()));
                                                             match video_service_of(env) {
                                                                 Some(service) => {
-                                                                    crate::video_generation::store(&service, &id, crate::video_generation::Record::Running { remote: provider_id, session_id: string_field(payload.clone(), "sessionID"), name: match string_field(payload.clone(), "name") {
+                                                                    crate::video_generation::store(&service, &id, &crate::video_generation::Record::Running { remote: provider_id, session_id: string_field(payload.clone(), "sessionID"), name: match string_field(payload.clone(), "name") {
                                                                         name @ Some(_) => {
                                                                             // Written once the provider accepted it, so a
                                                                             // restart resumes polling; the poller wakes.
@@ -227,7 +227,7 @@ pub fn video_get(env: &Env, id: &str) -> Result<Json, crate::server_media::GenEr
             }
         }
         None => {
-            match env.video_jobs.lock().unwrap().get(id).cloned() {
+            match env.video_jobs.lock().get(id).cloned() {
                 None => {
                     Err(crate::server_media::GenError::Video_not_found { id: id.to_string(), message: format!("Video not found: {}", id) })
                 }
@@ -256,14 +256,14 @@ pub fn video_get(env: &Env, id: &str) -> Result<Json, crate::server_media::GenEr
                                                     if ((error.problem != "timeout") && (!read_retryable(&error))) {
                                                         Ok(Json::Object(vec![("id".to_string(), Json::String(id.to_string())), ("status".to_string(), Json::String("error".to_string())), ("reason".to_string(), Json::String("failed".to_string())), ("error".to_string(), Json::String(error.message.clone()))]))
                                                     } else {
-                                                        Err(provider_error(ref_.provider, error))
+                                                        Err(provider_error(&ref_.provider, &error))
                                                     }
                                                 }
                                                 Ok((info, text)) => {
                                                     match parse_json_body(Some(info.status), &ref_.provider, &text) {
                                                         Ok(json) => {
                                                             let doc = if (protocol == "minimax") {
-                                                                match crate::json::find("task".to_string(), json.clone()) {
+                                                                match crate::json::find("task", &json) {
                                                                     Some(task @ Json::Object(_)) => {
                                                                         task
                                                                     }
@@ -334,7 +334,7 @@ pub fn video_get(env: &Env, id: &str) -> Result<Json, crate::server_media::GenEr
                                                                         }
                                                                     };
                                                                     let reason = match status {
-                                                                        Some(reason @ "cancelled" | "expired") => {
+                                                                        Some(reason @ ("cancelled" | "expired")) => {
                                                                             reason
                                                                         }
                                                                         _ => {
@@ -369,7 +369,7 @@ pub fn video_get(env: &Env, id: &str) -> Result<Json, crate::server_media::GenEr
 // (image-job.test.ts); queued Interactions routes submit and
 // read /interactions/{id} (+ /cancel).
 pub fn image_job_route(env: &Env, payload: &Json, operation: &str) -> Result<(crate::server_media::ModelRef, Resolved, String, crate::provider_media::Route), crate::server_media::GenError> {
-    let ref_ = crate::server_media::model_ref(payload.clone()).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
+    let ref_ = crate::server_media::model_ref(&payload).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
     match resolve(env, &ref_, "image") {
         Ok(resolved) => {
             match require_secret(&resolved) {
@@ -400,7 +400,7 @@ pub fn image_job_route(env: &Env, payload: &Json, operation: &str) -> Result<(cr
 pub fn image_job_start(env: &Env, payload: &Json) -> Result<Json, crate::server_media::GenError> {
     match image_job_route(env, payload, "start") {
         Ok((ref_, resolved, secret, route)) => {
-            let images = match crate::json::find("images".to_string(), payload.clone()) {
+            let images = match crate::json::find("images", &payload) {
                 Some(Json::Array(items)) => {
                     items.into_iter().filter_map(|item| match (string_field(item.clone(), "data"), string_field(item.clone(), "mime"), string_field(item.clone(), "url")) {
                         (Some(data), Some(mime), _) => {
@@ -418,14 +418,14 @@ pub fn image_job_start(env: &Env, payload: &Json) -> Result<Json, crate::server_
                     Vec::new()
                 }
             };
-            let request = crate::provider_media::image_request(&resolved.model.model_id, &string_field(payload.clone(), "prompt").unwrap_or_default(), int_field(payload.clone(), "n"), string_field(payload.clone(), "aspect"), string_field(payload.clone(), "resolution"), Some(images.clone()), None, crate::json::find("native".to_string(), payload.clone()));
+            let request = crate::provider_media::image_request(&resolved.model.model_id, &string_field(payload.clone(), "prompt").unwrap_or_default(), int_field(payload.clone(), "n"), string_field(payload.clone(), "aspect"), string_field(payload.clone(), "resolution"), Some(images.clone()), None, crate::json::find("native", &payload));
             match image_body(Some(&ref_.provider), base_url_of(&resolved, &route).as_deref(), None, &route, &request) {
                 Err(error) => {
                     Err(media_error(None, &ref_.provider, &error))
                 }
                 Ok(body) => {
                     let path = crate::provider_media::path_of(&route, &resolved.model.model_id, "", (!images.is_empty()));
-                    match post(env, &resolved, &route, path, crate::json::to_string(body), None, None, None, None, &secret) {
+                    match post(env, &resolved, &route, path, crate::json::to_string(&body), None, None, None, None, &secret) {
                         Ok((info, text)) => {
                             match parse_json_body(Some(info.status), &ref_.provider, &text) {
                                 Ok(json) => {
@@ -458,7 +458,7 @@ pub fn image_job_read(env: &Env, payload: &Json, operation: &str) -> Result<Json
             if (operation == "cancel") {
                 match post(env, &resolved, &route, path, "{}".to_string(), None, None, None, None, &secret) {
                     Ok((_info, _text)) => {
-                        Ok(Json::Object(vec![("id".to_string(), Json::String(id.clone())), ("status".to_string(), Json::String("cancelled".to_string()))]))
+                        Ok(Json::Object(vec![("id".to_string(), Json::String(id.to_string())), ("status".to_string(), Json::String("cancelled".to_string()))]))
                     }
                     Err(__err) => Err(__err),
                 }
@@ -469,7 +469,7 @@ pub fn image_job_read(env: &Env, payload: &Json, operation: &str) -> Result<Json
                             Ok(json) => {
                                 let status = crate::provider_media::interactions_status(&json);
                                 if (operation == "status") {
-                                    Ok(Json::Object(vec![("id".to_string(), Json::String(id.clone())), ("status".to_string(), Json::String(status.clone()))]))
+                                    Ok(Json::Object(vec![("id".to_string(), Json::String(id.to_string())), ("status".to_string(), Json::String(status.clone()))]))
                                 } else {
                                     if (status == "running") {
                                         Err(crate::server_media::GenError::Provider_request { provider: ref_.provider.clone(), reason: "provider".to_string(), message: format!("{} generation {} has not finished; await it before reading the result", route.name, id), status: Some(info.status), retry_after_ms: None })
@@ -539,14 +539,14 @@ pub fn image_job_cancel(env: &Env, payload: &Json) -> Result<Json, crate::server
 pub fn video_cancel(env: &Env, id: &str) -> Result<Json, crate::server_media::GenError> {
     match video_service_of(env) {
         Some(service) => {
-            if crate::video_generation::cancel(&service, video_callbacks(env), id, (env.now_ms)(())) {
-                Ok(Json::Object(vec![("id".to_string(), Json::String(id.clone())), ("status".to_string(), Json::String("cancelled".to_string()))]))
+            if crate::video_generation::cancel(&service, &video_callbacks(env), id, (env.now_ms)(())) {
+                Ok(Json::Object(vec![("id".to_string(), Json::String(id.to_string())), ("status".to_string(), Json::String("cancelled".to_string()))]))
             } else {
                 Err(crate::server_media::GenError::Video_not_found { id: id.to_string(), message: format!("Video not found: {}", id) })
             }
         }
         None => {
-            match env.video_jobs.lock().unwrap().get(id).cloned() {
+            match env.video_jobs.lock().get(id).cloned() {
                 None => {
                     Err(crate::server_media::GenError::Video_not_found { id: id.to_string(), message: format!("Video not found: {}", id) })
                 }
@@ -570,7 +570,7 @@ pub fn video_cancel(env: &Env, id: &str) -> Result<Json, crate::server_media::Ge
                                                 }
                                                 Ok(_) => {
                                                     crate::background_jobs::settle_by_id(id, crate::background_jobs::Status::Cancelled, "");
-                                                    Ok(Json::Object(vec![("id".to_string(), Json::String(id.clone())), ("status".to_string(), Json::String("cancelled".to_string()))]))
+                                                    Ok(Json::Object(vec![("id".to_string(), Json::String(id.to_string())), ("status".to_string(), Json::String("cancelled".to_string()))]))
                                                 }
                                             }
                                         }
@@ -596,7 +596,7 @@ pub fn video_cancel(env: &Env, id: &str) -> Result<Json, crate::server_media::Ge
 // Download one result URL of a known job with the provider
 // credential scoped to the provider origin (media-io.ts).
 pub fn video_download_url(env: &Env, id: &str, url: &str) -> Result<(crate::provider_transport::ResponseInfo, String), crate::server_media::GenError> {
-    let mut known = match env.video_jobs.lock().unwrap().get(id).cloned() {
+    let mut known = match env.video_jobs.lock().get(id).cloned() {
         known @ Some(_) => {
             known
         }
@@ -639,10 +639,10 @@ pub fn video_download_url(env: &Env, id: &str, url: &str) -> Result<(crate::prov
                                     origin_of(&base)
                                 }
                                 None => {
-                                    origin_of(url)
+                                    origin_of(&url)
                                 }
                             };
-                            download_asset(Some(provider_origin), env, &resolved, &secret, url)
+                            download_asset(Some(provider_origin), env, &resolved, &secret, &url)
                         }
                         Err(__err) => Err(__err),
                     }
@@ -656,7 +656,7 @@ pub fn video_download_url(env: &Env, id: &str, url: &str) -> Result<(crate::prov
 pub fn video_blob_bytes(env: &Env, blob_id: &str) -> Option<String> {
     match video_service_of(env) {
         Some(service) => {
-            crate::video_generation::blob_bytes(&service, blob_id)
+            crate::video_generation::blob_bytes(&service, &blob_id)
         }
         None => {
             None
@@ -668,12 +668,12 @@ pub fn video_download(env: &Env, id: &str) -> Result<(crate::provider_transport:
     match video_get(env, id) {
         Ok(json) => {
             match string_field(json.clone(), "status").as_deref() {
-                Some("completed") if match crate::json::find("blobs".to_string(), json.clone()) { Some(Json::Array(items)) if (!items.is_empty()) => true, _ => false } => {
-                    match (video_service_of(env), crate::json::find("blobs".to_string(), json.clone())) {
+                Some("completed") if match crate::json::find("blobs", &json) { Some(Json::Array(items)) if (!items.is_empty()) => true, _ => false } => {
+                    match (video_service_of(env), crate::json::find("blobs", &json)) {
                         (Some(service), Some(Json::Array(items))) if (!items.is_empty()) => {
                             match string_field(items[0].clone(), "id") {
                                 Some(blob_id) => {
-                                    match crate::video_generation::blob_bytes(&service, blob_id) {
+                                    match crate::video_generation::blob_bytes(&service, &blob_id) {
                                         Some(bytes) => {
                                             Ok((crate::provider_transport::ResponseInfo { status: 200, headers: Vec::new() }, bytes))
                                         }
@@ -693,7 +693,7 @@ pub fn video_download(env: &Env, id: &str) -> Result<(crate::provider_transport:
                     }
                 }
                 Some("completed") => {
-                    let url = match crate::json::find("videos".to_string(), json.clone()) {
+                    let url = match crate::json::find("videos", &json) {
                         Some(Json::Array(items)) if (!items.is_empty()) => {
                             string_field(items[0].clone(), "url")
                         }
@@ -701,7 +701,7 @@ pub fn video_download(env: &Env, id: &str) -> Result<(crate::provider_transport:
                             None
                         }
                     };
-                    match (url, env.video_jobs.lock().unwrap().get(id).cloned()) {
+                    match (url, env.video_jobs.lock().get(id).cloned()) {
                         (Some(url), Some((ref_, _provider_id))) if (!(((url.len() as i64) >= 5) && (url[0 as usize..(0 + 5) as usize].to_string() == "data:"))) => {
                             match resolve(env, &ref_, "video") {
                                 Ok(resolved) => {
@@ -712,10 +712,10 @@ pub fn video_download(env: &Env, id: &str) -> Result<(crate::provider_transport:
                                                     origin_of(&base)
                                                 }
                                                 None => {
-                                                    origin_of(url)
+                                                    origin_of(&url)
                                                 }
                                             };
-                                            download_asset(Some(provider_origin), env, &resolved, &secret, url)
+                                            download_asset(Some(provider_origin), env, &resolved, &secret, &url)
                                         }
                                         Err(__err) => Err(__err),
                                     }

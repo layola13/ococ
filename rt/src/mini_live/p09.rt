@@ -1,0 +1,849 @@
+// Ported from lib/mini_live.ml (ococ 0.1.249)
+use super::*;
+pub fn default_ask(
+    _request: crate::permission::Request,
+) -> (crate::permission::Reply, Option<String>) {
+    (
+        crate::permission::Reply::Reject,
+        Some(crate::permission::permission_rejected_feedback().to_string()),
+    )
+}
+pub type OnFrame = std::sync::Arc<dyn Fn(State) + Send + Sync + Drop>;
+pub type OnSettle =
+    std::sync::Arc<dyn Fn(crate::session::T) + Send + Sync + Drop>;
+pub fn run(
+    ask: Ask,
+    on_frame: OnFrame,
+    on_settle: OnSettle,
+    state: State,
+    transport: Transport,
+    text: String,
+) -> (State, Action) {
+    let state_cell = std::sync::Arc::new(std::sync::Mutex::new(state));
+    let emit_state = state_cell.clone();
+    let emit_frame = on_frame.clone();
+    let emit: Emit = std::sync::Arc::new(move |event: crate::turn::Event| {
+        let next = on_turn_event(emit_state.lock().clone(), event);
+        *emit_state.lock() = next.clone();
+        emit_frame(next);
+    });
+    let ask_state = state_cell.clone();
+    let ask_frame = on_frame.clone();
+    let ask_with_footer: Ask =
+        std::sync::Arc::new(move |request: crate::permission::Request| {
+            let next = request_permission(ask_state.lock().clone(), request.clone());
+            *ask_state.lock() = next.clone();
+            ask_frame(next);
+            let reply = ask(request.clone());
+            let next = record_permission_decision(
+                "user".to_string(),
+                None,
+                State {
+                    permission: None,
+                    ..ask_state.lock().clone()
+                },
+                request,
+                reply.0.clone(),
+                reply.1.clone(),
+            );
+            *ask_state.lock() = next.clone();
+            ask_frame(next);
+            reply
+        });
+    fn run_prompt(
+        state_cell: std::sync::Arc<std::sync::Mutex<State>>,
+        on_frame: OnFrame,
+        on_settle: OnSettle,
+        transport: Transport,
+        emit: Emit,
+        ask_with_footer: Ask,
+        prompt: crate::mini_service::Prompt,
+    ) {
+        let request = request_of_prompt(state_cell.lock().clone(), prompt);
+        on_frame(state_cell.lock().clone());
+        match transport(request.clone(), emit.clone(), ask_with_footer.clone()) {
+            Ok(()) => {
+                let (next_state, next, _error) =
+                    finish_turn(state_cell.lock().clone());
+                *state_cell.lock() = next_state.clone();
+                on_frame(next_state);
+                on_settle(request.session.clone());
+                match next {
+                    Some(prompt) => run_prompt(
+                        state_cell,
+                        on_frame,
+                        on_settle,
+                        transport,
+                        emit,
+                        ask_with_footer,
+                        prompt,
+                    ),
+                    None => (),
+                }
+            }
+            Err(message) => {
+                let (next_state, next, _error) =
+                    fail_turn(state_cell.lock().clone(), message);
+                *state_cell.lock() = next_state.clone();
+                on_frame(next_state);
+                on_settle(request.session.clone());
+                match next {
+                    Some(prompt) => run_prompt(
+                        state_cell,
+                        on_frame,
+                        on_settle,
+                        transport,
+                        emit,
+                        ask_with_footer,
+                        prompt,
+                    ),
+                    None => (),
+                }
+            }
+        }
+    }
+    let (submitted, action) = submit_text(
+        state_cell.lock().clone(),
+        None,
+        false,
+        None,
+        text,
+    );
+    *state_cell.lock() = submitted;
+    match state_cell.lock().clone().queue.active.clone() {
+        Some(prompt) if is_running(state_cell.lock().clone()) => run_prompt(
+            state_cell.clone(),
+            on_frame,
+            on_settle,
+            transport,
+            emit,
+            ask_with_footer,
+            prompt,
+        ),
+        _ => (),
+    }
+    (state_cell.lock().clone(), action)
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ShellResult {
+    pub output: String,
+    pub exit_code: i64,
+}
+pub type RegisterKill = std::sync::Arc<
+    dyn Fn(std::sync::Arc<dyn Fn() + Send + Sync + Drop>) + Send + Sync + Drop,
+>;
+pub fn run_shell_command(
+    directory: String,
+    register_kill: RegisterKill,
+    output_path: Option<String>,
+    command: String,
+) -> ShellResult {
+    let _ = (directory, register_kill, output_path, command);
+    panic!(
+        "RT-STUB: mini_live.run_shell_command subprocess/pipe/kill-tree via C shim rt/C-SHIM.md (cshim spawn/pipe/kill_pid) not yet wired"
+    )
+}
+pub type ShellRunner = std::sync::Arc<
+    dyn Fn(RegisterKill, State, String) -> ShellResult + Send + Sync + Drop,
+>;
+#[derive(Clone, Drop)]
+pub struct PermissionWaiter {
+    pub p_request: crate::permission::Request,
+    pub p_reply: std::sync::Arc<
+        std::sync::Mutex<
+            Option<(crate::permission::Reply, Option<String>)>,
+        >,
+    >,
+}
+#[derive(Clone, Drop)]
+pub struct FormWaiter {
+    pub f_view: crate::form_present::View,
+    pub f_outcome:
+        std::sync::Arc<std::sync::Mutex<Option<crate::form_present::Outcome>>>,
+}
+#[derive(Clone, Drop)]
+pub struct EngineInner {
+    pub engine_state: State,
+    pub seq: i64,
+    pub thread_active: bool,
+    pub interrupt_requested: bool,
+    pub shell_kill:
+        Option<std::sync::Arc<dyn Fn() + Send + Sync + Drop>>,
+    pub permission_waiters: Vec<PermissionWaiter>,
+    pub form_waiters: Vec<FormWaiter>,
+    pub events: Vec<Action>,
+    pub closed: bool,
+}
+#[derive(Clone, Drop)]
+pub struct Engine {
+    pub inner: std::sync::Arc<std::sync::Mutex<EngineInner>>,
+    pub cond: std::sync::Arc<std::sync::Condvar>,
+    pub transport: Transport,
+    pub shell: ShellRunner,
+    pub on_settle: OnSettle,
+    pub on_frame: std::sync::Arc<dyn Fn(i64, State) + Send + Sync + Drop>,
+}
+pub fn default_shell_runner(
+    register_kill: RegisterKill,
+    state: State,
+    command: String,
+) -> ShellResult {
+    run_shell_command(
+        state.mini.session.location.directory.clone(),
+        register_kill,
+        None,
+        command,
+    )
+}
+pub fn create_engine(
+    on_frame: std::sync::Arc<dyn Fn(i64, State) + Send + Sync + Drop>,
+    shell: ShellRunner,
+    on_settle: OnSettle,
+    transport: Transport,
+    state: State,
+) -> Engine {
+    Engine {
+        inner: std::sync::Arc::new(std::sync::Mutex::new(EngineInner {
+            engine_state: state,
+            seq: 0,
+            thread_active: false,
+            interrupt_requested: false,
+            shell_kill: None,
+            permission_waiters: Vec::new(),
+            form_waiters: Vec::new(),
+            events: Vec::new(),
+            closed: false,
+        })),
+        cond: std::sync::Arc::new(std::sync::Condvar::new()),
+        transport: transport,
+        shell: shell,
+        on_settle: on_settle,
+        on_frame: on_frame,
+    }
+}
+pub fn engine_snapshot(engine: Engine) -> (i64, State) {
+    let inner = engine.inner.lock();
+    (inner.seq, inner.engine_state.clone())
+}
+pub fn engine_state(engine: Engine) -> State {
+    engine_snapshot(engine).1
+}
+pub fn engine_drain_events(engine: Engine) -> Vec<Action> {
+    let mut inner = engine.inner.lock();
+    let events = inner.events.clone();
+    inner.events = Vec::new();
+    events
+}
+pub fn engine_wait_idle(engine: Engine, timeout: f64) -> bool {
+    let deadline = unix_gettimeofday() + timeout;
+    fn go(engine: Engine, deadline: f64) -> bool {
+        let idle = !engine.inner.lock().thread_active;
+        if idle {
+            true
+        } else if unix_gettimeofday() >= deadline {
+            false
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            go(engine, deadline)
+        }
+    }
+    go(engine, deadline)
+}
+pub fn engine_mutate<R: Clone + Drop, F: Fn(State) -> (State, R) + Drop>(
+    engine: Engine,
+    f: F,
+) -> R {
+    let (seq, state, result) = {
+        let mut inner = engine.inner.lock();
+        let (state, result) = f(inner.engine_state.clone());
+        inner.engine_state = state.clone();
+        inner.seq += 1;
+        (inner.seq, state, result)
+    };
+    (engine.on_frame.clone())(seq, state);
+    result
+}
+pub fn engine_update<F: Fn(State) -> State + Drop>(engine: Engine, f: F) {
+    engine_mutate(engine, |state: State| (f(state), ()));
+}
+pub fn engine_tick(engine: Engine) {
+    if is_running(engine_state(engine.clone())) {
+        engine_update(engine, |state: State| tick(state));
+    }
+}
+pub fn cancel_waiters_locked(inner: &mut EngineInner, cond: &std::sync::Condvar) {
+    for waiter in inner.permission_waiters.clone() {
+        if waiter.p_reply.lock().is_none() {
+            *waiter.p_reply.lock() = Some((
+                crate::permission::Reply::Reject,
+                Some(
+                    crate::permission::permission_rejected_feedback()
+                        .to_string(),
+                ),
+            ));
+            inner.engine_state = record_permission_decision(
+                "user".to_string(),
+                Some("cancel".to_string()),
+                inner.engine_state.clone(),
+                waiter.p_request.clone(),
+                crate::permission::Reply::Reject,
+                Some(
+                    crate::permission::permission_rejected_feedback()
+                        .to_string(),
+                ),
+            );
+        }
+    }
+    for waiter in inner.form_waiters.clone() {
+        if waiter.f_outcome.lock().is_none() {
+            *waiter.f_outcome.lock() =
+                Some(crate::form_present::Outcome::Cancelled);
+        }
+    }
+    inner.permission_waiters = Vec::new();
+    inner.form_waiters = Vec::new();
+    cond.notify_all();
+}
+pub fn engine_interrupt(engine: Engine) -> bool {
+    let (running, kill, session_id, seq, state) = {
+        let mut inner = engine.inner.lock();
+        let running = is_running(inner.engine_state.clone());
+        if running {
+            inner.interrupt_requested = true;
+        }
+        let kill = inner.shell_kill.clone();
+        let session_id =
+            crate::session::id(&inner.engine_state.mini.session);
+        cancel_waiters_locked(&mut inner, &engine.cond);
+        inner.engine_state = State {
+            permission: None,
+            form_view: None,
+            form_scroll: 0,
+            ..inner.engine_state.clone()
+        };
+        inner.seq += 1;
+        (
+            running,
+            kill,
+            session_id,
+            inner.seq,
+            inner.engine_state.clone(),
+        )
+    };
+    if running {
+        crate::session_execution::interrupt(&session_id);
+        match kill {
+            Some(kill) => kill(),
+            None => (),
+        }
+    }
+    (engine.on_frame.clone())(seq, state);
+    running
+}
+pub fn engine_close(engine: Engine) {
+    let (already, kill) = {
+        let mut inner = engine.inner.lock();
+        let already = inner.closed;
+        inner.closed = true;
+        let kill = inner.shell_kill.clone();
+        cancel_waiters_locked(&mut inner, &engine.cond);
+        (already, kill)
+    };
+    if !already {
+        match kill {
+            Some(kill) => kill(),
+            None => (),
+        }
+    }
+}
+pub fn engine_ask(
+    engine: Engine,
+    request: crate::permission::Request,
+) -> (crate::permission::Reply, Option<String>) {
+    let waiter = PermissionWaiter {
+        p_request: request.clone(),
+        p_reply: std::sync::Arc::new(std::sync::Mutex::new(None)),
+    };
+    let snapshot = {
+        let mut inner = engine.inner.lock();
+        if inner.closed {
+            None
+        } else {
+            let head = inner.permission_waiters.is_empty();
+            inner.permission_waiters.push(waiter.clone());
+            if head {
+                inner.engine_state = request_permission(
+                    inner.engine_state.clone(),
+                    request.clone(),
+                );
+            }
+            inner.seq += 1;
+            Some((inner.seq, inner.engine_state.clone()))
+        }
+    };
+    match snapshot {
+        None => (
+            crate::permission::Reply::Reject,
+            Some(crate::permission::permission_rejected_feedback().to_string()),
+        ),
+        Some((seq, state)) => {
+            (engine.on_frame.clone())(seq, state);
+            let mut inner = engine.inner.lock();
+            while waiter.p_reply.lock().is_none() {
+                inner = engine.cond.wait(inner);
+            }
+            waiter
+                .p_reply
+                .lock()
+                .clone()
+                .unwrap_or_else(|| panic!("Invalid_argument(\"option is None\")"))
+        }
+    }
+}
+pub fn engine_present_form(
+    engine: Engine,
+    session_id: String,
+    title: String,
+    message: Option<String>,
+    fields: Vec<crate::form_present::Field>,
+    timeout_ms: Option<i64>,
+) -> Option<crate::form_present::Outcome> {
+    let _ = session_id;
+    let waiter = FormWaiter {
+        f_view: crate::form_present::View {
+            view_message: message,
+            ..crate::form_present::create_view(title, fields)
+        },
+        f_outcome: std::sync::Arc::new(std::sync::Mutex::new(None)),
+    };
+    let snapshot = {
+        let mut inner = engine.inner.lock();
+        if inner.closed {
+            None
+        } else {
+            let head = inner.form_waiters.is_empty();
+            inner.form_waiters.push(waiter.clone());
+            if head {
+                inner.engine_state = State {
+                    form_view: Some(waiter.f_view.clone()),
+                    form_scroll: 0,
+                    ..inner.engine_state.clone()
+                };
+            }
+            inner.seq += 1;
+            Some((inner.seq, inner.engine_state.clone()))
+        }
+    };
+    match snapshot {
+        None => Some(crate::form_present::Outcome::Cancelled),
+        Some((seq, state)) => {
+            (engine.on_frame.clone())(seq, state);
+            match timeout_ms {
+                Some(ms) if ms > 0 => {
+                    let engine2 = engine.clone();
+                    let waiter2 = waiter.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(
+                            std::time::Duration::from_millis(ms as u64),
+                        );
+                        let snapshot = {
+                            let mut inner = engine2.inner.lock();
+                            if waiter2.f_outcome.lock().is_none() {
+                                *waiter2.f_outcome.lock() = Some(
+                                    crate::form_present::Outcome::Cancelled,
+                                );
+                                let was_head = match inner
+                                    .form_waiters
+                                    .split_first()
+                                {
+                                    Some((first, _tail)) => {
+                                        std::sync::Arc::ptr_eq(
+                                            &first.f_outcome,
+                                            &waiter2.f_outcome,
+                                        )
+                                    }
+                                    None => false,
+                                };
+                                inner.form_waiters = list_filter(
+                                    |w: FormWaiter| {
+                                        !std::sync::Arc::ptr_eq(
+                                            &w.f_outcome,
+                                            &waiter2.f_outcome,
+                                        )
+                                    },
+                                    inner.form_waiters.clone(),
+                                );
+                                if was_head {
+                                    inner.engine_state = State {
+                                        form_view: match inner
+                                            .form_waiters
+                                            .split_first()
+                                        {
+                                            Some((next, _tail)) => {
+                                                Some(next.f_view.clone())
+                                            }
+                                            None => None,
+                                        },
+                                        ..inner.engine_state.clone()
+                                    };
+                                }
+                                inner.seq += 1;
+                                let snapshot =
+                                    (inner.seq, inner.engine_state.clone());
+                                engine2.cond.notify_all();
+                                Some(snapshot)
+                            } else {
+                                None
+                            }
+                        };
+                        match snapshot {
+                            Some((seq, state)) => {
+                                (engine2.on_frame.clone())(seq, state)
+                            }
+                            None => (),
+                        }
+                    });
+                }
+                _ => (),
+            }
+            let mut inner = engine.inner.lock();
+            while waiter.f_outcome.lock().is_none() {
+                inner = engine.cond.wait(inner);
+            }
+            Some(
+                waiter
+                    .f_outcome
+                    .lock()
+                    .clone()
+                    .unwrap_or_else(|| {
+                        panic!("Invalid_argument(\"option is None\")")
+                    }),
+            )
+        }
+    }
+}
+pub fn engine_run_loop(
+    engine: Engine,
+    prompt: crate::mini_service::Prompt,
+) {
+    let state = engine_state(engine.clone());
+    let request = request_of_prompt(state.clone(), prompt.clone());
+    let emit_engine = engine.clone();
+    let emit: Emit = std::sync::Arc::new(move |event: crate::turn::Event| {
+        engine_update(emit_engine.clone(), |state: State| {
+            on_turn_event(state, event.clone())
+        });
+    });
+    let kill_engine = engine.clone();
+    let register_kill: RegisterKill = std::sync::Arc::new(
+        move |kill: std::sync::Arc<dyn Fn() + Send + Sync + Drop>| {
+            let interrupted = {
+                let mut inner = kill_engine.inner.lock();
+                inner.shell_kill = Some(kill.clone());
+                inner.interrupt_requested
+            };
+            if interrupted {
+                kill();
+            }
+        },
+    );
+    let owned = if prompt.shell {
+        false
+    } else {
+        crate::session_execution::begin_drain(&request.session_id)
+    };
+    let result: Result<ShellResult, String> = if prompt.shell {
+        Ok((engine.shell.clone())(
+            register_kill,
+            state.clone(),
+            prompt.text.clone(),
+        ))
+    } else {
+        let ask_engine = engine.clone();
+        let ask: Ask =
+            std::sync::Arc::new(move |request: crate::permission::Request| {
+                engine_ask(ask_engine.clone(), request)
+            });
+        match (engine.transport.clone())(request.clone(), emit, ask) {
+            Ok(()) => Ok(ShellResult {
+                output: "".to_string(),
+                exit_code: 0,
+            }),
+            Err(message) => Err(message),
+        }
+    };
+    if owned {
+        crate::session_execution::finish_drain(&request.session_id);
+    }
+    let (seq, state, next) = {
+        let mut inner = engine.inner.lock();
+        let interrupted = inner.interrupt_requested;
+        let state = inner.engine_state.clone();
+        let state = if prompt.shell {
+            let output = match result.clone() {
+                Ok(shell) => shell.output,
+                Err(_) => "".to_string(),
+            };
+            let entries = if state.mini.options.shell_output_show
+                && string_trim(output.clone()) != ""
+            {
+                let mut entries = state.mini.entries.clone();
+                entries.push(crate::mini::Entry {
+                    kind: crate::mini::EntryKind::System,
+                    text: string_trim(output),
+                    detail: "".to_string(),
+                });
+                entries
+            } else {
+                state.mini.entries.clone()
+            };
+            State {
+                mini: crate::mini::State {
+                    phase: crate::mini::Phase::Idle,
+                    status: "".to_string(),
+                    interrupt_armed: false,
+                    entries: entries,
+                    ..state.mini.clone()
+                },
+                queue: crate::mini_service::finish_active(
+                    state.queue.clone(),
+                ),
+                turn: None,
+                permission: None,
+                started_at: None,
+                last_error: None,
+                ..state
+            }
+        } else if interrupted {
+            settle(
+                unix_gettimeofday(),
+                state,
+                Some("Step interrupted".to_string()),
+                None,
+                None,
+            )
+        } else {
+            match result.clone() {
+                Err(message) => settle(
+                    unix_gettimeofday(),
+                    state,
+                    Some(message),
+                    None,
+                    None,
+                ),
+                Ok(_) => match state.turn.clone() {
+                    None => state,
+                    Some(turn) => {
+                        match crate::turn::complete(&turn.inner.lock()) {
+                            Err(message) => settle(
+                                unix_gettimeofday(),
+                                state,
+                                Some(message),
+                                None,
+                                None,
+                            ),
+                            Ok(turn_result) => {
+                                let error = if turn_result.finish.reason
+                                    == crate::turn::FinishReason::Error
+                                {
+                                    Some(
+                                        turn_result
+                                            .finish
+                                            .detail
+                                            .clone()
+                                            .unwrap_or(
+                                                "The model returned an error."
+                                                    .to_string(),
+                                            ),
+                                    )
+                                } else {
+                                    None
+                                };
+                                let cost = match turn_result.usage.clone() {
+                                    Some(usage) => usage.cost_usd,
+                                    None => None,
+                                };
+                                settle(
+                                    unix_gettimeofday(),
+                                    state,
+                                    error,
+                                    Some(turn_result.tokens.clone()),
+                                    cost,
+                                )
+                            }
+                        }
+                    }
+                },
+            }
+        };
+        let (state, next, locals) = promote_next_locals(state);
+        for text in locals {
+            inner.events.push(if crate::mini::is_compact_command(text) {
+                Action::Compact
+            } else {
+                Action::New_session
+            });
+        }
+        inner.shell_kill = None;
+        inner.interrupt_requested = false;
+        if next.is_none() {
+            inner.thread_active = false;
+        }
+        inner.engine_state = state.clone();
+        inner.seq += 1;
+        (inner.seq, state, next)
+    };
+    (engine.on_frame.clone())(seq, state);
+    if !prompt.shell {
+        (engine.on_settle.clone())(request.session.clone());
+    }
+    match next {
+        Some(prompt) => engine_run_loop(engine, prompt),
+        None => (),
+    }
+}
+pub fn engine_maybe_start(engine: Engine, action: Action) {
+    match action {
+        Action::Submit(_) | Action::Shell_submit(_) => {
+            let prompt = {
+                let mut inner = engine.inner.lock();
+                if inner.thread_active {
+                    None
+                } else {
+                    match inner.engine_state.queue.active.clone() {
+                        Some(prompt) => {
+                            inner.thread_active = true;
+                            inner.interrupt_requested = false;
+                            Some(prompt)
+                        }
+                        None => None,
+                    }
+                }
+            };
+            match prompt {
+                Some(prompt) => {
+                    let engine2 = engine.clone();
+                    std::thread::spawn(move || {
+                        engine_run_loop(engine2, prompt)
+                    });
+                }
+                None => (),
+            }
+        }
+        _ => (),
+    }
+}
+pub fn engine_submit(
+    engine: Engine,
+    delivery: Option<crate::mini_service::Delivery>,
+    shell: bool,
+    text: String,
+) -> Action {
+    let action = engine_mutate(engine.clone(), |state: State| {
+        submit_text(state, delivery.clone(), shell, None, text.clone())
+    });
+    engine_maybe_start(engine, action.clone());
+    action
+}
+pub fn engine_step_key(engine: Engine, key: crate::mini::Key) -> Action {
+    let (seq, state, action) = {
+        let mut inner = engine.inner.lock();
+        let (width, height) = crate::mini::terminal_size();
+        let (state, action) = step_key(
+            true,
+            Some(width),
+            Some(height),
+            inner.engine_state.clone(),
+            key,
+        );
+        let state = match action.clone() {
+            Action::Permission_reply(reply) => {
+                match inner.permission_waiters.clone().split_first() {
+                    Some((waiter, rest)) => {
+                        *waiter.p_reply.lock() =
+                            Some((reply.decision.clone(), reply.message.clone()));
+                        inner.permission_waiters = rest.to_vec();
+                        engine.cond.notify_all();
+                        match rest.split_first() {
+                            Some((next, _tail)) => request_permission(
+                                state,
+                                next.p_request.clone(),
+                            ),
+                            None => state,
+                        }
+                    }
+                    None => state,
+                }
+            }
+            Action::Form_outcome(outcome) => {
+                match inner.form_waiters.clone().split_first() {
+                    Some((waiter, rest)) => {
+                        *waiter.f_outcome.lock() = Some(outcome);
+                        inner.form_waiters = rest.to_vec();
+                        engine.cond.notify_all();
+                        match rest.split_first() {
+                            Some((next, _tail)) => State {
+                                form_view: Some(next.f_view.clone()),
+                                form_scroll: 0,
+                                ..state
+                            },
+                            None => state,
+                        }
+                    }
+                    None => state,
+                }
+            }
+            _ => state,
+        };
+        inner.engine_state = state.clone();
+        inner.seq += 1;
+        (inner.seq, state, action)
+    };
+    (engine.on_frame.clone())(seq, state);
+    match action.clone() {
+        Action::Interrupt => {
+            engine_interrupt(engine.clone());
+        }
+        Action::Exit => engine_close(engine.clone()),
+        _ => (),
+    }
+    engine_maybe_start(engine, action.clone());
+    action
+}
+pub fn transport_of_runner(
+    config: crate::runner_routing::Config,
+    agent: crate::agent::Info,
+    system: Vec<String>,
+) -> Transport {
+    std::sync::Arc::new(
+        move |request: Request, emit: Emit, _ask: Ask| {
+            let mut session_mut = request.session.clone();
+            let history = crate::session::history(&mut session_mut);
+            let runner_request = crate::session_runner::Request {
+                session_id: request.session_id.clone(),
+                agent: agent.clone(),
+                model: request.model.clone(),
+                step: 1,
+                attempt: 1,
+                last_step: false,
+                system: system.clone(),
+                history: history,
+            };
+            let emit_ref = emit.clone();
+            match crate::runner_routing::stream(
+                Some(&move |event: crate::turn::Event| emit_ref(event)),
+                false,
+                &config,
+                &runner_request,
+            ) {
+                Ok(_events) => Ok(()),
+                Err(error) => {
+                    set_structured_error(Some(
+                        crate::message::normalize_error(error.error.clone()),
+                    ));
+                    Err(error.error.message.clone())
+                }
+            }
+        },
+    )
+}

@@ -441,13 +441,13 @@ pub mod wait {
         }
     }
 
-    #[derive(Clone, Copy, PartialEq)]
+    #[derive(Clone, Copy, PartialEq, Drop)]
     pub enum Steer {
         UserMessage,
         Automation,
     }
 
-    #[derive(Clone, Copy, PartialEq)]
+    #[derive(Clone, Copy, PartialEq, Drop)]
     pub enum WakeReason {
         JobWake,
         Steer(Steer),

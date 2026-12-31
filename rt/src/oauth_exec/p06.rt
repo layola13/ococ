@@ -708,9 +708,9 @@ pub fn remove_credential(env: &Env, store: &mut Store, id: &str) -> bool {
 // status, headers and body from one request; proxy CONNECT / 1xx
 // header blocks are skipped. Body goes over stdin, never argv.
 // No redirects (LiteLLM posts must not replay codes).
-// RT-TODO: crate::http_engine::request positional shape assumed
-// (method, url, headers, body, redirects, curl_argv, deadline) as
-// in the restored tui_data caller; align in compile phase.
+// crate::http_engine::request positional shape: (curl_path,
+// stdin_text, deadline, cap, split_head, method, url, headers,
+// body, redirects, curl_argv).
 pub fn curl_transport(request: HttpRequest) -> Result<HttpResponse, String> {
     let curl_argv = {
         let meth = request.meth.clone();
@@ -756,6 +756,11 @@ pub fn curl_transport(request: HttpRequest) -> Result<HttpResponse, String> {
         .unwrap_or(0.0)
         + 30.0;
     let collected = match crate::http_engine::request(
+        None,
+        None,
+        Some(deadline),
+        None,
+        None,
         &request.meth,
         &request.url,
         &request.headers,
@@ -766,7 +771,6 @@ pub fn curl_transport(request: HttpRequest) -> Result<HttpResponse, String> {
         },
         0,
         &curl_argv,
-        deadline,
     ) {
         Ok(collected) => collected,
         Err(_) => return Err("request failed".to_string()),

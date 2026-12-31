@@ -18,44 +18,48 @@ pub fn content_lines_inner(color: Option<bool>, terminal_width: Option<i64>, ter
         //       render the transcript at all
         // routes/home.tsx: home prompt is centered, max width 75;
         //       session prompt spans the content column
-        let home = super::is_home(state);
+        let home = super::is_home(state.clone());
         let prompt_width =
-            if home { (75).min((1).max(width - 2 * (if terminal_width < 44 { 1 } else { 2 }))) } else { width };
+            if home { super::rt_min(75, super::rt_max(1, width - 2 * (if terminal_width < 44 { 1 } else { 2 }))) } else { width };
         // routes/home.tsx: page padding 2 (1 under terminal
         //           width 44) around a maxWidth-75 prompt box
         let prompt_left = (width - prompt_width + 1) / 2;
-        let center_prompt = |lines| if prompt_width == width {
+        let center_prompt = move |lines: Vec<String>| if prompt_width == width {
                 lines
             } else {
                 lines.clone()
-        .into_iter().map(|line| format!("{}{}{}", std::iter::repeat(b' ' as char).take(prompt_left as usize).collect::<String>(), line, std::iter::repeat(b' ' as char).take((0).max(width - prompt_left - prompt_width) as usize).collect::<String>()))
+        .into_iter().map(|line| format!("{}{}{}", std::iter::repeat(b' ' as char).take(prompt_left as usize).collect::<String>(), line, std::iter::repeat(b' ' as char).take(super::rt_max(0, width - prompt_left - prompt_width) as usize).collect::<String>()))
             .collect::<Vec<_>>()
             };
         // prompt unmounted under form/permission/dialog: a stale
         //       autocomplete must not overlay the transcript
-        let autocomplete = |prompt_start| if super::visible_form(state) != None || super::awaiting_visible_permission(state)
-                || super::location_unavailable(state) != None
+        let autocomplete = {
+            let center_prompt = center_prompt.clone();
+            let state = state.clone();
+            move |prompt_start: i64| if super::visible_form(state.clone()) != None || super::awaiting_visible_permission(state.clone())
+                || super::location_unavailable(state.clone()) != None
                 || state.dialog != None
                 || state.panel != None
                 || state.connect_view != None
                 || state.find_open
-                || super::composer_visible(state) {
+                || super::composer_visible(state.clone()) {
                 vec![]
             } else {
-                center_prompt(super::autocomplete_lines(color, prompt_start, prompt_width, state))
-            };
+                center_prompt(super::autocomplete_lines(color, prompt_start, prompt_width, state.clone()))
+            }
+        };
         // composerVisible(): the picker replaces the prompt
-        let composer = if super::composer_visible(state) {
-            crate::tui_sidebar::render_composer(color, width, super::composer_prepared(state))
+        let composer = if super::composer_visible(state.clone()) {
+            crate::tui_sidebar::render_composer(color, width, super::composer_prepared(state.clone()))
         } else {
             vec![]
         };
         let prompt = if state.find_open && !home {
             // Find takes the prompt's place; the draft underneath is
             //         untouched and returns on close
-            center_prompt(super::find_bar_lines(color, prompt_width, state))
+            center_prompt(super::find_bar_lines(color, prompt_width, state.clone()))
         } else {
-            center_prompt(super::prompt_lines(color, prompt_width, height, state))
+            center_prompt(super::prompt_lines(color, prompt_width, height, state.clone()))
         };
         // component/prompt footer row sits directly under the prompt:
         //       location left, hints right (feature-plugins/prompt/footer)
@@ -63,55 +67,57 @@ pub fn content_lines_inner(color: Option<bool>, terminal_width: Option<i64>, ter
         // prompt_footer.rs right cluster prefix: live pill then
         //         goal, left of the indicator/commands
         let (footer_prefix, footer_live_width) = {
-        let theme = super::tui(state).theme;
+        let theme = super::tui(state.clone()).theme.clone();
         // prompt_footer.rs pill (footer_pill), behind the
         //           spinner glyph
-        let live_item = match super::footer_pill(state)
+        let live_item = match super::footer_pill(state.clone())
                 .map(|__rt_a0| __rt_a0.0.clone()) {
             None => vec![],
             Some(label) => {
-                let glyph = crate::tui_sidebar::tab_spinner_frames[if super::animations_enabled(state) {
-                    (state.live.frame / 2 % (crate::tui_sidebar::tab_spinner_frames.len() as i64) + (crate::tui_sidebar::tab_spinner_frames.len() as i64)) % (crate::tui_sidebar::tab_spinner_frames.len() as i64)
+                let glyph = crate::tui_sidebar::tab_spinner_frames()[(if super::animations_enabled(state.clone()) {
+                    (state.live.frame / 2 % (crate::tui_sidebar::tab_spinner_frames().len() as i64) + (crate::tui_sidebar::tab_spinner_frames().len() as i64)) % (crate::tui_sidebar::tab_spinner_frames().len() as i64)
                 } else {
                     0
-                } as usize].clone();
+                }) as usize].clone();
                 vec![
                     (
-                        format!("{}{}{}", glyph, " ", label),
-                        format!("{}{}{}", super::styled(color, state, None::<String>, theme.text_muted, glyph), " ", super::styled(color, state, None::<String>, theme.text_muted, label)),
+                        format!("{}{}{}", glyph.clone(), " ", label.clone()),
+                        format!("{}{}{}", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_muted.clone(), glyph.clone()), " ", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_muted.clone(), label.clone())),
                     ),
                 ]
             }
         };
-        let goal_item = match state.goal_view {
+        let goal_item = match state.goal_view.clone() {
             None => vec![],
             Some(goal) => {
                 let fg = match goal.goal_status {
-                    crate::tui_screens::GoalStatus::Goal_paused => theme.text_feedback_warning.base,
-                    Goal_complete => theme.text_feedback_success.base,
-                    Goal_active => theme.text_muted,
+                    crate::tui_screens::GoalStatus::Goal_paused => theme.text_feedback_warning.base.clone(),
+                    crate::tui_screens::GoalStatus::Goal_complete => theme.text_feedback_success.base.clone(),
+                    crate::tui_screens::GoalStatus::Goal_active => theme.text_muted.clone(),
                 };
-                let label = crate::tui_screens::goal_footer_label(goal.goal_status);
-                vec![(label, super::styled(color, state, None::<String>, fg, label))]
+                let label = crate::tui_screens::goal_footer_label(goal.goal_status.clone());
+                vec![(label.clone(), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, fg.clone(), label.clone()))]
             }
         };
         // prompt_footer.rs budget: only the pill's width (spinner
         //           cell + gap + label) is subtracted, not the goal's
         (
-            super::rt_append(live_item, goal_item),
-            match live_item.clone().as_slice() { [(visible, _), ..] => crate::tui::text_width(visible), [] => 0 },
+            super::rt_append(live_item.clone(), goal_item.clone()),
+            match live_item.clone().first().cloned() { Some((visible, _)) => crate::tui::text_width(&visible), None => 0 },
         )
     };
         let prompt_footer = {
-        let setting_bool = |path, default| match crate::tui_dialogs::settings
-                    .into_iter().find(|setting: crate::tui_dialogs::Setting| setting.path == path) {
+        let setting_bool = {
+            let state = state.clone();
+            move |path: Vec<String>, default: bool| match crate::tui_dialogs::settings().into_iter().find(|setting: &crate::tui_dialogs::Setting| setting.path == path.clone()) {
                 Some(setting) =>
-                    match (state.settings_stored)(setting) {
+                    match (state.settings_stored.clone())(setting.clone()) {
                         Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
                         _ => default,
                     },
                 None => default,
-            };
+            }
+        };
         // prompt/index.tsx footerInput + prompt_footer.rs view():
         //           running, the left status is spinner + esc interrupt (no
         //           location) and the right cluster is the same pill / goal
@@ -119,65 +125,63 @@ pub fn content_lines_inner(color: Option<bool>, terminal_width: Option<i64>, ter
         //           interrupt === 0 || terminal width >= 80. Idle, the
         //           location label stays left. Shortcut labels read the
         //           resolved keymap; a side pane owning input dims them.
-        let left = if !super::is_running(state) {
+        let left = if !super::is_running(state.clone()) {
             // prompt/footer.tsx status Switch: move progress,
             //               then the staged new worktree, then the location
             //               label; both staged rows sit at paddingLeft 3 in
             //               the accent hue, progress dots muted
-            let theme = super::tui(state).theme;
-            let accent = crate::tui_theme::hue_get(theme.hue.accent, 500);
-            match state.move_progress {
+            let theme = super::tui(state.clone()).theme.clone();
+            let accent = crate::tui_theme::hue_get(&theme.hue.accent, 500);
+            match state.move_progress.clone() {
                 Some(progress) => {
-                    let glyph = if super::animations_enabled(state) {
-                        crate::tui_sidebar::tab_spinner_frames[(state.live.frame / 2 % (crate::tui_sidebar::tab_spinner_frames.len() as i64) + (crate::tui_sidebar::tab_spinner_frames.len() as i64)) % (crate::tui_sidebar::tab_spinner_frames.len() as i64) as usize].clone()
+                    let glyph = if super::animations_enabled(state.clone()) {
+                        crate::tui_sidebar::tab_spinner_frames()[(state.live.frame / 2 % (crate::tui_sidebar::tab_spinner_frames().len() as i64) + (crate::tui_sidebar::tab_spinner_frames().len() as i64)) % (crate::tui_sidebar::tab_spinner_frames().len() as i64)) as usize].clone()
                     } else {
                         "⋯".to_string()
                     };
                     let dots = super::move_progress_dots(super::rt_now_secs(), state.move_progress_since);
                     Some(
                         (
-                        format!("{}{}{}{}{}", "   ", glyph, " ", progress, dots),
-                        format!("{}{}{}", "   ", super::styled(color, state, None::<String>, accent, format!("{}{}{}", glyph, " ", progress)), super::styled(color, state, None::<String>, theme.text_muted, dots)),
+                        format!("{}{}{}{}{}", "   ", glyph.clone(), " ", progress.clone(), dots.clone()),
+                        format!("{}{}{}", "   ", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, accent.clone(), format!("{}{}{}", glyph.clone(), " ", progress.clone())), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_muted.clone(), dots.clone())),
                     ),
                     )
                 }
                 None =>
-                    match state.move_destination {
+                    match state.move_destination.clone() {
                         Some(crate::worktree::Selection::New(_)) =>
                             Some(
                                 (
                                 "   (new worktree)".to_string(),
-                                format!("{}{}", "   ", super::styled(color, state, None::<String>, accent, "(new worktree)".to_string())),
+                                format!("{}{}", "   ", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, accent.clone(), "(new worktree)".to_string())),
                             ),
                             ),
                         _ => None,
                     },
             }
         } else {
-            let theme = super::tui(state).theme;
+            let theme = super::tui(state.clone()).theme.clone();
             let visible = crate::tui_message::interrupt_status_visible(
-                super::animations_enabled(state),
+                super::animations_enabled(state.clone()),
                 state.live.interrupt_armed_at != None,
             );
             Some(
                 (
-                visible,
+                visible.clone(),
                 format!("{}{}{}{}", " ", crate::tui_message::knight_rider_line(
-                    color.clone().unwrap_or(super::tui(state).color_enabled),
-                    theme,
+                    color.clone().unwrap_or(super::tui(state.clone()).color_enabled),
+                    &theme,
+                    super::animations_enabled(state.clone()),
                     state.live.frame,
-                    super::animations_enabled(state),
-                    if super::tui(state).agent == "" {
-                    theme.border_base
+                    Some(if super::tui(state.clone()).agent == "".to_string() {
+                    theme.border_base.clone()
                 } else {
-                    crate::tui::agent_color(super::tui(state))
-                },
-                    (),
+                    crate::tui::agent_color(&super::tui(state.clone()))
+                }),
                 ), " ", crate::tui_message::interrupt_hint(
-                    color.clone().unwrap_or(super::tui(state).color_enabled),
-                    theme,
+                    color.clone().unwrap_or(super::tui(state.clone()).color_enabled),
+                    &theme,
                     state.live.interrupt_armed_at != None,
-                    (),
                 )),
             ),
             )
@@ -185,35 +189,34 @@ pub fn content_lines_inner(color: Option<bool>, terminal_width: Option<i64>, ter
         vec![
             crate::tui::footer_line(
                 color,
-                ((*super::memory_indicator_enabled().lock()).clone())(
-                state.screens.plugin_slot_texts.clone()
-                        .into_iter().filter_map(|(placement, path, text)| if path == "prompt.footer.indicator" && (placement == "append" || placement == "prepend")
-                    && text.trim().to_string() != "" {
-                    Some(text)
+                Some(footer_prefix.clone()),
+                Some(footer_live_width),
+                Some((state.sidebar.cost, state.sidebar.subagent_cost)),
+                Some(setting_bool(vec!["prompt".to_string(), "hints".to_string()], true)),
+                Some(super::memory_indicator_is_enabled()),
+                Some(state.screens.plugin_slot_texts.clone()
+                        .into_iter().filter_map(|(placement, path, text)| if path == "prompt.footer.indicator".to_string() && (placement == "append".to_string() || placement == "prepend".to_string())
+                    && text.trim().to_string() != "".to_string() {
+                    Some(text.clone())
                 } else {
                     None
                 })
-                            .collect::<Vec<_>>(),
-                footer_prefix,
-                footer_live_width,
-                setting_bool(vec!["prompt".to_string(), "hints".to_string()], true),
-                (state.sidebar.cost, state.sidebar.subagent_cost),
-                setting_bool(vec!["session".to_string(), "footer_cost".to_string()], false),
-                super::sidebar_floating_shown(state)
+                            .collect::<Vec<_>>()),
+                Some(setting_bool(vec!["session".to_string(), "footer_cost".to_string()], false)),
+                Some(super::sidebar_floating_shown(state.clone())
                 || !home && state.panel == None && !state.terminal_active
-                && super::sidebar_shown_at(state.live.app.width, super::layout(state).tabs_width, state),
-                home,
-                state.live.interrupt_armed_at == None || state.live.app.width >= 80,
-                !super::right_pane_focused(state),
-                crate::tui_dialog::shortcut_label(state.screens.keybinds, "agent.cycle".to_string()),
-                crate::tui_dialog::shortcut_label(state.screens.keybinds, "command.palette.show".to_string()),
-                terminal_width,
-                left,
-                Some(if home { state.pending_directory } else { None }),
-                state.location_hovered,
+                && super::sidebar_shown_at(state.live.app.width, super::layout(state.clone()).tabs_width, state.clone())),
+                Some(home),
+                Some(state.live.interrupt_armed_at == None || state.live.app.width >= 80),
+                Some(!super::right_pane_focused(state.clone())),
+                Some(crate::tui_dialog::shortcut_label(state.screens.keybinds.clone(), "agent.cycle".to_string())),
+                Some(crate::tui_dialog::shortcut_label(state.screens.keybinds.clone(), "command.palette.show".to_string())),
+                Some(terminal_width),
+                left.clone(),
+                if home { state.pending_directory.clone() } else { None },
+                Some(state.location_hovered),
                 prompt_width,
-                super::tui(state),
-            ),
+                &super::tui(state.clone()),
             ),
         ]
     };
@@ -222,85 +225,85 @@ pub fn content_lines_inner(color: Option<bool>, terminal_width: Option<i64>, ter
         let btw_inline = if state.btw_pending <= 0 {
             "".to_string()
         } else {
-            let theme = super::tui(state).theme;
-            let glyph = if super::animations_enabled(state) {
-                crate::tui_sidebar::tab_spinner_frames[(state.live.frame / 2 % (crate::tui_sidebar::tab_spinner_frames.len() as i64) + (crate::tui_sidebar::tab_spinner_frames.len() as i64)) % (crate::tui_sidebar::tab_spinner_frames.len() as i64) as usize].clone()
+            let theme = super::tui(state.clone()).theme.clone();
+            let glyph = if super::animations_enabled(state.clone()) {
+                crate::tui_sidebar::tab_spinner_frames()[(state.live.frame / 2 % (crate::tui_sidebar::tab_spinner_frames().len() as i64) + (crate::tui_sidebar::tab_spinner_frames().len() as i64)) % (crate::tui_sidebar::tab_spinner_frames().len() as i64)) as usize].clone()
             } else {
                 "⋯".to_string()
             };
-            super::styled(color, state, None::<String>, crate::tui_theme::hue_get(theme.hue.interactive, 200), format!("{}{}", glyph, " /btw"))
+            super::styled(color, state.clone(), None::<crate::tui_theme::Color>, crate::tui_theme::hue_get(&theme.hue.interactive, 200), format!("{}{}", glyph.clone(), " /btw"))
         };
         let status_inline =
-            vec![btw_inline, super::slot_compose_inline(state, "prompt.footer.status".to_string(), vec![])]
+            vec![btw_inline.clone(), super::slot_compose_inline(state.clone(), "prompt.footer.status".to_string(), vec![])]
                                 .into_iter().filter(|__rt_x| { let text = __rt_x.clone(); text != "" })
                                     .collect::<Vec<_>>().join("  ");
-        let file_inline = match super::slot_compose_inline(state, "prompt.footer.file".to_string(), vec![]) {
-            "" =>
-                match crate::editor_context::label_display(state.editor_context, super::editor_context_enabled(state)) {
+        let file_inline = match super::slot_compose_inline(state.clone(), "prompt.footer.file".to_string(), vec![]) {
+            slot_inline if slot_inline == "".to_string() =>
+                match crate::editor_context::label_display(&state.editor_context, super::editor_context_enabled(state.clone())) {
                     None => "".to_string(),
                     Some((label, label_state)) => {
-                        let theme = super::tui(state).theme;
+                        let theme = super::tui(state.clone()).theme.clone();
                         let fg = if label_state == crate::editor_context::LabelState::Pending {
-                            crate::tui_theme::hue_get(theme.hue.accent, 500)
+                            crate::tui_theme::hue_get(&theme.hue.accent, 500)
                         } else {
-                            theme.text_muted
+                            theme.text_muted.clone()
                         };
-                        super::styled(color, state, None::<String>, fg, crate::tui_util::truncate_middle(label, crate::editor_context::label_max_width(terminal_width)))
+                        super::styled(color, state.clone(), None::<crate::tui_theme::Color>, fg.clone(), crate::tui_util::truncate_middle(&label, crate::editor_context::label_max_width(terminal_width)))
                     }
                 },
             slot_inline => slot_inline,
         };
         let inline =
-            vec![status_inline, file_inline]
+            vec![status_inline.clone(), file_inline.clone()]
                                         .into_iter()
                                             .filter(|__rt_x| { let text = __rt_x.clone(); text != "" })
                                                 .collect::<Vec<_>>().join("  ");
-        let prompt_footer = if inline == "" {
-            prompt_footer
+        let prompt_footer = if inline == "".to_string() {
+            prompt_footer.clone()
         } else {
             // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match prompt_footer.clone().as_slice() {
-                [first, rest @ ..] => {
-                    let room = (0).max(prompt_width - crate::tui::text_width(&inline) - 2);
+match prompt_footer.clone().first().cloned() {
+                Some(first) => {
+                    let room = super::rt_max(0, prompt_width - crate::tui::text_width(&inline) - 2);
                     super::rt_cons(crate::tui::truncate(
                         prompt_width,
-                        &format!("{}{}{}", crate::tui::truncate(room, first), "  ", inline),
-                    ), rest)
+                        &format!("{}{}{}", crate::tui::truncate(room, &first), "  ", inline.clone()),
+                    ), prompt_footer.clone().into_iter().skip(1).collect::<Vec<_>>())
                 }
-                [] => vec![crate::tui::truncate(prompt_width, &inline)],
+                None => vec![crate::tui::truncate(prompt_width, &inline)],
             }
         };
         center_prompt(
             super::slot_compose(
-            state,
+            state.clone(),
             "prompt.footer".to_string(),
-            if super::builtin_disabled(state, "opencode.prompt.footer".to_string()) { vec![] } else { prompt_footer },
+            if super::builtin_disabled(state.clone(), "opencode.prompt.footer".to_string()) { vec![] } else { prompt_footer.clone() },
         ),
         )
     };
         let prompt_footer = if state.find_open && !home {
-            center_prompt(super::find_footer_lines(color, prompt_width, state))
+            center_prompt(super::find_footer_lines(color, prompt_width, state.clone()))
         } else {
-            prompt_footer
+            prompt_footer.clone()
         };
         if home {
             // routes/home.tsx: flexGrow spacer, height-3 spacer, logo,
             //         height-1 spacer, update slot, prompt (paddingTop 1),
             //         flexGrow spacer, footer. The logo+prompt block is
             //         vertically centered, not pinned to the bottom.
-            let logo = crate::tui::logo_block(color, terminal_width, terminal_height, width, height, super::tui(state));
+            let logo = crate::tui::logo_block(color, Some(terminal_width), Some(terminal_height), width, height, &super::tui(state.clone()));
             // UpdateNotification slot: one centered row under the
             //         logo gap when an update is available/installed and not
             //         dismissed (routes/home.tsx)
-            let update_line = match super::update_notification_geometry(terminal_width, terminal_height, state, width, height) {
+            let update_line = match super::update_notification_geometry(terminal_width, terminal_height, state.clone(), width, height) {
                 None => vec![],
                 Some((left, box_width, text, notification)) => {
-                    let theme = super::tui(state).theme;
-                    let text_w = crate::tui::text_width(text);
-                    let inner_left = (0).max((box_width - text_w) / 2);
-                    let bg = if state.update_hovered { Some(theme.background_action_primary.hovered) } else { None };
+                    let theme = super::tui(state.clone()).theme.clone();
+                    let text_w = crate::tui::text_width(&text);
+                    let inner_left = super::rt_max(0, (box_width - text_w) / 2);
+                    let bg = if state.update_hovered { Some(theme.background_action_primary.hovered.clone()) } else { None };
                     let (lead, rest) = if notification.remote {
-                        ("".to_string(), text)
+                        ("".to_string(), text.clone())
                     } else {
                         match text.as_bytes().iter().position(|__rt_b| *__rt_b == b' ')
                                                     .map(|__rt_i| __rt_i as i64) {
@@ -309,10 +312,10 @@ match prompt_footer.clone().as_slice() {
                                     text[0 as usize..(0 + at) as usize].to_string(),
                                     text[at as usize..(at + (text.len() as i64) - at) as usize].to_string(),
                                 ),
-                            None => (text, "".to_string()),
+                            None => (text.clone(), "".to_string()),
                         }
                     };
-                    let rendered = format!("{}{}{}{}{}", std::iter::repeat(b' ' as char).take(left as usize).collect::<String>(), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take(inner_left as usize).collect::<String>()), super::styled(color, state, bg, theme.text_action_primary.selected, lead), super::styled(color, state, bg, theme.text_muted, rest), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take((0).max(box_width - inner_left - text_w) as usize).collect::<String>()));
+                    let rendered = format!("{}{}{}{}{}", std::iter::repeat(b' ' as char).take(left as usize).collect::<String>(), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), std::iter::repeat(b' ' as char).take(inner_left as usize).collect::<String>()), super::styled(color, state.clone(), bg.clone(), theme.text_action_primary.selected.clone(), lead.clone()), super::styled(color, state.clone(), bg.clone(), theme.text_muted.clone(), rest.clone()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(0, box_width - inner_left - text_w) as usize).collect::<String>()));
                     vec![crate::tui::pad(width, &rendered)]
                 }
             };
@@ -323,7 +326,7 @@ match prompt_footer.clone().as_slice() {
             //         onto home / a new conversation, so the host does not
             //         mount or render home.preview at all.
             let block =
-                super::rt_append(logo, super::rt_append(vec![crate::tui::pad(width, &"".to_string())], super::rt_append(update_line, super::rt_append(vec![crate::tui::pad(width, &"".to_string())], super::rt_append(composer, super::rt_append(prompt, prompt_footer))))));
+                super::rt_append(logo.clone(), super::rt_append(vec![crate::tui::pad(width, "")], super::rt_append(update_line.clone(), super::rt_append(vec![crate::tui::pad(width, "")], super::rt_append(composer.clone(), super::rt_append(prompt.clone(), prompt_footer.clone()))))));
             // feature-plugins/home/footer: paddingTop/Bottom 1 around
             //         the version row at the bottom right
             // home footer version (user 2026-12-30): upstream
@@ -331,36 +334,36 @@ match prompt_footer.clone().as_slice() {
             //         ococ build is visible at a glance; --version keeps
             //         the upstream-only caliber
             let version =
-                format!("{}{}", if state.screens.highlights_version == "" { "2.6.6".to_string() } else { state.screens.highlights_version }, " · 0.1.249");
+                format!("{}{}", if state.screens.highlights_version == "".to_string() { "2.6.6".to_string() } else { state.screens.highlights_version.clone() }, " · 0.1.249");
             let home_footer = if terminal_height >= 14 && terminal_width >= 44 {
-                let theme = super::tui(state).theme;
+                let theme = super::tui(state.clone()).theme.clone();
                 // feature-plugins/home/footer.tsx: MCP status left,
                 //             version right
-                let mcp_left = if state.mcp_servers == vec![] {
+                let mcp_left = if state.mcp_servers.clone().is_empty() {
                     "".to_string()
                 } else {
                     let failed =
-                        (state.mcp_servers.clone().into_iter().filter(|server: crate::tui_dialogs::McpServer| server.status == "failed").collect::<Vec<_>>().len() as i64);
+                        (state.mcp_servers.clone().into_iter().filter(|server: &crate::tui_dialogs::McpServer| server.status == "failed".to_string()).collect::<Vec<_>>().len() as i64);
                     let connected =
-                        (state.mcp_servers.clone().into_iter().filter(|server: crate::tui_dialogs::McpServer| server.status == "connected").collect::<Vec<_>>().len() as i64);
+                        (state.mcp_servers.clone().into_iter().filter(|server: &crate::tui_dialogs::McpServer| server.status == "connected".to_string()).collect::<Vec<_>>().len() as i64);
                     let dot_fg = if failed > 0 {
-                        theme.text_feedback_error.base
-                    } else if connected > 0 { theme.text_feedback_success.base } else { theme.text_muted };
+                        theme.text_feedback_error.base.clone()
+                    } else if connected > 0 { theme.text_feedback_success.base.clone() } else { theme.text_muted.clone() };
                     let label =
                         if failed > 0 { format!("{} MCP failed", failed) } else { format!("{} MCP", connected) };
-                    format!("{}{}{}{}", "  ", super::styled(color, state, None::<String>, dot_fg, "⊙ ".to_string()), super::styled(color, state, None::<String>, theme.text_base, label), if terminal_width >= 64 {
-                        format!("{}{}", " ", super::styled(color, state, None::<String>, theme.text_muted, "/mcps".to_string()))
+                    format!("{}{}{}{}", "  ", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, dot_fg.clone(), "⊙ ".to_string()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_base.clone(), label.clone()), if terminal_width >= 64 {
+                        format!("{}{}", " ", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_muted.clone(), "/mcps".to_string()))
                     } else {
                         "".to_string()
                     })
                 };
-                let mcp_visible = if state.mcp_servers == vec![] {
+                let mcp_visible = if state.mcp_servers.clone().is_empty() {
                     "".to_string()
                 } else {
                     let failed =
-                        (state.mcp_servers.clone().into_iter().filter(|server: crate::tui_dialogs::McpServer| server.status == "failed").collect::<Vec<_>>().len() as i64);
+                        (state.mcp_servers.clone().into_iter().filter(|server: &crate::tui_dialogs::McpServer| server.status == "failed".to_string()).collect::<Vec<_>>().len() as i64);
                     let connected =
-                        (state.mcp_servers.clone().into_iter().filter(|server: crate::tui_dialogs::McpServer| server.status == "connected").collect::<Vec<_>>().len() as i64);
+                        (state.mcp_servers.clone().into_iter().filter(|server: &crate::tui_dialogs::McpServer| server.status == "connected".to_string()).collect::<Vec<_>>().len() as i64);
                     format!("{}{}{}", "  ⊙ ", if failed > 0 { format!("{} MCP failed", failed) } else { format!("{} MCP", connected) }, if terminal_width >= 64 { " /mcps".to_string() } else { "".to_string() })
                 };
                 // home/footer.tsx Plugins: failed count, /plugins at
@@ -373,65 +376,57 @@ match prompt_footer.clone().as_slice() {
                 let plugins_left = if state.plugin_failed == 0 {
                     "".to_string()
                 } else {
-                    format!("{}{}{}{}", if mcp_visible == "" { "  ".to_string() } else { "  ".to_string() }, super::styled(color, state, None::<String>, theme.text_feedback_error.base, "⊙ ".to_string()), super::styled(color, state, None::<String>, theme.text_base, format!("{} plugin{} failed", state.plugin_failed, if state.plugin_failed == 1 { "".to_string() } else { "s".to_string() })), if terminal_width >= 80 {
-                        format!("{}{}", " ", super::styled(color, state, None::<String>, theme.text_muted, "/plugins".to_string()))
+                    format!("{}{}{}{}", if mcp_visible == "" { "  ".to_string() } else { "  ".to_string() }, super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_feedback_error.base.clone(), "⊙ ".to_string()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_base.clone(), format!("{} plugin{} failed", state.plugin_failed, if state.plugin_failed == 1 { "".to_string() } else { "s".to_string() })), if terminal_width >= 80 {
+                        format!("{}{}", " ", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_muted.clone(), "/plugins".to_string()))
                     } else {
                         "".to_string()
                     })
                 };
                 // home/footer.tsx Slot home.footer.status: after
                 //             MCP/plugins, before the version spacer
-                let status_visible = super::slot_compose_inline(state, "home.footer.status".to_string(), vec![]);
-                let left_visible = format!("{}{}{}", mcp_visible, if plugins_visible == "" {
+                let status_visible = super::slot_compose_inline(state.clone(), "home.footer.status".to_string(), vec![]);
+                let left_visible = format!("{}{}{}", mcp_visible.clone(), if plugins_visible == "".to_string() {
                     "".to_string()
-                } else if mcp_visible == "" {
-                    format!("{}{}", "  ", plugins_visible)
+                } else if mcp_visible == "".to_string() {
+                    format!("{}{}", "  ", plugins_visible.clone())
                 } else {
-                    format!("{}{}", "  ", plugins_visible)
-                }, if status_visible == "" {
+                    format!("{}{}", "  ", plugins_visible.clone())
+                }, if status_visible == "".to_string() {
                     "".to_string()
-                } else if mcp_visible == "" && plugins_visible == "" {
-                    format!("{}{}", "  ", status_visible)
+                } else if mcp_visible == "".to_string() && plugins_visible == "".to_string() {
+                    format!("{}{}", "  ", status_visible.clone())
                 } else {
-                    format!("{}{}", "  ", status_visible)
+                    format!("{}{}", "  ", status_visible.clone())
                 });
-                let version_visible = if terminal_width >= 64 { version } else { "".to_string() };
+                let version_visible = if terminal_width >= 64 { version.clone() } else { "".to_string() };
                 let gap =
-                    (0).max(width - 2 - crate::tui::text_width(&left_visible) - crate::tui::text_width(&version_visible));
+                    super::rt_max(0, width - 2 - crate::tui::text_width(&left_visible) - crate::tui::text_width(&version_visible));
                 crate::tui::pad(
                     width,
-                    &format!("{}{}{}{}{}", mcp_left, plugins_left, if status_visible == "" { "".to_string() } else { format!("{}{}", "  ", status_visible) }, std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), super::styled(color, state, None::<String>, theme.text_muted, version_visible)),
+                    &format!("{}{}{}{}{}", mcp_left, plugins_left, if status_visible == "" { "".to_string() } else { format!("{}{}", "  ", status_visible.clone()) }, std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_muted.clone(), version_visible.clone())),
                 )
             } else {
-                crate::tui::pad(width, &"".to_string())
+                crate::tui::pad(width, "")
             };
             // opencode.home.footer deactivated: its surface (MCP /
             //         plugin-failed / version row) is gone; other plugins'
             //         home.footer claims still show
-            let home_footer_disabled = super::builtin_disabled(state, "opencode.home.footer".to_string());
+            let home_footer_disabled = super::builtin_disabled(state.clone(), "opencode.home.footer".to_string());
             let home_footer_lines = (super::slot_compose(
-                state,
+                state.clone(),
                 "home.footer".to_string(),
-                if home_footer_disabled { vec![] } else { vec![home_footer] },
-            )).into_iter().map(|line| if !home_footer_disabled && line == home_footer {
-                    line
+                if home_footer_disabled { vec![] } else { vec![home_footer.clone()] },
+            )).into_iter().map(|line| if !home_footer_disabled && line == home_footer.clone() {
+                    line.clone()
                 } else {
-                    crate::tui::pad(width, format!("{}{}", "  ", line))
+                    crate::tui::pad(width, &format!("{}{}", "  ", line.clone()))
                 }).collect::<Vec<_>>();
             let slot_lines = if home_footer_disabled {
                 home_footer_lines
             } else {
-                // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match home_footer_lines.clone().into_iter().rev().collect::<Vec<_>>().as_slice() {
-                    [_, rest @ ..] => rest.clone().into_iter().rev().collect::<Vec<_>>(),
-                    [] => vec![],
-                }
+                home_footer_lines.clone().into_iter().take(super::rt_max(0, (home_footer_lines.len() as i64) - 1) as usize).collect::<Vec<_>>()
             };
-            let home_footer = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match home_footer_lines.clone().into_iter().rev().collect::<Vec<_>>().as_slice() {
-                [last, ..] => last,
-                [] => crate::tui::pad(width, "".to_string()),
-            };
+            let home_footer = home_footer_lines.clone().into_iter().rev().next().unwrap_or_else(|| crate::tui::pad(width, ""));
             // feature-plugins/home/footer.tsx View: hidden under
             //         height 14 or width 44; paddingTop/paddingBottom 1 from
             //         height 16, sides 2, so the builtin footer is 3 rows,
@@ -440,92 +435,89 @@ match home_footer_lines.clone().into_iter().rev().collect::<Vec<_>>().as_slice()
             let footer_rows = if home_footer_disabled {
                 vec![]
             } else if terminal_height >= 16 && terminal_width >= 44 {
-                vec![crate::tui::pad(width, "".to_string()), home_footer, crate::tui::pad(width, "".to_string())]
-            } else if terminal_height >= 14 && terminal_width >= 44 { vec![home_footer] } else { vec![] };
-            let avail = (0).max(height - (footer_rows.len() as i64) - (slot_lines.len() as i64));
-            let slack = (0).max(avail - (block.len() as i64));
-            let top = (slack).min(if slack <= 3 { slack } else { (slack - 2) / 2 + 3 });
+                vec![crate::tui::pad(width, ""), home_footer.clone(), crate::tui::pad(width, "")]
+            } else if terminal_height >= 14 && terminal_width >= 44 { vec![home_footer.clone()] } else { vec![] };
+            let avail = super::rt_max(0, height - (footer_rows.len() as i64) - (slot_lines.len() as i64));
+            let slack = super::rt_max(0, avail - (block.len() as i64));
+            let top = super::rt_min(slack, if slack <= 3 { slack } else { (slack - 2) / 2 + 3 });
             let bottom_spacer = slack - top;
             let lines =
-                super::rt_append((0..top).map(|_| crate::tui::pad(width, "".to_string())).collect::<Vec<_>>(), super::rt_append(block, super::rt_append((0..bottom_spacer).map(|_| crate::tui::pad(width, "".to_string())).collect::<Vec<_>>(), super::rt_append(slot_lines, footer_rows))));
+                super::rt_append((0..top).map(|_| crate::tui::pad(width, "")).collect::<Vec<_>>(), super::rt_append(block.clone(), super::rt_append((0..bottom_spacer).map(|_| crate::tui::pad(width, "")).collect::<Vec<_>>(), super::rt_append(slot_lines.clone(), footer_rows.clone()))));
             let prompt_start = top + (logo.len() as i64) + 2 + (update_line.len() as i64) + (composer.len() as i64);
-            let lines = super::overlay_autocomplete(prompt_start, autocomplete(prompt_start), lines);
+            let lines = super::overlay_autocomplete(prompt_start, autocomplete(prompt_start), lines.clone());
             // routes/home.tsx: a global form (MCP elicitation) overlays
             //         the home route -- absolute, bottom 1, paddingLeft/Right
             //         2 -- with the prompt disabled under it; it does not
             //         replace the prompt in the centered block
-            let lines = match super::visible_form(state) {
-                None => lines,
+            let lines = match super::visible_form(state.clone()) {
+                None => lines.clone(),
                 Some(view) => {
-                    let inner = (1).max(width - 4);
+                    let inner = super::rt_max(1, width - 4);
                     let form =
-                        super::form_lines(color, Some(height), inner, state, view).into_iter().map(|line| format!("{}{}{}", "  ", line, "  ")).collect::<Vec<_>>();
+                        super::form_lines(color, Some(height), inner, state.clone(), view.clone()).into_iter().map(|line| format!("{}{}{}", "  ", line.clone(), "  ")).collect::<Vec<_>>();
                     let form_len = (form.len() as i64);
                     let start = height - 1 - form_len;
-                    lines.clone().into_iter().enumerate().map(|(i, line)| { let i = i as i64; if i >= start && i < height - 1 { form[i - start as usize].clone() } else { line } }).collect::<Vec<_>>()
+                    lines.clone().into_iter().enumerate().map(|(i, line)| { let i = i as i64; if i >= start && i < height - 1 { form[(i - start) as usize].clone() } else { line.clone() } }).collect::<Vec<_>>()
                 }
             };
             // routes/home.tsx: full-screen background.base
-            let theme = super::tui(state).theme;
+            let theme = super::tui(state.clone()).theme.clone();
             lines.clone().into_iter().map(|line| {
-                let visible = crate::tui::text_width(line);
-                format!("{}{}", super::styled(color, state, None::<String>, theme.background_base, line), super::styled(color, state, None::<String>, theme.background_base, std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>()))
+                let visible = crate::tui::text_width(&line);
+                format!("{}{}", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.background_base.clone(), line.clone()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.background_base.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(0, width - visible) as usize).collect::<String>()))
             }).collect::<Vec<_>>()
         } else {
-            let composer_top = super::slot_compose(state, "session.composer.top".to_string(), vec![]);
-            let dock = super::queued_dock_lines(color, width, state);
-            let dock = match crate::background_jobs::blocking_hint(super::tui(state).session.id) {
+            let composer_top = super::slot_compose(state.clone(), "session.composer.top".to_string(), vec![]);
+            let dock = super::queued_dock_lines(color, width, state.clone());
+            let dock = match crate::background_jobs::blocking_hint(&super::tui(state.clone()).session.id) {
                 // BackgroundToolHint: after 3s of a blocking shell/
                 //           execute, muted hint above the composer.
-                None => dock,
+                None => dock.clone(),
                 Some(_) => {
-                    let theme = super::tui(state).theme;
-                    let shortcut = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match crate::tui_keybind::keys_for(state.screens.keybinds, "session.background".to_string()).as_slice() {
-                        [key, ..] => Some(key),
-                        [] => None,
-                    };
+                    let theme = super::tui(state.clone()).theme.clone();
+                    let shortcut = crate::tui_keybind::keys_for(state.screens.keybinds.clone(), "session.background".to_string()).first().cloned();
                     match shortcut {
-                        None => dock,
+                        None => dock.clone(),
                         Some(shortcut) =>
                             super::rt_append(vec![
-                                crate::tui::pad(width, "".to_string()),
-                                format!("{}{}{}{}", "   ", super::styled(color, state, None::<String>, theme.text_muted, "Press ".to_string()), super::styled(color, state, None::<String>, theme.text_base, shortcut), super::styled(color, state, None::<String>, theme.text_muted, " to move running work to the background".to_string())),
-                            ], dock),
+                                crate::tui::pad(width, ""),
+                                format!("{}{}{}{}", "   ", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_muted.clone(), "Press ".to_string()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_base.clone(), shortcut.clone()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_muted.clone(), " to move running work to the background".to_string())),
+                            ], dock.clone()),
                     }
                 }
             };
-            let bottom = if super::awaiting_visible_permission(state) {
-                super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, __rt_a0)).collect::<Vec<_>>(), super::rt_append(composer, super::rt_append(crate::tui_live::permission_lines(
+            let bottom = if super::awaiting_visible_permission(state.clone()) {
+                super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, &__rt_a0)).collect::<Vec<_>>(), super::rt_append(composer.clone(), super::rt_append(crate::tui_live::permission_lines(
                     color,
-                    super::permission_waiting(state),
-                    super::diff_view_setting(state),
-                    super::diff_wrap_of_setting(state),
-                    super::permission_fullscreen_key(state),
-                    height,
+                    Some(super::diff_view_setting(state.clone())),
+                    Some(super::diff_wrap_of_setting(state.clone())),
+                    Some(super::permission_fullscreen_key(state.clone())),
+                    Some(super::permission_waiting(state.clone())),
+                    Some(height),
+                    None,
                     width,
-                    super::enrich_permission(state),
-                ), vec![crate::tui::pad(width, "".to_string())])))
-            } else if super::composer_visible(state) {
-                let dock = if state.composer.open_ && !super::right_pane_focused(state) {
-                    let queued_rows = (super::queued_dock_lines(None, width, state).len() as i64);
+                    &super::enrich_permission(state.clone()),
+                ), vec![crate::tui::pad(width, "")])))
+            } else if super::composer_visible(state.clone()) {
+                let dock = if state.composer.open_ && !super::right_pane_focused(state.clone()) {
+                    let queued_rows = (super::queued_dock_lines(None, width, state.clone()).len() as i64);
                     dock.clone().into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i < (dock.len() as i64) - queued_rows)(*__rt_i as i64, __rt_x.clone())).map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>()
                 } else {
-                    dock
+                    dock.clone()
                 };
-                super::rt_append(dock, super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, __rt_a0)).collect::<Vec<_>>(), super::rt_append(composer, super::rt_append(super::slot_compose(state, "session.preview".to_string(), vec![]).into_iter().map(|__rt_a0| crate::tui::pad(width, __rt_a0)).collect::<Vec<_>>(), vec![crate::tui::pad(width, "".to_string())]))))
-            } else if super::visible_form(state) != None {
-                super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, __rt_a0)).collect::<Vec<_>>(), super::rt_append(composer, super::rt_append(super::form_lines(color, Some(height), width, state, super::visible_form(state).unwrap()), vec![crate::tui::pad(width, "".to_string())])))
-            } else if super::location_unavailable(state) != None {
-                super::rt_append(dock, super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, __rt_a0)).collect::<Vec<_>>(), super::rt_append(composer, super::rt_append(super::location_missing_lines(
+                super::rt_append(dock.clone(), super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, &__rt_a0)).collect::<Vec<_>>(), super::rt_append(composer.clone(), super::rt_append(super::slot_compose(state.clone(), "session.preview".to_string(), vec![]).into_iter().map(|__rt_a0| crate::tui::pad(width, &__rt_a0)).collect::<Vec<_>>(), vec![crate::tui::pad(width, "")]))))
+            } else if super::visible_form(state.clone()) != None {
+                super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, &__rt_a0)).collect::<Vec<_>>(), super::rt_append(composer.clone(), super::rt_append(super::form_lines(color, Some(height), width, state.clone(), super::visible_form(state.clone()).unwrap()), vec![crate::tui::pad(width, "")])))
+            } else if super::location_unavailable(state.clone()) != None {
+                super::rt_append(dock.clone(), super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, &__rt_a0)).collect::<Vec<_>>(), super::rt_append(composer.clone(), super::rt_append(super::location_missing_lines(
                     color,
-                    terminal_width,
+                    Some(terminal_width),
                     width,
-                    state,
-                    super::location_unavailable(state).unwrap(),
-                ), vec![crate::tui::pad(width, "".to_string())]))))
+                    state.clone(),
+                    super::location_unavailable(state.clone()).unwrap(),
+                ), vec![crate::tui::pad(width, "")]))))
             } else {
-                super::rt_append(dock, super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, __rt_a0)).collect::<Vec<_>>(), super::rt_append(composer, super::rt_append(prompt, super::rt_append(prompt_footer, super::rt_append(super::slot_compose(state, "session.preview".to_string(), vec![]).into_iter().map(|__rt_a0| crate::tui::pad(width, __rt_a0)).collect::<Vec<_>>(), vec![crate::tui::pad(width, "".to_string())]))))))
+                super::rt_append(dock.clone(), super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, &__rt_a0)).collect::<Vec<_>>(), super::rt_append(composer.clone(), super::rt_append(prompt.clone(), super::rt_append(prompt_footer.clone(), super::rt_append(super::slot_compose(state.clone(), "session.preview".to_string(), vec![]).into_iter().map(|__rt_a0| crate::tui::pad(width, &__rt_a0)).collect::<Vec<_>>(), vec![crate::tui::pad(width, "")]))))))
             };
             // session.preview (user 2026-12-30): swarm 4-line
             //             preview lives in its coordinator session under
@@ -534,42 +526,42 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "session.background".
             // routes/session: height-1 row under the scrollbox,
             //         right-aligned; "Jump to latest \u{2193}" only while
             //         away from the bottom, blank (reserved) otherwise
-            let jump_row = if super::away_from_bottom(state) {
-                let theme = super::tui(state).theme;
+            let jump_row = if super::away_from_bottom(state.clone()) {
+                let theme = super::tui(state.clone()).theme.clone();
                 let fg = if state.latest_hovered {
-                    theme.text_action_secondary.hovered
+                    theme.text_action_secondary.hovered.clone()
                 } else {
-                    theme.text_action_secondary.base
+                    theme.text_action_secondary.base.clone()
                 };
-                let label = super::jump_latest_label;
-                let label_w = crate::tui::text_width(label);
+                let label = super::jump_latest_label.to_string();
+                let label_w = crate::tui::text_width(&label);
                 crate::tui::pad(
                     width,
-                    format!("{}{}", std::iter::repeat(b' ' as char).take((0).max(width - label_w) as usize).collect::<String>(), super::styled(color, state, None::<String>, fg, label)),
+                    &format!("{}{}", std::iter::repeat(b' ' as char).take(super::rt_max(0, width - label_w) as usize).collect::<String>(), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, fg.clone(), label.clone())),
                 )
             } else {
-                crate::tui::pad(width, "".to_string())
+                crate::tui::pad(width, "")
             };
-            let body_height = (0).max(height - (bottom.len() as i64) - 1);
+            let body_height = super::rt_max(0, height - (bottom.len() as i64) - 1);
             let t_transcript = super::rt_now_secs();
             let body = crate::tui_live::transcript_body_window(
                 color,
-                Some(state.transcript_hovered),
-                Some(state.copy_icon_copied.clone().map(|__rt_a0| __rt_a0.0.clone())),
-                super::diff_view_of_setting(state),
-                super::diff_wrap_of_setting(state),
-                super::rt_append(super::compaction_queued_lines(color, width, state), super::rt_append(super::steer_pending_lines(color, width, state), (0..state.navigation_slack).map(|_| "").collect::<Vec<_>>())),
-                Some(super::find_view_of(state)),
-                super::subagent_costs_of(state),
-                super::model_names_of(state),
-                super::subagent_running_of(state),
-                super::tui(state).directory,
-                state.live.app.width,
-                super::session_link_label_of(state),
+                state.copy_icon_copied.clone().map(|__rt_a0| __rt_a0.0.clone()),
+                Some(super::diff_view_of_setting(state.clone())),
+                Some(super::diff_wrap_of_setting(state.clone())),
+                Some(super::rt_append(super::compaction_queued_lines(color, width, state.clone()), super::rt_append(super::steer_pending_lines(color, width, state.clone()), (0..state.navigation_slack).map(|_| "".to_string()).collect::<Vec<_>>()))),
+                state.transcript_hovered.clone(),
+                super::find_view_of(state.clone()),
+                Some(super::subagent_costs_of(state.clone())),
+                Some(super::model_names_of(state.clone())),
+                Some(super::subagent_running_of(state.clone())),
+                super::tui(state.clone()).directory.clone(),
+                Some(state.live.app.width),
+                Some(super::session_link_label_of(state.clone())),
                 width,
                 body_height,
-                state.transcript_offset,
-                state.live,
+                state.transcript_offset.clone(),
+                &state.live,
             );
             // navigation slack: blank rows below the transcript
             //                so a jump target can reach the viewport top
@@ -578,54 +570,56 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "session.background".
             //         a copy of the header paints over the first transcript
             //         line on a raised surface (a step higher on hover) with
             //         a rule after the label
-            let body = match (super::stuck_header_of(state), body) {
-                (Some(span), [_first, rest @ ..]) if body_height > 0 => {
-                    let header = (|__rt_arg| match __rt_arg.clone().as_slice() { [line, ..] => line, [] => "".to_string() })(
+            let body = match (super::stuck_header_of(state.clone()), body.clone()) {
+                (Some(span), body_rows) if body_height > 0 && !body_rows.clone().is_empty() => {
+                    let rest = body_rows.clone().into_iter().skip(1).collect::<Vec<_>>();
+                    let header = (|__rt_arg: Vec<String>| __rt_arg.clone().first().cloned().unwrap_or_else(|| "".to_string()))(
                         crate::tui_live::transcript_body_window(
                         color,
-                        Some(state.transcript_hovered),
-                        Some(state.copy_icon_copied.clone().map(|__rt_a0| __rt_a0.0.clone())),
-                        super::diff_view_of_setting(state),
-                        super::diff_wrap_of_setting(state),
-                        Some(super::find_view_of(state)),
-                        super::subagent_costs_of(state),
-                        super::model_names_of(state),
-                        super::subagent_running_of(state),
-                        super::tui(state).directory,
-                        state.live.app.width,
-                        super::session_link_label_of(state),
+                        state.copy_icon_copied.clone().map(|__rt_a0| __rt_a0.0.clone()),
+                        Some(super::diff_view_of_setting(state.clone())),
+                        Some(super::diff_wrap_of_setting(state.clone())),
+                        None,
+                        state.transcript_hovered.clone(),
+                        super::find_view_of(state.clone()),
+                        Some(super::subagent_costs_of(state.clone())),
+                        Some(super::model_names_of(state.clone())),
+                        Some(super::subagent_running_of(state.clone())),
+                        super::tui(state.clone()).directory.clone(),
+                        Some(state.live.app.width),
+                        Some(super::session_link_label_of(state.clone())),
                         width,
                         1,
                         Some(span.span_offset + 1),
-                        state.live,
+                        &state.live,
                     ),
                     );
                     // same hovered/copied inputs as the body above:
                     //                   without them this re-render alternates the
                     //                   hovered chunk's cache params against it
-                    let theme = super::tui(state).theme;
+                    let theme = super::tui(state.clone()).theme.clone();
                     let surface =
-                        if state.stuck_hovered { theme.background_raised_max } else { theme.background_raised_high };
-                    let header = crate::tui::truncate(width, header);
-                    let header_width = crate::tui::text_width(header);
+                        if state.stuck_hovered { theme.background_raised_max.clone() } else { theme.background_raised_high.clone() };
+                    let header = crate::tui::truncate(width, &header);
+                    let header_width = crate::tui::text_width(&header);
                     let tail = if header_width < width - 1 {
-                        format!("{}{}", " ", super::styled(color, state, None::<String>, theme.border_base, (0..width - header_width - 1).map(|_| "─").collect::<Vec<_>>().join("")))
+                        format!("{}{}", " ", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.border_base.clone(), (0..width - header_width - 1).map(|_| "─").collect::<Vec<_>>().join("")))
                     } else {
-                        std::iter::repeat(b' ' as char).take((0).max(width - header_width) as usize).collect::<String>()
+                        std::iter::repeat(b' ' as char).take(super::rt_max(0, width - header_width) as usize).collect::<String>()
                     };
-                    super::rt_cons(super::styled(color, state, None::<String>, surface, format!("{}{}", header, tail)), rest)
+                    super::rt_cons(super::styled(color, state.clone(), None::<crate::tui_theme::Color>, surface.clone(), format!("{}{}", header.clone(), tail.clone())), rest.clone())
                 }
-                _ => body,
+                _ => body.clone(),
             };
             // prompt row: body + jump row + dock + composer.top +
             //         composer (bottom layout above)
-            crate::tui_util::timing_log("frame.transcript".to_string(), t_transcript);
+            crate::tui_util::timing_log("frame.transcript", t_transcript);
             let prompt_start =
                 body_height + 1 + (composer_top.len() as i64) + (dock.len() as i64) + (composer.len() as i64);
             super::overlay_autocomplete(
                 prompt_start,
                 autocomplete(prompt_start),
-                super::rt_append(body, super::rt_append(vec![jump_row], bottom)),
+                super::rt_append(body.clone(), super::rt_append(vec![jump_row.clone()], bottom.clone())),
             )
         }
     }
@@ -634,14 +628,14 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "session.background".
 // routes/session/index.tsx: session column paddingLeft/Right
 //   2 (1 under width 44); home keeps its centered layout
 pub fn content_lines(color: Option<bool>, terminal_width: Option<i64>, terminal_height: Option<i64>, width: i64, height: i64, state: super::State) -> Vec<String> {
-    if super::is_home(state) {
-        super::content_lines_inner(color, terminal_width, terminal_height, width, height, state)
+    if super::is_home(state.clone()) {
+        super::content_lines_inner(color, terminal_width.clone(), terminal_height.clone(), width, height, state.clone())
     } else {
         let pad = super::narrow_pad(terminal_width.clone().unwrap_or(width));
-        let inner = (1).max(width - 2 * pad);
+        let inner = super::rt_max(1, width - 2 * pad);
         let pad_str = std::iter::repeat(b' ' as char).take(pad as usize).collect::<String>();
-        super::content_lines_inner(color, terminal_width, terminal_height, inner, height, state)
-        .into_iter().map(|line| vec![pad_str, line, pad_str].join("")).collect::<Vec<_>>()
+        super::content_lines_inner(color, terminal_width.clone(), terminal_height.clone(), inner, height, state.clone())
+        .into_iter().map(|line| vec![pad_str.clone(), line.clone(), pad_str.clone()].join("")).collect::<Vec<_>>()
     }
 }
 

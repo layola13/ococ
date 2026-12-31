@@ -1,0 +1,285 @@
+// Ported from lib/console_watch.ml (ococ 0.1.249), part 4:
+// the tools, HTTP transport.
+use super::*;
+
+// ---------- the tools ----------
+
+pub type ToolOutcome =
+    Result<(String, Option<crate::message::Json>), String>;
+
+pub fn message_of_json(json: &crate::json::Json) -> crate::message::Json {
+    match json {
+        crate::json::Json::Null => crate::message::Json::Null,
+        crate::json::Json::Bool(value) => crate::message::Json::Bool(*value),
+        crate::json::Json::Number(text) => {
+            match text.parse::<i64>() {
+                Ok(value) => crate::message::Json::Int(value),
+                Err(_) => match text.parse::<f64>() {
+                    Ok(value) => crate::message::Json::Float(value),
+                    Err(_) => crate::message::Json::String(text.clone()),
+                },
+            }
+        }
+        crate::json::Json::String(text) => {
+            crate::message::Json::String(text.clone())
+        }
+        crate::json::Json::Array(items) => crate::message::Json::Array(
+            items.iter().map(message_of_json).collect(),
+        ),
+        crate::json::Json::Object(fields) => crate::message::Json::Object(
+            fields
+                .iter()
+                .map(|(k, v)| (k.clone(), message_of_json(v)))
+                .collect(),
+        ),
+    }
+}
+
+pub fn execute(
+    session_id: String,
+    path: String,
+    input: crate::message::Json,
+) -> ToolOutcome {
+    match current() {
+        None => Err(format!(
+            "Unable to run {}: no host service is available in this \
+             session.",
+            path
+        )),
+        Some(member) => {
+            let input_json = crate::json::parse(
+                &crate::provider_openai::json_to_string(&input),
+            )
+            .unwrap_or(crate::json::Json::Null);
+            match path.as_str() {
+                "console_watch.watch" => match watch_body(&input_json) {
+                    None => Err(watch_body_error().to_string()),
+                    Some(body) => {
+                        let minutes =
+                            match crate::json::find("minutes", &input_json) {
+                                Some(
+                                    value @ crate::json::Json::Number(_),
+                                ) => Some(value),
+                                _ => None,
+                            };
+                        let mut watched = body;
+                        if let Some(minutes) = minutes {
+                            watched.push(("minutes".to_string(), minutes));
+                        }
+                        match create(&member, &session_id, watched) {
+                            Err(failure) => Err(failure.message),
+                            Ok(watch) => {
+                                // Wake policy is the client's, so
+                                // Console never hears of it; the mark
+                                // goes quiet with the watch.
+                                if crate::json::find(
+                                    "unattended",
+                                    &input_json,
+                                ) == Some(crate::json::Json::Bool(true))
+                                {
+                                    if let Some(host) = host() {
+                                        (host.storage_set)(
+                                            unattended_key(&watch.id),
+                                            crate::json::Json::Bool(true),
+                                        );
+                                    }
+                                }
+                                Ok((
+                                    format!(
+                                        "Watching {} until {} ({}). This \
+                                         session wakes when it changes.",
+                                        label(&watch),
+                                        watch.expires_at,
+                                        watch.id
+                                    ),
+                                    Some(message_of_json(&watch.raw)),
+                                ))
+                            }
+                        }
+                    }
+                },
+                "console_watch.unwatch" => {
+                    let id = string_field(&input_json, "id")
+                        .unwrap_or_default();
+                    match list(&member) {
+                        Err(failure) => Err(failure.message),
+                        Ok(watches) => {
+                            let owned = watches.iter().any(|watch| {
+                                watch.id == id
+                                    && watch.session_id == session_id
+                            });
+                            if !owned {
+                                Err(format!(
+                                    "This session has no watch {}",
+                                    id
+                                ))
+                            } else {
+                                match call_json(
+                                    &member,
+                                    "DELETE",
+                                    &format!(
+                                        "/api/event-watches/{}",
+                                        url_encode(&id)
+                                    ),
+                                    None,
+                                    25.0,
+                                    &|json: &crate::json::Json| {
+                                        Some(json.clone())
+                                    },
+                                ) {
+                                    Err(failure) => Err(failure.message),
+                                    Ok(_) => Ok((
+                                        format!("Stopped watch {}.", id),
+                                        Some(crate::message::Json::Object(
+                                            vec![
+                                                (
+                                                    "id".to_string(),
+                                                    crate::message::Json::String(
+                                                        id.clone(),
+                                                    ),
+                                                ),
+                                                (
+                                                    "removed".to_string(),
+                                                    crate::message::Json::Bool(
+                                                        true,
+                                                    ),
+                                                ),
+                                            ],
+                                        )),
+                                    )),
+                                }
+                            }
+                        }
+                    }
+                }
+                "console_watch.watches" => match list(&member) {
+                    Err(failure) => Err(failure.message),
+                    Ok(watches) => {
+                        let mine: Vec<&Watch> = watches
+                            .iter()
+                            .filter(|watch| {
+                                watch.session_id == session_id
+                            })
+                            .collect();
+                        Ok((
+                            if mine.is_empty() {
+                                "This session watches nothing.".to_string()
+                            } else {
+                                mine.iter()
+                                    .map(|watch| {
+                                        format!(
+                                            "{}: {} until {}",
+                                            watch.id,
+                                            label(watch),
+                                            watch.expires_at
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join("\n")
+                            },
+                            Some(crate::message::Json::Object(vec![(
+                                "watches".to_string(),
+                                crate::message::Json::Array(
+                                    mine.iter()
+                                        .map(|watch| {
+                                            message_of_json(&watch.raw)
+                                        })
+                                        .collect(),
+                                ),
+                            )])),
+                        ))
+                    }
+                },
+                "console_watch.events" => {
+                    match call_json(
+                        &member,
+                        "GET",
+                        "/api/event-watches/types",
+                        None,
+                        25.0,
+                        &decode_event_types,
+                    ) {
+                        Err(failure) => Err(failure.message),
+                        Ok(types) => {
+                            let types = shape_event_types(types);
+                            Ok((
+                                event_types_content(&types),
+                                Some(message_of_json(
+                                    &crate::json::Json::Object(vec![(
+                                        "types".to_string(),
+                                        crate::json::Json::Array(
+                                            types
+                                                .iter()
+                                                .map(event_type_json)
+                                                .collect(),
+                                        ),
+                                    )]),
+                                )),
+                            ))
+                        }
+                    }
+                }
+                _ => Err(format!("Unknown namespace tool: {}", path)),
+            }
+        }
+    }
+}
+
+// Generic method/body transport over Http_engine (sqrequest,
+// curl fallback), as the Console artifact calls use: headers on
+// stdin/config pipe, body on stdin, status + headers + body
+// out.
+pub fn http_transport(
+    method_: &str,
+    url: &str,
+    headers: Vec<(String, String)>,
+    body: Option<String>,
+    timeout: f64,
+) -> Result<(i64, Vec<(String, String)>, String), String> {
+    let body_text = body.unwrap_or_default();
+    let curl_argv = |config: &str| -> Vec<String> {
+        vec![
+            "curl".to_string(),
+            "-sS".to_string(),
+            "-i".to_string(),
+            "--max-time".to_string(),
+            format!("{}", timeout.ceil() as i64),
+            "-K".to_string(),
+            config.to_string(),
+            "-X".to_string(),
+            method_.to_string(),
+            "--data-binary".to_string(),
+            "@-".to_string(),
+            url.to_string(),
+        ]
+    };
+    match crate::http_engine::request(
+        None,
+        None,
+        Some(gettimeofday() + timeout),
+        None,
+        None,
+        method_,
+        url,
+        &headers,
+        Some(&body_text),
+        0,
+        &curl_argv,
+    ) {
+        Err(message) => Err(message),
+        Ok(collected) => match collected.status {
+            crate::http_engine::ProcessStatus::WEXITED(0) => {
+                match crate::http_engine::split_head(&collected.raw) {
+                    Some((status, headers, body)) => {
+                        Ok((status, headers, body))
+                    }
+                    None => Ok((0, Vec::new(), collected.raw)),
+                }
+            }
+            crate::http_engine::ProcessStatus::WEXITED(code) => Err(
+                format!("Console request failed (curl exit {})", code),
+            ),
+            _ => Err("Console request failed".to_string()),
+        },
+    }
+}

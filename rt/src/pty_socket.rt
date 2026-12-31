@@ -515,7 +515,7 @@ pub fn connect_pty(
         Some(key) => key,
     };
     let cursor = connect_cursor(request);
-    http_server::write_all(&fd, &websocket::handshake_response(&key));
+    http_server::write_all(std::os::unix::io::AsRawFd::as_raw_fd(&fd), &websocket::handshake_response(&key));
     let outbox: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let attachment_ref: Rc<RefCell<Option<Rc<pty::Attachment>>>> =
         Rc::new(RefCell::new(None));
@@ -725,7 +725,7 @@ pub fn connect_persistent(
     let attachment_id = single_query_param(request, "attachment_id")
         .unwrap_or_else(|| pty::random_uuid());
     let takeover = single_query_param(request, "takeover").as_deref() == Some("true");
-    http_server::write_all(&fd, &websocket::handshake_response(&key));
+    http_server::write_all(std::os::unix::io::AsRawFd::as_raw_fd(&fd), &websocket::handshake_response(&key));
     let outbox: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let conn_ref: Rc<RefCell<Option<Connection>>> = Rc::new(RefCell::new(None));
     let enqueue: Rc<dyn Fn(String) + Drop> = {
@@ -760,11 +760,11 @@ pub fn connect_persistent(
     let size_of = |info: &Json| -> (i64, i64) {
         match crate::json::find("size", info) {
             Some(size) => (
-                crate::json::find("cols", size)
-                    .and_then(|v| crate::json::as_int(v))
+                crate::json::find("cols", &size)
+                    .and_then(|v| crate::json::as_int(&v))
                     .unwrap_or(80),
-                crate::json::find("rows", size)
-                    .and_then(|v| crate::json::as_int(v))
+                crate::json::find("rows", &size)
+                    .and_then(|v| crate::json::as_int(&v))
                     .unwrap_or(24),
             ),
             None => (80, 24),

@@ -1,19 +1,4 @@
 // Ported from lib/websocket.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
-fn bytes_of_string<S: AsRef<str> + Drop>(s: S) -> Vec<u8> { s.as_ref().as_bytes().to_vec() }
-fn list_rev<T: Drop>(xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.reverse(); v }
-fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
-fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
-
-fn buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
-fn buffer_add_string(b: &mut String, s: &str) { b.push_str(s); }
-fn buffer_contents(b: &str) -> String { b.to_string() }
-fn buffer_create(_n: i64) -> String { String::new() }
-fn bytes_to_string(b: &[u8]) -> String { String::from_utf8_lossy(b).into_owned() }
-fn char_chr(n: i64) -> u8 { n as u8 }
-fn char_code(c: u8) -> i64 { c as i64 }
-
 /* WebSocket transport (RFC 6455) for the PTY connect routes.
    The original serves these through Effect's Socket upgrade
    (packages/server/src/handlers/pty.ts, persistent-pty.ts,
@@ -21,50 +6,78 @@ fn char_code(c: u8) -> i64 { c as i64 }
    or JSON control text, inbound frames are terminal input, and
    either side closing ends the connection with every exit detaching.
    This module is only the wire codec: handshake accept key, frame
-   encoding, and an incremental frame parser. */
-pub fn guid() {
-"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+   encoding, and an incremental frame parser.
+
+   OCaml byte strings are carried in String as latin-1 chars (one
+   char per byte), the convention x25519 uses; a Vec<u8>
+   representation should replace this when callers move. */
+
+pub const guid: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+
+fn bytes_of(text: &str) -> Vec<u8> {
+    text.chars().map(|c| c as u32 as u8).collect()
 }
-pub fn base64_encode<T0: Drop>(s: T0) {
-let alphabet =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  let buf = buffer_create(((string_length(s) + 2) / 3 * 4));
-  let /* RT-TODO: local rec fn */ go i =
-    if i < string_length(s) { {
-      let a = char_code(s[i]);
-      let b = if i + 1 < string_length(s) { char_code(s[i + 1]) } else { 0;
-      let c = if i + 2 < string_length(s) { char_code(s[i + 2]) } else { 0;
-      buffer_add_char(buf, alphabet[a lsr 2]);
-      buffer_add_char(buf, alphabet[((a & 3) lsl 4) | (b lsr 4)]);
-      buffer_add_char buf
-        (if i + 1 < string_length(s) {
-           alphabet[((b & 15) lsl 2) | (c lsr 6)]
-         } else { '=');
-      buffer_add_char buf
-        (if i + 2 < string_length(s) { alphabet[c & 63] } else { '=');
-      go (i + 3)
-    };
-  go 0;
-  buffer_contents(buf)
-}}}}}}
-pub fn hex_to_bytes<T0: Drop>(hex: T0) {
-let value = |c|
-    match c { /* RT-TODO: match arms/close */
-    '0' .. '9' => char_code(c) - char_code('0'),
-    'a' .. 'f' => char_code(c) - char_code('a') + 10,
-    'A' .. 'F' => char_code(c) - char_code('A') + 10,
-    _ => 0;
-  string_init (string_length(hex) / 2) (|i|       char_chr(((value hex[2 * i] lsl 4) | value hex[(2 * i) + 1])))
-}}
-pub fn accept_key<T0: Drop>(key: T0) {
-base64_encode((hex_to_bytes((crate::project_id::sha1_hex (key + guid)))))
+fn string_of(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| *b as char).collect()
 }
-pub fn handshake_response<T0: Drop>(key: T0) {
-"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: \
-   Upgrade\r\nSec-WebSocket-Accept: "
-  + accept_key(key) + "\r\n\r\n"
+
+pub fn base64_encode<S: AsRef<str> + Drop>(s: S) -> String {
+    let alphabet =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let s = bytes_of(s.as_ref());
+    let mut buf = String::with_capacity((s.len() + 2) / 3 * 4);
+    let mut i = 0usize;
+    while i < s.len() {
+        let a = s[i] as usize;
+        let b = if i + 1 < s.len() { s[i + 1] as usize } else { 0 };
+        let c = if i + 2 < s.len() { s[i + 2] as usize } else { 0 };
+        buf.push(alphabet[a >> 2] as char);
+        buf.push(alphabet[((a & 3) << 4) | (b >> 4)] as char);
+        buf.push(if i + 1 < s.len() {
+            alphabet[((b & 15) << 2) | (c >> 6)] as char
+        } else {
+            '='
+        });
+        buf.push(if i + 2 < s.len() {
+            alphabet[c & 63] as char
+        } else {
+            '='
+        });
+        i += 3;
+    }
+    buf
 }
-#[derive(Drop)]
+
+pub fn hex_to_bytes(hex: &str) -> String {
+    fn value(c: u8) -> u8 {
+        match c {
+            b'0'..=b'9' => c - b'0',
+            b'a'..=b'f' => c - b'a' + 10,
+            b'A'..=b'F' => c - b'A' + 10,
+            _ => 0,
+        }
+    }
+    let hex = hex.as_bytes();
+    let bytes: Vec<u8> = (0..hex.len() / 2)
+        .map(|i| (value(hex[2 * i]) << 4) | value(hex[2 * i + 1]))
+        .collect();
+    string_of(&bytes)
+}
+
+pub fn accept_key(key: &str) -> String {
+    base64_encode(hex_to_bytes(&crate::project_id::sha1_hex(
+        &format!("{}{}", key, guid),
+    )))
+}
+
+pub fn handshake_response(key: &str) -> String {
+    format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+        accept_key(key)
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Opcode {
     Continuation,
     Text,
@@ -74,221 +87,231 @@ pub enum Opcode {
     Pong,
     Other(i64),
 }
-pub fn opcode_of_int<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-  0 => Opcode::Continuation,
-  1 => Text,
-  2 => Opcode::Binary,
-  8 => Opcode::Close,
-  9 => Opcode::Ping,
-  10 => Opcode::Pong,
-  n => Opcode::Other(n)
-}}
-pub fn int_of_opcode<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-  Opcode::Continuation => 0,
-  Text => 1,
-  Opcode::Binary => 2,
-  Opcode::Close => 8,
-  Opcode::Ping => 9,
-  Opcode::Pong => 10,
-  Opcode::Other(n) => n
-}}
-#[derive(Drop)]
+pub use Opcode::*;
+
+pub fn opcode_of_int(n: i64) -> Opcode {
+    match n {
+        0 => Opcode::Continuation,
+        1 => Opcode::Text,
+        2 => Opcode::Binary,
+        8 => Opcode::Close,
+        9 => Opcode::Ping,
+        10 => Opcode::Pong,
+        n => Opcode::Other(n),
+    }
+}
+
+pub fn int_of_opcode(opcode: Opcode) -> i64 {
+    match opcode {
+        Opcode::Continuation => 0,
+        Opcode::Text => 1,
+        Opcode::Binary => 2,
+        Opcode::Close => 8,
+        Opcode::Ping => 9,
+        Opcode::Pong => 10,
+        Opcode::Other(n) => n,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Frame {
     pub fin: bool,
     pub opcode: Opcode,
     pub payload: String,
-}/* Server frames are unmasked; payload lengths use the 7/16/64-bit
-   forms. */
-pub fn encode_frame<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(fin: T0, true_arg1: T1, opcode: T2, payload: T3) /* RT-TODO: labelled/optional params */ {
-let len = string_length(payload);
-  let buf = buffer_create((len + 10));
-  buffer_add_char buf
-    (char_chr(((if fin { 0x80 } else { 0) | int_of_opcode(opcode))));
-  if len < 126 { buffer_add_char(buf, (char_chr(len)))
-  } else { if len <= 0xffff { {
-    buffer_add_char(buf, (char_chr(126)));
-    buffer_add_char(buf, (char_chr((len lsr 8))));
-    buffer_add_char(buf, (char_chr((len & 0xff))))
 }
-  else { {
-    buffer_add_char(buf, (char_chr(127)));
-    for i in (0..=7).rev() {
-      buffer_add_char(buf, (char_chr(((len lsr (8 * i)) & 0xff))))
+
+/* Server frames are unmasked; payload lengths use the 7/16/64-bit
+   forms. OCaml: encode_frame ?(fin = true) opcode payload. */
+pub fn encode_frame_fin(fin: bool, opcode: Opcode, payload: &str) -> String {
+    let payload = bytes_of(payload);
+    let len = payload.len();
+    let mut buf: Vec<u8> = Vec::with_capacity(len + 10);
+    buf.push(((if fin { 0x80 } else { 0 }) | int_of_opcode(opcode)) as u8);
+    if len < 126 {
+        buf.push(len as u8);
+    } else if len <= 0xffff {
+        buf.push(126);
+        buf.push((len >> 8) as u8);
+        buf.push((len & 0xff) as u8);
+    } else {
+        buf.push(127);
+        for i in (0..8).rev() {
+            buf.push(((len >> (8 * i)) & 0xff) as u8);
+        }
+    }
+    buf.extend_from_slice(&payload);
+    string_of(&buf)
 }
-  };
-  buffer_add_string(buf, payload);
-  buffer_contents(buf)
-}}}}
+
+pub fn encode_frame(opcode: Opcode, payload: &str) -> String {
+    encode_frame_fin(true, opcode, payload)
 }
-pub fn text_frame<T0: Drop>(payload: T0) {
-encode_frame Text(payload)
+
+pub fn text_frame(payload: &str) -> String {
+    encode_frame(Opcode::Text, payload)
 }
-pub fn binary_frame<T0: Drop>(payload: T0) {
-encode_frame Opcode::Binary(payload)
+pub fn binary_frame(payload: &str) -> String {
+    encode_frame(Opcode::Binary, payload)
 }
-pub fn pong_frame<T0: Drop>(payload: T0) {
-encode_frame Opcode::Pong(payload)
+pub fn pong_frame(payload: &str) -> String {
+    encode_frame(Opcode::Pong, payload)
 }
-pub fn close_frame<T0: Drop, T1: Drop>(reason: T0, code: T1) /* RT-TODO: labelled/optional params */ {
-let payload =
-    string_make 2 '\x00'  /* RT-TODO: pipe */  bytes_of_string(/* RT-TODO: pipe */)  |bytes|     bytes_set(bytes, 0, (char_chr((code lsr 8))));
-    bytes_set(bytes, 1, (char_chr((code & 0xff))));
-    bytes_to_string(bytes) + reason;
-  encode_frame Opcode::Close(payload)
+
+/* OCaml: close_frame ?(reason = "") code. */
+pub fn close_frame(reason: &str, code: i64) -> String {
+    let mut payload = vec![(code >> 8) as u8, (code & 0xff) as u8];
+    payload.extend_from_slice(&bytes_of(reason));
+    encode_frame(Opcode::Close, &string_of(&payload))
 }
-pub fn close_code<T0: Drop>(payload: T0) {
-if string_length(payload) >= 2 {
-    Some ((char_code(payload[0]) lsl 8) | char_code(payload[1]))
-  } else { None
+
+pub fn close_code(payload: &str) -> Option<i64> {
+    let payload = bytes_of(payload);
+    if payload.len() >= 2 {
+        Some(((payload[0] as i64) << 8) | (payload[1] as i64))
+    } else {
+        None
+    }
+}
 
 /* Incremental parser: feed raw bytes, get complete frames. Client
    frames must be masked (RFC 6455 §5.3); unmasked input is a
    protocol error the caller answers with close 1002. */
-}}
-#[derive(Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Parser {
     pub pending: String,
 }
-pub fn make_parser() {
-Parser { pending: "" }
+
+pub fn make_parser() -> Parser {
+    Parser { pending: String::new() }
 }
-#[derive(Drop)]
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum FeedResult {
     Frames(Vec<Frame>),
     Protocol_error(String),
 }
-pub fn feed<T0: Drop, T1: Drop>(parser: T0, chunk: T1) {
-let data = parser.pending + chunk;
-  let len = string_length(data);
-  let /* RT-TODO: local rec fn */ go offset acc =
-    if len - offset < 2 { {
-      parser.pending = string_sub(data, offset, (len - offset));
-      FeedResult::Frames (list_rev(acc))
-}
-    else {
-      let b0 = char_code(data[offset]);
-      let b1 = char_code(data[offset + 1]);
-      let fin = b0 & 0x80 != 0;
-      let opcode = opcode_of_int((b0 & 0x0f));
-      let masked = b1 & 0x80 != 0;
-      let short_len = b1 & 0x7f;
-      let header_len, payload_len =
-        if short_len < 126 { (2, short_len)
-        } else { if short_len = 126 {
-          if len - offset < 4 { (-1, 0)
-          } else {
-            ( 4,
-              (char_code(data[offset + 2]) lsl 8)
-              | char_code(data[offset + 3]) )
-        } else { if len - offset < 10 { (-1, 0)
+pub use FeedResult::*;
+
+/* Shared frame walk for feed/feed_client; [client] selects which
+   side's masking rule is enforced and whether payloads are
+   unmasked. */
+fn feed_gen(parser: &mut Parser, chunk: &str, client: bool) -> FeedResult {
+    let data = bytes_of(&format!("{}{}", parser.pending, chunk));
+    let len = data.len() as i64;
+    let mut acc: Vec<Frame> = Vec::new();
+    let mut offset: i64 = 0;
+    loop {
+        if len - offset < 2 {
+            parser.pending =
+                string_of(&data[offset as usize..len as usize]);
+            return FeedResult::Frames(acc);
+        }
+        let b0 = data[offset as usize] as i64;
+        let b1 = data[(offset + 1) as usize] as i64;
+        let fin = b0 & 0x80 != 0;
+        let opcode = opcode_of_int(b0 & 0x0f);
+        let masked = b1 & 0x80 != 0;
+        let short_len = b1 & 0x7f;
+        let (header_len, payload_len): (i64, i64) = if short_len < 126 {
+            (2, short_len)
+        } else if short_len == 126 {
+            if len - offset < 4 {
+                (-1, 0)
+            } else {
+                (
+                    4,
+                    ((data[(offset + 2) as usize] as i64) << 8)
+                        | (data[(offset + 3) as usize] as i64),
+                )
+            }
+        } else if len - offset < 10 {
+            (-1, 0)
         } else {
-          let mut value = 0;
-          for i in 0..=7 {
-            value = (value lsl 8) | char_code(data[offset + 2 + i])
-          };
-          (10, value);
-      if header_len < 0 { {
-        parser.pending = string_sub(data, offset, (len - offset));
-        FeedResult::Frames (list_rev(acc))
-}
-      else { if !masked { Protocol_error "unmasked client frame"
-      } else { if payload_len < 0 || payload_len > 64 * 1024 * 1024 {
-        Protocol_error "frame too large"
-      } else {
-        let mask_offset = offset + header_len;
-        let payload_offset = mask_offset + 4;
-        if len < payload_offset + payload_len { {
-          parser.pending = string_sub(data, offset, (len - offset));
-          FeedResult::Frames (list_rev(acc))
-}
-        else { {
-          let payload =
-            string_init payload_len (|i|                 char_chr((char_code(data[payload_offset + i])
-                  + char_code(data[mask_offset + (i % 4)]))));
-          go (payload_offset + payload_len)
-            (Frame { fin: fin, opcode: opcode, payload: payload }  /* cons */ +  acc)
+            let mut value: i64 = 0;
+            for i in 0..8 {
+                value = (value << 8)
+                    | (data[(offset + 2 + i) as usize] as i64);
+            }
+            (10, value)
         };
-  go 0 Vec::new()
+        if header_len < 0 {
+            parser.pending =
+                string_of(&data[offset as usize..len as usize]);
+            return FeedResult::Frames(acc);
+        }
+        if client && masked {
+            return FeedResult::Protocol_error(
+                "masked server frame".to_string(),
+            );
+        }
+        if !client && !masked {
+            return FeedResult::Protocol_error(
+                "unmasked client frame".to_string(),
+            );
+        }
+        if payload_len < 0 || payload_len > 64 * 1024 * 1024 {
+            return FeedResult::Protocol_error("frame too large".to_string());
+        }
+        let mask_offset = offset + header_len;
+        let payload_offset = if client {
+            mask_offset
+        } else {
+            mask_offset + 4
+        };
+        if len < payload_offset + payload_len {
+            parser.pending =
+                string_of(&data[offset as usize..len as usize]);
+            return FeedResult::Frames(acc);
+        }
+        let payload: Vec<u8> = (0..payload_len)
+            .map(|i| {
+                let byte = data[(payload_offset + i) as usize];
+                if client {
+                    byte
+                } else {
+                    byte ^ data[(mask_offset + i % 4) as usize]
+                }
+            })
+            .collect();
+        acc.push(Frame { fin, opcode, payload: string_of(&payload) });
+        offset = payload_offset + payload_len;
+    }
+}
+
+pub fn feed(parser: &mut Parser, chunk: &str) -> FeedResult {
+    feed_gen(parser, chunk, false)
+}
 
 /* --- client side (par718 editor MCP): RFC 6455 §5.3 client frames
    MUST be masked; server frames MUST NOT be. [encode_client_frame]
    masks with the caller's 4-byte key; [feed_client] parses server
    frames and rejects masked ones as a protocol error. --- */
-}}}}}}}}}}
-}}}
-pub fn encode_client_frame<T0: Drop, T1: Drop, T2: Drop>(mask: T0, opcode: T1, payload: T2) /* RT-TODO: labelled/optional params */ {
-let len = string_length(payload);
-  let buf = buffer_create((len + 14));
-  buffer_add_char(buf, (char_chr((0x80 | int_of_opcode opcode))));
-  if len < 126 { buffer_add_char(buf, (char_chr((0x80 | len))))
-  } else { if len <= 0xffff { {
-    buffer_add_char(buf, (char_chr((0x80 | 126))));
-    buffer_add_char(buf, (char_chr((len lsr 8))));
-    buffer_add_char(buf, (char_chr((len & 0xff))))
-}
-  else { {
-    buffer_add_char(buf, (char_chr((0x80 | 127))));
-    for i in (0..=7).rev() {
-      buffer_add_char(buf, (char_chr(((len lsr (8 * i)) & 0xff))))
-}
-  };
-  buffer_add_string(buf, mask);
-  string_iteri
-    (|i c|       buffer_add_char buf
-        (char_chr((char_code(c) + char_code(mask[i % 4])))))
-    payload;
-  buffer_contents(buf)
-}}}
-}
-pub fn feed_client<T0: Drop, T1: Drop>(parser: T0, chunk: T1) {
-let data = parser.pending + chunk;
-  let len = string_length(data);
-  let /* RT-TODO: local rec fn */ go offset acc =
-    if len - offset < 2 { {
-      parser.pending = string_sub(data, offset, (len - offset));
-      FeedResult::Frames (list_rev(acc))
-}
-    else {
-      let b0 = char_code(data[offset]);
-      let b1 = char_code(data[offset + 1]);
-      let fin = b0 & 0x80 != 0;
-      let opcode = opcode_of_int((b0 & 0x0f));
-      let masked = b1 & 0x80 != 0;
-      let short_len = b1 & 0x7f;
-      let header_len, payload_len =
-        if short_len < 126 { (2, short_len)
-        } else { if short_len = 126 {
-          if len - offset < 4 { (-1, 0)
-          } else {
-            ( 4,
-              (char_code(data[offset + 2]) lsl 8)
-              | char_code(data[offset + 3]) )
-        } else { if len - offset < 10 { (-1, 0)
-        } else {
-          let mut value = 0;
-          for i in 0..=7 {
-            value = (value lsl 8) | char_code(data[offset + 2 + i])
-          };
-          (10, value);
-      if header_len < 0 { {
-        parser.pending = string_sub(data, offset, (len - offset));
-        FeedResult::Frames (list_rev(acc))
-}
-      else { if masked { Protocol_error "masked server frame"
-      } else { if payload_len < 0 || payload_len > 64 * 1024 * 1024 {
-        Protocol_error "frame too large"
-      } else {
-        let payload_offset = offset + header_len;
-        if len < payload_offset + payload_len { {
-          parser.pending = string_sub(data, offset, (len - offset));
-          FeedResult::Frames (list_rev(acc))
-}
-        else { {
-          let payload = string_sub(data, payload_offset, payload_len);
-          go (payload_offset + payload_len) (Frame { fin: fin, opcode: opcode, payload: payload }  /* cons */ +  acc)
-        };
-  go 0 Vec::new()
+
+pub fn encode_client_frame(mask: &str, opcode: Opcode, payload: &str) -> String {
+    let mask = bytes_of(mask);
+    let payload = bytes_of(payload);
+    let len = payload.len();
+    let mut buf: Vec<u8> = Vec::with_capacity(len + 14);
+    buf.push((0x80 | int_of_opcode(opcode)) as u8);
+    if len < 126 {
+        buf.push((0x80 | len) as u8);
+    } else if len <= 0xffff {
+        buf.push(0x80 | 126);
+        buf.push((len >> 8) as u8);
+        buf.push((len & 0xff) as u8);
+    } else {
+        buf.push(0x80 | 127);
+        for i in (0..8).rev() {
+            buf.push(((len >> (8 * i)) & 0xff) as u8);
+        }
+    }
+    buf.extend_from_slice(&mask);
+    for (i, byte) in payload.iter().enumerate() {
+        buf.push(byte ^ mask[i % 4]);
+    }
+    string_of(&buf)
 }
 
-}}}}}}}}}
-}}}
+pub fn feed_client(parser: &mut Parser, chunk: &str) -> FeedResult {
+    feed_gen(parser, chunk, true)
+}

@@ -621,16 +621,20 @@ pub fn root_tui_cont2() -> RtAny {
 // RT-STUB-BODY:    JSON / summary with the error message on stderr and exit 1.
 // RT-STUB-BODY:    Credentials persist through Store_wiring (SQLite) when wired. */
 }
-pub fn auth_interactive(_unit: ()) -> RtAny {
-     rt_unix_isatty(rt_unix_stdin) && rt_unix_isatty(rt_unix_stdout)
+pub fn auth_interactive(_unit: ()) -> bool {
+    rt_unix_isatty(rt_unix_stdin) && rt_unix_isatty(rt_unix_stdout)
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn clack_lines(prefix: RtAny, message: RtAny) -> RtAny {
-      rt_list_iteri((|index, line|
-             if index == 0 { print!("{}  {}\n", prefix, line)
-             } else { print!("\xe2\x94\x82  {}\n", line) } ), rt_string_split_on_char(b, '\n', message));
-      flush stdout
+pub fn clack_lines(prefix: &str, message: &str) {
+    for (index, line) in message.split('\n').enumerate() {
+        if index == 0 {
+            print!("{}  {}\n", prefix, line);
+        } else {
+            print!("\u{2502}  {}\n", line);
+        }
+    }
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
 }
 
 /* Open [url] in the default browser, detached, output discarded.
@@ -641,66 +645,80 @@ pub fn clack_lines(prefix: RtAny, message: RtAny) -> RtAny {
    historical xdg-open/open choice.  Spawn failure on Unix still
    exits 127 in the child (best effort, [Ok]); on Windows
    CreateProcess raises in the parent, reported as [Error]. */
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
-pub fn open_url_detached(url: &str) -> RtAny {
-      match crate::platform::open::argv(url) with
-      | None -> Err("Could not open the browser")
-      | Some(argv) -> (
-          let program = argv.(0) ;
-          try
-            let devnull =
-              rt_unix_openfile(crate::platform::process::devnull_path, vec![ crate::unix::O_CLOEXEC, crate::unix::O_WRONLY ])
-                0o600
-            ;
-            crate::fun::protect((|| match rt_try(|| (rt_unix_close(devnull))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */), (||
-                ignore
-                  ( crate::platform::process::spawn prog: program ~argv
-                     stdin: rt_unix_stdin(devnull, devnull, ()));
-                Ok()))
-          with _ -> Err("Could not open the browser"))
+pub fn open_url_detached(url: &str) -> Result<(), String> {
+    match crate::platform::open::argv(url) {
+        None => Err("Could not open the browser".to_string()),
+        Some(_argv) => {
+            // RT-STUB: detached subprocess spawn via C shim.
+            panic!("RT-STUB: open_url_detached spawn (C shim)")
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn auth_emit() -> RtAny {
-     function
-      | crate::auth_login::Intro(message) ->
-          print!("\xe2\x94\x8c  {}\n", message);
-          flush stdout
-      | crate::auth_login::Outro(message) ->
-          print!("\xe2\x94\x82\n\xe2\x94\x94  {}\n\n", message);
-          flush stdout
-      | crate::auth_login::Spinner_start(message) ->
-          print!("\xe2\x97\x87  {}\n", message);
-          flush stdout
-      | crate::auth_login::Spinner_stop((message, code)) ->
-          clack_lines((if code == 0 { "\xe2\x97\x86" } else { "\xe2\x96\xa0" } ), message)
-      | crate::auth_login::Log_info(message) -> clack_lines("\xe2\x97\x8f", message)
-      | crate::auth_login::Log_step(message) -> clack_lines("\xe2\x97\x86", message)
-      | crate::auth_login::Log_success(message) -> clack_lines("\xe2\x97\x86", message)
-      | crate::auth_login::Log_error(message) -> clack_lines("\xe2\x96\xa0", message)
-      | crate::auth_login::Log_message(message) -> clack_lines("\xe2\x94\x82", message)
-      | crate::auth_login::Open_url(url) ->
-          /* ui/prompt.ts openUrl: best effort, URL already printed. */
-          ignore (open_url_detached(url))
+pub fn auth_emit() -> fn(crate::auth_login::Event) {
+    |event| match event {
+        crate::auth_login::Event::Intro(message) => {
+            print!("\u{250c}  {}\n", message);
+            use std::io::Write;
+            let _ = std::io::stdout().flush();
+        }
+        crate::auth_login::Event::Outro(message) => {
+            print!("\u{2502}\n\u{2514}  {}\n\n", message);
+            use std::io::Write;
+            let _ = std::io::stdout().flush();
+        }
+        crate::auth_login::Event::Spinner_start(message) => {
+            print!("\u{25c7}  {}\n", message);
+            use std::io::Write;
+            let _ = std::io::stdout().flush();
+        }
+        crate::auth_login::Event::Spinner_stop(message, code) => {
+            clack_lines(if code == 0 { "\u{25c6}" } else { "\u{25a0}" }, &message)
+        }
+        crate::auth_login::Event::Log_info(message) => clack_lines("\u{25cf}", &message),
+        crate::auth_login::Event::Log_step(message) => clack_lines("\u{25c6}", &message),
+        crate::auth_login::Event::Log_success(message) => {
+            clack_lines("\u{25c6}", &message)
+        }
+        crate::auth_login::Event::Log_error(message) => clack_lines("\u{25a0}", &message),
+        crate::auth_login::Event::Log_message(message) => {
+            clack_lines("\u{2502}", &message)
+        }
+        crate::auth_login::Event::Open_url(url) => {
+            /* ui/prompt.ts openUrl: best effort, URL already printed. */
+            rt_ignore(open_url_detached(&url))
+        }
+    }
 }
 
-pub fn auth_fail(message: RtAny) -> RtAny {
-      /* handlePromptErrors: log.error + outro "Failed", exit 1. The
-         intro line is absent when the failure precedes intro (the
-         requireInteractive checks), matching the original. */
-      print!("\xe2\x94\x82\n", );
-      clack_lines("\xe2\x96\xa0", message);
-      print!("\xe2\x94\x82\n\xe2\x94\x94  Failed\n\n", );
-      flush stdout;
-      1
+pub fn auth_fail(message: &str) -> i64 {
+    /* handlePromptErrors: log.error + outro "Failed", exit 1. The
+       intro line is absent when the failure precedes intro (the
+       requireInteractive checks), matching the original. */
+    print!("\u{2502}\n");
+    clack_lines("\u{25a0}", message);
+    print!("\u{2502}\n\u{2514}  Failed\n\n");
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    1
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn auth_connections(ctx: RtAny, id: &str) -> RtAny {
-      claude_agent_connection_status(id, ( crate::auth_models::connections store: ctx.credentials integration_id: id
-        env_names: (provider_env_names(ctx, id)) getenv: rt_sys_getenv_opt(( crate::identity_wire::shared_groups
-                 entries: ( crate::cli_wire::entries_configs(ctx.config_entries))
-             provider_id: id), ())))
+pub fn auth_connections(
+    ctx: &Context,
+    id: &str,
+) -> Vec<crate::auth_models::Connection> {
+    // RT-TODO: sibling claude_agent_connection_status/provider_env_names
+    // signatures are still RtAny; inline the connections call.
+    crate::auth_models::connections(
+        &ctx.credentials,
+        id,
+        provider_env_names(ctx, id),
+        &rt_sys_getenv_opt,
+        Some(crate::identity_wire::shared_groups(
+            crate::cli_wire::entries_configs(ctx.config_entries.clone()),
+            id,
+        )),
+    )
 }
 
 /* integration.list equivalent: built-in console/plan/plugin
@@ -712,13 +730,23 @@ pub fn auth_connections(ctx: RtAny, id: &str) -> RtAny {
    anthropic is IntegrationNotFound until plugins load. */
 /* JS name.localeCompare approximation: case-insensitive, and
    punctuation weighs after letters (ICU variable weighting puts
-   "ai&" after "AI/ML API", before "AIGROW") } )); map '&' to '`',
+   "ai&" after "AI/ML API", before "AIGROW"); map '&' to '`',
    between '/' and letters. */
-// RT-TODO: compile-loop fix: closure
-pub fn locale_compare_name(a: RtAny, b: RtAny) -> RtAny {
-      let key = |name|
-        rt_string_map((|c| if c == b'&' { b'`' } else { rt_char_lowercase_ascii(c) } ), name)
-      ;
-      let by_key = rt_string_compare((key a), (key b)) ;
-      if by_key != 0 { by_key } else { rt_string_compare(a, b)
- } }
+pub fn locale_compare_name(a: &str, b: &str) -> std::cmp::Ordering {
+    let key = |name: &str| -> String {
+        name.bytes()
+            .map(|c| {
+                if c == b'&' {
+                    b'`'
+                } else {
+                    c.to_ascii_lowercase()
+                }
+            })
+            .map(|c| c as char)
+            .collect()
+    };
+    match key(a).cmp(&key(b)) {
+        std::cmp::Ordering::Equal => a.cmp(b),
+        other => other,
+    }
+}

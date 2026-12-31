@@ -24,7 +24,7 @@ pub fn pair_content_image(mut theme: crate::tui_theme::T, mut terminal_width: i6
     }
     blocks.push(block("Links".to_string(), info.links.clone()));
     if info.loopback {
-        blocks.push(paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, left_width, crate::tui_screens::pair_loopback_hint.to_string()));
+        blocks.push(paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, left_width, crate::tui_screens::pair_loopback_hint()));
     }
     let total_h: i64 = blocks.iter().fold(0, |n, b| n + notty_image::height(b)) + (blocks.len() as i64 - 1);
     let left = exact(Some(bg.clone()), left_width, total_h, notty_image::vcat(blocks.into_iter().enumerate().map(|(i, b)| {
@@ -36,7 +36,7 @@ pub fn pair_content_image(mut theme: crate::tui_theme::T, mut terminal_width: i6
             let rendered: String = crate::qr::render_unicode_compact(&first, Some(1));
             notty_image::vcat(rendered.split('\n').map(|line| {
                 let line = line.to_string();
-                text(Some(theme.text_base.clone()), Some(bg.clone()), None, crate::tui::text_width(line.clone()), line)
+                text(Some(theme.text_base.clone()), Some(bg.clone()), None, crate::tui::text_width(&line), line)
             }).collect::<Vec<_>>())
         }
     };
@@ -79,7 +79,7 @@ pub fn pair_image(mut base: Option<notty_image::Image>, mut new_designs: Option<
         _ => pair_body_image(theme.clone(), inner, height, None, load),
     };
     dialog_image(base, Some(new_designs), None, None, None, None, None, None, None, None, None, None, None, None, theme, width, height, crate::tui_dialog::Size::Large,
-        true, crate::tui_screens::pair_title.to_string(), body, None, None)
+        true, crate::tui_screens::pair_title(), body, None, None)
 }
 
 // ---------- component/dialog-update.tsx ----------
@@ -132,17 +132,17 @@ pub fn toast_image(mut hovered: Option<bool>, mut theme: crate::tui_theme::T, mu
         Some(label) => format!("\u{203a} {}", label),
         None => "x".to_string(),
     };
-    let affordance_w = crate::tui::text_width(affordance.clone());
+    let affordance_w = crate::tui::text_width(&affordance);
     /* content budget: borders 2 + padding 4 */
     let max_inner = max_width - 6;
     let message_budget = std::cmp::max(1, max_inner - affordance_w - 2);
     let wrap_w = if toast.toast_title.is_some() { max_inner } else { message_budget };
     let message_lines: Vec<String> = crate::tui_screens::wrap_words(wrap_w, toast.message.clone());
     let title_w = match toast.toast_title.clone() {
-        Some(title) => crate::tui::text_width(title.clone()) + 2 + affordance_w,
+        Some(title) => crate::tui::text_width(&title) + 2 + affordance_w,
         None => 0,
     };
-    let message_w = message_lines.iter().map(|l| crate::tui::text_width(l.clone())).fold(0, std::cmp::max);
+    let message_w = message_lines.iter().map(|l| crate::tui::text_width(&l)).fold(0, std::cmp::max);
     let inner0 = std::cmp::min(max_inner, std::cmp::max(title_w, if toast.toast_title.is_some() { message_w } else { message_w + 2 + affordance_w }));
     let inner = std::cmp::max(inner0, std::cmp::min(max_inner, affordance_w + 2));
     let affordance_fg = if hovered { theme.text_action_primary.base.clone() } else { theme.text_muted.clone() };
@@ -154,9 +154,9 @@ pub fn toast_image(mut hovered: Option<bool>, mut theme: crate::tui_theme::T, mu
     };
     let body = match toast.toast_title.clone() {
         Some(title) => {
-            let shown = crate::tui::truncate(std::cmp::max(0, inner - affordance_w - 2), title);
+            let shown = crate::tui::truncate(std::cmp::max(0, inner - affordance_w - 2), &title);
             let mut rows = vec![
-                content_row(text(Some(theme.text_base.clone()), Some(bg.clone()), Some(true), crate::tui::text_width(shown.clone()), shown), affordance_img),
+                content_row(text(Some(theme.text_base.clone()), Some(bg.clone()), Some(true), crate::tui::text_width(&shown), shown), affordance_img),
                 fill(inner, 1, bg.clone()),
             ];
             rows.extend(message_lines.into_iter().map(|line| row(Some(bg.clone()), inner, text(Some(theme.text_base.clone()), Some(bg.clone()), None, inner, line))));
@@ -168,7 +168,7 @@ pub fn toast_image(mut hovered: Option<bool>, mut theme: crate::tui_theme::T, mu
             } else {
                 let mut iter = message_lines.into_iter();
                 let first = iter.next().unwrap();
-                let mut rows = vec![content_row(text(Some(theme.text_base.clone()), Some(bg.clone()), None, crate::tui::text_width(first.clone()), first), affordance_img)];
+                let mut rows = vec![content_row(text(Some(theme.text_base.clone()), Some(bg.clone()), None, crate::tui::text_width(&first), first), affordance_img)];
                 rows.extend(iter.map(|line| row(Some(bg.clone()), inner, text(Some(theme.text_base.clone()), Some(bg.clone()), None, inner, line))));
                 notty_image::vcat(rows)
             }
@@ -239,8 +239,8 @@ pub fn image_fit(mut width: i64, mut height: i64, mut src_width: i64, mut src_he
 // [cols] x [rows*2] samples, alpha-composited over [bg]; returns
 // (r,g,b) per sample, row-major.
 
-pub fn sample_pixels(mut bg: crate::tui_theme::Color, mut src_width: i64, mut src_height: i64, mut cols: i64, mut rows: i64, mut pixels: String) -> Vec<Vec<(i64, i64, i64)>> {
-    let bytes = pixels.as_bytes().to_vec();
+pub fn sample_pixels(mut bg: crate::tui_theme::Color, mut src_width: i64, mut src_height: i64, mut cols: i64, mut rows: i64, mut pixels: Vec<u8>) -> Vec<Vec<(i64, i64, i64)>> {
+    let bytes = pixels;
     let sample = |sx0: i64, sx1: i64, sy0: i64, sy1: i64| {
         let mut r = 0.0f64;
         let mut g = 0.0f64;
@@ -282,7 +282,7 @@ pub fn sample_pixels(mut bg: crate::tui_theme::Color, mut src_width: i64, mut sr
 
 // Halfblock image: ▀ with fg = top pixel, bg = bottom pixel.
 
-pub fn halfblock_image(mut bg: crate::tui_theme::Color, mut src_width: i64, mut src_height: i64, mut width: i64, mut height: i64, mut pixels: String) -> notty_image::Image {
+pub fn halfblock_image(mut bg: crate::tui_theme::Color, mut src_width: i64, mut src_height: i64, mut width: i64, mut height: i64, mut pixels: Vec<u8>) -> notty_image::Image {
     let (cols, rows) = image_fit(width, height, src_width, src_height);
     if cols == 0 {
         return blank(width, height);
@@ -420,8 +420,8 @@ pub fn image_of_uri(mut theme: crate::tui_theme::T, mut width: i64, mut height: 
     let result = match image_bytes_of_uri(uri) {
         None => None,
         Some(bytes) => {
-            let dims: Option<(i64, i64)> = crate::image_resize::dimensions(bytes.clone());
-            let decoded: Option<String> = crate::image_resize::decode_rgba(bytes);
+            let dims: Option<(i64, i64)> = crate::image_resize::dimensions(bytes.as_bytes());
+            let decoded: Option<Vec<u8>> = crate::image_resize::decode_rgba(bytes.as_bytes());
             match (dims, decoded) {
                 (Some((src_width, src_height)), Some(pixels)) if pixels.len() as i64 >= src_width * src_height * 4 => {
                     Some(halfblock_image(theme.dialog_background_base.clone(), src_width, src_height, width, height, pixels))
@@ -473,11 +473,11 @@ pub fn image_preview_image(mut base: Option<notty_image::Image>, mut new_designs
     };
     let label: String = match item.clone() {
         Some(item) => crate::tui_screens::image_footer_label(failed, index, item),
-        None => crate::i18n::tr("No preview".to_string()),
+        None => crate::i18n::tr("No preview"),
     };
     let band = theme.dialog_background_raised_high.clone();
     let label_fg = if failed { theme.text_feedback_error.base.clone() } else { theme.text_muted.clone() };
-    let children = text(Some(label_fg.clone()), Some(band.clone()), None, std::cmp::min(inner, crate::tui::text_width(label.clone())), crate::tui::truncate(inner, label.clone()));
+    let children = text(Some(label_fg.clone()), Some(band.clone()), None, std::cmp::min(inner, crate::tui::text_width(&label)), crate::tui::truncate(inner, &label));
     let primary = if count > 1 {
         vec![("previous".to_string(), "\u{2190}".to_string()), ("next".to_string(), "\u{2192}".to_string())]
     } else {
@@ -488,11 +488,11 @@ pub fn image_preview_image(mut base: Option<notty_image::Image>, mut new_designs
         /* space-between: muted previous / mention / next */
         let prev = if count > 1 { "\u{2190} previous".to_string() } else { "".to_string() };
         let next = if count > 1 { "next \u{2192}".to_string() } else { "".to_string() };
-        let label_w = std::cmp::max(0, inner - crate::tui::text_width(prev.clone()) - crate::tui::text_width(next.clone()));
+        let label_w = std::cmp::max(0, inner - crate::tui::text_width(&prev) - crate::tui::text_width(&next));
         row(Some(bg.clone()), inner, notty_image::hcat(vec![
-            text(Some(theme.text_muted.clone()), Some(bg.clone()), None, crate::tui::text_width(prev.clone()), prev),
-            exact(Some(bg.clone()), label_w, 1, text(Some(label_fg), Some(bg.clone()), None, label_w, crate::tui::truncate(label_w, label.clone()))),
-            text(Some(theme.text_muted.clone()), Some(bg.clone()), None, crate::tui::text_width(next.clone()), next),
+            text(Some(theme.text_muted.clone()), Some(bg.clone()), None, crate::tui::text_width(&prev), prev),
+            exact(Some(bg.clone()), label_w, 1, text(Some(label_fg), Some(bg.clone()), None, label_w, crate::tui::truncate(label_w, &label))),
+            text(Some(theme.text_muted.clone()), Some(bg.clone()), None, crate::tui::text_width(&next), next),
         ]))
     };
     let title: String = crate::tui_screens::image_title(index, count);
@@ -524,8 +524,8 @@ pub fn image_preview_graphics(mut protocol: Option<crate::tui_graphics::Protocol
     let index: i64 = crate::tui_screens::image_clamp_index(count, index);
     let item = if index >= 0 && (index as usize) < images.len() { images[index as usize].clone() } else { return None };
     let bytes = image_bytes_of_uri(item.uri)?;
-    let dims: Option<(i64, i64)> = crate::image_resize::dimensions(bytes.clone());
-    let decoded: Option<String> = crate::image_resize::decode_rgba(bytes.clone());
+    let dims: Option<(i64, i64)> = crate::image_resize::dimensions(bytes.as_bytes());
+    let decoded: Option<Vec<u8>> = crate::image_resize::decode_rgba(bytes.as_bytes());
     let (src_width, src_height, pixels) = match (dims, decoded) {
         (Some((w, h)), Some(pixels)) if pixels.len() as i64 >= w * h * 4 => (w, h, pixels),
         _ => return None,
@@ -542,7 +542,7 @@ pub fn image_preview_graphics(mut protocol: Option<crate::tui_graphics::Protocol
     let y = std::cmp::max(0, (height - box_height) / 2) + 3 + (img_height - rows) / 2;
     let escape: String = match protocol {
         crate::tui_graphics::Protocol::Kitty => {
-            crate::tui_graphics::kitty_encode(kitty_image_id, src_width, src_height, cols, rows, pixels.as_bytes().to_vec())
+            crate::tui_graphics::kitty_encode(kitty_image_id, src_width, src_height, cols, rows, pixels)
         }
         crate::tui_graphics::Protocol::Sixel => {
             /* Sixel has no cell scaling: sample down to the body box at 2 vertical pixels a cell, the blocks density. */
@@ -588,16 +588,16 @@ pub fn media_transport_row(mut theme: crate::tui_theme::T, mut bg: crate::tui_th
     let total: String = crate::tui_screens::media_format_duration(duration);
     let controls = (if has_audio { 1 } else { 0 }) + 1;
     /* play + elapsed + bar + [total] + controls, gap between each */
-    let fixed = 1 + crate::tui::text_width(elapsed.clone()) + controls + gap * (2 + controls);
+    let fixed = 1 + crate::tui::text_width(&elapsed) + controls + gap * (2 + controls);
     let bar_w0 = std::cmp::max(4, width - fixed);
     let show_total: bool = duration > 0.0 && crate::tui_screens::media_show_total(bar_w0, total.clone(), gap, false);
-    let bar_w = std::cmp::max(4, width - fixed - if show_total { crate::tui::text_width(total.clone()) + gap } else { 0 });
+    let bar_w = std::cmp::max(4, width - fixed - if show_total { crate::tui::text_width(&total) + gap } else { 0 });
     let head: i64 = crate::tui_screens::media_seek_head(bar_w, position, duration);
     let seg = |fg: crate::tui_theme::Color, s: String| {
         if s == "".to_string() {
             blank(0, 1)
         } else {
-            text(Some(fg), Some(bg.clone()), None, crate::tui::text_width(s.clone()), s)
+            text(Some(fg), Some(bg.clone()), None, crate::tui::text_width(&s), s)
         }
     };
     let bar = notty_image::hcat(vec![
@@ -634,7 +634,7 @@ pub fn media_failure_box(mut theme: crate::tui_theme::T, mut bg: crate::tui_them
     let mut body: Vec<notty_image::Image> = vec![];
     for (i, line) in lines.into_iter().enumerate() {
         let fg = if i == 0 { theme.text_feedback_error.base.clone() } else { theme.text_muted.clone() };
-        body.push(text(Some(fg), Some(bg.clone()), None, std::cmp::min(inner, crate::tui::text_width(line.clone())), crate::tui::truncate(inner, line)));
+        body.push(text(Some(fg), Some(bg.clone()), None, std::cmp::min(inner, crate::tui::text_width(&line)), crate::tui::truncate(inner, &line)));
         body.push(fill(inner, 1, bg.clone()));
     }
     if !body.is_empty() {

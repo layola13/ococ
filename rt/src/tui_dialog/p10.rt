@@ -1,0 +1,891 @@
+// Ported from lib/tui_dialog.ml (ococ 0.1.249)
+use super::*;
+pub fn render_lines(width: i64, height: i64, state: State) -> Vec<String> {
+    render_lines_full(None, 0, true, width, height, state)
+}
+pub fn render_lines_full(
+    color: Option<bool>,
+    frame: i64,
+    animations: bool,
+    width: i64,
+    height: i64,
+    state: State,
+) -> Vec<String> {
+    let theme = state.theme.clone();
+    let (width, height) = crate::tui_util::clamp_terminal_size(width, height);
+    let box_width = min(dialog_width(state.size.clone()), max(1, width - 2));
+    let left = max(0, (width - box_width) / 2);
+    let lay = layout(width, height, state.clone());
+    let top = lay.box_y;
+    let tight = lay.tight;
+    let bg = theme.dialog_background_base.clone();
+    let blank_backdrop = string_make(width, b' ');
+    let ctx = RenderCtx {
+        color: color,
+        state: state.clone(),
+        left: left,
+        box_width: box_width,
+        width: width,
+        bg: bg.clone(),
+    };
+    let search_visible = if state.filter == "" {
+        state.title_placeholder.clone()
+    } else if state.mask_filter {
+        "********".to_string()
+    } else {
+        state.filter.clone()
+    };
+    let search_fg = if state.filter == "" {
+        theme.text_muted.clone()
+    } else {
+        theme.text_base.clone()
+    };
+    let header = {
+        let inner = box_width - dialog_list_inset() * 2;
+        let shown = truncate(max(0, inner - 4), search_visible);
+        let gap = max(1, inner - text_width(shown.clone()) - 3);
+        ctx.dialog_line(vec![
+            (
+                dialog_list_inset(),
+                ctx.s_bg(bg.clone(), string_make(dialog_list_inset(), b' ')),
+            ),
+            (
+                text_width(shown.clone()),
+                ctx.s_fg_bg(search_fg, bg.clone(), shown),
+            ),
+            (gap, ctx.s_bg(bg.clone(), string_make(gap, b' '))),
+            (
+                3,
+                ctx.s_fg_bg(theme.text_muted.clone(), bg.clone(), "esc".to_string()),
+            ),
+        ])
+    };
+    let is_current_value = |item: Item| match state.current_identity.clone() {
+        Some(identity) => item.model_identity == Some(identity),
+        None => match state.current.clone() {
+            Some(value) => value == item.value,
+            None => false,
+        },
+    };
+    let first_current_category = list_find_map(
+        |item: Item| {
+            if is_current_value(item.clone()) {
+                Some(item.category)
+            } else {
+                None
+            }
+        },
+        visible_options(state.clone()),
+    );
+    let row = |index: i64, item: Item| -> Vec<String> {
+        let active = !state.locked && index == state.selected;
+        let current = item.current
+            || (is_current_value(item.clone())
+                && first_current_category.clone() == Some(item.category.clone()));
+        let description = option_description(state.clone(), item.clone());
+        let row_bg = if active {
+            item.row_bg
+                .clone()
+                .unwrap_or(theme.background_action_primary.focused.clone())
+        } else {
+            bg.clone()
+        };
+        let title_fg = if item.title_muted {
+            theme.text_muted.clone()
+        } else if active {
+            item.row_fg
+                .clone()
+                .unwrap_or(theme.text_action_primary.focused.clone())
+        } else if current && !state.new_designs {
+            theme.text_formfield.selected.clone()
+        } else {
+            theme.text_base.clone()
+        };
+        let secondary_fg = if active {
+            theme.text_action_secondary.focused.clone()
+        } else {
+            theme.text_muted.clone()
+        };
+        let footer_fg = match item.footer_fg.clone() {
+            Some(color) => color,
+            None => {
+                if active {
+                    secondary_fg.clone()
+                } else if item.footer_danger {
+                    theme.text_feedback_error.base.clone()
+                } else if item.footer_warning {
+                    theme.text_feedback_warning.base.clone()
+                } else if item.footer_success {
+                    theme.text_feedback_success.base.clone()
+                } else if item.footer_info {
+                    theme.text_feedback_info.base.clone()
+                } else {
+                    secondary_fg.clone()
+                }
+            }
+        };
+        let bar = if active && state.new_designs {
+            "\u{2503}".to_string()
+        } else {
+            " ".to_string()
+        };
+        let (marker, marker_fg, marker_bold): (String, crate::tui_theme::Color, bool) =
+            match item.gutter.clone() {
+                Some(glyph) if glyph == "!" || glyph == "?" => (
+                    glyph,
+                    if active {
+                        theme.text_action_primary.focused.clone()
+                    } else {
+                        theme.text_feedback_warning.base.clone()
+                    },
+                    true,
+                ),
+                Some(glyph) if glyph == "\u{25d0}" => (
+                    spinner_glyph(frame, animations),
+                    if current && !active {
+                        theme.text_formfield.selected.clone()
+                    } else {
+                        title_fg.clone()
+                    },
+                    false,
+                ),
+                Some(glyph)
+                    if glyph == "\u{25aa}"
+                        || (glyph != ""
+                            && glyph.bytes().all(|c| c >= b'0' && c <= b'9')) =>
+                {
+                    (
+                        glyph,
+                        crate::tui_theme::hue_get(&theme.hue.accent, 200),
+                        false,
+                    )
+                }
+                Some(glyph) if glyph == "\u{2713}" => (
+                    "\u{2713}".to_string(),
+                    theme.text_feedback_success.base.clone(),
+                    false,
+                ),
+                Some(glyph) if glyph == "x" => (
+                    "x".to_string(),
+                    theme.text_feedback_error.base.clone(),
+                    false,
+                ),
+                Some(glyph) => (
+                    glyph,
+                    if current && !active {
+                        theme.text_formfield.selected.clone()
+                    } else {
+                        title_fg.clone()
+                    },
+                    false,
+                ),
+                None => {
+                    if current {
+                        (
+                            if state.new_designs {
+                                "\u{25aa}".to_string()
+                            } else {
+                                "\u{25cf}".to_string()
+                            },
+                            if state.new_designs {
+                                theme.text_formfield.selected.clone()
+                            } else {
+                                title_fg.clone()
+                            },
+                            false,
+                        )
+                    } else {
+                        (
+                            " ".to_string(),
+                            theme.text_formfield.selected.clone(),
+                            false,
+                        )
+                    }
+                }
+            };
+        let title_col = dialog_list_inset();
+        let footer_lines = string_split_on_char(
+            b'\n',
+            option_footer(state.clone(), item.clone()).unwrap_or_default(),
+        );
+        let footer_width = list_fold_left(
+            |acc: i64, line: String| max(acc, text_width(line)),
+            0,
+            footer_lines.clone(),
+        );
+        let title_budget = box_width - title_col - dialog_list_inset()
+            + item.footer_overhang
+            - if footer_width == 0 {
+                0
+            } else {
+                footer_width + 1
+            };
+        let title_lines = string_split_on_char(b'\n', shown_title(item.clone()));
+        let text_lines: Vec<(String, String)> = match description {
+            None => list_map(|line: String| (line, "".to_string()), title_lines),
+            Some(text) => match string_split_on_char(b'\n', text).split_first() {
+                None => list_map(|line: String| (line, "".to_string()), title_lines),
+                Some((first, rest)) => {
+                    fn attach(
+                        first: String,
+                        lines: Vec<String>,
+                    ) -> Vec<(String, String)> {
+                        match lines.split_first() {
+                            None => vec![("".to_string(), " ".to_string() + &first)],
+                            Some((last, tail)) if tail.is_empty() => {
+                                vec![(last.clone(), " ".to_string() + &first)]
+                            }
+                            Some((line, tail)) => list_append(
+                                vec![(line.clone(), "".to_string())],
+                                attach(first, tail.to_vec()),
+                            ),
+                        }
+                    }
+                    list_append(
+                        attach(first.clone(), title_lines),
+                        list_map(
+                            |line: String| ("".to_string(), line),
+                            rest.to_vec(),
+                        ),
+                    )
+                }
+            },
+        };
+        let height = max(text_lines.len() as i64, footer_lines.len() as i64);
+        list_init(height, |i: i64| {
+            let (title_line, description_line) =
+                match list_nth_opt(text_lines.clone(), i) {
+                    Some(pair) => pair,
+                    None => ("".to_string(), "".to_string()),
+                };
+            let footer_text = if footer_visible(active, item.clone()) {
+                list_nth_opt(footer_lines.clone(), i).unwrap_or_default()
+            } else {
+                "".to_string()
+            };
+            let ellipsize = |budget: i64, text: String| {
+                if budget <= 0 {
+                    "".to_string()
+                } else if text_width(text.clone()) <= budget {
+                    text
+                } else if budget == 1 {
+                    "\u{2026}".to_string()
+                } else {
+                    truncate(budget - 1, text) + "\u{2026}"
+                }
+            };
+            let title_visible = ellipsize(max(0, title_budget), title_line);
+            let description_visible = {
+                let budget = title_budget - text_width(title_visible.clone());
+                ellipsize(budget, description_line)
+            };
+            let description_segment: (i64, String) =
+                match (i, item.description_spans.clone()) {
+                    (0, Some(spans)) => {
+                        let budget =
+                            max(0, title_budget - text_width(title_visible.clone()) - 1);
+                        let (rendered, rendered_width) = render_desc_spans(
+                            ctx.clone(),
+                            budget,
+                            secondary_fg.clone(),
+                            row_bg.clone(),
+                            spans,
+                        );
+                        (
+                            1 + rendered_width,
+                            ctx.s_fg_bg(
+                                secondary_fg.clone(),
+                                row_bg.clone(),
+                                " ".to_string(),
+                            ) + &rendered,
+                        )
+                    }
+                    _ => (
+                        text_width(description_visible.clone()),
+                        ctx.s_fg_bg(
+                            secondary_fg.clone(),
+                            row_bg.clone(),
+                            description_visible,
+                        ),
+                    ),
+                };
+            let title_segment: (String, i64) =
+                match title_span_line_segments(item.clone(), i) {
+                    Some(segments) => render_title_segments(
+                        ctx.clone(),
+                        max(0, title_budget),
+                        title_fg.clone(),
+                        row_bg.clone(),
+                        active && !state.new_designs,
+                        segments,
+                    ),
+                    None => (
+                        ctx.s_fg_bg_bold(
+                            title_fg.clone(),
+                            row_bg.clone(),
+                            active && !state.new_designs,
+                            title_visible.clone(),
+                        ),
+                        text_width(title_visible.clone()),
+                    ),
+                };
+            let used = title_col + title_segment.1 + description_segment.0;
+            let gap = max(
+                0,
+                box_width - dialog_list_inset() + item.footer_overhang
+                    - footer_width
+                    - used,
+            );
+            ctx.dialog_line(vec![
+                (
+                    1,
+                    ctx.s_fg_bg(
+                        item.row_bg
+                            .clone()
+                            .unwrap_or(theme.text_formfield.focused.clone()),
+                        row_bg.clone(),
+                        if i == 0 { bar.clone() } else { " ".to_string() },
+                    ),
+                ),
+                (1, ctx.s_bg(row_bg.clone(), " ".to_string())),
+                (
+                    1,
+                    ctx.s_fg_bg_bold(
+                        marker_fg.clone(),
+                        row_bg.clone(),
+                        marker_bold && i == 0,
+                        if i == 0 {
+                            marker.clone()
+                        } else {
+                            " ".to_string()
+                        },
+                    ),
+                ),
+                (1, ctx.s_bg(row_bg.clone(), " ".to_string())),
+                (title_segment.1, title_segment.0),
+                description_segment,
+                (gap, ctx.s_bg(row_bg.clone(), string_make(gap, b' '))),
+                (
+                    text_width(footer_text.clone()),
+                    ctx.s_fg_bg_bold(
+                        footer_fg.clone(),
+                        row_bg.clone(),
+                        item.footer_bold,
+                        footer_text.clone(),
+                    ),
+                ),
+                (
+                    max(0, footer_width - text_width(footer_text.clone())),
+                    ctx.s_bg(
+                        row_bg.clone(),
+                        string_make(
+                            max(0, footer_width - text_width(footer_text)),
+                            b' ',
+                        ),
+                    ),
+                ),
+            ])
+        })
+    };
+    let list_lines = {
+        let options = visible_options(state.clone());
+        if state.hide_list {
+            list_map(
+                |line: String| {
+                    ctx.inset_line(
+                        dialog_inset(),
+                        line,
+                        theme.text_muted.clone(),
+                        false,
+                    )
+                },
+                body_window(width, height, state.clone()),
+            )
+        } else if options.is_empty() {
+            vec![ctx.inset_line(
+                inset_of(state.clone()),
+                (if state.empty_spinner
+                    && !(state.render_filter && state.filter != "")
+                {
+                    spinner_glyph(frame, animations) + " "
+                } else {
+                    "".to_string()
+                }) + &empty_message(state.clone()),
+                if state.empty_error {
+                    theme.text_feedback_error.base.clone()
+                } else {
+                    theme.text_muted.clone()
+                },
+                false,
+            )]
+        } else {
+            let window_start = lay.scroll_offset;
+            let window_end = window_start + lay.list_height;
+            let render_entry = |entry: Entry| -> Vec<String> {
+                match entry {
+                    Entry::Category(category, first) => list_append(
+                        if first {
+                            Vec::new()
+                        } else {
+                            vec![ctx.dialog_line(Vec::new())]
+                        },
+                        list_map(
+                            |line: String| {
+                                ctx.inset_line(
+                                    inset_of(state.clone()),
+                                    line,
+                                    theme.text_muted.clone(),
+                                    true,
+                                )
+                            },
+                            string_split_on_char(b'\n', category),
+                        ),
+                    ),
+                    Entry::Option_row(index, item) => row(index, item),
+                    Entry::Detail_line(detail) => vec![ctx.inset_line(
+                        inset_of(state.clone()),
+                        truncate_middle_chars(
+                            details_width(width, state.clone()),
+                            detail,
+                        ),
+                        theme.text_muted.clone(),
+                        false,
+                    )],
+                }
+            };
+            fn drop_lines(count: i64, lines: Vec<String>) -> Vec<String> {
+                if count <= 0 {
+                    lines
+                } else {
+                    match lines.split_first() {
+                        None => Vec::new(),
+                        Some((_, rest)) => drop_lines(count - 1, rest.to_vec()),
+                    }
+                }
+            }
+            fn take_lines(count: i64, lines: Vec<String>) -> Vec<String> {
+                if count <= 0 {
+                    Vec::new()
+                } else {
+                    match lines.split_first() {
+                        None => Vec::new(),
+                        Some((line, rest)) => list_append(
+                            vec![line.clone()],
+                            take_lines(count - 1, rest.to_vec()),
+                        ),
+                    }
+                }
+            }
+            fn go<F: Fn(Entry) -> Vec<String> + Drop>(
+                state: State,
+                render_entry: F,
+                window_start: i64,
+                window_end: i64,
+                offset: i64,
+                acc: Vec<String>,
+                rest: Vec<Entry>,
+            ) -> Vec<String> {
+                match rest.split_first() {
+                    None => list_rev(acc),
+                    Some((entry, tail)) => {
+                        let height = entry_height(state.clone(), entry.clone());
+                        if offset + height <= window_start || offset >= window_end {
+                            go(
+                                state,
+                                render_entry,
+                                window_start,
+                                window_end,
+                                offset + height,
+                                acc,
+                                tail.to_vec(),
+                            )
+                        } else {
+                            let lines = take_lines(
+                                window_end - max(offset, window_start),
+                                drop_lines(
+                                    max(0, window_start - offset),
+                                    render_entry(entry.clone()),
+                                ),
+                            );
+                            let mut acc = acc;
+                            for line in list_rev(lines) {
+                                acc = list_append(vec![line], acc);
+                            }
+                            go(
+                                state,
+                                render_entry,
+                                window_start,
+                                window_end,
+                                offset + height,
+                                acc,
+                                tail.to_vec(),
+                            )
+                        }
+                    }
+                }
+            }
+            go(
+                state.clone(),
+                render_entry,
+                window_start,
+                window_end,
+                0,
+                Vec::new(),
+                entries(state.clone()),
+            )
+        }
+    };
+    let footer_lines = {
+        let actions = effective_footer_actions(state.clone());
+        if !state.buttons.is_empty() {
+            let rendered = string_concat(
+                "".to_string(),
+                list_mapi(
+                    |index: i64, label: String| {
+                        let active = index == state.selected;
+                        ctx.s_fg_bg(
+                            if active {
+                                theme.text_action_primary.focused.clone()
+                            } else {
+                                theme.text_muted.clone()
+                            },
+                            if active {
+                                theme.background_action_primary.focused.clone()
+                            } else {
+                                bg.clone()
+                            },
+                            " ".to_string() + &label + " ",
+                        )
+                    },
+                    state.buttons.clone(),
+                ),
+            );
+            let visible = list_fold_left(
+                |acc: i64, label: String| acc + text_width(label) + 2,
+                0,
+                state.buttons.clone(),
+            );
+            list_append(
+                if tight {
+                    Vec::new()
+                } else {
+                    vec![ctx.dialog_line(Vec::new())]
+                },
+                vec![ctx.dialog_line(vec![
+                    (
+                        max(0, box_width - inset_of(state.clone()) - visible),
+                        ctx.s_bg(
+                            bg.clone(),
+                            string_make(
+                                max(
+                                    0,
+                                    box_width - inset_of(state.clone()) - visible,
+                                ),
+                                b' ',
+                            ),
+                        ),
+                    ),
+                    (visible, rendered),
+                ])],
+            )
+        } else if state.footer_text.is_some() && actions.is_empty() {
+            list_append(
+                if tight {
+                    Vec::new()
+                } else {
+                    vec![ctx.dialog_line(Vec::new())]
+                },
+                vec![ctx.inset_line(
+                    inset_of(state.clone()),
+                    state.footer_text.clone().unwrap_or_default(),
+                    theme.text_muted.clone(),
+                    false,
+                )],
+            )
+        } else if actions.is_empty() {
+            Vec::new()
+        } else {
+            let band_bg = if state.new_designs {
+                theme.dialog_background_raised_high.clone()
+            } else {
+                bg.clone()
+            };
+            let cells = footer_cells(
+                state.new_designs,
+                1,
+                box_width,
+                width,
+                state.footer_secondary,
+                actions.clone(),
+            );
+            let rows = list_fold_left(
+                |acc: i64, cell: (i64, i64, i64, i64)| max(acc, cell.1 + 1),
+                1,
+                cells.clone(),
+            );
+            let pad = if state.new_designs { 1 } else { 0 };
+            let render_row = |row_index: i64| {
+                let row_cells = list_sort(
+                    |a: (i64, i64, i64, i64), b: (i64, i64, i64, i64)| {
+                        compare(a.2, b.2)
+                    },
+                    list_filter(
+                        |cell: (i64, i64, i64, i64)| cell.1 == row_index,
+                        cells.clone(),
+                    ),
+                );
+                let (segments, _cursor) = list_fold_left(
+                    |acc: (Vec<(i64, String)>, i64),
+                     cell: (i64, i64, i64, i64)| {
+                        let (segments, cursor) = acc;
+                        let (index, _row, cx, w) = cell;
+                        let (title, key) = actions[index as usize].clone();
+                        let gap = max(0, cx - cursor);
+                        let label = ctx.s_bg(band_bg.clone(), string_make(pad, b' '))
+                            + &ctx.s_fg_bg(
+                                theme.text_base.clone(),
+                                band_bg.clone(),
+                                title,
+                            )
+                            + &if key == "" {
+                                "".to_string()
+                            } else {
+                                ctx.s_fg_bg(
+                                    theme.text_muted.clone(),
+                                    band_bg.clone(),
+                                    " ".to_string() + &key,
+                                )
+                            }
+                            + &ctx.s_bg(band_bg.clone(), string_make(pad, b' '));
+                        (
+                            list_append(
+                                segments,
+                                vec![
+                                    (
+                                        gap,
+                                        ctx.s_bg(
+                                            band_bg.clone(),
+                                            string_make(gap, b' '),
+                                        ),
+                                    ),
+                                    (w, label),
+                                ],
+                            ),
+                            cx + w,
+                        )
+                    },
+                    (Vec::new(), 0),
+                    row_cells,
+                );
+                string_make(left, b' ')
+                    + &string_concat(
+                        "".to_string(),
+                        list_map(
+                            |segment: (i64, String)| segment.1,
+                            segments.clone(),
+                        ),
+                    )
+                    + &ctx.s_bg(
+                        band_bg.clone(),
+                        string_make(
+                            max(
+                                0,
+                                box_width
+                                    - list_fold_left(
+                                        |acc: i64, segment: (i64, String)| {
+                                            acc + segment.0
+                                        },
+                                        0,
+                                        segments,
+                                    ),
+                            ),
+                            b' ',
+                        ),
+                    )
+                    + &string_make(max(0, width - left - box_width), b' ')
+            };
+            list_append(
+                if tight {
+                    Vec::new()
+                } else {
+                    list_append(
+                        vec![ctx.dialog_line(Vec::new())],
+                        if state.new_designs {
+                            vec![string_make(left, b' ')
+                                + &ctx.s_bg(
+                                    band_bg.clone(),
+                                    string_make(box_width, b' '),
+                                )
+                                + &string_make(
+                                    max(0, width - left - box_width),
+                                    b' ',
+                                )]
+                        } else {
+                            Vec::new()
+                        },
+                    )
+                },
+                list_init(rows, render_row),
+            )
+        }
+    };
+    let body_lines = if search_in_title(state.clone()) {
+        Vec::new()
+    } else {
+        let inset = inset_of(state.clone());
+        let inner = box_width - 2 * inset;
+        let shown = truncate(max(0, inner - 4), state.title.clone());
+        let gap = max(1, inner - text_width(shown.clone()) - 3);
+        let title_line = ctx.dialog_line(vec![
+            (
+                inset,
+                ctx.s_bg(bg.clone(), string_make(inset, b' ')),
+            ),
+            (
+                text_width(shown.clone()),
+                ctx.s_fg_bg_bold(
+                    theme.text_base.clone(),
+                    bg.clone(),
+                    !state.new_designs,
+                    shown,
+                ),
+            ),
+            (gap, ctx.s_bg(bg.clone(), string_make(gap, b' '))),
+            (
+                3,
+                ctx.s_fg_bg(theme.text_muted.clone(), bg.clone(), "esc".to_string()),
+            ),
+        ]);
+        let description_lines = match if body_message(state.clone()).is_some() {
+            None
+        } else if state.hide_list || state.new_designs {
+            state.description.clone()
+        } else {
+            None
+        } {
+            Some(text) if text != "" => list_map(
+                |line: String| {
+                    ctx.inset_line(
+                        inset_of(state.clone()),
+                        line,
+                        theme.text_muted.clone(),
+                        false,
+                    )
+                },
+                wrap_words(
+                    max(1, box_width - 2 * inset_of(state.clone())),
+                    text,
+                ),
+            ),
+            _ => Vec::new(),
+        };
+        let filter_lines = if state.render_filter {
+            list_append(
+                vec![ctx.dialog_line(Vec::new())],
+                list_map(
+                    |line: String| {
+                        ctx.inset_line(
+                            inset_of(state.clone()),
+                            line,
+                            if state.filter == "" {
+                                theme.text_muted.clone()
+                            } else {
+                                theme.text_base.clone()
+                            },
+                            false,
+                        )
+                    },
+                    prompt_lines(state.clone()),
+                ),
+            )
+        } else {
+            Vec::new()
+        };
+        list_append(
+            list_append(vec![title_line], description_lines),
+            filter_lines,
+        )
+    };
+    let pad = if tight {
+        Vec::new()
+    } else {
+        vec![ctx.dialog_line(Vec::new())]
+    };
+    let list_lines = if state.hide_list {
+        list_lines
+    } else {
+        let mut result = list_lines;
+        let mut i = 0;
+        let pad_count = max(0, lay.list_height - result.len() as i64);
+        while i < pad_count {
+            result.push(ctx.dialog_line(Vec::new()));
+            i += 1;
+        }
+        result
+    };
+    let detail_lines = if lay.detail_height == 0 {
+        Vec::new()
+    } else {
+        let text = detail_text(width, height, lay.list_height, state.clone())
+            .unwrap_or_default();
+        list_append(
+            vec![ctx.dialog_line(Vec::new())],
+            list_map(
+                |line: String| {
+                    ctx.inset_line(
+                        dialog_list_inset(),
+                        line,
+                        theme.dialog_footer_text_muted.clone(),
+                        false,
+                    )
+                },
+                wrap_words(max(1, box_width - 2 * dialog_list_inset()), text),
+            ),
+        )
+    };
+    let mut dialog: Vec<String> = Vec::new();
+    dialog.extend(pad.clone());
+    if search_in_title(state.clone()) {
+        dialog.push(header);
+    } else {
+        dialog.extend(body_lines);
+    }
+    dialog.extend(pad.clone());
+    dialog.extend(list_lines);
+    dialog.extend(detail_lines);
+    dialog.extend(footer_lines);
+    dialog.extend(pad);
+    let dialog = if dialog.len() as i64 > height - top {
+        list_filteri(|i: i64, _line: String| i < height - top, dialog)
+    } else {
+        dialog
+    };
+    let mut lines: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < top {
+        lines.push(blank_backdrop.clone());
+        i += 1;
+    }
+    lines.extend(dialog);
+    if lines.len() as i64 > height {
+        list_filteri(|i: i64, _line: String| i < height, lines)
+    } else {
+        let mut i = lines.len() as i64;
+        while i < height {
+            lines.push(blank_backdrop.clone());
+            i += 1;
+        }
+        lines
+    }
+}
+pub fn render(
+    color: Option<bool>,
+    width: i64,
+    height: i64,
+    state: State,
+) -> String {
+    string_concat(
+        "\r\n".to_string(),
+        render_lines_full(color, 0, true, width, height, state),
+    )
+}

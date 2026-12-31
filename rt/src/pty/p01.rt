@@ -309,6 +309,7 @@ pub fn decode_input_bytes(data: &[u8]) -> Option<String> {
 // --- connect tickets (pty/ticket.ts) ---
 
 pub mod ticket {
+    pub type Ticket = T;
     #[derive(Clone, PartialEq, Eq, Drop)]
     pub struct Scope {
         pub pty_id: Option<String>,

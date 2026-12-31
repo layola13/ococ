@@ -1,13 +1,11 @@
-// Ported from lib/error_summary.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
-pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
+// Ported from lib/error_summary.ml (ococ 0.1.249).
 
 /* ErrorSummary, mirroring core/src/util/error-summary.ts (read as
    plain text). Stacks are omitted; each entry keeps the
    classification and message of one error in the cause chain.  */
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ErrorCode { String(String), Number(f64) }
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Error {
     pub name: Option<String>,
     pub tag: Option<String>,
@@ -18,7 +16,7 @@ pub struct Error {
     pub is_error: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Entry {
     pub type_: String,
     pub message: Option<String>,
@@ -26,68 +24,89 @@ pub struct Entry {
     pub errno: Option<f64>,
 }
 
-pub fn make(_unit: (), name: RtTodo, tag: RtTodo, message: RtTodo, code: RtTodo, errno: RtTodo, cause: RtTodo, is_error: RtTodo) {
-    let is_error = is_error.unwrap_or(true);
-    Error { name, tag, message, code, errno, cause, is_error }
-}
-
-pub fn from(error: RtTodo) {
-    {
-        fn loop_(seen: RtTodo, acc: RtTodo, count: RtTodo, __arg: RtTodo) {
-            match __arg {
-                None => { let mut v = acc.clone(); v.reverse(); v },
-                Some(error) => if ((count >= 8) || seen.contains(&error) /* memq physical eq */) {
-                    { let mut v = acc.clone(); v.reverse(); v }
-                } else {
-                    {
-                        let type_ = match error.tag {
-                            Some(tag) => tag,
-                            None => match error.name {
-                                Some(name) => name,
-                                None => "unknown",
-                            },
-                        };
-                        {
-                            let entry = Entry { type_, message: match error.message {
-                                Some("") | None => None,
-                                some => some,
-                            }, code: error.code, errno: error.errno };
-                            (loop_)({ let mut v = vec![error]; v.extend(seen); v }, { let mut v = vec![entry]; v.extend(acc); v }, (count + 1), error.cause)
-                        }
-                    }
-                },
-            }
-        }
-        (loop_)(Vec::new(), Vec::new(), 0, error)
+// OCaml: make ?name ?tag ?message ?code ?errno ?cause
+// ?(is_error = true) (); optional args are positional Options and
+// the trailing unit is dropped (app::make precedent).
+pub fn make(
+    name: Option<String>,
+    tag: Option<String>,
+    message: Option<String>,
+    code: Option<ErrorCode>,
+    errno: Option<f64>,
+    cause: Option<Box<Error>>,
+    is_error: Option<bool>,
+) -> Error {
+    Error {
+        name,
+        tag,
+        message,
+        code,
+        errno,
+        cause,
+        is_error: is_error.unwrap_or(true),
     }
 }
 
-pub fn entry_json(entry: RtTodo) {
-    {
-        let fields = vec![("type", crate::message::Message::String(entry.type_))];
-        {
-            let fields = match entry.message {
-                Some(message) => { let mut v = fields.clone(); v.extend(vec![("message", crate::message::Message::String(message))]); v },
-                None => fields,
-            };
-            {
-                let fields = match entry.code {
-                    Some(String(code)) => { let mut v = fields.clone(); v.extend(vec![("code", crate::message::Message::String(code))]); v },
-                    Some(Number(code)) => { let mut v = fields.clone(); v.extend(vec![("code", crate::message::Message::Float(code))]); v },
-                    None => fields,
-                };
-                {
-                    let fields = match entry.errno {
-                        Some(errno) => { let mut v = fields.clone(); v.extend(vec![("errno", crate::message::Message::Float(errno))]); v },
-                        None => fields,
-                    };
-                    crate::message::Message::Object(fields)
-                }
-            }
-        }
+// OCaml: from (error : error option) : entry list. The List.memq
+// physical-identity cycle guard cannot trigger on an owned Box
+// chain (no shared/cyclic nodes are representable), so only the
+// depth cap of 8 remains observable.
+pub fn from(error: Option<Error>) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut current = error;
+    while entries.len() < 8 {
+        let Some(error) = current else { break };
+        let type_ = match error.tag {
+            Some(tag) => tag,
+            None => match error.name {
+                Some(name) => name,
+                None => "unknown".to_string(),
+            },
+        };
+        entries.push(Entry {
+            type_,
+            message: match error.message {
+                Some(message) if !message.is_empty() => Some(message),
+                _ => None,
+            },
+            code: error.code,
+            errno: error.errno,
+        });
+        current = error.cause.map(|cause| *cause);
     }
+    entries
 }
 
-pub fn to_json(error: RtTodo) {
-    crate::message::Message::Array((from)(error).iter().cloned().map(entry_json).collect::<Vec<_>>())
+pub fn entry_json(entry: &Entry) -> crate::message::Json {
+    let mut fields: Vec<(String, crate::message::Json)> = vec![(
+        "type".to_string(),
+        crate::message::Json::String(entry.type_.clone()),
+    )];
+    if let Some(message) = &entry.message {
+        fields.push((
+            "message".to_string(),
+            crate::message::Json::String(message.clone()),
+        ));
+    }
+    match &entry.code {
+        Some(ErrorCode::String(code)) => fields.push((
+            "code".to_string(),
+            crate::message::Json::String(code.clone()),
+        )),
+        Some(ErrorCode::Number(code)) => fields.push((
+            "code".to_string(),
+            crate::message::Json::Float(*code),
+        )),
+        None => {}
+    }
+    if let Some(errno) = entry.errno {
+        fields.push(("errno".to_string(), crate::message::Json::Float(errno)));
+    }
+    crate::message::Json::Object(fields)
+}
+
+pub fn to_json(error: Option<Error>) -> crate::message::Json {
+    crate::message::Json::Array(
+        from(error).iter().map(entry_json).collect::<Vec<_>>(),
+    )
 }

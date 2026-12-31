@@ -1,6 +1,4 @@
-// Ported from sqrequest/sq_dns.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
-pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
+// Ported from sqrequest/sq_dns.ml (ococ 0.1.249).
 
 /* DNS resolution with an Android/Termux fallback.
 
@@ -13,366 +11,263 @@ pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
    $PREFIX/etc/resolv.conf, then 1.1.1.1 / 8.8.8.8.  This is
    only a fallback: a working system resolver (desktop,
    F-Droid Termux, proot) is always preferred, so behaviour
-   there is unchanged.  */
-pub fn nameservers(_unit: ()) {
-    {
-        let from_env = match std::env::var("OCC_DNS_SERVERS").ok() {
-            Some(s) if (s != "") => s.split(b',' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(|s| s.trim().to_string()).collect::<Vec<_>>().iter().cloned().filter(|x| (|x| (x != ""))(x.clone())).collect::<Vec<_>>(),
-            _ => Vec::new(),
-        };
-        {
-            let from_prefix = match std::env::var("PREFIX").ok() {
-                Some(prefix) if (prefix != "") => /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
-                    let ic = (open_in)(format!("{}{}", prefix, "/etc/resolv.conf"));
-                    {
-                        let mut acc = Box::new(Vec::new());
-                        {
-                            /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(while true {
-                                {
-                                    let line = (input_line)(ic);
-                                    match line.trim().to_string().split(b' ' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().filter(|x| (|x| (x != ""))(x.clone())).collect::<Vec<_>>() {
-                                        /* RT-TODO: cons pattern head/tail */ ["nameserver", ..] /* tail: /* RT-TODO: cons pattern head/tail */ [ip, ..] /* tail: _ */ */ => { *acc = { let mut v = vec![ip]; v.extend((*acc)); v }; },
-                                        _ => (),
-                                    }
-                                };
-                            }) })() {
-                                Ok(__v) => __v,
-                                Err(__exn) => match __exn {
-                                    End_of_file => (),
-                                },
-                            };
-                            {
-                                (close_in)(ic);
-                                { let mut v = (*acc).clone(); v.reverse(); v }
-                            }
-                        }
-                    }
-                }) })() {
-                    Ok(__v) => __v,
-                    Err(__exn) => match __exn {
-                        Sys_error(_) => Vec::new(),
-                    },
-                },
-                _ => Vec::new(),
-            };
-            match { let mut v = from_env.clone(); v.extend(from_prefix); v } {
-                [] => vec!["1.1.1.1", "8.8.8.8"],
-                servers => servers,
-            }
-        }
-    }
-}
+   there is unchanged.
 
-pub fn encode_name(host: RtTodo) {
-    {
-        let mut buf = String::with_capacity((64) as usize);
-        {
-            { for x in host.split(b'.' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned() { (|label| if (label != "") {
-                {
-                    { buf.push(((label.len() as i64) as u8) as char); };
-                    { buf.push_str(&label); }
-                };
-            })(x); } };
+   The socket/DNS syscalls (UDP query, system getaddrinfo) stay
+   loud RT-STUBs until the C shim is wired into this crate;
+   the pure packet encode/parse and nameserver discovery are
+   real.  Addresses are std::net::SocketAddr, the shape the
+   sq_tls/sqrequest callers already consume.  */
+
+pub fn nameservers() -> Vec<String> {
+    let from_env: Vec<String> = match std::env::var("OCC_DNS_SERVERS") {
+        Ok(s) if !s.is_empty() => s
+            .split(',')
+            .map(|x| x.trim().to_string())
+            .filter(|x| !x.is_empty())
+            .collect(),
+        _ => Vec::new(),
+    };
+    let from_prefix: Vec<String> = match std::env::var("PREFIX") {
+        Ok(prefix) if !prefix.is_empty() => {
+            match std::fs::read_to_string(format!("{}/etc/resolv.conf", prefix))
             {
-                { buf.push('\u{0}' as char); };
-                buf.clone()
-            }
-        }
-    }
-}
-
-pub fn query_packet(id: RtTodo, host: RtTodo, qtype: RtTodo) {
-    {
-        let mut buf = String::with_capacity((64) as usize);
-        {
-            fn u16(n: RtTodo) {
-                {
-                    { buf.push((((n >> 8) & 0xff) as u8) as char); };
-                    { buf.push(((n & 0xff) as u8) as char); }
-                }
-            }
-            {
-                (u16)(id);
-                {
-                    (u16)(0x0100);
-                    {
-                        (u16)(1);
-                        {
-                            (u16)(0);
-                            {
-                                (u16)(0);
-                                {
-                                    (u16)(0);
-                                    {
-                                        { buf.push_str(&(encode_name)(host)); };
-                                        {
-                                            (u16)(qtype);
-                                            {
-                                                (u16)(1);
-                                                buf.clone()
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                Ok(text) => text
+                    .lines()
+                    .filter_map(|line| {
+                        let fields: Vec<&str> = line
+                            .trim()
+                            .split(' ')
+                            .filter(|x| !x.is_empty())
+                            .collect();
+                        if fields.len() >= 2 && fields[0] == "nameserver" {
+                            Some(fields[1].to_string())
+                        } else {
+                            None
                         }
-                    }
-                }
+                    })
+                    .collect(),
+                Err(_) => Vec::new(),
             }
         }
+        _ => Vec::new(),
+    };
+    let mut servers = from_env;
+    servers.extend(from_prefix);
+    if servers.is_empty() {
+        vec!["1.1.1.1".to_string(), "8.8.8.8".to_string()]
+    } else {
+        servers
     }
 }
 
-// RD
-// IN
+pub fn encode_name(host: &str) -> Vec<u8> {
+    let mut buf: Vec<u8> = Vec::with_capacity(64);
+    for label in host.split('.') {
+        if !label.is_empty() {
+            buf.push(label.len() as u8);
+            buf.extend_from_slice(label.as_bytes());
+        }
+    }
+    buf.push(0);
+    buf
+}
+
+// OCaml: query_packet ~id ~host ~qtype.
+pub fn query_packet(id: i64, host: &str, qtype: i64) -> Vec<u8> {
+    let mut buf: Vec<u8> = Vec::with_capacity(64);
+    let mut u16be = |buf: &mut Vec<u8>, n: i64| {
+        buf.push(((n >> 8) & 0xff) as u8);
+        buf.push((n & 0xff) as u8);
+    };
+    u16be(&mut buf, id);
+    u16be(&mut buf, 0x0100); // RD
+    u16be(&mut buf, 1);
+    u16be(&mut buf, 0);
+    u16be(&mut buf, 0);
+    u16be(&mut buf, 0);
+    buf.extend(encode_name(host));
+    u16be(&mut buf, qtype);
+    u16be(&mut buf, 1); // IN
+    buf
+}
+
 /* Skip a possibly-compressed DNS name at [pos]; return the
    offset just past it in the original stream.  */
-pub fn skip_name(msg: RtTodo, pos: RtTodo) {
-    {
-        let len = (msg.len() as i64);
-        {
-            fn go(pos: RtTodo, jumped: RtTodo) {
-                if (pos >= len) {
-                    None
-                } else {
-                    {
-                        let n = (msg[(pos) as usize] as i64);
-                        if (n == 0) {
-                            Some(if jumped {
-                                pos
-                            } else {
-                                (pos + 1)
-                            })
-                        } else {
-                            if ((n & 0xc0) == 0xc0) {
-                                if ((pos + 1) >= len) {
-                                    None
-                                } else {
-                                    if jumped {
-                                        Some(pos)
-                                    } else {
-                                        Some((pos + 2))
-                                    }
-                                }
-                            } else {
-                                (go)(((pos + 1) + n), jumped)
-                            }
-                        }
-                    }
-                }
-            }
-            (go)(pos, false)
-        }
-    }
-}
-
-pub fn parse_answers(msg: RtTodo, qtype: RtTodo) {
-    {
-        let len = (msg.len() as i64);
-        {
-            fn u16(pos: RtTodo) {
-                if ((pos + 1) >= len) {
-                    None
-                } else {
-                    Some((((msg[(pos) as usize] as i64) << 8) | (msg[((pos + 1)) as usize] as i64)))
-                }
-            }
-            match ((u16)(4), (u16)(6)) {
-                (Some(qd), Some(an)) => {
-                    fn skip_questions(pos: RtTodo, n: RtTodo) {
-                        if (n == 0) {
-                            Some(pos)
-                        } else {
-                            match (skip_name)(msg, pos) {
-                                Some(p) => (skip_questions)((p + 4), (n - 1)),
-                                None => None,
-                            }
-                        }
-                    }
-                    match (skip_questions)(12, qd) {
-                        None => Vec::new(),
-                        Some(start) => {
-                            fn loop_(pos: RtTodo, n: RtTodo, acc: RtTodo) {
-                                if (n == 0) {
-                                    { let mut v = acc.clone(); v.reverse(); v }
-                                } else {
-                                    match (skip_name)(msg, pos) {
-                                        None => { let mut v = acc.clone(); v.reverse(); v },
-                                        Some(p) => match ((u16)(p), (u16)((p + 8))) {
-                                            (Some(typ), Some(rdlen)) => {
-                                                let rdata = (p + 10);
-                                                {
-                                                    let acc = if ((typ == qtype) && ((rdata + rdlen) <= len)) {
-                                                        {
-                                                            let raw = msg[(rdata) as usize..((rdata) + (rdlen)) as usize].to_string();
-                                                            if ((qtype == 1) && (rdlen == 4)) {
-                                                                { let mut v = vec![format!("{}.{}.{}.{}", (raw[(0) as usize] as i64), (raw[(1) as usize] as i64), (raw[(2) as usize] as i64), (raw[(3) as usize] as i64))]; v.extend(acc); v }
-                                                            } else {
-                                                                if ((qtype == 28) && (rdlen == 16)) {
-                                                                    {
-                                                                        let parts = (0..(8)).map(|i| (|i| format!("{x}", (((raw[((2 * i)) as usize] as i64) << 8) | (raw[(((2 * i) + 1)) as usize] as i64))))(i)).collect::<Vec<_>>();
-                                                                        { let mut v = vec![parts.join(&":")]; v.extend(acc); v }
-                                                                    }
-                                                                } else {
-                                                                    acc
-                                                                }
-                                                            }
-                                                        }
-                                                    } else {
-                                                        acc
-                                                    };
-                                                    (loop_)((rdata + rdlen), (n - 1), acc)
-                                                }
-                                            },
-                                            _ => { let mut v = acc.clone(); v.reverse(); v },
-                                        },
-                                    }
-                                }
-                            }
-                            (loop_)(start, an, Vec::new())
-                        },
-                    }
-                },
-                _ => Vec::new(),
-            }
-        }
-    }
-}
-
-pub fn udp_query(server: RtTodo, host: RtTodo, qtype: RtTodo) {
-    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
-        let id = /* RT-TODO: stdlib Random.int */ crate::ocaml_std::random::int(65536);
-        {
-            let packet = (query_packet)(id, host, qtype);
-            {
-                let family = if server.contains(b':' as char) {
-                    crate::unix::PF_INET6
-                } else {
-                    crate::unix::PF_INET
-                };
-                {
-                    let fd = stub_unix_socket(family, crate::unix::SOCK_DGRAM, 0);
-                    { let __r = (|()| {
-                        stub_unix_setsockopt_float(fd, crate::unix::SO_RCVTIMEO, 3.0);
-                        {
-                            let addr = crate::unix::ADDR_INET((stub_unix_inet_addr_of_string(server), 53));
-                            {
-                                { let _ = stub_unix_sendto(fd, packet.as_bytes().to_vec(), 0, (packet.len() as i64), Vec::new(), addr); };
-                                {
-                                    let mut buf = vec![0u8; (4096) as usize];
-                                    {
-                                        let (n, _) = stub_unix_recvfrom(fd, buf, 0, (buf.len() as i64), Vec::new());
-                                        (parse_answers)(String::from_utf8_lossy(&buf[(0) as usize..((0) + (n)) as usize]).to_string(), qtype)
-                                    }
-                                }
-                            }
-                        }
-                    })(); (|()| /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(stub_unix_close(fd)) })() {
-                        Ok(__v) => __v,
-                        Err(__exn) => match __exn {
-                            _ => (),
-                        },
-                    })(); __r }
-                }
-            }
-        }
-    }) })() {
-        Ok(__v) => __v,
-        Err(__exn) => match __exn {
-            _ => Vec::new(),
-        },
-    }
-}
-
-pub fn fallback_addrs(host: RtTodo, port: RtTodo) {
-    {
-        let servers = (nameservers)(());
-        {
-            let ips = vec![1, 28].iter().cloned().flat_map(|qtype| {
-                fn try_servers(__arg: RtTodo) {
-                    match __arg {
-                        [] => Vec::new(),
-                        /* RT-TODO: cons pattern head/tail */ [server, ..] /* tail: rest */ => match (udp_query)(server, host, qtype) {
-                        [] => (try_servers)(rest),
-                        ips => ips,
-                    },
-                    }
-                }
-                (try_servers)(servers)
-            }).collect::<Vec<_>>();
-            ips.iter().cloned().filter_map(|ip| /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
-                let inet = stub_unix_inet_addr_of_string(ip);
-                {
-                    let family = if ip.contains(b':' as char) {
-                        crate::unix::PF_INET6
-                    } else {
-                        crate::unix::PF_INET
-                    };
-                    Some(/* RT-TODO: record literal type */ { ai_family: family, ai_socktype: crate::unix::SOCK_STREAM, ai_protocol: 0, ai_addr: crate::unix::ADDR_INET((inet, port)), ai_canonname: "" })
-                }
-            }) })() {
-                Ok(__v) => __v,
-                Err(__exn) => match __exn {
-                    _ => None,
-                },
-            }).collect::<Vec<_>>()
-        }
-    }
-}
-
-// Same shape as the getaddrinfo calls it replaces.
-pub fn literal_addrs(host: RtTodo, port: RtTodo) {
-    {
-        let ip = if (host == "localhost") {
-            Some("127.0.0.1")
+pub fn skip_name(msg: &[u8], pos: i64) -> Option<i64> {
+    fn go(msg: &[u8], pos: i64, jumped: bool) -> Option<i64> {
+        let len = msg.len() as i64;
+        if pos >= len {
+            None
         } else {
-            /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
-                { let _ = stub_unix_inet_addr_of_string(host); };
-                Some(host)
-            }) })() {
-                Ok(__v) => __v,
-                Err(__exn) => match __exn {
-                    _ => None,
-                },
-            }
-        };
-        match ip {
-            None => Vec::new(),
-            Some(ip) => vec![/* RT-TODO: record literal type */ { ai_family: if ip.contains(b':' as char) {
-                crate::unix::PF_INET6
+            let n = msg[pos as usize] as i64;
+            if n == 0 {
+                Some(if jumped { pos } else { pos + 1 })
+            } else if n & 0xc0 == 0xc0 {
+                if pos + 1 >= len {
+                    None
+                } else if jumped {
+                    Some(pos)
+                } else {
+                    Some(pos + 2)
+                }
             } else {
-                crate::unix::PF_INET
-            }, ai_socktype: crate::unix::SOCK_STREAM, ai_protocol: 0, ai_addr: crate::unix::ADDR_INET((stub_unix_inet_addr_of_string(ip), port)), ai_canonname: "" }],
+                go(msg, pos + 1 + n, jumped)
+            }
         }
     }
+    go(msg, pos, false)
 }
 
-pub fn getaddrinfo(host: RtTodo, port: RtTodo) {
-    match (literal_addrs)(host, port) {
-        /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: addrs @ _ */ => addrs,
-        [] => if (std::env::var("OCC_DNS_FALLBACK").ok() == Some("1")) {
-            (fallback_addrs)(host, port)
+// OCaml: parse_answers msg ~qtype.
+pub fn parse_answers(msg: &[u8], qtype: i64) -> Vec<String> {
+    let len = msg.len() as i64;
+    let u16be = |pos: i64| -> Option<i64> {
+        if pos + 1 >= len {
+            None
         } else {
-            match stub_unix_getaddrinfo(host, (port).to_string(), vec![crate::unix::AI_SOCKTYPE(crate::unix::SOCK_STREAM)]) {
-                [] => (fallback_addrs)(host, port),
-                addrs => addrs,
-                /* RT-TODO: exception pattern */ crate::unix::Unix_error(_) => (fallback_addrs)(host, port),
+            Some(
+                ((msg[pos as usize] as i64) << 8)
+                    | (msg[(pos + 1) as usize] as i64),
+            )
+        }
+    };
+    let (qd, an) = match (u16be(4), u16be(6)) {
+        (Some(qd), Some(an)) => (qd, an),
+        _ => return Vec::new(),
+    };
+    let mut pos: i64 = 12;
+    for _ in 0..qd {
+        match skip_name(msg, pos) {
+            Some(p) => pos = p + 4,
+            None => return Vec::new(),
+        }
+    }
+    let mut acc: Vec<String> = Vec::new();
+    for _ in 0..an {
+        let p = match skip_name(msg, pos) {
+            Some(p) => p,
+            None => break,
+        };
+        let (typ, rdlen) = match (u16be(p), u16be(p + 8)) {
+            (Some(typ), Some(rdlen)) => (typ, rdlen),
+            _ => break,
+        };
+        let rdata = p + 10;
+        if typ == qtype && rdata + rdlen <= len {
+            let raw = &msg[rdata as usize..(rdata + rdlen) as usize];
+            if qtype == 1 && rdlen == 4 {
+                acc.push(format!(
+                    "{}.{}.{}.{}",
+                    raw[0], raw[1], raw[2], raw[3]
+                ));
+            } else if qtype == 28 && rdlen == 16 {
+                let parts: Vec<String> = (0..8)
+                    .map(|i| {
+                        format!(
+                            "{:x}",
+                            ((raw[2 * i] as i64) << 8)
+                                | (raw[2 * i + 1] as i64)
+                        )
+                    })
+                    .collect();
+                acc.push(parts.join(":"));
             }
+        }
+        pos = rdata + rdlen;
+    }
+    acc
+}
+
+// RT-STUB: Unix.socket/SOCK_DGRAM + setsockopt_float SO_RCVTIMEO
+// + sendto/recvfrom (udp_query). OCaml catches every failure
+// into []; the stub panics loudly instead of faking a miss
+// until the C shim lands in this crate.
+// OCaml: udp_query ~server ~host ~qtype.
+pub fn udp_query(server: &str, host: &str, qtype: i64) -> Vec<String> {
+    let _packet = query_packet(0, host, qtype);
+    panic!(
+        "RT-STUB: Unix.socket/sendto/recvfrom udp_query server={} host={} qtype={}",
+        server, host, qtype
+    )
+}
+
+// OCaml: fallback_addrs ~host ~port.
+pub fn fallback_addrs(
+    host: &str,
+    port: i64,
+) -> Vec<std::net::SocketAddr> {
+    let servers = nameservers();
+    let mut ips: Vec<String> = Vec::new();
+    for qtype in [1i64, 28] {
+        for server in &servers {
+            let found = udp_query(server, host, qtype);
+            if !found.is_empty() {
+                ips.extend(found);
+                break;
+            }
+        }
+    }
+    ips.iter()
+        .filter_map(|ip| {
+            ip.parse::<std::net::IpAddr>()
+                .ok()
+                .map(|inet| std::net::SocketAddr::new(inet, port as u16))
+        })
+        .collect()
+}
+
+/* Same shape as the getaddrinfo calls it replaces.  */
+pub fn literal_addrs(
+    host: &str,
+    port: i64,
+) -> Vec<std::net::SocketAddr> {
+    let ip = if host == "localhost" {
+        Some("127.0.0.1".to_string())
+    } else if host.parse::<std::net::IpAddr>().is_ok() {
+        Some(host.to_string())
+    } else {
+        None
+    };
+    match ip {
+        None => Vec::new(),
+        Some(ip) => match ip.parse::<std::net::IpAddr>() {
+            Ok(inet) => {
+                vec![std::net::SocketAddr::new(inet, port as u16)]
+            }
+            Err(_) => Vec::new(),
         },
     }
 }
 
-// RT-STUB: Unix.close
-pub fn stub_unix_close(_a0: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.close") }
-// RT-STUB: Unix.getaddrinfo
-pub fn stub_unix_getaddrinfo(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.getaddrinfo") }
-// RT-STUB: Unix.inet_addr_of_string
-pub fn stub_unix_inet_addr_of_string(_a0: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.inet_addr_of_string") }
-// RT-STUB: Unix.recvfrom
-pub fn stub_unix_recvfrom(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo, _a3: RtTodo, _a4: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.recvfrom") }
-// RT-STUB: Unix.sendto
-pub fn stub_unix_sendto(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo, _a3: RtTodo, _a4: RtTodo, _a5: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.sendto") }
-// RT-STUB: Unix.setsockopt_float
-pub fn stub_unix_setsockopt_float(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.setsockopt_float") }
-// RT-STUB: Unix.socket
-pub fn stub_unix_socket(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.socket") }
+// RT-STUB: Unix.getaddrinfo (system resolver). Loud until the
+// C shim lands; callers map Err to ENOTFOUND, so a silent Err
+// here would fake a resolution failure.
+pub fn stub_unix_getaddrinfo(
+    host: &str,
+    port: i64,
+) -> Result<Vec<std::net::SocketAddr>, String> {
+    panic!(
+        "RT-STUB: Unix.getaddrinfo host={} port={}",
+        host, port
+    )
+}
+
+pub fn getaddrinfo(
+    host: &str,
+    port: i64,
+) -> Result<Vec<std::net::SocketAddr>, String> {
+    let addrs = literal_addrs(host, port);
+    if !addrs.is_empty() {
+        return Ok(addrs);
+    }
+    if std::env::var("OCC_DNS_FALLBACK").ok().as_deref() == Some("1") {
+        return Ok(fallback_addrs(host, port));
+    }
+    // OCaml: Unix.getaddrinfo, with [] or Unix_error falling
+    // back to the UDP resolver.
+    match stub_unix_getaddrinfo(host, port) {
+        Ok(addrs) if !addrs.is_empty() => Ok(addrs),
+        _ => Ok(fallback_addrs(host, port)),
+    }
+}

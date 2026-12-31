@@ -93,7 +93,7 @@ pub fn network_code_of_curl_exit(code: i64) -> Option<String> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Phase {
     AwaitingHeaders,
     Streaming,
@@ -131,7 +131,7 @@ pub fn simulation_enabled() -> bool {
 // Provider_error / Stream.Framing_error map per contract to
 // this Result channel; send_sse and the provider conveniences
 // catch their own, Interrupted_stream propagates to the drive.
-#[derive(Debug)]
+#[derive(Debug, Drop)]
 pub enum StreamException {
     InterruptedStream,
     StopStream,
@@ -142,7 +142,7 @@ pub enum StreamException {
     UnixError { program: String, message: String },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub enum Poll {
     Data(String),
     Eof,
@@ -150,7 +150,7 @@ pub enum Poll {
     Failed(String, Option<String>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum WaitStatus {
     Exited(i64),
     Signaled(i64),
@@ -179,11 +179,11 @@ pub fn set_interrupt_check(check: Option<InterruptCheck>) {
 }
 
 pub fn interrupt_check() -> Option<InterruptCheck> {
-    INTERRUPT_CHECKS
-        .lock()
-        .unwrap()
-        .as_ref()
-        .and_then(|map| map.get(&std::thread::current().id()).cloned())
+    let guard = INTERRUPT_CHECKS.lock();
+    match &*guard {
+        Some(map) => map.get(&std::thread::current().id()).cloned(),
+        None => None,
+    }
 }
 
 pub fn interrupted() -> bool {
@@ -251,7 +251,7 @@ pub fn run_source(
                     deadlines.push((*last_chunk_at + ms as f64 / 1000.0, "chunk"));
                 }
             }
-            let mut wait = if interrupt_check().is_none() { 1.0 } else { 0.05 };
+            let mut wait: f64 = if interrupt_check().is_none() { 1.0 } else { 0.05 };
             let mut expired: Option<&str> = None;
             for (deadline, scope) in deadlines {
                 if deadline <= now {

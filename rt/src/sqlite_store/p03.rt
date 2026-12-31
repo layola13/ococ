@@ -74,7 +74,7 @@ pub fn session_of_row(mut row: Vec<Option<String>>) -> Result<crate::session::T,
        "global:<directory>"; the original only ever stores the
        resolved project id, so repair on load. */
     let project_id = if project_id.starts_with("global:") {
-        let resolved: String = crate::project_id::resolve(directory.clone());
+        let resolved: String = crate::project_id::resolve(&directory);
         resolved
     } else {
         project_id
@@ -520,9 +520,9 @@ pub fn part_insert_sql(mut session_id: String, mut message_id: String, mut ordin
 
 pub fn message_insert_sql(mut old: Option<(Option<crate::message::Json>, Vec<crate::message::Json>)>, mut session_id: String, mut seq: i64, mut message: crate::message::Message) -> String {
     let (data, parts) = message_data_sql(old, message.clone());
-    let time_created: i64 = crate::message::time_created(message.clone());
-    let message_id: String = crate::message::id(message.clone());
-    let type_name: String = crate::message::type_name(message);
+    let time_created: i64 = crate::message::time_created(&message);
+    let message_id: String = crate::message::id(&message);
+    let type_name: String = crate::message::type_name(&message);
     let mut statements = vec![format!(
         "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES ({});",
         vec![sql_text(message_id.clone()), sql_text(session_id.clone()), sql_text(type_name), sql_int(seq), sql_int64(time_created), sql_int64(time_created), sql_text(data)].join(", "))];

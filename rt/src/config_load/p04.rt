@@ -8,8 +8,8 @@
 // leak to the caller, $ident definitions do. Names not passed as
 // parameters resolve in the caller (p02) scope, as in the original
 // single function body.
-// RT-TODO: RtTodo placeholder types and nested-fn-capture debt in
-// this fragment remain; see the category counts in p02.rt header.
+// Fix round 4: fragment params/returns typed from lib/config_load.ml;
+// nested capturing fns are closures/Rc handles over the $ident locals.
 #[macro_export]
 macro_rules! config_load_normalize_legacy_p04 {
     (
@@ -18,12 +18,12 @@ macro_rules! config_load_normalize_legacy_p04 {
         $valid_effect:ident, $js_order:ident, $permissions:ident, $selection_json:ident
     ) => {
             fn normalize_selection(
-                rename: Option<super::RtTodo>, separate_variant: Option<super::RtTodo>, value: super::RtTodo
-            ) -> super::RtTodo {
+                rename: bool, separate_variant: Option<String>, value: Json
+            ) -> Option<Json> {
                 match value {
                     Json::String(text) => {
                         {
-                            match crate::model_ref::parse(text) {
+                            match crate::model_ref::parse(&text) {
                             Ok(ref_) => {
                                 let variant = match ref_.variant {
                                     embedded @ Some(_) => embedded,
@@ -31,24 +31,24 @@ macro_rules! config_load_normalize_legacy_p04 {
                                 };
                                 Some(($selection_json(rename, variant, ref_.provider_id, ref_.model_id)))
                             }
-                            Error(_) => None,
+                            Err(_) => None,
                         }
                         }
                     }
                     Json::Object(_) => {
                         {
-                            match ((((crate::json::find("providerID", value))).and_then(crate::json::as_string), ((crate::json::find("model", value))).and_then(crate::json::as_string))) {
+                            match ((((crate::json::find("providerID", &value))).and_then(|v| crate::json::as_string(&v)), ((crate::json::find("model", &value))).and_then(|v| crate::json::as_string(&v)))) {
                             (
                                 Some(provider), Some(model)
                             ) if ((((provider != "") && (model != "")) && (!((provider).contains((b'/') as char)))) &&
                                 (!((provider).contains((b'#') as char)))) && !((model).contains((b'#') as char)) => {
                                 {
-                                    match crate::json::find("variant", value) {
+                                    match crate::json::find("variant", &value) {
                                     Some(Json::String(variant)) if (variant != "") && !((variant).contains((b'#') as char)) => {
-                                        Some(($selection_json(rename, variant, provider, model)))
+                                        Some(($selection_json(rename, Some(variant), provider, model)))
                                     }
                                     Some(_) => None,
-                                    None => Some(($selection_json(rename, Some(separate_variant), provider, model))),
+                                    None => Some(($selection_json(rename, separate_variant, provider, model))),
                                 }
                                 }
                             }
@@ -63,9 +63,9 @@ macro_rules! config_load_normalize_legacy_p04 {
                 match $get("model") {
                 Some(value) => {
                     {
-                        match normalize_selection(true, value) {
+                        match normalize_selection(true, None, value) {
                         Some(selection) => $set("model", selection),
-                        None => { $diagnose(Invalid, vec!["model"], "skipped malformed recognized value"); $remove("model") }
+                        None => { $diagnose(crate::config::DiagnosticKind::Invalid, vec!["model".to_string()], "skipped malformed recognized value"); $remove("model") }
                     }
                     }
                 }
@@ -75,20 +75,30 @@ macro_rules! config_load_normalize_legacy_p04 {
             // --- agent entries: legacy prompt/model/variant/temperature ---
             // tools first, permission overrides in place (Object.assign),
             // then actions rename to v2 names.
-            fn agent_rules(entries: super::RtTodo) -> super::RtTodo {
-                let mut order = Box::new(Vec::new());
-                let mut by_key = Box::new(Vec::new());
-                fn put(key: super::RtTodo, value: super::RtTodo) {
-                    if !(super::p01::rt_mem(key, *order)) { *order = super::p01::rt_append(*order, vec![key]); };
-                    *by_key = super::p01::rt_cons(((key, value)), super::p01::rt_remove_assoc(key, *by_key))
-                }
+            fn agent_rules(entries: Vec<(String, Json)>) -> Vec<Json> {
+                let order: std::rc::Rc<std::cell::RefCell<Vec<String>>> =
+                    std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+                let by_key: std::rc::Rc<std::cell::RefCell<Vec<(String, Json)>>> =
+                    std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+                let put = {
+                    let order = order.clone();
+                    let by_key = by_key.clone();
+                    move |key: String, value: Json| {
+                        if !(super::p01::rt_mem(&key, &order.borrow())) {
+                            order.borrow_mut().push(key.clone());
+                        }
+                        let mut current = by_key.borrow_mut();
+                        let rest = super::p01::rt_remove_assoc(&key, std::mem::take(&mut *current));
+                        *current = super::p01::rt_cons(((key, value)), rest);
+                    }
+                };
                 {
-                    match super::p01::rt_assoc_opt("tools", entries) {
+                    match super::p01::rt_assoc_opt("tools", &entries) {
                     Some(Json::Object(tools)) => {
                         super::p01::rt_iter((|(tool, enabled)| match enabled {
                             Json::Bool(enabled) => {
-                                let key = if (tool == "write") || (tool == "patch") { "edit" } else { tool };
-                                put(key, (Json::String((if enabled { "allow" } else { "deny" }))))
+                                let key = if (tool == "write") || (tool == "patch") { "edit".to_string() } else { tool };
+                                put(key, (Json::String((if enabled { "allow" } else { "deny" }).to_string())))
                             }
                             _ => (),
                         }), ($js_order(tools)))
@@ -97,99 +107,100 @@ macro_rules! config_load_normalize_legacy_p04 {
                 }
                 };
                 {
-                    match super::p01::rt_assoc_opt("permission", entries) {
+                    match super::p01::rt_assoc_opt("permission", &entries) {
                     Some(Json::Object($permissions)) => super::p01::rt_iter(
                         (|(key, value)| put(key, value)), ($js_order($permissions))
                     ),
-                    Some(Json::String(effect)) => put("*", (Json::String(effect))),
+                    Some(Json::String(effect)) => put("*".to_string(), (Json::String(effect))),
                     _ => (),
                 }
                 };
-                super::p01::rt_concat_map((|key| match super::p01::rt_assoc_opt(key, *by_key) {
+                let by_key_snapshot = by_key.borrow().clone();
+                super::p01::rt_concat_map((|key| match super::p01::rt_assoc_opt(&key, &by_key_snapshot) {
                     Some(Json::String(effect)) if super::p01::rt_mem(
-                        effect, vec!["allow", "deny", "ask"]
-                    ) => vec![$rule((normalize_action(key)), "*", effect)],
+                        &effect, &vec!["allow".to_string(), "deny".to_string(), "ask".to_string()]
+                    ) => vec![$rule((normalize_action(&key)), "*".to_string(), effect)],
                     Some(Json::Object(resources)) => {
                         super::p01::rt_filter_map((|(resource, effect)| match effect {
-                            Json::String(effect) if super::p01::rt_mem(effect, vec!["allow", "deny", "ask"]) => {
-                                Some(($rule((normalize_action(key)), resource, effect)))
+                            Json::String(effect) if super::p01::rt_mem(&effect, &vec!["allow".to_string(), "deny".to_string(), "ask".to_string()]) => {
+                                Some(($rule((normalize_action(&key)), resource, effect)))
                             }
                             _ => None,
                         }), ($js_order(resources)))
                     }
                     _ => Vec::new(),
-                }), (super::p01::rt_map(fst, ($js_order((super::p01::rt_map((|k| ((k, Json::Null))), *order)))))))
+                }), (super::p01::rt_map(fst, ($js_order((super::p01::rt_map((|k| ((k, Json::Null))), order.borrow().clone())))))))
             }
             // Legacy agent decode is strict (v1/config/agent.ts):
             // permission effects, tools booleans, options object and
             // a named/hex color; any malformed one drops the agent.
-            fn normalize_agent_entry(legacy: super::RtTodo, value: super::RtTodo) -> super::RtTodo {
-                fn legacy_valid(entries: super::RtTodo) -> super::RtTodo {
-                    fn effect(__rt_arg: super::RtTodo) -> super::RtTodo {
+            fn normalize_agent_entry(legacy: bool, value: Json) -> Option<Json> {
+                fn legacy_valid(entries: &[(String, Json)]) -> bool {
+                    fn effect(__rt_arg: &Json) -> bool {
                         match __rt_arg {
-                            Json::String("allow" | "ask" | "deny") => true,
+                            Json::String(text) if matches!(text.as_str(), "allow" | "ask" | "deny") => true,
                             _ => false,
                         }
                     }
-                    let permission_ok = match super::p01::rt_assoc_opt("permission", entries) {
+                    let permission_ok = match super::p01::rt_assoc_opt("permission", &entries) {
                         None => true,
-                        Some(value @ Json::String(_)) => effect(value),
+                        Some(value @ Json::String(_)) => effect(&value),
                         Some(Json::Object($permissions)) => {
-                            super::p01::rt_for_all((|(_, value)| effect(value) || (match value {
-                                Json::Object(resources) => super::p01::rt_for_all((|(_, v)| effect(v)), resources),
+                            super::p01::rt_for_all((|(_, value)| effect(&value) || (match value {
+                                Json::Object(resources) => super::p01::rt_for_all((|(_, v)| effect(&v)), resources.clone()),
                                 _ => false,
                             })), $permissions)
                         }
                         Some(_) => false,
                     };
-                    let tools_ok = match super::p01::rt_assoc_opt("tools", entries) {
+                    let tools_ok = match super::p01::rt_assoc_opt("tools", &entries) {
                         None => true,
                         Some(Json::Object(tools)) => super::p01::rt_for_all(
                             (|(_, value)| match value { Json::Bool(_) => true, _ => false, }), tools
                         ),
                         Some(_) => false,
                     };
-                    let options_ok = match super::p01::rt_assoc_opt("options", entries) {
+                    let options_ok = match super::p01::rt_assoc_opt("options", &entries) {
                         None | Some(Json::Object(_)) => true,
                         Some(_) => false,
                     };
-                    let color_ok = match super::p01::rt_assoc_opt("color", entries) {
+                    let color_ok = match super::p01::rt_assoc_opt("color", &entries) {
                         None => true,
                         Some(Json::String(color)) => {
-                            crate::config::valid_color(color) || super::p01::rt_mem(
-                                color, vec!["primary", "secondary", "accent", "success", "warning", "error", "info"]
+                            crate::config::valid_color(&color) || super::p01::rt_mem(
+                                &color, &vec!["primary".to_string(), "secondary".to_string(), "accent".to_string(), "success".to_string(), "warning".to_string(), "error".to_string(), "info".to_string()]
                             )
                         }
                         Some(_) => false,
                     };
-                    fn finite_field(key: super::RtTodo) -> super::RtTodo {
+                    let finite_field = |key: &str| -> bool {
                         match super::p01::rt_assoc_opt(key, entries) {
                             None => true,
-                            Some(value) => finite_number(value) != None,
+                            Some(value) => finite_number(&value) != None,
                         }
-                    }
-                    fn string_field(key: super::RtTodo) -> super::RtTodo {
+                    };
+                    let string_field = |key: &str| -> bool {
                         match super::p01::rt_assoc_opt(key, entries) {
                             None | Some(Json::String(_)) => true,
                             Some(_) => false,
                         }
-                    }
+                    };
                     ((((((permission_ok && tools_ok) && options_ok) && color_ok) && finite_field("temperature")) &&
                         finite_field("top_p")) && string_field("model")) && string_field("variant")
                 }
                 match value {
-                    Json::Object(entries) if legacy && !(legacy_valid(entries)) => None,
+                    Json::Object(entries) if legacy && !(legacy_valid(&entries)) => None,
                     // Native agents have no variant field: excess, ignored.
                     // Only legacy migration merges it into the selection.
                     Json::Object(entries) => {
-                        let separate_variant = if legacy { ((super::p01::rt_assoc_opt("variant", entries))).and_then(crate::json::as_string) } else { None };
+                        let separate_variant = if legacy { ((super::p01::rt_assoc_opt("variant", &entries))).and_then(|v| crate::json::as_string(&v)) } else { None };
                         let entries = super::p01::rt_remove_assoc("variant", entries);
-                        let entries = match super::p01::rt_assoc_opt("model", entries) {
+                        let entries = match super::p01::rt_assoc_opt("model", &entries) {
                             Some(model) => {
                                 {
-                                    match normalize_selection(separate_variant, model) {
+                                    match normalize_selection(true, separate_variant, model) {
                                     Some(selection) => super::p01::rt_cons(
-                                        (("model", selection)), super::p01::rt_remove_assoc("model", entries)
+                                        (("model".to_string(), selection)), super::p01::rt_remove_assoc("model", entries)
                                     ),
                                     None => if legacy { super::p01::rt_remove_assoc("model", entries) } else { entries },
                                 }
@@ -200,10 +211,10 @@ macro_rules! config_load_normalize_legacy_p04 {
                         let entries = if !legacy {
                             entries
                         } else {
-                            match ((super::p01::rt_assoc_opt("prompt", entries), super::p01::rt_assoc_opt("system", entries))) {
+                            match ((super::p01::rt_assoc_opt("prompt", &entries), super::p01::rt_assoc_opt("system", &entries))) {
                                 (
                                     Some(prompt), None
-                                ) => super::p01::rt_cons((("system", prompt)), super::p01::rt_remove_assoc("prompt", entries)),
+                                ) => super::p01::rt_cons((("system".to_string(), prompt)), super::p01::rt_remove_assoc("prompt", entries)),
                                 (Some(_), Some(_)) => super::p01::rt_remove_assoc("prompt", entries),
                                 _ => entries,
                             }
@@ -211,22 +222,22 @@ macro_rules! config_load_normalize_legacy_p04 {
                         let body_fields = if !legacy {
                             Vec::new()
                         } else {
-                            let options = match super::p01::rt_assoc_opt("options", entries) {
+                            let options = match super::p01::rt_assoc_opt("options", &entries) {
                                 Some(Json::Object($fields)) => $fields,
                                 _ => Vec::new(),
                             };
                             let known = vec![
-                                "name", "model", "variant", "temperature", "top_p", "prompt", "system", "tools", "disable",
-                                "disabled", "description", "mode", "hidden", "options", "color", "steps", "maxSteps",
-                                "permission"
+                                "name".to_string(), "model".to_string(), "variant".to_string(), "temperature".to_string(), "top_p".to_string(), "prompt".to_string(), "system".to_string(), "tools".to_string(), "disable".to_string(),
+                                "disabled".to_string(), "description".to_string(), "mode".to_string(), "hidden".to_string(), "options".to_string(), "color".to_string(), "steps".to_string(), "maxSteps".to_string(),
+                                "permission".to_string()
                             ];
-                            let custom = super::p01::rt_filter((|(key, _)| !(super::p01::rt_mem(key, known))), entries);
+                            let custom = super::p01::rt_filter((|(key, _)| !(super::p01::rt_mem(key, &known))), entries.clone());
                             // Body order: options in input order, then custom
                             // keys in entry order, then temperature/top_p;
                             // a repeated key replaces in place.
-                            fn put(mut $fields: super::RtTodo, (key, value): super::RtTodo) -> super::RtTodo {
-                                if super::p01::rt_mem_assoc(key, $fields) {
-                                    super::p01::rt_map((|(k, v)| if k == key { ((k, value)) } else { ((k, v)) }), $fields)
+                            fn put($fields: Vec<(String, Json)>, (key, value): (String, Json)) -> Vec<(String, Json)> {
+                                if super::p01::rt_mem_assoc(&key, &$fields) {
+                                    super::p01::rt_map((|(k, v)| if k == key { ((k, value.clone())) } else { ((k, v)) }), $fields)
                                 } else {
                                     super::p01::rt_append($fields, vec![((key, value))])
                                 }
@@ -235,26 +246,26 @@ macro_rules! config_load_normalize_legacy_p04 {
                                 put, (super::p01::rt_map((|(k, v)| ((k, js_normalize_json(v)))), options)),
                                 (super::p01::rt_map((|(k, v)| ((k, js_normalize_json(v)))), custom))
                             );
-                            let mut $fields = match super::p01::rt_assoc_opt("temperature", entries) {
-                                Some(value @ Json::Number(_)) => put($fields, (("temperature", js_normalize_json(value)))),
+                            let mut $fields = match super::p01::rt_assoc_opt("temperature", &entries) {
+                                Some(value @ Json::Number(_)) => put($fields, (("temperature".to_string(), js_normalize_json(value)))),
                                 _ => $fields,
                             };
-                            match super::p01::rt_assoc_opt("top_p", entries) {
-                                Some(value @ Json::Number(_)) => put($fields, (("top_p", js_normalize_json(value)))),
+                            match super::p01::rt_assoc_opt("top_p", &entries) {
+                                Some(value @ Json::Number(_)) => put($fields, (("top_p".to_string(), js_normalize_json(value)))),
                                 _ => $fields,
                             }
                         };
                         let entries = super::p01::rt_fold_left(
-                            (|acc, key| super::p01::rt_remove_assoc(key, acc)), entries,
-                            vec!["temperature", "top_p", "options", "name"]
+                            (|acc, key| super::p01::rt_remove_assoc(&key, acc)), entries,
+                            vec!["temperature".to_string(), "top_p".to_string(), "options".to_string(), "name".to_string()]
                         );
                         let entries = if !legacy {
                             entries
                         } else {
-                            match super::p01::rt_assoc_opt("disable", entries) {
-                                Some(disabled) if super::p01::rt_assoc_opt("disabled", entries) == None => {
+                            match super::p01::rt_assoc_opt("disable", &entries) {
+                                Some(disabled) if super::p01::rt_assoc_opt("disabled", &entries) == None => {
                                     super::p01::rt_cons(
-                                        (("disabled", disabled)), super::p01::rt_remove_assoc("disable", entries)
+                                        (("disabled".to_string(), disabled)), super::p01::rt_remove_assoc("disable", entries)
                                     )
                                 }
                                 Some(_) => super::p01::rt_remove_assoc("disable", entries),
@@ -264,9 +275,9 @@ macro_rules! config_load_normalize_legacy_p04 {
                         let entries = if !legacy {
                             entries
                         } else {
-                            match super::p01::rt_assoc_opt("maxSteps", entries) {
-                                Some(steps) if super::p01::rt_assoc_opt("steps", entries) == None => {
-                                    super::p01::rt_cons((("steps", steps)), super::p01::rt_remove_assoc("maxSteps", entries))
+                            match super::p01::rt_assoc_opt("maxSteps", &entries) {
+                                Some(steps) if super::p01::rt_assoc_opt("steps", &entries) == None => {
+                                    super::p01::rt_cons((("steps".to_string(), steps)), super::p01::rt_remove_assoc("maxSteps", entries))
                                 }
                                 Some(_) => super::p01::rt_remove_assoc("maxSteps", entries),
                                 None => entries,
@@ -275,17 +286,17 @@ macro_rules! config_load_normalize_legacy_p04 {
                         let entries = if !legacy {
                             entries
                         } else {
-                            match super::p01::rt_assoc_opt("color", entries) {
+                            match super::p01::rt_assoc_opt("color", &entries) {
                                 // Legacy named colors migrate to the neutral hex.
-                                Some(Json::String(color)) if !(crate::config::valid_color(color)) => {
+                                Some(Json::String(color)) if !(crate::config::valid_color(&color)) => {
                                     super::p01::rt_cons(
-                                        (("color", Json::String("#aaaaaa"))), super::p01::rt_remove_assoc("color", entries)
+                                        (("color".to_string(), Json::String("#aaaaaa".to_string()))), super::p01::rt_remove_assoc("color", entries)
                                     )
                                 }
                                 _ => entries,
                             }
                         };
-                        let rules = if legacy { agent_rules(entries) } else { Vec::new() };
+                        let rules = if legacy { agent_rules(entries.clone()) } else { Vec::new() };
                         let entries = super::p01::rt_remove_assoc(
                             "tools", (super::p01::rt_remove_assoc("permission", entries))
                         );
@@ -293,14 +304,14 @@ macro_rules! config_load_normalize_legacy_p04 {
                             // Legacy agents have no native permissions field:
                             // it is an unknown key and lands in request.body
                             // via body_fields above, never as rules.
-                            let existing = match if legacy { None } else { super::p01::rt_assoc_opt("permissions", entries) } {
+                            let existing = match if legacy { None } else { super::p01::rt_assoc_opt("permissions", &entries) } {
                                 Some(Json::Array(items)) => {
-                                    super::p01::rt_map((|item| match item {
+                                    super::p01::rt_map((|item| match item.clone() {
                                         Json::Object(rule_fields) => {
                                             {
-                                                match super::p01::rt_assoc_opt("action", rule_fields) {
+                                                match super::p01::rt_assoc_opt("action", &rule_fields) {
                                                 Some(Json::String(action)) => {
-                                                    Json::Object((super::p01::rt_cons((("action", Json::String((renamed_tool(action))))), super::p01::rt_remove_assoc("action", rule_fields))))
+                                                    Json::Object((super::p01::rt_cons((("action".to_string(), Json::String((renamed_tool(&action))))), super::p01::rt_remove_assoc("action", rule_fields))))
                                                 }
                                                 _ => item,
                                             }
@@ -315,7 +326,7 @@ macro_rules! config_load_normalize_legacy_p04 {
                                 if legacy { super::p01::rt_remove_assoc("permissions", entries) } else { entries }
                             } else {
                                 super::p01::rt_cons(
-                                    (("permissions", Json::Array((super::p01::rt_append(rules, existing))))),
+                                    (("permissions".to_string(), Json::Array((super::p01::rt_append(rules, existing))))),
                                     super::p01::rt_remove_assoc("permissions", entries)
                                 )
                             }
@@ -329,22 +340,22 @@ macro_rules! config_load_normalize_legacy_p04 {
                             let request = if legacy {
                                 Vec::new()
                             } else {
-                                match super::p01::rt_assoc_opt("request", entries) {
+                                match super::p01::rt_assoc_opt("request", &entries) {
                                     Some(Json::Object($fields)) => $fields,
                                     _ => Vec::new(),
                                 }
                             };
-                            let existing_body = match super::p01::rt_assoc_opt("body", request) {
+                            let existing_body = match super::p01::rt_assoc_opt("body", &request) {
                                 Some(Json::Object($fields)) => $fields,
                                 _ => Vec::new(),
                             };
-                            let body = super::p01::rt_fold_left((|acc, (key, value)| if super::p01::rt_mem_assoc(key, acc) {
-                                super::p01::rt_map((|(k, v)| if k == key { ((k, value)) } else { ((k, v)) }), acc)
+                            let body = super::p01::rt_fold_left((|acc, (key, value)| if super::p01::rt_mem_assoc(&key, &acc) {
+                                super::p01::rt_map((|(k, v)| if k == key { ((k, value.clone())) } else { ((k, v)) }), acc)
                             } else {
                                 super::p01::rt_append(acc, vec![((key, value))])
                             }), existing_body, body_fields);
                             super::p01::rt_cons(
-                                (("request", Json::Object((super::p01::rt_cons((("body", Json::Object(body))), super::p01::rt_remove_assoc("body", request)))))),
+                                (("request".to_string(), Json::Object((super::p01::rt_cons((("body".to_string(), Json::Object(body))), super::p01::rt_remove_assoc("body", request)))))),
                                 super::p01::rt_remove_assoc("request", entries)
                             )
                         };
@@ -358,7 +369,7 @@ macro_rules! config_load_normalize_legacy_p04 {
                 Some(Json::Object(entries)) => {
                     $set(
                         "agents",
-                        (Json::Object((super::p01::rt_filter_map((|(name, value)| ((normalize_agent_entry((super::p01::rt_mem(name, $legacy_agent_names) && !(super::p01::rt_mem(name, $native_agent_names))), value))).map((|entry| ((name, entry))))), entries))))
+                        (Json::Object((super::p01::rt_filter_map((|(name, value)| ((normalize_agent_entry((super::p01::rt_mem(&name, &$legacy_agent_names) && !(super::p01::rt_mem(&name, &$native_agent_names))), value))).map((|entry| ((name, entry))))), entries))))
                     )
                 }
                 _ => (),
@@ -372,32 +383,32 @@ macro_rules! config_load_normalize_legacy_p04 {
                             {
                                 {
                                 let variant = if super::p01::rt_mem(
-                                    name, $legacy_command_names
-                                ) && !(super::p01::rt_mem(name, $native_command_names)) {
-                                    ((super::p01::rt_assoc_opt("variant", command))).and_then(crate::json::as_string)
+                                    &name, &$legacy_command_names
+                                ) && !(super::p01::rt_mem(&name, &$native_command_names)) {
+                                    ((super::p01::rt_assoc_opt("variant", &command))).and_then(|v| crate::json::as_string(&v))
                                 } else {
                                     None
                                 };
-                                match super::p01::rt_assoc_opt("model", command) {
+                                match super::p01::rt_assoc_opt("model", &command) {
                                     Some(model) => {
                                         {
-                                            match normalize_selection(Some(variant), model) {
+                                            match normalize_selection(true, variant, model) {
                                             Some(selection) => {
                                                 ((name, Json::Object((super::p01::rt_filter_map((|(key, item)| if key == "variant" {
                                                     None
-                                                } else if key == "model" { Some(((key, selection))) } else { Some(((key, item))) }), command)))))
+                                                } else if key == "model" { Some(((key, selection.clone()))) } else { Some(((key, item))) }), command)))))
                                             }
                                             None => {
-                                                if super::p01::rt_mem(name, $legacy_command_names) {
+                                                if super::p01::rt_mem(&name, &$legacy_command_names) {
                                                     ((name, Json::Object((super::p01::rt_remove_assoc("variant", (super::p01::rt_remove_assoc("model", command)))))))
                                                 } else {
-                                                    ((name, value))
+                                                    ((name, Json::Object(command)))
                                                 }
                                             }
                                         }
                                         }
                                     }
-                                    None => ((name, value)),
+                                    None => ((name, Json::Object(command))),
                                 }
                             }
                             }
@@ -410,31 +421,33 @@ macro_rules! config_load_normalize_legacy_p04 {
             };
             // --- policies: provider lists + experimental + native ---
             let policy_actions = vec![
-                "provider.use", "tool.use", "experimental.tool.auto", "experimental.permission.save",
-                "experimental.server.pair", "integration.connect", "integration.use", "mcp.use", "skill.use", "plugin.use",
-                "websearch.use"
+                "provider.use".to_string(), "tool.use".to_string(), "experimental.tool.auto".to_string(), "experimental.permission.save".to_string(),
+                "experimental.server.pair".to_string(), "integration.connect".to_string(), "integration.use".to_string(), "mcp.use".to_string(), "skill.use".to_string(), "plugin.use".to_string(),
+                "websearch.use".to_string()
             ];
-            fn normalize_policy(path: super::RtTodo, index: super::RtTodo, value: super::RtTodo) -> super::RtTodo {
+            let diagnose_c = $diagnose.clone();
+            let policy_actions_c = policy_actions.clone();
+            let normalize_policy: std::rc::Rc<dyn Fn(Vec<String>, i64, Json) -> Option<Json> + Drop> = std::rc::Rc::new(move |path: Vec<String>, index: i64, value: Json| -> Option<Json> {
                 match value {
                     Json::Object(_) => {
                         {
-                            match ((((crate::json::find("action", value))).and_then(crate::json::as_string), ((crate::json::find("resource", value))).and_then(crate::json::as_string), ((crate::json::find("effect", value))).and_then(crate::json::as_string))) {
+                            match ((((crate::json::find("action", &value))).and_then(|v| crate::json::as_string(&v)), ((crate::json::find("resource", &value))).and_then(|v| crate::json::as_string(&v)), ((crate::json::find("effect", &value))).and_then(|v| crate::json::as_string(&v)))) {
                             (
                                 Some(action), Some(resource), Some(effect)
-                            ) if super::p01::rt_mem(action, policy_actions) && super::p01::rt_mem(effect, vec![
-                                "allow", "deny"
+                            ) if super::p01::rt_mem(&action, &policy_actions_c) && super::p01::rt_mem(&effect, &vec![
+                                "allow".to_string(), "deny".to_string()
                             ]) => {
                                 let (action, resource) = if action == "integration.use" {
-                                    match super::p01::rt_string_index_opt(resource, b':') {
+                                    match super::p01::rt_string_index_opt(&resource, b':') {
                                         Some(colon) => {
                                             {
                                                 {
                                                 let prefix = (resource)[(0) as usize..((0) + (colon)) as usize].to_string();
                                                 let rest = (resource)[((colon + 1)) as usize..(((colon + 1)) + ((((resource).len() as i64 - colon) - 1))) as usize].to_string();
-                                                match prefix {
-                                                    "mcp" => (("mcp.use", rest)),
-                                                    "skill" => (("skill.use", rest)),
-                                                    "plugin" => (("plugin.use", rest)),
+                                                match prefix.as_str() {
+                                                    "mcp" => (("mcp.use".to_string(), rest)),
+                                                    "skill" => (("skill.use".to_string(), rest)),
+                                                    "plugin" => (("plugin.use".to_string(), rest)),
                                                     _ => ((action, resource)),
                                                 }
                                             }
@@ -445,11 +458,11 @@ macro_rules! config_load_normalize_legacy_p04 {
                                 } else {
                                     ((action, resource))
                                 };
-                                Some((Json::Object(vec![(("action", Json::String(action))), (("resource", Json::String(resource))), (("effect", Json::String(effect)))])))
+                                Some((Json::Object(vec![(("action".to_string(), Json::String(action))), (("resource".to_string(), Json::String(resource))), (("effect".to_string(), Json::String(effect)))])))
                             }
                             _ => {
-                                $diagnose(
-                                    Invalid, (super::p01::rt_append(path, vec![(index).to_string()])),
+                                diagnose_c(
+                                    crate::config::DiagnosticKind::Invalid, (super::p01::rt_append(path, vec![(index).to_string()])),
                                     "skipped malformed recognized value"
                                 );
                                 None
@@ -458,52 +471,57 @@ macro_rules! config_load_normalize_legacy_p04 {
                         }
                     }
                     _ => {
-                        $diagnose(
-                            Invalid, (super::p01::rt_append(path, vec![(index).to_string()])), "skipped malformed recognized value"
+                        diagnose_c(
+                            crate::config::DiagnosticKind::Invalid, (super::p01::rt_append(path, vec![(index).to_string()])), "skipped malformed recognized value"
                         );
                         None
                     }
                 }
-            }
-            fn policy_list(path: super::RtTodo) -> super::RtTodo {
-                |__rt_arg| match __rt_arg {
+            });
+            let diagnose_c = $diagnose.clone();
+            let normalize_policy_c = normalize_policy.clone();
+            let policy_list = move |path: Vec<String>| -> Box<dyn Fn(Option<Json>) -> Vec<Json> + Drop> {
+                let normalize_policy_c = normalize_policy_c.clone();
+                let diagnose_c = diagnose_c.clone();
+                Box::new(move |__rt_arg: Option<Json>| match __rt_arg {
                     Some(Json::Array(items)) => {
                         super::p01::rt_filter_map(
-                            (|(index, item)| normalize_policy(path, index, item)),
+                            (|(index, item)| normalize_policy_c(path.clone(), index, item)),
                             (super::p01::rt_mapi((|index, item| ((index, item))), items))
                         )
                     }
-                    Some(_) => { $diagnose(Invalid, path, "skipped malformed recognized value"); Vec::new() }
+                    Some(_) => { diagnose_c(crate::config::DiagnosticKind::Invalid, path.clone(), "skipped malformed recognized value"); Vec::new() }
                     None => Vec::new(),
-                }
-            }
-            fn provider_list(name: super::RtTodo) -> super::RtTodo {
+                })
+            };
+            let provider_list = |name: &str| -> (bool, bool, Vec<String>) {
                 match $get(name) {
                     Some(Json::Array(items)) => {
+                        let non_empty = !items.is_empty();
                         let values = super::p01::rt_filter_map((|(index, item)| match item {
-                            Json::String(value) => Some((provider_id(value))),
+                            Json::String(value) => Some((provider_id(&value))),
                             _ => {
-                                $diagnose(Invalid, vec![name, (index).to_string()], "skipped malformed recognized value"); None
+                                $diagnose(crate::config::DiagnosticKind::Invalid, vec![name.to_string(), (index).to_string()], "skipped malformed recognized value"); None
                             }
                         }), (super::p01::rt_mapi((|index, item| ((index, item))), items)));
-                        ((true, items != Vec::new(), values))
+                        ((true, non_empty, values))
                     }
                     Some(_) => {
-                        $diagnose(Invalid, vec![name], "skipped malformed recognized value");
+                        $diagnose(crate::config::DiagnosticKind::Invalid, vec![name.to_string()], "skipped malformed recognized value");
                         // decodeProviderList: present and nonEmpty stay true,
                         // so enabled_providers still generates the deny.
                         ((true, true, Vec::new()))
                     }
                     None => ((false, false, Vec::new())),
                 }
-            }
+            };
             let generated_policies = {
-                let (present, (non_empty, enabled)) = provider_list("enabled_providers");
+                let (present, non_empty, enabled) = provider_list("enabled_providers");
                 let generated = if present && ((!non_empty) || (enabled != Vec::new())) {
                     super::p01::rt_cons(
-                        Json::Object(vec![(("action", Json::String("provider.use"))), (("resource", Json::String("*"))), (("effect", Json::String("deny")))]),
+                        Json::Object(vec![(("action".to_string(), Json::String("provider.use".to_string()))), (("resource".to_string(), Json::String("*".to_string()))), (("effect".to_string(), Json::String("deny".to_string())))]),
                         super::p01::rt_map(
-                            (|resource| Json::Object(vec![(("action", Json::String("provider.use"))), (("resource", Json::String(resource))), (("effect", Json::String("allow")))])),
+                            (|resource| Json::Object(vec![(("action".to_string(), Json::String("provider.use".to_string()))), (("resource".to_string(), Json::String(resource))), (("effect".to_string(), Json::String("allow".to_string())))])),
                             enabled
                         )
                     )
@@ -514,7 +532,7 @@ macro_rules! config_load_normalize_legacy_p04 {
                 super::p01::rt_append(
                     generated,
                     super::p01::rt_map(
-                        (|resource| Json::Object(vec![(("action", Json::String("provider.use"))), (("resource", Json::String(resource))), (("effect", Json::String("deny")))])),
+                        (|resource| Json::Object(vec![(("action".to_string(), Json::String("provider.use".to_string()))), (("resource".to_string(), Json::String(resource))), (("effect".to_string(), Json::String("deny".to_string())))])),
                         disabled
                     )
                 )
@@ -524,7 +542,7 @@ macro_rules! config_load_normalize_legacy_p04 {
             let experimental_policies_present = match $get("experimental") {
                 Some(Json::Object(experimental)) => {
                     {
-                        match super::p01::rt_assoc_opt("policies", experimental) {
+                        match super::p01::rt_assoc_opt("policies", &experimental) {
                         Some(Json::Array(_)) => true,
                         _ => false,
                     }
@@ -535,8 +553,8 @@ macro_rules! config_load_normalize_legacy_p04 {
             let experimental_policies = match $get("experimental") {
                 Some(Json::Object(experimental)) => {
                     let policies = policy_list(
-                        vec!["experimental", "policies"], (super::p01::rt_assoc_opt("policies", experimental))
-                    );
+                        vec!["experimental".to_string(), "policies".to_string()]
+                    )((super::p01::rt_assoc_opt("policies", &experimental)));
                     let remaining = super::p01::rt_remove_assoc("policies", experimental);
                     if remaining == Vec::new() { $remove("experimental") } else { $set("experimental", (Json::Object(remaining))) };
                     policies
@@ -549,7 +567,7 @@ macro_rules! config_load_normalize_legacy_p04 {
                 _ => false,
             }
             } || experimental_policies_present;
-            let native_policies = policy_list(vec!["policies"], ($get("policies")));
+            let native_policies = policy_list(vec!["policies".to_string()])($get("policies"));
             let all_policies = super::p01::rt_append(
                 generated_policies, (super::p01::rt_append(experimental_policies, native_policies))
             );
@@ -559,20 +577,20 @@ macro_rules! config_load_normalize_legacy_p04 {
                 $remove("policies")
             };
             // --- list recovery for instructions / native skills ---
-            fn recover_string_list(name: super::RtTodo) -> super::RtTodo {
+            let recover_string_list = |name: &str| {
                 match $get(name) {
                     Some(Json::Array(items)) => {
                         $set(name, (Json::Array((super::p01::rt_filter_map((|(index, item)| match item {
                             Json::String(_) => Some(item),
                             _ => {
-                                $diagnose(Invalid, vec![name, (index).to_string()], "skipped malformed recognized value"); None
+                                $diagnose(crate::config::DiagnosticKind::Invalid, vec![name.to_string(), (index).to_string()], "skipped malformed recognized value"); None
                             }
                         }), (super::p01::rt_mapi((|index, item| ((index, item))), items)))))))
                     }
-                    Some(_) => { $diagnose(Invalid, vec![name], "skipped malformed recognized value"); $remove(name) }
+                    Some(_) => { $diagnose(crate::config::DiagnosticKind::Invalid, vec![name.to_string()], "skipped malformed recognized value"); $remove(name) }
                     None => (),
                 }
-            }
+            };
             recover_string_list("instructions");
             {
                 match $get("skills") {
@@ -587,13 +605,13 @@ macro_rules! config_load_normalize_legacy_p04 {
                     let mut kept = super::p01::rt_filter_map((|(index, item)| match item {
                         Json::Object(_) => {
                             {
-                                match ((((crate::json::find("action", item))).and_then(crate::json::as_string), ((crate::json::find("resource", item))).and_then(crate::json::as_string), ((crate::json::find("effect", item))).and_then(crate::json::as_string))) {
+                                match ((((crate::json::find("action", &item))).and_then(|v| crate::json::as_string(&v)), ((crate::json::find("resource", &item))).and_then(|v| crate::json::as_string(&v)), ((crate::json::find("effect", &item))).and_then(|v| crate::json::as_string(&v)))) {
                                 (
                                     Some(action), Some(resource), Some(effect)
-                                ) if $valid_effect(effect) => Some(($rule(action, resource, effect))),
+                                ) if $valid_effect(&effect) => Some(($rule(action, resource, effect))),
                                 _ => {
                                     $diagnose(
-                                        Invalid, vec!["permissions", (index).to_string()], "skipped malformed recognized value"
+                                        crate::config::DiagnosticKind::Invalid, vec!["permissions".to_string(), (index).to_string()], "skipped malformed recognized value"
                                     );
                                     None
                                 }
@@ -601,7 +619,7 @@ macro_rules! config_load_normalize_legacy_p04 {
                             }
                         }
                         _ => {
-                            $diagnose(Invalid, vec!["permissions", (index).to_string()], "skipped malformed recognized value");
+                            $diagnose(crate::config::DiagnosticKind::Invalid, vec!["permissions".to_string(), (index).to_string()], "skipped malformed recognized value");
                             None
                         }
                     }), (super::p01::rt_mapi((|index, item| ((index, item))), rules)));
@@ -610,114 +628,106 @@ macro_rules! config_load_normalize_legacy_p04 {
                     $set("permissions", (Json::Array(kept)))
                 }
                 Some(_) => {
-                    $diagnose(Invalid, vec!["permissions"], "skipped malformed recognized value"); $remove("permissions")
+                    $diagnose(crate::config::DiagnosticKind::Invalid, vec!["permissions".to_string()], "skipped malformed recognized value"); $remove("permissions")
                 }
                 None => (),
             }
             };
             // Malformed collection roots are omitted, not synthesized.
-            super::p01::rt_iter((|(name, is_valid)| match $get(name) {
-                Some(value) if !(is_valid(value)) => {
-                    $diagnose(Invalid, vec![name], "skipped malformed recognized value"); $remove(name)
+            super::p01::rt_iter((|(name, is_valid): (String, Box<dyn Fn(&Json) -> bool + Drop>)| match $get(&name) {
+                Some(value) if !(is_valid(&value)) => {
+                    $diagnose(crate::config::DiagnosticKind::Invalid, vec![name.clone()], "skipped malformed recognized value"); $remove(&name)
                 }
                 _ => (),
-            }), vec![(("references", {
-                |__rt_arg| match __rt_arg {
+            }), vec![(("references".to_string(), Box::new(|__rt_arg: &Json| match __rt_arg {
                 Json::Object(_) => true,
                 _ => false,
-            }
-            })), (("commands", {
-                |__rt_arg| match __rt_arg {
+            }) as Box<dyn Fn(&Json) -> bool + Drop>)), (("commands".to_string(), Box::new(|__rt_arg: &Json| match __rt_arg {
                 Json::Object(_) => true,
                 _ => false,
-            }
-            })), (("agents", {
-                |__rt_arg| match __rt_arg {
+            }) as Box<dyn Fn(&Json) -> bool + Drop>)), (("agents".to_string(), Box::new(|__rt_arg: &Json| match __rt_arg {
                 Json::Object(_) => true,
                 _ => false,
-            }
-            })), (("providers", {
-                |__rt_arg| match __rt_arg {
+            }) as Box<dyn Fn(&Json) -> bool + Drop>)), (("providers".to_string(), Box::new(|__rt_arg: &Json| match __rt_arg {
                 Json::Object(_) => true,
                 _ => false,
-            }
-            }))]);
+            }) as Box<dyn Fn(&Json) -> bool + Drop>))]);
             // --- compaction leaves ---
             {
                 match $get("compaction") {
                 Some(Json::Object(compaction)) => {
-                    let mut compaction = Box::new(compaction);
+                    let mut compaction = compaction;
                     super::p01::rt_iter((|key| {
-                        if super::p01::rt_mem_assoc(key, *compaction) {
-                            $diagnose(Unsupported, vec!["compaction", key], "omitted unsupported legacy setting")
+                        if super::p01::rt_mem_assoc(&key, &compaction) {
+                            $diagnose(crate::config::DiagnosticKind::Unsupported, vec!["compaction".to_string(), key.clone()], "omitted unsupported legacy setting")
                         };
-                        *compaction = super::p01::rt_remove_assoc(key, *compaction)
-                    }), vec!["tail_turns", "prune"]);
+                        compaction = super::p01::rt_remove_assoc(&key, std::mem::take(&mut compaction))
+                    }), vec!["tail_turns".to_string(), "prune".to_string()]);
                     {
-                        match super::p01::rt_assoc_opt("preserve_recent_tokens", *compaction) {
+                        match super::p01::rt_assoc_opt("preserve_recent_tokens", &compaction) {
                         Some(legacy) => {
-                            let native = match super::p01::rt_assoc_opt("keep", *compaction) {
-                                Some(Json::Object(keep)) => super::p01::rt_assoc_opt("tokens", keep),
+                            let native = match super::p01::rt_assoc_opt("keep", &compaction) {
+                                Some(Json::Object(keep)) => super::p01::rt_assoc_opt("tokens", &keep),
                                 _ => None,
                             };
                             {
                                 match native {
-                                Some(native) if !(crate::json::equal(legacy, native)) => {
+                                Some(native) if !(crate::json::equal(&legacy, &native)) => {
                                     $diagnose(
-                                        Conflict, vec!["compaction", "keep", "tokens"],
+                                        crate::config::DiagnosticKind::Conflict, vec!["compaction".to_string(), "keep".to_string(), "tokens".to_string()],
                                         "retained native value over legacy value"
                                     )
                                 }
                                 Some(_) => (),
                                 None => {
-                                    let keep = match super::p01::rt_assoc_opt("keep", *compaction) {
+                                    let keep = match super::p01::rt_assoc_opt("keep", &compaction) {
                                         Some(Json::Object(keep)) => keep,
                                         _ => Vec::new(),
                                     };
-                                    *compaction = super::p01::rt_cons(
-                                        (("keep", Json::Object((super::p01::rt_cons((("tokens", legacy)), keep))))),
-                                        super::p01::rt_remove_assoc("keep", *compaction)
+                                    compaction = super::p01::rt_cons(
+                                        (("keep".to_string(), Json::Object((super::p01::rt_cons((("tokens".to_string(), legacy)), keep))))),
+                                        super::p01::rt_remove_assoc("keep", std::mem::take(&mut compaction))
                                     )
                                 }
                             }
                             };
-                            *compaction = super::p01::rt_remove_assoc("preserve_recent_tokens", *compaction)
+                            compaction = super::p01::rt_remove_assoc("preserve_recent_tokens", std::mem::take(&mut compaction))
                         }
                         None => (),
                     }
                     };
                     {
-                        match super::p01::rt_assoc_opt("reserved", *compaction) {
+                        match super::p01::rt_assoc_opt("reserved", &compaction) {
                         Some(legacy) => {
                             {
-                                match super::p01::rt_assoc_opt("buffer", *compaction) {
+                                match super::p01::rt_assoc_opt("buffer", &compaction) {
                                 Some(native) => {
-                                    if !(crate::json::equal(legacy, native)) {
+                                    if !(crate::json::equal(&legacy, &native)) {
                                         $diagnose(
-                                            Conflict, vec!["compaction", "buffer"], "retained native value over legacy value"
+                                            crate::config::DiagnosticKind::Conflict, vec!["compaction".to_string(), "buffer".to_string()], "retained native value over legacy value"
                                         )
                                     }
                                 }
-                                None => *compaction = super::p01::rt_cons((("buffer", legacy)), *compaction),
+                                None => compaction = super::p01::rt_cons((("buffer".to_string(), legacy)), std::mem::take(&mut compaction)),
                             }
                             };
-                            *compaction = super::p01::rt_remove_assoc("reserved", *compaction)
+                            compaction = super::p01::rt_remove_assoc("reserved", std::mem::take(&mut compaction))
                         }
                         None => (),
                     }
                     };
                     {
-                        match super::p01::rt_assoc_opt("buffer", *compaction) {
+                        match super::p01::rt_assoc_opt("buffer", &compaction) {
                         Some(Json::String(text)) if ((text).len() as i64 > 1) &&
-                            (text.as_bytes()[(text).len() as i64 - 1 as usize] == b'%') => {
+                            (text.as_bytes()[((text).len() - 1)] == b'%') => {
                             {
                                 {
                                 let number = (((text)[(0) as usize..((0) + (((text).len() as i64 - 1))) as usize].to_string())).parse::<f64>().ok();
                                 match number {
                                     Some(value) if (value > 0.0) && (value < 100.0) => (),
                                     _ => {
-                                        $diagnose(Invalid, vec!["compaction", "buffer"], "skipped malformed recognized value");
-                                        *compaction = super::p01::rt_remove_assoc("buffer", *compaction)
+                                        $diagnose(crate::config::DiagnosticKind::Invalid, vec!["compaction".to_string(), "buffer".to_string()], "skipped malformed recognized value");
+                                        compaction = super::p01::rt_remove_assoc("buffer", std::mem::take(&mut compaction))
                                     }
                                 }
                             }
@@ -726,11 +736,11 @@ macro_rules! config_load_normalize_legacy_p04 {
                         _ => (),
                     }
                     };
-                    fn unsafe_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
+                    fn unsafe_leaf(__rt_arg: Option<Json>) -> bool {
                         match __rt_arg {
                             Some(value @ Json::Number(_)) => {
                                 {
-                                    match finite_number(value) {
+                                    match finite_number(&value) {
                                     Some(n) => ((n).fract() == 0.0) && (abs_float(n) > max_safe_integer),
                                     None => false,
                                 }
@@ -739,47 +749,47 @@ macro_rules! config_load_normalize_legacy_p04 {
                             _ => false,
                         }
                     }
-                    let keep_tokens = match super::p01::rt_assoc_opt("keep", *compaction) {
-                        Some(Json::Object(keep)) => super::p01::rt_assoc_opt("tokens", keep),
+                    let keep_tokens = match super::p01::rt_assoc_opt("keep", &compaction) {
+                        Some(Json::Object(keep)) => super::p01::rt_assoc_opt("tokens", &keep),
                         _ => None,
                     };
                     {
-                        if unsafe_leaf((super::p01::rt_assoc_opt("buffer", *compaction))) {
+                        if unsafe_leaf((super::p01::rt_assoc_opt("buffer", &compaction))) {
                         {
-                            $diagnose(Invalid, vec!["compaction", "buffer"], "skipped malformed recognized value");
-                            *compaction = super::p01::rt_remove_assoc("buffer", *compaction)
+                            $diagnose(crate::config::DiagnosticKind::Invalid, vec!["compaction".to_string(), "buffer".to_string()], "skipped malformed recognized value");
+                            compaction = super::p01::rt_remove_assoc("buffer", std::mem::take(&mut compaction))
                         }
                     }
                     };
                     {
                         if unsafe_leaf(keep_tokens) {
                         {
-                            $diagnose(Invalid, vec!["compaction", "keep", "tokens"], "skipped malformed recognized value");
-                            *compaction = {
-                                match super::p01::rt_assoc_opt("keep", *compaction) {
+                            $diagnose(crate::config::DiagnosticKind::Invalid, vec!["compaction".to_string(), "keep".to_string(), "tokens".to_string()], "skipped malformed recognized value");
+                            compaction = {
+                                match super::p01::rt_assoc_opt("keep", &compaction) {
                                 Some(Json::Object(keep)) => {
                                     let keep = super::p01::rt_remove_assoc("tokens", keep);
                                     if keep == Vec::new() {
-                                        super::p01::rt_remove_assoc("keep", *compaction)
+                                        super::p01::rt_remove_assoc("keep", std::mem::take(&mut compaction))
                                     } else {
                                         super::p01::rt_cons(
-                                            (("keep", Json::Object(keep))), super::p01::rt_remove_assoc("keep", *compaction)
+                                            (("keep".to_string(), Json::Object(keep))), super::p01::rt_remove_assoc("keep", std::mem::take(&mut compaction))
                                         )
                                     }
                                 }
-                                _ => *compaction,
+                                _ => std::mem::take(&mut compaction),
                             }
                             }
                         }
                     }
                     };
-                    if *compaction == Vec::new() {
+                    if compaction == Vec::new() {
                         $remove("compaction")
                     } else {
-                        let mut order = vec!["auto", "background", "keep", "buffer"];
+                        let mut order = vec!["auto".to_string(), "background".to_string(), "keep".to_string(), "buffer".to_string()];
                         $set(
                             "compaction",
-                            (Json::Object((super::p01::rt_append(super::p01::rt_filter_map((|key| ((super::p01::rt_assoc_opt(key, *compaction))).map((|value| ((key, value))))), order), super::p01::rt_filter((|(key, _)| !(super::p01::rt_mem(key, order))), *compaction)))))
+                            (Json::Object((super::p01::rt_append(super::p01::rt_filter_map((|key| ((super::p01::rt_assoc_opt(&key, &compaction))).map((|value| ((key, value))))), order.clone()), super::p01::rt_filter((|(key, _)| !(super::p01::rt_mem(key, &order))), compaction)))))
                         )
                     }
                 }

@@ -25,10 +25,10 @@ pub fn aws_error_type(value: Option<&str>) -> Vec<String> {
 }
 
 pub fn json_of_string(s: &str) -> Option<Json> {
-    crate::json::parse(s.to_string()).ok()
+    crate::json::parse(s).ok()
 }
 
-pub fn record_field<'a>(json: &'a Json, key: &str) -> Option<&'a Json> {
+pub fn record_field(json: &Json, key: &str) -> Option<Json> {
     match json {
         Json::Object(_) => crate::json::find(key, json),
         _ => None,
@@ -57,7 +57,7 @@ pub fn error_root<'a>(json: &'a Json) -> Option<&'a Json> {
     }
 }
 
-fn object_field<'a>(parent: Option<&'a Json>, key: &str) -> Option<&'a Json> {
+fn object_field(parent: Option<&Json>, key: &str) -> Option<Json> {
     match parent {
         Some(p) => match crate::json::find(key, p) {
             Some(v @ Json::Object(_)) => Some(v),
@@ -76,12 +76,12 @@ pub fn provider_codes(value: Option<&Json>) -> Vec<String> {
         None => return Vec::new(),
         Some(root) => root.clone(),
     };
-    let error = object_field(Some(&root), "error").cloned();
-    let inner = object_field(error.as_ref(), "innererror").cloned();
-    let metadata = object_field(error.as_ref(), "metadata").cloned();
-    let response = object_field(Some(&root), "response").cloned();
-    let response_error = object_field(response.as_ref(), "error").cloned();
-    let exception_ = object_field(Some(&root), "exception").cloned();
+    let error = object_field(Some(&root), "error");
+    let inner = object_field(error.as_ref(), "innererror");
+    let metadata = object_field(error.as_ref(), "metadata");
+    let response = object_field(Some(&root), "response");
+    let response_error = object_field(response.as_ref(), "error");
+    let exception_ = object_field(Some(&root), "exception");
     let field = |parent: &Option<Json>, key: &str| -> Option<String> {
         parent.as_ref().and_then(|p| string_field(p, key))
     };
@@ -338,7 +338,7 @@ pub fn provider_error_message(body: &str) -> Option<String> {
     fn nested_error_message(root: &Json) -> Option<String> {
         match crate::json::find("error", root) {
             Some(e @ Json::Object(_)) => {
-                non_blank(crate::json::find("message", e))
+                non_blank(crate::json::find("message", &e).as_ref())
             }
             _ => None,
         }
@@ -357,19 +357,19 @@ pub fn provider_error_message(body: &str) -> Option<String> {
             _ => None,
         },
         match &json {
-            Json::Object(_) => non_blank(crate::json::find("error", &json)),
+            Json::Object(_) => non_blank(crate::json::find("error", &json).as_ref()),
             _ => None,
         },
         match &json {
-            Json::Object(_) => non_blank(crate::json::find("message", &json)),
+            Json::Object(_) => non_blank(crate::json::find("message", &json).as_ref()),
             _ => None,
         },
         match &json {
-            Json::Object(_) => non_blank(crate::json::find("Message", &json)),
+            Json::Object(_) => non_blank(crate::json::find("Message", &json).as_ref()),
             _ => None,
         },
         match &json {
-            Json::Object(_) => non_blank(crate::json::find("detail", &json)),
+            Json::Object(_) => non_blank(crate::json::find("detail", &json).as_ref()),
             _ => None,
         },
         match &json {
@@ -377,7 +377,7 @@ pub fn provider_error_message(body: &str) -> Option<String> {
                 Some(Json::Array(items)) if !items.is_empty() => {
                     match &items[0] {
                         first @ Json::Object(_) => {
-                            non_blank(crate::json::find("message", first))
+                            non_blank(crate::json::find("message", first).as_ref())
                         }
                         _ => None,
                     }

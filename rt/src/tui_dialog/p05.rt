@@ -1,592 +1,649 @@
 // Ported from lib/tui_dialog.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 use super::*;
-pub fn clipped_detail<T0: Clone + Drop, T2: Clone + Drop>(width: T0, height: i64, list_height: T2, state: State, item: Item) {
-let row_width = detail_row_text_width( width,  state);
-  let limit = height / 2 - 6;
-  if
-    (!state.clipped_description_detail)
-    || row_width < 10 || limit <= 0
-    || detail_max_rows( width,  height,  list_height,  state) <= 0
-    || item.detail.is_some()
-  { None }
-  else {
-    /* dialog-select.tsx optionClippedDetail reads
-       optionDescription/optionFooter, so a description equal
-       to its category (suppressed on the row) never clips into
-       the detail area, and a flattened row's search
-       description/footer are what count */
-    match option_description( state,  item,  { /* RT-TODO: match arms/close */
-    None | Some("") => None,
-    Some(description) =>         let trailing =
-          match option_footer( state,  item,  { /* RT-TODO: match arms/close */
-          Some(footer) =>               max( 0,  (text_width( footer,  - item.footer_overhang))) + 1,
-          None => 0;
-        let title = shown_title( item);
-        if
-          text_width( title) + 1 + text_width( description)
-          <= row_width( - trailing)
-        { None }
-        else { Some(description) }
-
-/* dialog-select.tsx clampDetail: word-split into at most
-   maxLines rows, the last truncated with an ellipsis */
-})})
-}}
-pub fn clamp_detail<T2: Clone + Drop, T3: Clone + Drop>(text: String, width: i64, max_lines: T2, _arg: T3) {
-let truncate_width = |text|
-    if text_width( text) <= width { text
-    } else { if width <= 0 { ""
-    } else { truncate( (width( - 1)),  text) + "\xe2\x80\xa6";
-  fn go(lines: Vec<String>, rest: String) -> Option<String> {
-    if rest == "" { text
-    } else { if text_width( rest) <= width {
-      string_concat( "\n",  (lines + vec![ rest ]))
-    } else { if list_length( lines) == max_lines( - 1) {
-      string_concat( "\n",  (lines + vec![ truncate_width( rest) ]))
-    } else {
-      let fit = truncate( width,  rest);
-      let space =
-        if
-          string_length( fit) < string_length( rest)
-          && rest[string_length( fit)] ==  ' '
-        { string_length( fit) }
-        else {
-          match string_rindex_opt( fit,  ' ',  { /* RT-TODO: match arms/close */
-          Some(index) => index,
-          None => -1;
-      /* dialog-select.tsx clampDetail: the fallback split is
-         fit.length || 1 in UTF-16 units, so a first character
-         wider than the row still lands whole on its line (a
-         byte split would corrupt it); the line is trimEnd and
-         the rest trimStart, JS whitespace in full -- tabs,
-         NBSP and the Unicode spaces, FEFF included -- not
-         only the ASCII space the split itself looks for */
-      let split =
-        if space > 0 { space
-        } else { if fit != "" { string_length( fit)
-        } else {
-          let decode = string_get_utf_8_uchar( rest,  0);
-          max( 1,  (uchar::utf_decode_length( decode)));
-      let trim_js_side = |leading, text|{ 
-        let cps = crate::fuzzy::codepoints( text);
-        fn drop<T0: Clone + Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-          list_append(vec![cp], rest) if crate::fuzzy::is_js_whitespace cp => drop( rest), kept => kept;
-        let kept =
-          if leading { drop( cps) } else { list_rev (drop (list_rev( cps)));
-        let buf = buffer_create (string_length( text));
-        list_iter( (crate::fuzzy::encode_cp( buf)),  kept);
-        buffer_contents( buf);
-      let line =
-        trim_js_side false (string_sub( rest,  0,  split));
-      let rest =
-        trim_js_side true
-          (string_sub( rest,  split (string_length( rest,  - split))));
-      go( (lines + vec![ line ]),  rest);
-  go( Vec::new(),  text)
-}} }} }}})}}}} }}}
-}
-pub fn detail_text<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(width: T0, height: T1, list_height: T2, state: State)                                         {
-match selected_option( state,  { /* RT-TODO: match arms/close */
-  Some (item : item) => (
-      match item.detail { /* RT-TODO: match arms/close */
-      Some( _) as detail => detail,
-      None =>           option_map(
-            (|description|               clamp_detail( description(
-                (detail_row_text_width( width,  state)), 
-                (detail_max_rows( width,  height,  list_height,  state))))), 
-            (clipped_detail( width,  height,  list_height,  state,  item)))})
-  None => None
-
-/* dialog-select.tsx hasDetail / ui/select.rs detailed: the
-   detail area reserves whenever an option carries a detail or
-   a clipped description, in either design (the settings and
-   model callers only set detail under new designs; no caller
-   sets clippedDescriptionDetail since par375 aligned the skill
-   dialog with dialogs/skill.rs) */
-})}
-pub fn has_detail<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(width: T0, height: T1, list_height: T2, state: State) -> bool {
-list_exists(
-    (|item: Item|       item.detail.is_some()
-      || clipped_detail( width,  height,  list_height,  state,  item) != None), 
-    (visible_options( state)))
-
-/* --- DialogFooter geometry (ui/dialog.tsx) ---
-   secondary actions left, primary right. New designs: raised
-   band, each item padded 1 cell a side (hover), secondary
-   columnGap 1 / primary gap 1, secondary wraps. Legacy: plain
-   text, gap 2, no band/padding. Narrow (<60): secondary group
-   stacks in a column. [inset] is the DialogFooter inset prop
-   (1 for DialogSelect, 0 for DialogLayout panels); the layout
-   itself pads DIALOG_INSET, and the band gives back the item
-   padding cell so labels keep their column. Cells are
-   (action index, row, x, width) with x relative to the box. */
-/* dialog-model.tsx favorite action title is a function of the
-   selected option: "unfavorite" on a favorite row, else
-   "favorite" (new designs; legacy keeps the static "Favorite"). */
-}
-pub fn effective_footer_actions(state: State) -> String {
-if state.kind != Model { state.footer_actions
-  } else {
-    let favorite =
-      match selected_option( state,  { /* RT-TODO: match arms/close */
-      Some(item) => item.footer = Some("*"),
-      None => false;
-    list_map
-      (|(title, key)|         if title ==  "favorite" || title ==  "unfavorite" {
-          ((if favorite { "unfavorite" } else { "favorite"}), key )}
-        else { (title, key) }
-      state.footer_actions
-)})}}
-
-pub fn footer_item_width<T0: Clone + Drop>(title: T0, key: String) -> bool{
-text_width( title) + if key ==  "" { 0 } else { 1 + text_width( key)
-}}
-pub fn footer_cells<T1: Clone + Drop, T2: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop, T6: Clone + Drop>(new_designs: bool, inset: T1, box_width: T2, width: i64, secondary: T4, actions: T5, _arg: T6) {
-let indexed = list_mapi( (|i, action| (i, action)),  actions);
-  fn split<T2: Clone + Drop>(n: i64, acc: Vec<String>, _arg: T2) { match _arg { /* RT-TODO: function arms/close */
-    rest if n <= 0 => (list_rev( acc), rest),
-    [] => (list_rev( acc), Vec::new()),
-    [item, rest @ ..] => split( (n( - 1)),  (list_append(vec![item], acc)),  rest);
-  let secondary_items, primary_items == split secondary Vec::new() indexed;
-  let pad = if new_designs { 1 } else { 0;
-  let cell_w = |action| footer_item_width( action) + (2 * pad);
-  let left = dialog_inset() + inset( - pad);
-  let right = box_width( - dialog_inset(),  - inset) + pad;
-  let narrow = width < 60;
-  let primary_gap = if new_designs { 1 } else { 2;
-  let primary_width =
-    list_fold_left( (|acc (_, a)| acc + cell_w( a)),  0,  primary_items)
-    + (primary_gap( * max,  0,  (list_length( primary_items,  - 1))));
-  let primary_cells ={ 
-    let start = right( - primary_width);
-    let _ }, cells == list_fold_left(
-        (|(x, acc) (index, action)|           (x + cell_w( action) + primary_gap, (index, 0, x, cell_w( action))  /* RT-TODO: cons */ +  acc)), 
-        (start, Vec::new()),  primary_items);
-    list_rev( cells);
-  let secondary_cells =
-    if narrow {
-      list_mapi(
-        (|row (index, action)| (index, row, left, cell_w( action))), 
-        secondary_items)
-    } else {
-      let gap = if new_designs { 1 } else { 2;
-      /* secondary wraps within the space left of the primary
-         group (flexWrap + flexShrink under new designs; legacy
-         keeps one row and may overflow like the original) */
-      let limit =
-        if new_designs && !primary_items.is_empty() { right( - primary_width,  - 2)
-        } else { right;
-      let _, _, cells == list_fold_left(
-          (|(x, row, acc) (index, action)|{              let w = cell_w( action);
-            let x }, row == if x > left && x + w > limit { (left, row + 1) } else { (x, row);
-            (x + w + gap, row, list_append(vec![(index, row, x, w)], acc))})
-          (left, 0, Vec::new()) secondary_items;
-      list_rev( cells);
-  secondary_cells + primary_cells
-)}}}}}} }}
-pub fn footer_rows<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop>(new_designs: T0, inset: T1, box_width: T2, width: T3, secondary: T4, actions: T5) /* RT-TODO: labelled/optional params */ {
-match actions { /* RT-TODO: match arms/close */
-  [] => 0, _ =>       footer_cells( new_designs,  inset,  box_width,  width,  secondary,  actions, 
-      list_fold_left (|acc (_, row, _, _)| max( acc (row + 1))),  1)
-}}
-pub fn layout<T0: Clone + Drop, T3: Clone + Drop>(width: T0, height: i64, state: State, _arg: T3) {
-let width = max( 1,  width); let height = max( 1,  height);
-  let bw = min( (dialog_width( state.size)),  (max( 1,  (width( - 2)))));
-  let box_x = max( 0,  ((width( - bw)) / 2));
-  let header_h = header_height( width,  state);
-  let listed = entries( state);
-  let total_rows =
-    list_fold_left( (|acc, e| acc + entry_height( state,  e)),  0,  listed);
-  let counted_rows =
-    list_fold_left( (|acc, e| acc + counted_entry_height( e)),  0,  listed);
-  let limit = max( 0,  (height / 2 - 6));
-  let list_height =
-    match body_message( state,  { /* RT-TODO: match arms/close */
-    Some(text) =>         max( 1, 
-          (min( (body_cap( height)), 
-             (wrap_line_count( (max( 1,  (bw( - (2 * dialog_inset()))))),  text)))), 
-    None) =>         if state.hide_list { 0
-        } else { if listed.is_empty() { 1
-        } else { min( counted_rows,  limit);
-  let detail_height =
-    if has_detail( width,  height,  list_height,  state,  {
-      1
-      + (match detail_text( width,  height,  list_height,  state,  { /* RT-TODO: match arms/close */
-         Some(text) =>              let inner = max( 1,  (bw( - (2 * dialog_list_inset()))));
-             max( 1,  (wrap_line_count( inner,  text)), 
-         None) => 1})
-    )}) else { 0;
-  let has_footer =
-    !state.footer_actions.is_empty() || !state.buttons.is_empty()
-    || state.footer_text.is_some();
-  /* loose box: pad + header + gap + list + detail + footer
-     gap/band or trailing pad (DialogLayout chrome). The footer
-     term is blank + content + bottom row: a new-designs footer
-     band pads its content with a row above and below (rows + 3
-     with the gap), a legacy footer / DialogButtons row /
-     footer text is blank + row + bottom pad. */
-  let footer_row_count =
-    if !state.footer_actions.is_empty() {
-      footer_rows( state.new_designs,  1,  bw, 
-        width,  state.footer_secondary
-        (effective_footer_actions( state)))
-    } else { if has_footer { 1
-    } else { 0;
-  let footer_term =
-    if !state.footer_actions.is_empty() {
-      footer_row_count + if state.new_designs { 3 } else { 2
-    } else { if has_footer { 3
-    } else { 1;
-  let loose_height =
-    1 + header_h + 1 + list_height + detail_height + footer_term;
-  /* ui/dialog.tsx fit/tight: tight once content exceeds the
-     terminal, dropping pad/gap/trailing rows; top gap raised
-     so nothing is cut */
-  let tight = state.fit && loose_height > height;
-  let box_height = if tight { loose_height( - 3) } else { loose_height;
-  let base_y = int_of_float (float_ceil (float_of_int( height) / 4.0));
-  let box_y =
-    if state.centered { max( 0,  ((height( - box_height)) / 2))
-    } else { if state.fit {
-      let trailing = if tight { 0 } else { 1;
-      max( 0,  (min( base_y (height( - (box_height( - trailing)))))))
-    } else { base_y;
-  let head = if tight { header_h } else { 1 + header_h + 1;
-  let list_y = box_y + head;
-  let selected_row ={ 
-    fn go<T0: Clone + Drop, T1: Clone + Drop>(row: T0, _arg: T1) { match _arg { /* RT-TODO: function arms/close */
-      [] => 0,
-      Option_row list_append(vec![(index, _)], _) if index == state.selected => row,
-      [entry, rest @ ..] => go( (row + entry_height( state,  entry)),  rest);
-    go 0 listed;
-  let scroll_offset =
-    if list_height <= 0 { 0
-    } else {
-      let base =
-        if
-          (!state.navigated) && state.focus_current
-          && (state.focus_target.is_some() || state.current.is_some())
-        {
-          /* dialog-select.tsx scrollAfterLayout(center=true) on
-             open, for focusTarget as well as current
-             (ui/select.rs focus_initial); clearing the filter
-             reselects it centered too (with_filter) */
-          selected_row( - (list_height / 2))
-        } else { state.scroll_offset;
-      /* scrollToSelection(center=true) on move/section/filter:
-         the selected row sits mid-list, clamped at both ends.
-         center=false (home/end, options refresh): scroll only
-         when the selection leaves the view; reveal at the near
-         edge, first option scrolls to 0 (category header
-         visible). Wheel/hover set scroll_reveal=false and
-         navigated=true: the view moves alone, and the initial
-         current-centering above must not override it. */
-      let desired =
-        if state.scroll_center { selected_row( - (list_height / 2))
-        } else { if !state.scroll_reveal { base
-        } else { if selected_row < base {
-          if state.selected == 0 { 0 } else { selected_row
-        } else { if selected_row >= base + list_height {
-          selected_row( - list_height) + 1
-        } else { base;
-      max( 0,  (min( (max( 0,  (total_rows( - list_height)))),  desired)));
-  let after_list = list_y + list_height + detail_height;
-  /* first footer content row: the blank gap row sits at
-     after_list, and a new-designs footer band adds its own top
-     padding row before the actions. Buttons/footer-text/legacy
-     actions start one row below the gap. */
-  let footer_y =
-    if has_footer {
-      Some
-        (after_list
-        + if tight { 0
-          } else { if !state.footer_actions.is_empty() && state.new_designs { 2
-          } else { 1 }
-    else { None;
-  {
-    box_x;
-    box_y;
-    box_width = bw;
-    header_y = box_y + if tight { 0 } else { 1;
-    header_height = header_h;
-    list_y;
-    list_height;
-    scroll_offset;
-    detail_y =
-      (if detail_height > 0 { Some (list_y + list_height) } else { None});
-    detail_height;
-    footer_y;
-    box_height;
-    tight;
-}
-
-/* Entry at a terminal cell, if it is an option row. */
-}}})}}}}}}}}} }}}}}}}}}}}}}}}})}
-
-pub fn option_at<T0: Clone + Drop, T1: Clone + Drop, T5: Clone + Drop>(width: T0, height: T1, state: State, x: bool, y: bool, _arg: T5) {
-let lay = layout( width,  height,  state);
-  if x < lay.box_x || x >= lay.box_x + lay.box_width { None
-  } else { if y < lay.list_y || y >= lay.list_y + lay.list_height { None
-  } else {
-    let target = lay.scroll_offset + (y( - lay.list_y));
-    fn go<T1: Clone + Drop>(row: bool, _arg: T1) { match _arg { /* RT-TODO: function arms/close */
-      [] => None,
-      [entry, rest @ ..] =>{            let h = entry_height( state,  entry);
-          if target >= row && target < row + h {
-            match entry { /* RT-TODO: match arms/close */
-            Option_row (index, item) => Some (index, item), _ => None
-          } else { go( (row + h),  rest);
-    go( 0,  (entries( state)))
-
-/* Persist the effective view offset after a keyboard move, like
-   the original scrollbox: the next reveal starts from here. */
-}} }} }}}}
-pub fn sync_scroll<T0: Clone + Drop, T1: Clone + Drop>(width: T0, height: T1, state: State)                                         {
-let lay = layout( width,  height,  state);
-  /* the centered offset is now the scrollbox position; a later
-     resize/refresh keeps it instead of recentering */
-  if lay.scroll_offset == state.scroll_offset && !state.scroll_center { state
-  } else {
-    { state with scroll_offset = lay.scroll_offset, scroll_center: false }
-
-/* dialog-select.tsx scrollbox wheel: the view scrolls, the
-   selection stays (scrollAcceleration default step 3 rows). */
-}}
-pub fn wheel_step<T0: Clone + Drop, T1: Clone + Drop>(width: T0, height: T1, state: State)                                         {
-if body_mode( state,  {
+pub fn clipped_detail(
+    width: i64,
+    height: i64,
+    list_height: i64,
+    state: State,
+    item: Item,
+) -> Option<String> {
+    let row_width = detail_row_text_width(width, state.clone());
+    let limit = height / 2 - 6;
+    if !state.clipped_description_detail
+        || row_width < 10
+        || limit <= 0
+        || detail_max_rows(width, height, list_height, state.clone()) <= 0
+        || item.detail.is_some()
     {
-      state with
-      body_scroll = max( 0,  (state.body_scroll + delta));
-      navigated = true;
-}
-  else {
-  let lay = layout( width,  height,  state);
-  let total_rows =
-    list_fold_left( (|acc, e| acc + entry_height( state,  e)),  0,  (entries( state)));
-  let max_offset = max( 0,  (total_rows( - lay.list_height)));
-  State { scroll_offset: max( 0,  (min( max_offset (lay.scroll_offset + delta)))), scroll_reveal: false, scroll_center: false, navigated: true, ..state.clone() }}})
-}
-pub fn inside_box<T0: Clone + Drop, T1: Clone + Drop>(width: T0, height: T1, state: State, x: bool, y: bool) {
-let lay = layout( width,  height,  state);
-  x >= lay.box_x && x < lay.box_x + lay.box_width && y >= lay.box_y
-  && y < lay.box_y + lay.box_height
-
-/* esc close label cell span in the header row */
-}
-pub fn close_at<T0: Clone + Drop, T1: Clone + Drop, T4: Clone + Drop>(width: T0, height: T1, state: State, x: bool, y: T4) {
-let lay = layout( width,  height,  state);
-  y = lay.header_y
-  && x >= lay.box_x + lay.box_width - inset_of( state,  - 3)
-  && x < lay.box_x + lay.box_width - inset_of( state)
-
-/* DialogButtons cell span: right-aligned at the layout inset,
-   each button padded 1 cell a side, no gap (ui/dialog.tsx
-   DialogButtons onMouseOver/onMouseUp). */
-}
-pub fn button_at<T0: Clone + Drop, T1: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop>(width: T0, height: T1, state: State, x: bool, y: T4, _arg: T5) {
-let lay = layout( width,  height,  state);
-  match lay.footer_y { /* RT-TODO: match arms/close */
-  Some(fy) if y == fy && !state.buttons.is_empty() =>{        let total =
-        list_fold_left(
-          (|acc, label| acc + text_width( label) + 2), 
-          0,  state.buttons);
-      let start = lay.box_x + lay.box_width - inset_of( state,  - total);
-      fn go<T2: Clone + Drop>(index: i64, cx: bool, _arg: T2) -> Option<String> { match _arg { /* RT-TODO: function arms/close */
-        [] => None,
-        [label, rest @ ..] =>{              let w = text_width( label) + 2;
-            if x >= cx && x < cx + w { Some(index)
-            } else { go( (index + 1),  (cx + w),  rest);
-      go( 0,  start,  state.buttons, 
-  _) => None
-
-/* Footer action index at a cell: the exact cells the footer
-   renders (footer_cells), including narrow stacking. */
-} }} } }}}
-pub fn footer_action_at<T0: Clone + Drop, T1: Clone + Drop, T4: Clone + Drop>(width: T0, height: T1, state: State, x: bool, y: T4) {
-let lay = layout( width,  height,  state);
-  match lay.footer_y { /* RT-TODO: match arms/close */
-  Some(fy) if y >= fy =>       footer_cells( state.new_designs,  1, 
-        lay.box_width,  width, 
-        state.footer_secondary
-        (effective_footer_actions( state)), 
-      list_find_map (|(index, row, cx, w)|              if y == fy + row && x >= lay.box_x + cx && x < lay.box_x + cx + w { Some(index)
-             } else { None }
-  _ => None
-
-/* --- mouse (dialog-select.tsx onMouseMove/Down/Up, dialog.tsx
-   backdrop + esc label) --- */
-))}}
-#[derive(Clone, Debug, PartialEq, Drop)]
-pub enum MouseKind {
-    Mouse_move,
-    Mouse_down,
-    Mouse_up,
-}
-#[derive(Clone, Debug, PartialEq, Drop)]
-pub enum MouseAction {
-    Mouse_continue,
-    Mouse_close,
-    Mouse_select(String),
-    Mouse_footer(i64),
-    Mouse_button(i64 /* DialogButtons index */),
-}
-pub fn mouse_step<T0: Clone + Drop, T1: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop>(width: T0, height: T1, state: State, kind: T3, x: T4, y: T5)                                         {
-let state = State { move_fired: false, ..state.clone() };
-  match kind { /* RT-TODO: match arms/close */
-  /* ui/select.rs row_mouse: a press leaves the rows alone (the
-     release selects); DialogButtons likewise act on hover/up.
-     The backdrop dismiss flag is the caller's press handling. */
-  Mouse_down => (state, Mouse_continue),
-  Mouse_move(if) state.locked && button_at( width,  height,  state,  x,  y) == None =>       (state, Mouse_continue),
-  Mouse_move => (
-      match button_at( width,  height,  state,  x,  y,  { /* RT-TODO: match arms/close */
-      Some(index) =>           /* DialogButtons onMouseOver sets the active button */
-          (State { selected: index, ..state.clone() }, Mouse_continue)
-      None => (
-          match option_at( width,  height,  state,  x,  y,  { /* RT-TODO: match arms/close */
-          Some (index, _) =>               let lay = layout( width,  height,  state);
-              ( remember
-                  State { selected: index, navigated: true, move_fired: index != state.selected, scroll_offset: lay.scroll_offset, scroll_reveal: false, scroll_center: false, ..state.clone() }
-                Mouse_continue )
-          None => (state, Mouse_continue)})),
-  Mouse_up => (
-      match button_at( width,  height,  state,  x,  y,  { /* RT-TODO: match arms/close */
-      Some(index) => (State { selected: index, ..state.clone() }, Mouse_button(index)),
-      None => (
-          match option_at( width,  height,  state,  x,  y,  { /* RT-TODO: match arms/close */
-          Some (index, item) if !state.locked =>               let lay = layout( width,  height,  state);
-              ( remember
-                  State { selected: index, navigated: true, move_fired: true, scroll_offset: lay.scroll_offset, scroll_reveal: false, scroll_center: false, ..state.clone() }
-                Mouse_select (strip_suggested( item.value)) )
-          Some(_) => (state, Mouse_continue),
-          None =>               if close_at( width,  height,  state,  x,  y,  {
-                (state, Mouse_close)
-              }) else {
-                match footer_action_at( width,  height,  state,  x,  y,  { /* RT-TODO: match arms/close */
-                Some(index) => (state, Mouse_footer(index)),
-                None =>                     if inside_box( width,  height,  state,  x,  y,  {
-                      (state, Mouse_continue)
-                    }) else { (state, Mouse_close)}}) }
-
-/* component/spinner.tsx: SPINNER_FRAMES at 80ms while
-   animations run, "⋯" when they are off. The session-list /
-   open-dialog running gutter carries the "◐" sentinel from
-   the snapshot layer; it renders as this spinner, never as
-   the sentinel glyph itself. */
-}))}))}))}}
-pub fn spinner_frames() -> Vec<String> {
-vec![ "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" ]
-}
-pub fn spinner_glyph<T0: Clone + Drop, T1: Clone + Drop>(frame: T0, animations: T1) /* RT-TODO: labelled/optional params */ {
-if !animations { "\u{22ef}"
-  } else {
-    list_nth( spinner_frames
-      (((frame % list_length( spinner_frames()))
-       + list_length( spinner_frames()))
-      % list_length( spinner_frames())))
-
-/* prompt text as typed; the original DialogPrompt textarea
-   shows only the hardware cursor at the edit position, no
-   in-text cursor glyph (a drawn block next to the hardware
-   cursor read as a double cursor). Secret prompts show a
-   fixed eight stars whatever the real length (length must
-   not leak), hardware cursor after the stars. */
-}}
-pub fn prompt_display_single(state: State) -> String {
-if state.filter == "" { state.title_placeholder
-  } else { if state.mask_filter { "********"
-  } else { state.filter
-
-/* hardware-cursor column inside the dialog input row, from
-   the input's left edge: edit position for plain text, after
-   the fixed stars for secret prompts, 0 over the placeholder */
-}}}
-pub fn prompt_cursor_col(state: State) -> i64 {
-if state.filter == "" { 0
-  } else { if state.multiline_filter {
-    let cursor = clamp_cursor( state);
-    let before = string_sub( state.filter,  0,  cursor);
-    let line =
-      match list_rev (string_split_on_char( '\n',  before)) { /* RT-TODO: match arms/close */
-      [last, _ @ ..] => last,
-      [] => "";
-    if state.mask_filter {
-      if string_trim( line) == "" { 0 } else { 8
-    } else { text_width( line)
-  } else { if state.mask_filter { 8
-  } else {
-    let cursor = clamp_cursor( state);
-    text_width (string_sub( state.filter,  0,  cursor))
-
-/* multiline prompt textbox rows: at least 3, at most 8,
-   one masked row per line (secret), hardware cursor on the
-   cursor's line; extra lines collapse to a count row */
-}}}}}}}
-pub fn prompt_lines(state: State) -> i64 {
-if !state.multiline_filter { vec![ prompt_display_single( state) ]
-  } else {
-    let text =
-      if state.filter == "" { state.title_placeholder
-      } else { state.filter;
-    let lines = string_split_on_char( '\n',  text);
-    let cursor_line =
-      if state.filter == "" { 0
-      } else {
-        let cursor = clamp_cursor( state);
-        string_sub( state.filter,  0,  cursor, 
-        string_split_on_char,  '\n',   /* RT-TODO: pipe */  list_length,   /* RT-TODO: pipe */  pred);
-    let shown =
-      list_mapi(
-        (|_i, line|{            let shown =
-            if state.filter == "" { line
-            } else { if state.mask_filter {
-              if string_trim( line) == "" { "" } else { "********"
-            } else { line;
-          shown}}}})
-        lines;
-    let total = list_length( shown);
-    let cap = 8;
-    let window =
-      if total <= cap { shown
-      } else {
-        let start =
-          max( 0,  (min( (total( - cap)),  (cursor_line( - (cap / 2))))));
-        list_filteri( (|i, _| i >= start && i < start + cap),  shown)
-        + vec![ format!("… {} lines total", total) ];
-    window
-    + list_init(
-        (max( 0,  (3 - list_length( window)))), 
-        (|_| ""))
-})}}} }
-pub fn prompt_display(state: State) -> String {
-string_concat( "\n",  (prompt_lines( state)))
-
-/* hardware-cursor row inside the prompt block (0-based) and
-   the block's row count, for multiline textboxes whose
-   cursor line is not the last row */
-}
-pub fn prompt_cursor_row(state: State) -> i64 {
-if !state.multiline_filter { 0
-  } else {
-    let lines =
-      string_split_on_char( '\n', 
-        (if state.filter ==  "" { state.title_placeholder
-         } else { state.filter});
-    let total = list_length( lines);
-    let cursor_line =
-      if state.filter == "" { 0
-      } else {
-        let cursor = clamp_cursor( state);
-        string_sub( state.filter,  0,  cursor, 
-        string_split_on_char,  '\n',   /* RT-TODO: pipe */  list_length,   /* RT-TODO: pipe */  pred);
-    let cap = 8;
-    if total <= cap { cursor_line
+        None
     } else {
-      let start =
-        max( 0,  (min( (total( - cap)),  (cursor_line( - (cap / 2))))));
-      cursor_line( - start)
-}})}}
-pub fn prompt_row_count(state: State) {
-list_length (prompt_lines( state))
-} 
+        match option_description(state.clone(), item.clone()) {
+            None => None,
+            Some(description) if description == "" => None,
+            Some(description) => {
+                let trailing = match option_footer(state, item.clone()) {
+                    Some(footer) => {
+                        max(0, text_width(footer) - item.footer_overhang) + 1
+                    }
+                    None => 0,
+                };
+                let title = shown_title(item);
+                if text_width(title) + 1 + text_width(description.clone())
+                    <= row_width - trailing
+                {
+                    None
+                } else {
+                    Some(description)
+                }
+            }
+        }
+    }
+}
+pub fn clamp_detail(text: String, width: i64, max_lines: i64) -> String {
+    fn truncate_width(width: i64, text: String) -> String {
+        if text_width(text.clone()) <= width {
+            text
+        } else if width <= 0 {
+            "".to_string()
+        } else {
+            truncate(width - 1, text) + "\u{2026}"
+        }
+    }
+    fn trim_js_side(leading: bool, text: String) -> String {
+        fn drop(cps: Vec<i64>) -> Vec<i64> {
+            match cps.split_first() {
+                Some((cp, rest)) if crate::fuzzy::is_js_whitespace(*cp) => {
+                    drop(rest.to_vec())
+                }
+                _ => cps,
+            }
+        }
+        let cps = crate::fuzzy::codepoints(text.clone());
+        let kept = if leading {
+            drop(cps)
+        } else {
+            list_rev(drop(list_rev(cps)))
+        };
+        let mut buf = String::new();
+        for cp in kept {
+            crate::fuzzy::encode_cp(&mut buf, cp);
+        }
+        buf
+    }
+    fn go(
+        text: String,
+        width: i64,
+        max_lines: i64,
+        lines: Vec<String>,
+        rest: String,
+    ) -> String {
+        if rest == "" {
+            text
+        } else if text_width(rest.clone()) <= width {
+            string_concat("\n".to_string(), list_append(lines, vec![rest]))
+        } else if lines.len() as i64 == max_lines - 1 {
+            string_concat(
+                "\n".to_string(),
+                list_append(lines, vec![truncate_width(width, rest)]),
+            )
+        } else {
+            let fit = truncate(width, rest.clone());
+            let space = if string_length(fit.clone()) < string_length(rest.clone())
+                && rest.as_bytes()[string_length(fit.clone()) as usize] == b' '
+            {
+                string_length(fit.clone())
+            } else {
+                match string_rindex_opt(fit.clone(), b' ') {
+                    Some(index) => index,
+                    None => -1,
+                }
+            };
+            let split = if space > 0 {
+                space
+            } else if fit != "" {
+                string_length(fit.clone())
+            } else {
+                max(1, utf8_decode_length(rest.clone(), 0))
+            };
+            let line = trim_js_side(
+                false,
+                string_sub(rest.clone(), 0, split),
+            );
+            let rest = trim_js_side(
+                true,
+                string_sub(
+                    rest.clone(),
+                    split,
+                    string_length(rest.clone()) - split,
+                ),
+            );
+            go(text, width, max_lines, list_append(lines, vec![line]), rest)
+        }
+    }
+    go(text.clone(), width, max_lines, Vec::new(), text)
+}
+pub fn detail_text(
+    width: i64,
+    height: i64,
+    list_height: i64,
+    state: State,
+) -> Option<String> {
+    match selected_option(state.clone()) {
+        Some(item) => match item.detail.clone() {
+            Some(detail) => Some(detail),
+            None => match clipped_detail(
+                width,
+                height,
+                list_height,
+                state.clone(),
+                item,
+            ) {
+                Some(description) => Some(clamp_detail(
+                    description,
+                    detail_row_text_width(width, state.clone()),
+                    detail_max_rows(width, height, list_height, state),
+                )),
+                None => None,
+            },
+        },
+        None => None,
+    }
+}
+pub fn has_detail(
+    width: i64,
+    height: i64,
+    list_height: i64,
+    state: State,
+) -> bool {
+    list_exists(
+        |item: Item| {
+            item.detail.is_some()
+                || clipped_detail(
+                    width,
+                    height,
+                    list_height,
+                    state.clone(),
+                    item,
+                )
+                .is_some()
+        },
+        visible_options(state.clone()),
+    )
+}
+pub fn effective_footer_actions(state: State) -> Vec<(String, String)> {
+    if state.kind != Kind::Model {
+        state.footer_actions.clone()
+    } else {
+        let favorite = match selected_option(state.clone()) {
+            Some(item) => item.footer == Some("*".to_string()),
+            None => false,
+        };
+        list_map(
+            |pair: (String, String)| {
+                let (title, key) = pair;
+                if title == "favorite" || title == "unfavorite" {
+                    (
+                        if favorite {
+                            "unfavorite".to_string()
+                        } else {
+                            "favorite".to_string()
+                        },
+                        key,
+                    )
+                } else {
+                    (title, key)
+                }
+            },
+            state.footer_actions.clone(),
+        )
+    }
+}
+pub fn footer_item_width(action: (String, String)) -> i64 {
+    let (title, key) = action;
+    text_width(title)
+        + if key == "" {
+            0
+        } else {
+            1 + text_width(key)
+        }
+}
+pub fn footer_cells(
+    new_designs: bool,
+    inset: i64,
+    box_width: i64,
+    width: i64,
+    secondary: i64,
+    actions: Vec<(String, String)>,
+) -> Vec<(i64, i64, i64, i64)> {
+    let indexed = list_mapi(
+        |i: i64, action: (String, String)| (i, action),
+        actions,
+    );
+    fn split(
+        n: i64,
+        acc: Vec<(i64, (String, String))>,
+        rest: Vec<(i64, (String, String))>,
+    ) -> (Vec<(i64, (String, String))>, Vec<(i64, (String, String))>) {
+        if n <= 0 {
+            (list_rev(acc), rest)
+        } else {
+            match rest.split_first() {
+                None => (list_rev(acc), Vec::new()),
+                Some((item, tail)) => split(
+                    n - 1,
+                    list_append(vec![item.clone()], acc),
+                    tail.to_vec(),
+                ),
+            }
+        }
+    }
+    let (secondary_items, primary_items) = split(secondary, Vec::new(), indexed);
+    let pad = if new_designs { 1 } else { 0 };
+    let cell_w = |action: (String, String)| footer_item_width(action) + 2 * pad;
+    let left = dialog_inset() + inset - pad;
+    let right = box_width - dialog_inset() - inset + pad;
+    let narrow = width < 60;
+    let primary_gap = if new_designs { 1 } else { 2 };
+    let primary_width = list_fold_left(
+        |acc: i64, pair: (i64, (String, String))| acc + cell_w(pair.1),
+        0,
+        primary_items.clone(),
+    ) + primary_gap * max(0, primary_items.len() as i64 - 1);
+    let primary_cells = {
+        let start = right - primary_width;
+        let (_, cells) = list_fold_left(
+            |acc: (i64, Vec<(i64, i64, i64, i64)>),
+             pair: (i64, (String, String))| {
+                let (x, cells) = acc;
+                let (index, action) = pair;
+                (
+                    x + cell_w(action.clone()) + primary_gap,
+                    list_append(vec![(index, 0, x, cell_w(action))], cells),
+                )
+            },
+            (start, Vec::new()),
+            primary_items.clone(),
+        );
+        list_rev(cells)
+    };
+    let secondary_cells = if narrow {
+        list_mapi(
+            |row: i64, pair: (i64, (String, String))| {
+                (pair.0, row, left, cell_w(pair.1))
+            },
+            secondary_items.clone(),
+        )
+    } else {
+        let gap = if new_designs { 1 } else { 2 };
+        let limit = if new_designs && !primary_items.is_empty() {
+            right - primary_width - 2
+        } else {
+            right
+        };
+        let (_, _, cells) = list_fold_left(
+            |acc: (i64, i64, Vec<(i64, i64, i64, i64)>),
+             pair: (i64, (String, String))| {
+                let (x, row, cells) = acc;
+                let (index, action) = pair;
+                let w = cell_w(action);
+                let (x, row) = if x > left && x + w > limit {
+                    (left, row + 1)
+                } else {
+                    (x, row)
+                };
+                (
+                    x + w + gap,
+                    row,
+                    list_append(vec![(index, row, x, w)], cells),
+                )
+            },
+            (left, 0, Vec::new()),
+            secondary_items.clone(),
+        );
+        list_rev(cells)
+    };
+    list_append(secondary_cells, primary_cells)
+}
+pub fn footer_rows(
+    new_designs: bool,
+    inset: i64,
+    box_width: i64,
+    width: i64,
+    secondary: i64,
+    actions: Vec<(String, String)>,
+) -> i64 {
+    if actions.is_empty() {
+        0
+    } else {
+        list_fold_left(
+            |acc: i64, cell: (i64, i64, i64, i64)| max(acc, cell.1 + 1),
+            1,
+            footer_cells(
+                new_designs,
+                inset,
+                box_width,
+                width,
+                secondary,
+                actions,
+            ),
+        )
+    }
+}
+pub fn layout(width: i64, height: i64, state: State) -> Layout {
+    let width = max(1, width);
+    let height = max(1, height);
+    let bw = min(dialog_width(state.size.clone()), max(1, width - 2));
+    let box_x = max(0, (width - bw) / 2);
+    let header_h = header_height(width, state.clone());
+    let listed = entries(state.clone());
+    let total_rows = list_fold_left(
+        |acc: i64, e: Entry| acc + entry_height(state.clone(), e),
+        0,
+        listed.clone(),
+    );
+    let counted_rows = list_fold_left(
+        |acc: i64, e: Entry| acc + counted_entry_height(e),
+        0,
+        listed.clone(),
+    );
+    let limit = max(0, height / 2 - 6);
+    let list_height = match body_message(state.clone()) {
+        Some(text) => max(
+            1,
+            min(
+                body_cap(height),
+                wrap_line_count(max(1, bw - 2 * dialog_inset()), text),
+            ),
+        ),
+        None => {
+            if state.hide_list {
+                0
+            } else if listed.is_empty() {
+                1
+            } else {
+                min(counted_rows, limit)
+            }
+        }
+    };
+    let detail_height = if has_detail(width, height, list_height, state.clone())
+    {
+        1 + match detail_text(width, height, list_height, state.clone()) {
+            Some(text) => {
+                let inner = max(1, bw - 2 * dialog_list_inset());
+                max(1, wrap_line_count(inner, text))
+            }
+            None => 1,
+        }
+    } else {
+        0
+    };
+    let has_footer = !state.footer_actions.is_empty()
+        || !state.buttons.is_empty()
+        || state.footer_text.is_some();
+    let footer_row_count = if !state.footer_actions.is_empty() {
+        footer_rows(
+            state.new_designs,
+            1,
+            bw,
+            width,
+            state.footer_secondary,
+            effective_footer_actions(state.clone()),
+        )
+    } else if has_footer {
+        1
+    } else {
+        0
+    };
+    let footer_term = if !state.footer_actions.is_empty() {
+        footer_row_count + if state.new_designs { 3 } else { 2 }
+    } else if has_footer {
+        3
+    } else {
+        1
+    };
+    let loose_height = 1 + header_h + 1 + list_height + detail_height + footer_term;
+    let tight = state.fit && loose_height > height;
+    let box_height = if tight { loose_height - 3 } else { loose_height };
+    let base_y = (height as f64 / 4.0).ceil() as i64;
+    let box_y = if state.centered {
+        max(0, (height - box_height) / 2)
+    } else if state.fit {
+        let trailing = if tight { 0 } else { 1 };
+        max(0, min(base_y, height - (box_height - trailing)))
+    } else {
+        base_y
+    };
+    let head = if tight { header_h } else { 1 + header_h + 1 };
+    let list_y = box_y + head;
+    let selected_row = {
+        fn go(state: State, row: i64, rest: Vec<Entry>) -> i64 {
+            match rest.split_first() {
+                None => 0,
+                Some((Entry::Option_row(index, _), _))
+                    if *index == state.selected =>
+                {
+                    row
+                }
+                Some((entry, tail)) => go(
+                    state.clone(),
+                    row + entry_height(state, entry.clone()),
+                    tail.to_vec(),
+                ),
+            }
+        }
+        go(state.clone(), 0, listed.clone())
+    };
+    let scroll_offset = if list_height <= 0 {
+        0
+    } else {
+        let base = if !state.navigated
+            && state.focus_current
+            && (state.focus_target.is_some() || state.current.is_some())
+        {
+            selected_row - list_height / 2
+        } else {
+            state.scroll_offset
+        };
+        let desired = if state.scroll_center {
+            selected_row - list_height / 2
+        } else if !state.scroll_reveal {
+            base
+        } else if selected_row < base {
+            if state.selected == 0 {
+                0
+            } else {
+                selected_row
+            }
+        } else if selected_row >= base + list_height {
+            selected_row - list_height + 1
+        } else {
+            base
+        };
+        max(0, min(max(0, total_rows - list_height), desired))
+    };
+    let after_list = list_y + list_height + detail_height;
+    let footer_y = if has_footer {
+        Some(
+            after_list
+                + if tight {
+                    0
+                } else if !state.footer_actions.is_empty() && state.new_designs {
+                    2
+                } else {
+                    1
+                },
+        )
+    } else {
+        None
+    };
+    Layout {
+        box_x: box_x,
+        box_y: box_y,
+        box_width: bw,
+        header_y: box_y + if tight { 0 } else { 1 },
+        header_height: header_h,
+        list_y: list_y,
+        list_height: list_height,
+        scroll_offset: scroll_offset,
+        detail_y: if detail_height > 0 {
+            Some(list_y + list_height)
+        } else {
+            None
+        },
+        detail_height: detail_height,
+        footer_y: footer_y,
+        box_height: box_height,
+        tight: tight,
+    }
+}
+pub fn option_at(
+    width: i64,
+    height: i64,
+    state: State,
+    x: i64,
+    y: i64,
+) -> Option<(i64, Item)> {
+    let lay = layout(width, height, state.clone());
+    if x < lay.box_x || x >= lay.box_x + lay.box_width {
+        None
+    } else if y < lay.list_y || y >= lay.list_y + lay.list_height {
+        None
+    } else {
+        let target = lay.scroll_offset + (y - lay.list_y);
+        fn go(state: State, target: i64, row: i64, rest: Vec<Entry>) -> Option<(i64, Item)> {
+            match rest.split_first() {
+                None => None,
+                Some((entry, tail)) => {
+                    let h = entry_height(state.clone(), entry.clone());
+                    if target >= row && target < row + h {
+                        match entry.clone() {
+                            Entry::Option_row(index, item) => Some((index, item)),
+                            _ => None,
+                        }
+                    } else {
+                        go(state, target, row + h, tail.to_vec())
+                    }
+                }
+            }
+        }
+        go(state.clone(), target, 0, entries(state))
+    }
+}
+pub fn sync_scroll(width: i64, height: i64, state: State) -> State {
+    let lay = layout(width, height, state.clone());
+    if lay.scroll_offset == state.scroll_offset && !state.scroll_center {
+        state
+    } else {
+        State {
+            scroll_offset: lay.scroll_offset,
+            scroll_center: false,
+            ..state
+        }
+    }
+}
+pub fn wheel_step(width: i64, height: i64, state: State, delta: i64) -> State {
+    if body_mode(state.clone()) {
+        State {
+            body_scroll: max(0, state.body_scroll + delta),
+            navigated: true,
+            ..state
+        }
+    } else {
+        let lay = layout(width, height, state.clone());
+        let total_rows = list_fold_left(
+            |acc: i64, e: Entry| acc + entry_height(state.clone(), e),
+            0,
+            entries(state.clone()),
+        );
+        let max_offset = max(0, total_rows - lay.list_height);
+        State {
+            scroll_offset: max(0, min(max_offset, lay.scroll_offset + delta)),
+            scroll_reveal: false,
+            scroll_center: false,
+            navigated: true,
+            ..state
+        }
+    }
+}
+pub fn inside_box(width: i64, height: i64, state: State, x: i64, y: i64) -> bool {
+    let lay = layout(width, height, state);
+    x >= lay.box_x
+        && x < lay.box_x + lay.box_width
+        && y >= lay.box_y
+        && y < lay.box_y + lay.box_height
+}
+pub fn close_at(width: i64, height: i64, state: State, x: i64, y: i64) -> bool {
+    let lay = layout(width, height, state.clone());
+    y == lay.header_y
+        && x >= lay.box_x + lay.box_width - inset_of(state.clone()) - 3
+        && x < lay.box_x + lay.box_width - inset_of(state)
+}
+pub fn button_at(
+    width: i64,
+    height: i64,
+    state: State,
+    x: i64,
+    y: i64,
+) -> Option<i64> {
+    let lay = layout(width, height, state.clone());
+    match lay.footer_y {
+        Some(fy) if y == fy && !state.buttons.is_empty() => {
+            let total = list_fold_left(
+                |acc: i64, label: String| acc + text_width(label) + 2,
+                0,
+                state.buttons.clone(),
+            );
+            let start = lay.box_x + lay.box_width - inset_of(state.clone()) - total;
+            fn go(
+                x: i64,
+                index: i64,
+                cx: i64,
+                rest: Vec<String>,
+            ) -> Option<i64> {
+                match rest.split_first() {
+                    None => None,
+                    Some((label, tail)) => {
+                        let w = text_width(label.clone()) + 2;
+                        if x >= cx && x < cx + w {
+                            Some(index)
+                        } else {
+                            go(x, index + 1, cx + w, tail.to_vec())
+                        }
+                    }
+                }
+            }
+            go(x, 0, start, state.buttons.clone())
+        }
+        _ => None,
+    }
+}
+pub fn footer_action_at(
+    width: i64,
+    height: i64,
+    state: State,
+    x: i64,
+    y: i64,
+) -> Option<i64> {
+    let lay = layout(width, height, state.clone());
+    match lay.footer_y {
+        Some(fy) if y >= fy => list_find_map(
+            |cell: (i64, i64, i64, i64)| {
+                let (index, row, cx, w) = cell;
+                if y == fy + row && x >= lay.box_x + cx && x < lay.box_x + cx + w {
+                    Some(index)
+                } else {
+                    None
+                }
+            },
+            footer_cells(
+                state.new_designs,
+                1,
+                lay.box_width,
+                width,
+                state.footer_secondary,
+                effective_footer_actions(state.clone()),
+            ),
+        ),
+        _ => None,
+    }
+}

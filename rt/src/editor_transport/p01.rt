@@ -1,136 +1,9 @@
 // Ported from lib/editor_transport.ml (ococ 0.1.249)
-// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
-// translation, samples inspected. RT-TODO marks unannotated param/return
-// types, labelled/optional-arg order, global-value accessors, local-rec
-// captures, cons/record-update shapes and exception->Result sites for the
-// compile/fix loop. RT-STUB helpers panic loud. Strings/comments preserved.
+// Fix round 4: real signatures/bodies. Strings/comments preserved.
+use crate::editor_context::Selection;
 use crate::json::Json;
-use super::p02::*;
-// ---- copy-phase helpers (OCaml stdlib shapes; compile loop refines types) ----
-#[derive(Clone, Debug)]
-pub struct UnixTm { pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_mday: i64, pub tm_mon: i64, pub tm_year: i64, pub tm_wday: i64, pub tm_yday: i64, pub tm_isdst: bool }
-#[derive(Clone, Debug)]
-pub struct UnixStats { pub st_dev: i64, pub st_ino: i64, pub st_kind: String, pub st_perm: i64, pub st_nlink: i64, pub st_uid: i64, pub st_gid: i64, pub st_rdev: i64, pub st_size: i64, pub st_atime: f64, pub st_mtime: f64, pub st_ctime: f64 }
-pub fn array_to_list<T>(xs: Vec<T>) -> Vec<T> { xs }
-// RT-STUB: Buffer.add_channel
-pub fn buffer_add_channel<A0, A1, A2, T>(_a0: A0, _a1: A1, _a2: A2) -> T { panic!("RT-STUB: Buffer.add_channel") }
-pub fn buffer_add_string(buf: &mut String, s: impl AsRef<str>) { buf.push_str(s.as_ref()); }
-pub fn buffer_add_subbytes(buf: &mut String, b: Vec<u8>, start: i64, len: i64) { buf.push_str(&bytes_sub_string(b, start, len)); }
-pub fn buffer_clear(buf: &mut String) { buf.clear(); }
-pub fn buffer_contents(buf: String) -> String { buf }
-pub fn buffer_create(_n: i64) -> String { String::new() }
-pub fn buffer_length(buf: String) -> i64 { buf.len() as i64 }
-pub fn bytes_create(n: i64) -> Vec<u8> { vec![0u8; n.max(0) as usize] }
-pub fn bytes_length(b: Vec<u8>) -> i64 { b.len() as i64 }
-pub fn bytes_of_string(s: impl AsRef<str>) -> Vec<u8> { s.as_ref().as_bytes().to_vec() }
-pub fn bytes_sub_string(b: Vec<u8>, start: i64, len: i64) -> String { let v: Vec<u8> = b.into_iter().skip(start.max(0) as usize).take(len.max(0) as usize).collect(); String::from_utf8_lossy(&v).into_owned() }
-pub fn char_chr(n: i64) -> u8 { n as u8 }
-pub fn char_code(c: u8) -> i64 { c as i64 }
-// RT-STUB: close_in_noerr
-pub fn close_in_noerr_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: close_in_noerr") }
-pub fn compare_generic<T: PartialOrd>(a: T, b: T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
-pub fn cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> { let mut v = vec![head]; v.extend(tail); v }
-pub fn filename_check_suffix(p: impl AsRef<str>, suf: impl AsRef<str>) -> bool { p.as_ref().ends_with(suf.as_ref()) }
-pub fn filename_chop_suffix(p: impl AsRef<str>, suf: impl AsRef<str>) -> String { let p = p.as_ref(); p.strip_suffix(suf.as_ref()).unwrap_or(p).to_string() }
-pub fn filename_concat(a: impl AsRef<str>, b: impl AsRef<str>) -> String { let a = a.as_ref(); let b = b.as_ref(); if b.starts_with('/') { b.to_string() } else if a.ends_with('/') { format!("{}{}", a, b) } else { format!("{}/{}", a, b) } }
-pub fn filename_dirname(p: impl AsRef<str>) -> String { std::path::Path::new(p.as_ref()).parent().map(|s| if s.as_os_str().is_empty() { ".".to_string() } else { s.to_string_lossy().into_owned() }).unwrap_or_else(|| ".".to_string()) }
-pub fn float_of_int(n: i64) -> f64 { n as f64 }
-pub fn fun_protect<T, F: Fn() -> T, G: Fn()>(finally: G, f: F) -> T { let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)); finally(); match r { Ok(v) => v, Err(e) => std::panic::resume_unwind(e) } }
-// RT-STUB: in_channel_length
-pub fn in_channel_length_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: in_channel_length") }
-pub fn incr_ref(n: &mut i64) { *n += 1; }
-pub fn int_of_float(x: f64) -> i64 { x as i64 }
-pub fn int_of_string_opt(s: impl AsRef<str>) -> Option<i64> { s.as_ref().trim().parse().ok() /* RT-TODO: OCaml int syntax */ }
-pub fn list_append<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
-pub fn list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
-pub fn list_filter<T: Clone, F: Fn(T) -> bool>(f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x.clone())).collect() }
-pub fn list_filter_map<T, U, F: Fn(T) -> Option<U>>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(f).collect() }
-pub fn list_find_opt<T: Clone, F: Fn(T) -> bool>(f: F, xs: Vec<T>) -> Option<T> { xs.into_iter().find(|x| f(x.clone())) }
-pub fn list_fold_left<A, T, F: Fn(A, T) -> A>(f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, f) }
-pub fn list_iter<T, F: Fn(T)>(f: F, xs: Vec<T>) { for x in xs { f(x); } }
-pub fn list_length<T>(xs: Vec<T>) -> i64 { xs.len() as i64 }
-pub fn list_map<T, U, F: Fn(T) -> U>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(f).collect() }
-pub fn list_rev<T>(mut xs: Vec<T>) -> Vec<T> { xs.reverse(); xs }
-pub fn list_sort<T: Clone, F: Fn(T, T) -> i64>(f: F, mut xs: Vec<T>) -> Vec<T> { xs.sort_by(|a, b| f(a.clone(), b.clone()).cmp(&0)); xs }
-pub fn max_generic<T: PartialOrd>(a: T, b: T) -> T { if a >= b { a } else { b } }
-pub fn min_generic<T: PartialOrd>(a: T, b: T) -> T { if a <= b { a } else { b } }
-pub fn mutex_create() -> std::sync::Mutex<()> { std::sync::Mutex::new(()) }
-pub fn mutex_lock(_m: std::sync::Mutex<()>) { /* RT-TODO: Mutex.lock/unlock split; use guard scope */ }
-pub fn mutex_unlock(_m: std::sync::Mutex<()>) { /* RT-TODO: Mutex.lock/unlock split; use guard scope */ }
-// RT-STUB: open_in_bin
-pub fn open_in_bin_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: open_in_bin") }
-pub fn option_bind<T, U, F: Fn(T) -> Option<U>>(opt: Option<T>, f: F) -> Option<U> { opt.and_then(f) }
-pub fn option_map<T, U, F: Fn(T) -> U>(f: F, opt: Option<T>) -> Option<U> { opt.map(f) }
-// RT-STUB: Random.State.int
-pub fn random_state_int<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: Random.State.int") }
-// RT-STUB: Random.State.make
-pub fn random_state_make<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Random.State.make") }
-// RT-STUB: really_input_string
-pub fn really_input_string_stub<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: really_input_string") }
-pub fn ref_new<T>(v: T) -> T { v }
-pub fn string_cat(a: impl AsRef<str>, b: impl AsRef<str>) -> String { format!("{}{}", a.as_ref(), b.as_ref()) }
-pub fn string_concat(sep: impl AsRef<str>, parts: Vec<String>) -> String { parts.join(sep.as_ref()) }
-pub fn string_get(s: impl AsRef<str>, i: i64) -> u8 { s.as_ref().as_bytes().get(i as usize).copied().unwrap_or(0) }
-pub fn string_index_opt(s: impl AsRef<str>, c: u8) -> Option<i64> { s.as_ref().as_bytes().iter().position(|b| *b == c).map(|i| i as i64) }
-pub fn string_init<F: Fn(i64) -> u8>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
-pub fn string_length(s: impl AsRef<str>) -> i64 { s.as_ref().len() as i64 }
-pub fn string_lowercase_ascii(s: impl AsRef<str>) -> String { s.as_ref().to_ascii_lowercase() }
-pub fn string_of_int(n: i64) -> String { n.to_string() }
-pub fn string_split_on_char(c: u8, s: impl AsRef<str>) -> Vec<String> { s.as_ref().split(c as char).map(|p| p.to_string()).collect() }
-pub fn string_sub(s: impl AsRef<str>, start: i64, len: i64) -> String { let s = s.as_ref(); let a = start.max(0) as usize; let b = (start + len).max(0) as usize; s.get(a..b).unwrap_or("").to_string() /* RT-TODO: byte indices */ }
-pub fn string_trim(s: impl AsRef<str>) -> String { s.as_ref().trim().to_string() }
-pub fn sys_executable_name() -> String { std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default() }
-pub fn sys_readdir(p: impl AsRef<str>) -> Vec<String> { std::fs::read_dir(p.as_ref()).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned())).collect()).unwrap_or_default() /* RT-TODO: Sys.readdir raises on error */ }
-// RT-STUB: Thread.create
-pub fn thread_create<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: Thread.create") }
-pub fn thread_delay(seconds: f64) { if seconds > 0.0 { std::thread::sleep(std::time::Duration::from_secs_f64(seconds)); } }
-// RT-STUB: Unix.close
-pub fn unix_close<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.close") }
-// RT-STUB: Unix.connect
-pub fn unix_connect<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: Unix.connect") }
-// RT-STUB: Unix.create_process
-pub fn unix_create_process<A0, A1, A2, A3, A4, T>(_a0: A0, _a1: A1, _a2: A2, _a3: A3, _a4: A4) -> T { panic!("RT-STUB: Unix.create_process") }
-pub fn unix_getpid() -> i64 { std::process::id() as i64 }
-pub fn unix_gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
-// RT-STUB: Unix.in_channel_of_descr
-pub fn unix_in_channel_of_descr<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.in_channel_of_descr") }
-// RT-STUB: Unix.inet_addr_of_string
-pub fn unix_inet_addr_of_string<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.inet_addr_of_string") }
-// RT-STUB: Unix.pipe
-pub fn unix_pipe<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.pipe") }
-// RT-STUB: Unix.recv
-pub fn unix_recv<A0, A1, A2, A3, A4, T>(_a0: A0, _a1: A1, _a2: A2, _a3: A3, _a4: A4) -> T { panic!("RT-STUB: Unix.recv") }
-// RT-STUB: Unix.send
-pub fn unix_send<A0, A1, A2, A3, A4, T>(_a0: A0, _a1: A1, _a2: A2, _a3: A3, _a4: A4) -> T { panic!("RT-STUB: Unix.send") }
-// RT-STUB: Unix.shutdown
-pub fn unix_shutdown<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: Unix.shutdown") }
-// RT-STUB: Unix.socket
-pub fn unix_socket<A0, A1, A2, T>(_a0: A0, _a1: A1, _a2: A2) -> T { panic!("RT-STUB: Unix.socket") }
-pub fn unix_stat(p: impl AsRef<str>) -> UnixStats { unix_stat_impl(p.as_ref()) }
-pub fn unix_stat_impl(p: &str) -> UnixStats { let md = std::fs::metadata(p).expect("Unix.stat"); UnixStats { st_dev: 0, st_ino: 0, st_kind: if md.is_dir() { "S_DIR".to_string() } else if md.is_file() { "S_REG".to_string() } else { "S_LNK".to_string() }, st_perm: 0, st_nlink: 1, st_uid: 0, st_gid: 0, st_rdev: 0, st_size: md.len() as i64, st_atime: 0.0, st_mtime: md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()).unwrap_or(0.0), st_ctime: 0.0 } }
-// RT-STUB: Unix.stderr
-pub fn unix_stderr<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.stderr") }
-// RT-STUB: Unix.stdin
-pub fn unix_stdin<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.stdin") }
-// RT-STUB: Unix.waitpid
-pub fn unix_waitpid<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: Unix.waitpid") }
-#[derive(Clone, Debug)]
-pub struct RtRecord { /* RT-TODO: record type unknown; fields at construction sites */ }
 
-// par718 leg 2: editor-context transport (packages/tui/src/
-// context/editor.ts + editor.ts discoverEditorConnection +
-// editor-zed.ts in opencode v2.6.6, source read as text only).
-//
-// The original EditorContextProvider: resolve a connection (env
-// port CLAUDE_CODE_SSE_PORT / OPENCODE_EDITOR_SSE_PORT first, else
-// the ~/.claude/ide/*.lock discovery), open a websocket MCP
-// client (initialize 2025-11-25, notifications/initialized,
-// selection_changed / at_mentioned notifications), reconnect with
-// 1s..10s exponential backoff; with no connection inside a Zed
-// terminal, poll the Zed sqlite db every 1s for the active
-// editor selection. Events land in a queue the TUI drains on its
-// idle tick; selection state itself lives in Editor_context.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Connection {
     pub url: String,
     pub port: i64,
@@ -138,18 +11,30 @@ pub struct Connection {
     pub source: String,
 }
 
-#[derive(Clone, Debug)]
-pub struct Mention { pub file_path: String, pub line_start: i64, pub line_end: i64, }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Mention {
+    pub file_path: String,
+    pub line_start: i64,
+    pub line_end: i64,
+}
 
-#[derive(Clone, Debug)]
-pub struct ServerInfo { pub protocol_version: Option<String>, pub server_name: Option<String>, pub server_version: Option<String>, }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ServerInfo {
+    pub protocol_version: Option<String>,
+    pub server_name: Option<String>,
+    pub server_version: Option<String>,
+}
 
-#[derive(Clone, Debug)]
-pub enum Status { Disabled, Connecting, Connected, }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub enum Status {
+    Disabled,
+    Connecting,
+    Connected,
+}
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Event {
-    Selection_changed(Option<crate::editor_context::Selection>),
+    Selection_changed(Option<Selection>),
     Mention(Mention),
     Server(ServerInfo),
     Status(Status),
@@ -158,259 +43,327 @@ pub enum Event {
 // --- path helpers (node:path resolve/relative, POSIX form; the
 // editor lock files and Zed db carry POSIX paths on the platforms
 // that produce them) ---
-pub fn normalize_path(mut path: String) {
-    let mut absolute = ((string_length(path) > 0) && (string_get(path, 0) == '/'));
-    let mut parts = list_fold_left(|mut acc: String /* RT-TODO: param type */, mut part: String| {
+
+pub fn normalize_path(path: &str) -> String {
+    let absolute = path.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
         match part {
-            "" | "." => { acc },
+            "" | "." => {}
             ".." => {
-                (match acc {
-                    [] => { if absolute { Vec::new() } else { vec![".."] } },
-                    /* RT-TODO: cons pattern */ [_, rest @ ..] => { rest }
-                })
-            },
-            part => { cons(part, acc) }
+                if parts.is_empty() {
+                    if !absolute {
+                        parts.push("..");
+                    }
+                } else {
+                    parts.pop();
+                }
+            }
+            part => parts.push(part),
         }
-    }, Vec::new(), (string_split_on_char('/', path)));
-    let mut joined = string_concat("/", (list_rev(parts)));
-    if absolute { string_cat("/", joined) }
-    else { if (joined == "") { "." } else { joined } }
+    }
+    let joined = parts.join("/");
+    if absolute {
+        format!("/{}", joined)
+    } else if joined.is_empty() {
+        ".".to_string()
+    } else {
+        joined
+    }
 }
 
-pub fn resolve_path(mut cwd: String, mut path: String) {
-    if ((string_length(path) > 0) && (string_get(path, 0) == '/')) { normalize_path(path) }
-    else { normalize_path((string_cat(cwd, string_cat("/", path)))) }
+pub fn resolve_path(cwd: &str, path: &str) -> String {
+    if path.starts_with('/') {
+        normalize_path(path)
+    } else {
+        normalize_path(&format!("{}/{}", cwd, path))
+    }
 }
 
 // editor.ts contains / editor-zed.ts pathContains: parent contains
 // child when the relative path is empty or does not escape.
-pub fn path_contains(mut parent: String, mut child: String) {
-    let mut parent = normalize_path(parent);
-    let mut child = normalize_path(child);
-    ((parent == child) || ((((string_length(child) > string_length(parent)) && (string_sub(child, 0, (string_length(parent))) == parent)) && (((parent == "/") || (string_get(child, string_length(parent)) == '/'))))))
+pub fn path_contains(parent: &str, child: &str) -> bool {
+    let parent = normalize_path(parent);
+    let child = normalize_path(child);
+    parent == child
+        || (child.len() > parent.len()
+            && child.starts_with(&parent)
+            && (parent == "/" || child.as_bytes()[parent.len()] == b'/'))
 }
 
 // --- connection discovery (editor.ts discoverEditorConnection +
 // context/editor.ts resolveEditorConnection) ---
-pub fn read_file_opt(mut path: String) {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        {
-            let mut channel = open_in_bin_stub(path);
-            fun_protect(((|| {
-                close_in_noerr_stub(channel)
-            })), ((|| { let mut len = in_channel_length_stub(channel);
-                Some((really_input_string_stub(channel, len)))
-            })))
-        }
-    })) { Ok(__v) => __v, Err(_) => { None }
-    }
-    /* RT-TODO: try/with arms: _ -> None */
+
+pub fn read_file_opt(path: &str) -> Option<String> {
+    // OCaml reads raw bytes into a string; lock/db text is UTF-8,
+    // lossy conversion only differs on invalid bytes (which then
+    // fail JSON parse, as in the original).
+    std::fs::read(path)
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-pub fn lock_connection(mut directory: String, mut port: i64, mut mtime: i64, mut json: String /* RT-TODO: param type */) {
-    let mut transport_ok = match crate::json::find("transport", json) {
-        None => { true },
-        Some(Json::String("ws")) => { true },
-        Some(_) => { false }
+pub fn lock_connection(
+    directory: &str,
+    port: i64,
+    mtime: f64,
+    json: &Json,
+) -> Option<(i64, f64, Connection)> {
+    let transport_ok = match crate::json::find("transport", json) {
+        None => true,
+        Some(Json::String(value)) => value == "ws",
+        Some(_) => false,
     };
-    if (!transport_ok) { None }
-    else {
-        let mut folders = match crate::json::find("workspaceFolders", json) {
-            Some(Json::Array(items)) => { list_filter_map(crate::json::as_string, items) },
-            _ => { Vec::new() }
-        };
-        let mut score = list_fold_left(|mut best: String /* RT-TODO: param type */, mut folder: String| {
-            let mut resolved = normalize_path(folder);
-            if path_contains(resolved, directory) { max_generic(best, (string_length(resolved))) }
-            else { best }
-        }, 0, folders);
-        if (score == 0) { None }
-        else {
-            Some((score, mtime, Connection {
-                                url: format!("ws://127.0.0.1:{}", port), port: port, auth_token: option_bind((crate::json::find("authToken",
-                    json)), crate::json::as_string), source: format!("lock:{}", port)
-            }))
+    if !transport_ok {
+        return None;
+    }
+    let folders: Vec<String> = match crate::json::find("workspaceFolders", json) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| crate::json::as_string(item))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let mut score = 0i64;
+    for folder in &folders {
+        let resolved = normalize_path(folder);
+        if path_contains(&resolved, directory) {
+            score = score.max(resolved.len() as i64);
         }
+    }
+    if score == 0 {
+        None
+    } else {
+        Some((
+            score,
+            mtime,
+            Connection {
+                url: format!("ws://127.0.0.1:{}", port),
+                port,
+                auth_token: crate::json::find("authToken", json)
+                    .and_then(|value| crate::json::as_string(&value)),
+                source: format!("lock:{}", port),
+            },
+        ))
     }
 }
 
-pub fn discover_lock_connection(mut home: String, mut directory: String) {
-    let mut root = string_cat(home, "/.claude/ide");
-    let mut entries = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        sys_readdir(root)
-    })) { Ok(__v) => __v, Err(_) => { vec![] }
-    }
-    /* RT-TODO: try/with arms: _ -> vec![] */;
-    let mut candidates = list_filter_map(|mut entry: String| {
-        if (!(filename_check_suffix(entry, ".lock"))) { None }
-        else {
-            let mut stem = filename_chop_suffix(entry, ".lock");
-            match int_of_string_opt(stem) {
-                Some(port) if ((port > 0) && (port <= 65535)) => {
-                    let mut file = string_cat(root, string_cat("/", entry));
-                    let mut mtime = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        (unix_stat(file)).st_mtime
-                    })) { Ok(__v) => __v, Err(_) => { 0.0 }
-                    }
-                    /* RT-TODO: try/with arms: _ -> 0.0 */;
-                    option_bind((read_file_opt(file)), (|mut text: String| {
-                        match crate::json::parse(text) {
-                            Ok(json) => { lock_connection(directory, port, mtime, json) },
-                            Error(_) => { None }
+pub fn discover_lock_connection(home: &str, directory: &str) -> Option<Connection> {
+    let root = format!("{}/.claude/ide", home);
+    let mut candidates: Vec<(i64, f64, Connection)> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Some(stem) = name.strip_suffix(".lock") {
+                if let Ok(port) = stem.parse::<i64>() {
+                    if port > 0 && port <= 65535 {
+                        let file = format!("{}/{}", root, name);
+                        let mtime = std::fs::metadata(&file)
+                            .and_then(|meta| meta.modified())
+                            .ok()
+                            .and_then(|time| {
+                                time.duration_since(std::time::UNIX_EPOCH).ok()
+                            })
+                            .map(|dur| dur.as_secs_f64())
+                            .unwrap_or(0.0);
+                        if let Some(text) = read_file_opt(&file) {
+                            if let Ok(json) = crate::json::parse(&text) {
+                                if let Some(candidate) =
+                                    lock_connection(directory, port, mtime, &json)
+                                {
+                                    candidates.push(candidate);
+                                }
+                            }
                         }
-                    }))
-                },
-                _ => { None }
+                    }
+                }
             }
         }
-    }, array_to_list(entries));
-    match list_sort(|(score_a, mtime_a, _): String /* RT-TODO: param type */, (score_b, mtime_b, _): String /* RT-TODO: param type */| {
-        if (score_a != score_b) { compare_generic(score_b, score_a) }
-        else { compare_generic(mtime_b, mtime_a) }
-    }, candidates) { /* RT-TODO: cons pattern */ [(_, _, connection), _ @ ..] => { Some(connection) },
-        [] => { None }
     }
+    candidates.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal))
+    });
+    candidates.into_iter().next().map(|(_, _, conn)| conn)
 }
 
-pub fn resolve_connection(mut home: String, mut directory: String, mut port: i64) {
+pub fn resolve_connection(
+    home: &str,
+    directory: &str,
+    port: Option<i64>,
+) -> Option<Connection> {
     match port {
-        Some(port) => {
-            Some(Connection {
-                url: format!("ws://127.0.0.1:{}", port), port: port, auth_token: None, source: format!("env:{}", port)
-            })
-        },
-        None => { discover_lock_connection(home, directory) }
+        Some(port) => Some(Connection {
+            url: format!("ws://127.0.0.1:{}", port),
+            port,
+            auth_token: None,
+            source: format!("env:{}", port),
+        }),
+        None => discover_lock_connection(home, directory),
     }
 }
 
 // context/editor.ts zedTerminal
-pub fn zed_terminal(mut getenv: String /* RT-TODO: param type */) {
-    ((getenv("ZED_TERM") == Some("true")) || match getenv("TERM_PROGRAM") {
-        Some(value) => { (string_lowercase_ascii(value) == "zed") },
-        None => { false }
-    })
+pub fn zed_terminal(getenv: &dyn Fn(&str) -> Option<String>) -> bool {
+    getenv("ZED_TERM").as_deref() == Some("true")
+        || match getenv("TERM_PROGRAM") {
+            Some(value) => value.to_ascii_lowercase() == "zed",
+            None => false,
+        }
 }
 
 // context/editor.ts scheduleReconnect: attempt counts up from 1,
 // delay min(1000 * 2^(attempt-1), 10000) ms.
-pub fn reconnect_delay_ms(mut attempt: i64) {
-    let mut shift = min_generic((max_generic(((attempt - 1)), 0)), 4);
-    min_generic(((1000 << shift)), 10_000)
+pub fn reconnect_delay_ms(attempt: i64) -> i64 {
+    let shift = (attempt - 1).max(0).min(4);
+    (1000i64 << shift).min(10_000)
 }
 
 // autocomplete.tsx normalizeMentionPath + createFilePart filename:
 // relative to the directory when inside it, else absolute;
 // #lineStart[-lineEnd] suffix.
-pub fn mention_filename(mut directory: String, mut mention: Mention) {
-    let mut absolute = resolve_path(directory, mention.file_path);
-    let mut base = normalize_path(directory);
-    let mut display = if (path_contains(base, absolute) && (absolute != base)) {
-        string_sub(absolute, ((string_length(base) + 1)), (((string_length(absolute) - string_length(base)) - 1)))
+pub fn mention_filename(directory: String, mention: Mention) -> String {
+    let absolute = resolve_path(&directory, &mention.file_path);
+    let base = normalize_path(&directory);
+    let display = if path_contains(&base, &absolute) && absolute != base {
+        // Original slice; clamped where it would raise (base "/").
+        let start = (base.len() + 1).min(absolute.len());
+        absolute[start..].to_string()
+    } else {
+        absolute
+    };
+    if mention.line_end == mention.line_start {
+        format!("{}#{}", display, mention.line_start)
+    } else {
+        format!("{}#{}-{}", display, mention.line_start, mention.line_end)
     }
-    else { absolute };
-    if (mention.line_end == mention.line_start) { format!("{}#{}", display, mention.line_start) }
-    else { format!("{}#{}-{}", display, mention.line_start, mention.line_end) }
 }
 
 // --- websocket MCP client messages (context/editor.ts) ---
-pub const mcp_protocol_version: &str = "2025-11-25";
 
-#[derive(Clone, Debug)]
-pub struct Client { pub request_id: i64, pub pending: Vec<(i64, String)>, }
+pub fn mcp_protocol_version() -> &'static str {
+    "2025-11-25"
+}
 
-pub fn make_client() { Client { request_id: 0, pending: Vec::new() } }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Client {
+    pub request_id: i64,
+    pub pending: Vec<(i64, String)>,
+}
 
-pub fn request_payload(mut client: Client, mut method_: String, mut params: String /* RT-TODO: param type */) {
-    client.request_id = (client.request_id + 1);
-    client.pending = cons((client.request_id, method_), client.pending);
-    crate::json::to_string((Json::Object(vec![("jsonrpc", Json::String("2.0")), ("id", Json::Number((string_of_int(client.request_id)))), ("method", Json::String(method_)), ("params", params)])))
+pub fn make_client() -> Client {
+    Client { request_id: 0, pending: Vec::new() }
+}
+
+pub fn request_payload(client: &mut Client, method_: &str, params: Json) -> String {
+    client.request_id += 1;
+    client.pending.insert(0, (client.request_id, method_.to_string()));
+    crate::json::to_string(&Json::Object(vec![
+        ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+        ("id".to_string(), Json::Number(client.request_id.to_string())),
+        ("method".to_string(), Json::String(method_.to_string())),
+        ("params".to_string(), params),
+    ]))
 }
 
 // on open: request initialize, capabilities {}, clientInfo
 // opencode 0.0.0
-pub fn initialize_payload(mut client: Client) {
-    request_payload(client, "initialize", (Json::Object(vec![("protocolVersion", Json::String(mcp_protocol_version)), ("capabilities", Json::Object(Vec::new())), ("clientInfo", Json::Object(vec![("name", Json::String("opencode")), ("version", Json::String("0.0.0"))]))])))
+pub fn initialize_payload(client: &mut Client) -> String {
+    request_payload(
+        client,
+        "initialize",
+        Json::Object(vec![
+            (
+                "protocolVersion".to_string(),
+                Json::String(mcp_protocol_version().to_string()),
+            ),
+            ("capabilities".to_string(), Json::Object(Vec::new())),
+            (
+                "clientInfo".to_string(),
+                Json::Object(vec![
+                    ("name".to_string(), Json::String("opencode".to_string())),
+                    ("version".to_string(), Json::String("0.0.0".to_string())),
+                ]),
+            ),
+        ]),
+    )
 }
 
-// RT-TODO: global value as accessor fn (call sites add ())
-pub fn initialized_payload() {
-    crate::json::to_string((Json::Object(vec![("jsonrpc", Json::String("2.0")), ("method", Json::String("notifications/initialized"))])))
+pub fn initialized_payload() -> String {
+    crate::json::to_string(&Json::Object(vec![
+        ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+        (
+            "method".to_string(),
+            Json::String("notifications/initialized".to_string()),
+        ),
+    ]))
 }
 
-pub fn mention_of_json(mut json: String /* RT-TODO: param type */) {
-        match (option_bind((crate::json::find("filePath", json)), crate::json::as_string), option_bind((crate::json::find("lineStart", json)),
-        crate::json::as_int), option_bind((crate::json::find("lineEnd", json)), crate::json::as_int)) {
-        (Some(file_path), Some(line_start), Some(line_end)) => {
-            Some(Mention { file_path: file_path, line_start: line_start, line_end: line_end })
-        },
-        _ => { None }
+pub fn mention_of_json(json: &Json) -> Option<Mention> {
+    let file_path = crate::json::find("filePath", json)
+        .and_then(|v| crate::json::as_string(&v))?;
+    let line_start =
+        crate::json::find("lineStart", json).and_then(|v| crate::json::as_int(&v))?;
+    let line_end =
+        crate::json::find("lineEnd", json).and_then(|v| crate::json::as_int(&v))?;
+    Some(Mention { file_path, line_start, line_end })
+}
+
+fn optional_string(json: &Json, key: &str) -> Option<Option<String>> {
+    match crate::json::find(key, json) {
+        None => Some(None),
+        Some(Json::String(value)) => Some(Some(value)),
+        Some(_) => None,
     }
 }
 
-pub fn server_info_of_json(mut json: String /* RT-TODO: param type */) {
-    let mut optional_string = |mut key: String| {
-        match crate::json::find(key, json) {
-            None => { Some(None) },
-            Some(Json::String(value)) => { Some((Some(value))) },
-            Some(_) => { None }
+pub fn server_info_of_json(json: &Json) -> Option<ServerInfo> {
+    let protocol_version = optional_string(json, "protocolVersion")?;
+    match crate::json::find("serverInfo", json) {
+        None => Some(ServerInfo {
+            protocol_version,
+            server_name: None,
+            server_version: None,
+        }),
+        Some(info @ Json::Object(_)) => {
+            let server_name = optional_string(&info, "name")?;
+            let server_version = optional_string(&info, "version")?;
+            Some(ServerInfo { protocol_version, server_name, server_version })
         }
-    };
-    match optional_string("protocolVersion") {
-        None => { None },
-        Some(protocol_version) => {
-            (match crate::json::find("serverInfo", json) {
-                None => { Some(ServerInfo { protocol_version: protocol_version, server_name: None, server_version: None }) },
-                Some(info @ Json::Object(_)) => {
-                    ( {
-                        let mut name = match crate::json::find("name", info) {
-                            None => { Some(None) },
-                            Some(Json::String(value)) => { Some((Some(value))) },
-                            Some(_) => { None }
-                        };
-                        let mut version = match crate::json::find("version", info) {
-                            None => { Some(None) },
-                            Some(Json::String(value)) => { Some((Some(value))) },
-                            Some(_) => { None }
-                        };
-                        match (name, version) {
-                            (Some(server_name), Some(server_version)) => {
-                                Some(ServerInfo {
-                                    protocol_version: protocol_version, server_name: server_name, server_version: server_version
-                                })
-                            },
-                            _ => { None }
-                        }
-                    })
-                },
-                Some(_) => { None }
-            })
-        }
+        Some(_) => None,
     }
 }
 
 // JsonRpcMessageSchema: id number|string|null, method string,
 // error {code?, message?}; a field of the wrong type fails the
 // whole decode and the message is dropped.
-pub fn message_shape_ok(mut json: String /* RT-TODO: param type */) {
-    let mut id_ok = match crate::json::find("id", json) {
-        None | Some(Json::Null) | Some(Json::String(_)) => { true },
-        Some(Json::Number(_)) => { true },
-        Some(_) => { false }
+pub fn message_shape_ok(json: &Json) -> bool {
+    let id_ok = match crate::json::find("id", json) {
+        None | Some(Json::Null) | Some(Json::String(_)) | Some(Json::Number(_)) => {
+            true
+        }
+        Some(_) => false,
     };
-    let mut method_ok = match crate::json::find("method", json) { None | Some(Json::String(_)) => { true }, Some(_) => { false } };
-    let mut error_ok = match crate::json::find("error", json) {
-        None => { true },
+    let method_ok = match crate::json::find("method", json) {
+        None | Some(Json::String(_)) => true,
+        Some(_) => false,
+    };
+    let error_ok = match crate::json::find("error", json) {
+        None => true,
         Some(error @ Json::Object(_)) => {
-            ((match crate::json::find("code", error) {
-                None | Some(Json::Number(_)) => { true },
-                Some(_) => { false }
-            }) && (match crate::json::find("message", error) { None | Some(Json::String(_)) => { true },
-                Some(_) => { false }
-            }))
-        },
-        Some(_) => { false }
+            let code_ok = match crate::json::find("code", &error) {
+                None | Some(Json::Number(_)) => true,
+                Some(_) => false,
+            };
+            let message_ok = match crate::json::find("message", &error) {
+                None | Some(Json::String(_)) => true,
+                Some(_) => false,
+            };
+            code_ok && message_ok
+        }
+        Some(_) => false,
     };
-    ((id_ok && method_ok) && error_ok)
+    id_ok && method_ok && error_ok
 }
 
 // One inbound text frame -> events + optional reply payload,
@@ -419,128 +372,138 @@ pub fn message_shape_ok(mut json: String /* RT-TODO: param type */) {
 // (error responses drop, initialize success answers
 // notifications/initialized). A notification whose params fail
 // to decode falls through to the id dispatch.
-pub fn handle_message(mut client: Client, mut text: String) {
-    match crate::json::parse(text) {
-        Error(_) => { (Vec::new(), None) },
-        Ok(json @ Json::Object(_)) if message_shape_ok(json) => {
-            ( {
-                let mut method_ = option_bind((crate::json::find("method", json)), crate::json::as_string);
-                let mut params = crate::json::find("params", json);
-                let mut selection = if (method_ == Some("selection_changed")) {
-                    option_bind(params, crate::editor_context::selection_of_json)
-                }
-                else { None };
-                match selection {
-                    Some(selection) => {
-                        (vec![Selection_changed((Some(Connection { source: Some("websocket"), ..(selection).clone() }
-                        /* RT-TODO: record update */)))], None)
-                    },
-                    None => {
-                        ( {
-                            let mut mention = if (method_ == Some("at_mentioned")) { option_bind(params, mention_of_json) }
-                            else { None };
-                            match mention {
-                                Some(mention) => { (vec![Mention(mention)], None) },
-                                None => {
-                                    (match crate::json::find("id", json) {
-                                        id_json @ Some(Json::Number(_)) => {
-                                            (match option_bind(id_json, crate::json::as_int) {
-                                                None => { (Vec::new(), None) },
-                                                Some(id) => {
-                                                    (match list_assoc_opt(id, client.pending) {
-                                                        None => { (Vec::new(), None) },
-                                                        Some(pending_method) => {
-                                                            client.pending = list_filter(|(key, _): String /* RT-TODO: param type */| {
-                                                                (key != id)
-                                                            }, client.pending);
-                                                            if (crate::json::find("error", json) != None) { (Vec::new(), None) }
-                                                            else {
-                                                                if (pending_method == "initialize") {
-                                                                                                                                        match option_bind((crate::json::find("result",
-                                                                        json)), server_info_of_json) {
-                                                                        Some(info) => {
-                                                                            (vec![Server(info)], Some(initialized_payload))
-                                                                        },
-                                                                        None => { (Vec::new(), None) }
-                                                                    }
-                                                                }
-                                                                else { (Vec::new(), None) }
-                                                            }
-                                                        }
-                                                    })
-                                                }
-                                            })
-                                        },
-                                        _ => { (Vec::new(), None) }
-                                    })
-                                }
-                            }
-                        })
-                    }
-                }
-            })
-        },
-        Ok(_) => { (Vec::new(), None) }
+pub fn handle_message(client: &mut Client, text: &str) -> (Vec<Event>, Option<String>) {
+    let json = match crate::json::parse(text) {
+        Ok(json @ Json::Object(_)) if message_shape_ok(&json) => json,
+        _ => return (Vec::new(), None),
+    };
+    let method_ = crate::json::find("method", &json)
+        .and_then(|v| crate::json::as_string(&v));
+    let params = crate::json::find("params", &json);
+    let selection = if method_.as_deref() == Some("selection_changed") {
+        params
+            .as_ref()
+            .and_then(|params| crate::editor_context::selection_of_json(params))
+    } else {
+        None
+    };
+    if let Some(mut selection) = selection {
+        selection.source = Some("websocket".to_string());
+        return (vec![Event::Selection_changed(Some(selection))], None);
+    }
+    let mention = if method_.as_deref() == Some("at_mentioned") {
+        params.as_ref().and_then(|params| mention_of_json(params))
+    } else {
+        None
+    };
+    if let Some(mention) = mention {
+        return (vec![Event::Mention(mention)], None);
+    }
+    let id = match crate::json::find("id", &json) {
+        Some(id_json @ Json::Number(_)) => crate::json::as_int(&id_json),
+        _ => None,
+    };
+    let id = match id {
+        Some(id) => id,
+        None => return (Vec::new(), None),
+    };
+    let pending_method = client
+        .pending
+        .iter()
+        .find(|(key, _)| *key == id)
+        .map(|(_, method_)| method_.clone());
+    let pending_method = match pending_method {
+        Some(method_) => method_,
+        None => return (Vec::new(), None),
+    };
+    client.pending.retain(|(key, _)| *key != id);
+    if crate::json::find("error", &json).is_some() {
+        (Vec::new(), None)
+    } else if pending_method == "initialize" {
+        match crate::json::find("result", &json)
+            .and_then(|result| server_info_of_json(&result))
+        {
+            Some(info) => (vec![Event::Server(info)], Some(initialized_payload())),
+            None => (Vec::new(), None),
+        }
+    } else {
+        (Vec::new(), None)
     }
 }
 
 // --- Zed polling (editor-zed.ts) ---
-#[derive(Clone, Debug)]
-pub enum ZedResult { Zed_selection(crate::editor_context::Selection), Zed_empty, Zed_unavailable, }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum ZedResult {
+    Zed_selection(Selection),
+    Zed_empty,
+    Zed_unavailable,
+}
 
 // resolveZedDbPath: OPENCODE_ZED_DB, macOS, Linux candidates,
 // first existing file
-pub fn zed_db_candidates(mut getenv: String /* RT-TODO: param type */, mut home: String) {
-    list_filter_map(|mut item: String /* RT-TODO: param type */| {
-        item
-        }, vec![getenv("OPENCODE_ZED_DB"), Some((string_cat(home, "/Library/Application Support/Zed/db/0-stable/db.sqlite"))),
-        Some((string_cat(home, "/.local/share/zed/db/0-stable/db.sqlite")))])
-}
-
-pub fn resolve_zed_db_path(mut getenv: String /* RT-TODO: param type */, mut home: String, mut is_file: String) {
-    list_find_opt(|mut candidate: String| { ((candidate != "") && is_file(candidate)) }, (zed_db_candidates(getenv, home)))
-}
-
-pub fn is_regular_file(mut path: String) {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        ((unix_stat(path)).st_kind == "S_REG".to_string() /* Unix.S_REG */)
-    })) { Ok(__v) => __v, Err(_) => { false }
+pub fn zed_db_candidates(
+    getenv: &dyn Fn(&str) -> Option<String>,
+    home: &str,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(value) = getenv("OPENCODE_ZED_DB") {
+        out.push(value);
     }
-    /* RT-TODO: try/with arms: _ -> false */
+    out.push(format!(
+        "{}/Library/Application Support/Zed/db/0-stable/db.sqlite",
+        home
+    ));
+    out.push(format!("{}/.local/share/zed/db/0-stable/db.sqlite", home));
+    out
+}
+
+pub fn resolve_zed_db_path(
+    getenv: &dyn Fn(&str) -> Option<String>,
+    home: &str,
+    is_file: &dyn Fn(&str) -> bool,
+) -> Option<String> {
+    zed_db_candidates(getenv, home)
+        .into_iter()
+        .find(|candidate| !candidate.is_empty() && is_file(candidate))
+}
+
+pub fn is_regular_file(path: &str) -> bool {
+    std::fs::metadata(path).map(|meta| meta.is_file()).unwrap_or(false)
 }
 
 // zedWorkspacePaths: JSON array of strings, else newline split
-pub fn zed_workspace_paths(mut value: String /* RT-TODO: param type */) {
+pub fn zed_workspace_paths(value: Option<String>) -> Vec<String> {
     match value {
-        None => { Vec::new() },
-        Some(text) => {
-            (match crate::json::parse(text) {
-                Ok(Json::Array(items)) => { list_filter_map(crate::json::as_string, items) },
-                _ => {
-                    list_filter(|mut line: String| {
-                        (line != "")
-                    }, list_map(|mut line: String| {
-                        if ((string_length(line) > 0) && (string_get(line, (string_length(line) - 1)) == '\r')) {
-                            string_sub(line, 0, ((string_length(line) - 1)))
-                        }
-                        else { line }
-                    }, string_split_on_char('\n', text)))
-                }
-            })
-        }
+        None => Vec::new(),
+        Some(text) => match crate::json::parse(&text) {
+            Ok(Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| crate::json::as_string(item))
+                .collect(),
+            _ => text
+                .split('\n')
+                .map(|line| line.strip_suffix('\r').unwrap_or(line).to_string())
+                .filter(|line| !line.is_empty())
+                .collect(),
+        },
     }
 }
 
 // scoreZedWorkspace: longest containing workspace path, else 0
-pub fn score_zed_workspace(mut workspace_paths: String /* RT-TODO: param type */, mut cwd: String) {
-    list_fold_left(|mut score: i64, mut item: String /* RT-TODO: param type */| {
-        let mut resolved = resolve_path(cwd, item);
-        if path_contains(resolved, (normalize_path(cwd))) { max_generic(score, (string_length(resolved))) }
-        else { score }
-    }, 0, (zed_workspace_paths(workspace_paths)))
+pub fn score_zed_workspace(workspace_paths: Option<String>, cwd: &str) -> i64 {
+    let child = normalize_path(cwd);
+    let mut score = 0i64;
+    for item in zed_workspace_paths(workspace_paths) {
+        let resolved = resolve_path(cwd, &item);
+        if path_contains(&resolved, &child) {
+            score = score.max(resolved.len() as i64);
+        }
+    }
+    score
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ZedEditorRow {
     pub item_kind: String,
     pub editor_id: Option<i64>,
@@ -550,25 +513,44 @@ pub struct ZedEditorRow {
     pub buffer_path: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum ZedActiveRow {
+    Unavailable,
+    Empty,
+    Row(ZedEditorRow),
+}
+
 // queryZedActiveEditor classification over decoded rows: no
 // scorable workspace -> empty; the winning row not an Editor ->
 // unavailable; Editor without editor_id -> empty. [raw_count]
 // with zero decoded rows -> unavailable.
-pub fn zed_active_row(mut raw_count: i64, mut rows: String /* RT-TODO: param type */, mut cwd: String) {
-    if ((raw_count > 0) && (rows == Vec::new())) { Unavailable }
-    else {
-        let mut scored = list_filter_map(|mut row: i64| {
-            let mut score = score_zed_workspace(row.workspace_paths, cwd);
-            if (score > 0) { Some((score, row)) }
-            else { None }
-        }, rows);
-        match list_sort(|(score_a, row_a): String /* RT-TODO: param type */, (score_b, row_b): String /* RT-TODO: param type */| {
-            if (score_a != score_b) { compare_generic(score_b, score_a) }
-            else { compare_generic(row_b.timestamp, row_a.timestamp) }
-        }, scored) { [] => { Empty },
-            /* RT-TODO: cons pattern */ [(_, row), _ @ ..] => {
-                if (row.item_kind != "Editor") { Unavailable }
-                else { if (row.editor_id == None) { Empty } else { Row(row) } }
+pub fn zed_active_row(
+    raw_count: i64,
+    rows: Vec<ZedEditorRow>,
+    cwd: &str,
+) -> ZedActiveRow {
+    if raw_count > 0 && rows.is_empty() {
+        return ZedActiveRow::Unavailable;
+    }
+    let mut scored: Vec<(i64, ZedEditorRow)> = Vec::new();
+    for row in rows {
+        let score = score_zed_workspace(row.workspace_paths.clone(), cwd);
+        if score > 0 {
+            scored.push((score, row));
+        }
+    }
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0).then_with(|| b.1.timestamp.cmp(&a.1.timestamp))
+    });
+    match scored.into_iter().next() {
+        None => ZedActiveRow::Empty,
+        Some((_, row)) => {
+            if row.item_kind != "Editor" {
+                ZedActiveRow::Unavailable
+            } else if row.editor_id.is_none() {
+                ZedActiveRow::Empty
+            } else {
+                ZedActiveRow::Row(row)
             }
         }
     }
@@ -577,226 +559,320 @@ pub fn zed_active_row(mut raw_count: i64, mut rows: String /* RT-TODO: param typ
 // UTF-8 walk: code point at byte offset -> (byte length,
 // UTF-16 unit length). Invalid bytes count as one unit, the
 // JS string the original indexes is UTF-16.
-pub fn utf8_step(mut text: String, mut index: i64) {
-    let mut byte = char_code(string_get(text, index));
-    if (byte < 0x80) { (1, 1) }
-    else { if (byte < 0xe0) { (2, 1) } else { if (byte < 0xf0) { (3, 1) } else { (4, 2) } } }
+pub fn utf8_step(text: &str, index: i64) -> (i64, i64) {
+    let byte = text.as_bytes()[index as usize];
+    if byte < 0x80 {
+        (1, 1)
+    } else if byte < 0xe0 {
+        (2, 1)
+    } else if byte < 0xf0 {
+        (3, 1)
+    } else {
+        (4, 2)
+    }
 }
 
 // utf8ByteOffsetToStringIndex, returned as a byte offset into
 // the OCaml string (the slice is the same text); a byte offset
 // landing inside a code point rounds up past it, like the
 // original.
-pub fn utf8_byte_offset_to_index(mut text: String, mut byte_offset: i64) {
-    if (byte_offset <= 0) { 0 }
-    else {
-        let mut len = string_length(text);
-        fn go(mut index: i64, mut bytes: i64) {
-            if (index >= len) { len }
-            else {
-                let mut (step, _) = utf8_step(text, index);
-                let mut step = min_generic(step, ((len - index)));
-                let mut bytes = (bytes + step);
-                if (bytes >= byte_offset) { (index + step) }
-                else { go(((index + step)), bytes) }
-            }
+pub fn utf8_byte_offset_to_index(text: &str, byte_offset: i64) -> i64 {
+    if byte_offset <= 0 {
+        return 0;
+    }
+    let len = text.len() as i64;
+    let mut index = 0i64;
+    let mut bytes = 0i64;
+    loop {
+        if index >= len {
+            return len;
         }
-        /* RT-TODO: local rec captures */;
-        go(0, 0)
+        let (step, _) = utf8_step(text, index);
+        let step = step.min(len - index);
+        bytes += step;
+        if bytes >= byte_offset {
+            return index + step;
+        }
+        index += step;
     }
 }
 
 // offsetsToSelection: 1-based line, character is the UTF-16
 // unit offset from the line start + 1
-pub fn offsets_to_selection(mut text: String, mut start_offset: i64, mut end_offset: i64) {
-    let mut len = string_length(text);
-    let mut start_offset = max_generic(0, (min_generic(start_offset, len)));
-    let mut end_offset = max_generic(0, (min_generic(end_offset, len)));
-    let mut position_of = |mut offset: i64| {
-        let mut line = 1;
-        let mut line_start = 0;
-        {
-            for index in (0)..=((offset - 1)) {
-                if (string_get(text, index) == '\n') { incr_ref(line); line_start = (index + 1); };
+pub fn offsets_to_selection(
+    text: &str,
+    start_offset: i64,
+    end_offset: i64,
+) -> (crate::editor_context::Position, crate::editor_context::Position) {
+    let len = text.len() as i64;
+    let start_offset = start_offset.max(0).min(len);
+    let end_offset = end_offset.max(0).min(len);
+    let position_of = |offset: i64| {
+        let mut line = 1i64;
+        let mut line_start = 0i64;
+        for index in 0..offset {
+            if text.as_bytes()[index as usize] == b'\n' {
+                line += 1;
+                line_start = index + 1;
             }
-        };
-        {
-            let mut units = 0;
-            let mut index = (line_start).clone() /* deref */;
-            {
-                while ((index).clone() /* deref */ < offset) {
-                    let mut (step, unit) = utf8_step(text, (index).clone() /* deref */);
-                    units = ((units).clone() /* deref */ + unit);
-                    index = ((index).clone() /* deref */ + min_generic(step, ((offset - (index).clone() /* deref */))));
-                }
-            };
-            /* RT-TODO: record type */ RtRecord { line: (line).clone() /* deref */, character: ((units).clone() /* deref */ + 1) }
         }
+        let mut units = 0i64;
+        let mut index = line_start;
+        while index < offset {
+            let (step, unit) = utf8_step(text, index);
+            units += unit;
+            index += step.min(offset - index);
+        }
+        crate::editor_context::Position { line, character: units + 1 }
     };
     (position_of(start_offset), position_of(end_offset))
 }
 
 // resolveZedSelection range building: normalize + sort byte
 // ranges, slice the buffer text, convert offsets
-pub fn zed_selection_of(mut file_path: String, mut contents: String /* RT-TODO: param type */, mut byte_ranges: String /* RT-TODO: param type */) {
-    let mut ranges = list_map(|(start, end_): String /* RT-TODO: param type */| {
-        let mut start_offset = utf8_byte_offset_to_index(contents, start);
-        let mut end_offset = utf8_byte_offset_to_index(contents, end_);
-        let mut (start_pos, end_pos) = offsets_to_selection(contents, start_offset, end_offset);
-        /* RT-TODO: record type */ RtRecord {
-            text: string_sub(contents, start_offset, ((end_offset - start_offset))), start: start_pos, end_: end_pos
-        }
-    }, list_sort(|(a_start, a_end): String /* RT-TODO: param type */, (b_start, b_end): String /* RT-TODO: param type */| {
-        if (a_start != b_start) { compare_generic(a_start, b_start) }
-        else { compare_generic(a_end, b_end) }
-    }, list_map(|(start, end_): String /* RT-TODO: param type */| { (min_generic(start, end_), max_generic(start, end_))
-    }, byte_ranges)));
-    /* RT-TODO: record type */ RtRecord { file_path: file_path, source: Some("zed"), ranges: ranges }
+pub fn zed_selection_of(
+    file_path: String,
+    contents: &str,
+    byte_ranges: Vec<(i64, i64)>,
+) -> Selection {
+    let mut normalized: Vec<(i64, i64)> = byte_ranges
+        .into_iter()
+        .map(|(start, end_)| (start.min(end_), start.max(end_)))
+        .collect();
+    normalized.sort();
+    let ranges = normalized
+        .into_iter()
+        .map(|(start, end_)| {
+            let start_offset = utf8_byte_offset_to_index(contents, start);
+            let end_offset = utf8_byte_offset_to_index(contents, end_);
+            let (start_pos, end_pos) =
+                offsets_to_selection(contents, start_offset, end_offset);
+            crate::editor_context::Range {
+                text: contents[start_offset as usize..end_offset as usize]
+                    .to_string(),
+                start: start_pos,
+                end_: end_pos,
+            }
+        })
+        .collect();
+    Selection { file_path, source: Some("zed".to_string()), ranges }
 }
 
 // The Zed db is read through the sqlite3 CLI (the same backend
 // choice as Sqlite_store; bundled beside the executable on
 // Windows/Android, system elsewhere), readonly, JSON rows.
-pub fn sqlite3_program() {
-    let mut beside = filename_concat((filename_dirname(sys_executable_name)), "sqlite3");
-    let mut beside_exe = string_cat(beside, ".exe");
-    if is_regular_file(beside) { beside }
-    else { if is_regular_file(beside_exe) { beside_exe } else { "sqlite3" } }
+pub fn sqlite3_program() -> String {
+    let exe = std::env::current_exe()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dir = match exe.rfind('/') {
+        Some(index) => &exe[..index],
+        None => ".",
+    };
+    let beside = format!("{}/sqlite3", dir);
+    let beside_exe = format!("{}.exe", beside);
+    if is_regular_file(&beside) {
+        beside
+    } else if is_regular_file(&beside_exe) {
+        beside_exe
+    } else {
+        "sqlite3".to_string()
+    }
 }
 
-pub fn query_sqlite_json(mut db_path: String, mut sql: String /* RT-TODO: param type */) {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        {
-            let mut (read_fd, write_fd) = unix_pipe(());
-                        let mut pid = unix_create_process((sqlite3_program()), vec!["sqlite3", "-readonly",
-                "-json", db_path, sql], unix_stdin, write_fd, unix_stderr);
-            unix_close(write_fd);
-            {
-                let mut channel = unix_in_channel_of_descr(read_fd);
-                let mut buffer = buffer_create(4096);
-                (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    { while true { buffer_add_channel(buffer, channel, 4096); } }
-                })) { Ok(__v) => __v, Err(_) => { () }
-                }
-                /* RT-TODO: try/with arms: End_of_file -> () */);
-                close_in_noerr_stub(channel);
-                match unix_waitpid(Vec::new(), pid) {
-                    (_, _ /* RT-TODO: Unix.WEXITED(0) pattern */) => {
-                        ( {
-                            let mut text = buffer_contents(buffer);
-                            if (string_trim(text) == "") { Some(Vec::new()) }
-                            else { match crate::json::parse(text) { Ok(Json::Array(rows)) => { Some(rows) }, _ => { None } } }
-                        })
-                    },
-                    _ => { None }
+unsafe extern "C" {
+    #[link_name = "read"]
+    fn raw_read(fd: i32, buf: *mut u8, count: usize) -> isize;
+    #[link_name = "__errno_location"]
+    fn errno_location() -> *mut i32;
+}
+
+fn errno() -> i32 {
+    unsafe { *errno_location() }
+}
+
+pub fn query_sqlite_json(db_path: &str, sql: &str) -> Option<Vec<Json>> {
+    // stdin/stderr inherit, stdout pipe, as the original
+    // create_process; spawn through cshim.
+    let (read_fd, write_fd) = crate::cshim::pipe().ok()?;
+    let argv = vec![
+        "sqlite3".to_string(),
+        "-readonly".to_string(),
+        "-json".to_string(),
+        db_path.to_string(),
+        sql.to_string(),
+    ];
+    let spawned = crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv,
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Inherit,
+        stdout: crate::cshim::Stdio::Fd(write_fd),
+        stderr: crate::cshim::Stdio::Inherit,
+    });
+    let child = match spawned {
+        Ok(child) => child,
+        Err(_) => {
+            let _ = crate::cshim::close(read_fd);
+            let _ = crate::cshim::close(write_fd);
+            return None;
+        }
+    };
+    let _ = crate::cshim::close(write_fd);
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let n = unsafe { raw_read(read_fd, chunk.as_mut_ptr(), chunk.len()) };
+        if n > 0 {
+            bytes.extend_from_slice(&chunk[..n as usize]);
+        } else if n == 0 {
+            break;
+        } else if errno() == 4 {
+            continue; // EINTR
+        } else {
+            break;
+        }
+    }
+    let _ = crate::cshim::close(read_fd);
+    match child.wait() {
+        Ok(crate::cshim::ExitStatus::Exited(0)) => {
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            if text.trim().is_empty() {
+                Some(Vec::new())
+            } else {
+                match crate::json::parse(&text) {
+                    Ok(Json::Array(rows)) => Some(rows),
+                    _ => None,
                 }
             }
         }
-    })) { Ok(__v) => __v, Err(_) => { None }
+        _ => None,
     }
-    /* RT-TODO: try/with arms: _ -> None */
 }
 
-pub fn json_string_opt(mut json: String /* RT-TODO: param type */, mut key: String) {
+pub fn json_string_opt(json: &Json, key: &str) -> Option<Option<String>> {
     match crate::json::find(key, json) {
-        Some(Json::String(value)) => { Some((Some(value))) },
-        Some(Json::Null) => { Some(None) },
-        _ => { None }
+        Some(Json::String(value)) => Some(Some(value)),
+        Some(Json::Null) => Some(None),
+        _ => None,
     }
 }
 
-pub fn json_int_opt(mut json: String /* RT-TODO: param type */, mut key: String) {
+pub fn json_int_opt(json: &Json, key: &str) -> Option<Option<i64>> {
     match crate::json::find(key, json) {
-        Some(Json::Null) => { Some(None) },
-        Some(value) => { option_map(|mut n: i64| { Some(n) }, (crate::json::as_int(value))) },
-        None => { None }
+        Some(Json::Null) => Some(None),
+        Some(value) => crate::json::as_int(&value).map(Some),
+        None => None,
     }
 }
 
-pub fn zed_editor_row_of_json(mut json: String /* RT-TODO: param type */) {
-        match (option_bind((crate::json::find("item_kind", json)), crate::json::as_string), json_int_opt(json,
-        "editor_id"), option_bind((crate::json::find("workspace_id", json)), crate::json::as_int), json_string_opt(json,
-        "workspace_paths"), option_bind((crate::json::find("timestamp", json)), crate::json::as_string),
-        json_string_opt(json, "buffer_path")) {
-        (Some(item_kind), Some(editor_id), Some(workspace_id), Some(workspace_paths), Some(timestamp), Some(buffer_path)) => {
-            Some(ZedEditorRow {
-                                item_kind: item_kind, editor_id: editor_id, workspace_id: workspace_id,
-                    workspace_paths: workspace_paths, timestamp: timestamp, buffer_path: buffer_path
-            })
-        },
-        _ => { None }
-    }
+pub fn zed_editor_row_of_json(json: &Json) -> Option<ZedEditorRow> {
+    let item_kind = crate::json::find("item_kind", json)
+        .and_then(|v| crate::json::as_string(&v))?;
+    let editor_id = json_int_opt(json, "editor_id")?;
+    let workspace_id = crate::json::find("workspace_id", json)
+        .and_then(|v| crate::json::as_int(&v))?;
+    let workspace_paths = json_string_opt(json, "workspace_paths")?;
+    let timestamp = crate::json::find("timestamp", json)
+        .and_then(|v| crate::json::as_string(&v))?;
+    let buffer_path = json_string_opt(json, "buffer_path")?;
+    Some(ZedEditorRow {
+        item_kind,
+        editor_id,
+        workspace_id,
+        workspace_paths,
+        timestamp,
+        buffer_path,
+    })
 }
 
 // resolveZedSelection: active editor -> selections -> contents
 // (db first, buffer file fallback) -> selection; every failure
 // shape matches editor-zed.ts empty/unavailable.
-pub fn resolve_zed_selection(mut db_path: String, mut cwd: String) {
-    if (db_path == "") { Zed_unavailable }
-    else {
-        let mut active_sql = "select i.kind as item_kind, e.item_id as editor_id, i.workspace_id as workspace_id, w.paths as workspace_paths, w.timestamp as timestamp, e.buffer_path as buffer_path from items i join panes p on p.pane_id = i.pane_id and p.workspace_id = i.workspace_id join workspaces w on w.workspace_id = i.workspace_id left join editors e on e.item_id = i.item_id and e.workspace_id = i.workspace_id where i.active = 1 and p.active = 1 order by w.timestamp desc";
-        match query_sqlite_json(db_path, active_sql) {
-            None => { Zed_unavailable },
-            Some(raw) => {
-                ( {
-                    let mut rows = list_filter_map(zed_editor_row_of_json, raw);
-                    match zed_active_row((list_length(raw)), rows, cwd) {
-                        Unavailable => { Zed_unavailable },
-                        Empty => { Zed_empty },
-                        Row(row) => {
-                            (match (row.buffer_path, row.editor_id) {
-                                (None, _) => { Zed_empty },
-                                (_, None) => { Zed_empty },
-                                (Some(buffer_path), Some(editor_id)) => {
-                                    ( {
-                                                                                let mut selections_sql = format!("select start as selection_start, end as selection_end from editor_selections where editor_id = {} and workspace_id = {}",
-                                            editor_id, row.workspace_id);
-                                        match query_sqlite_json(db_path, selections_sql) {
-                                            None => { Zed_unavailable },
-                                            Some(raw_selections) => {
-                                                let mut decoded = list_filter_map(|mut json: String /* RT-TODO: param type */| {
-                                                    match (json_int_opt(json, "selection_start"), json_int_opt(json, "selection_end")) {
-                                                        (Some(start), Some(end_)) => { Some((start, end_)) },
-                                                        _ => { None }
-                                                    }
-                                                }, raw_selections);
-                                                if ((raw_selections != Vec::new()) && (decoded == Vec::new())) { Zed_unavailable }
-                                                else {
-                                                    let mut byte_ranges = list_filter_map(|__arg: String /* RT-TODO: param type */| match __arg {
-                                                        (Some(start), Some(end_)) => { Some((start, end_)) },
-                                                        _ => { None }
-                                                    }, decoded);
-                                                    if (byte_ranges == Vec::new()) { Zed_unavailable }
-                                                    else {
-                                                                                                                let mut contents_sql = format!("select contents from editors where item_id = {} and workspace_id = {}",
-                                                            editor_id, row.workspace_id);
-                                                        let mut contents = match query_sqlite_json(db_path, contents_sql) {
-                                                            Some(/* RT-TODO: cons pattern */ [first, _ @ ..]) => {
-                                                                (match json_string_opt(first, "contents") {
-                                                                    Some(Some(text)) => { Some(text) },
-                                                                    Some(None) => { read_file_opt(buffer_path) },
-                                                                    None => { read_file_opt(buffer_path) }
-                                                                })
-                                                            },
-                                                            _ => { read_file_opt(buffer_path) }
-                                                        };
-                                                        match contents {
-                                                            None => { Zed_unavailable },
-                                                            Some(contents) => {
-                                                                Zed_selection((zed_selection_of(buffer_path, contents, byte_ranges)))
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    })
-                                }
-                            })
-                        }
-                    }
-                })
+pub fn resolve_zed_selection(db_path: &str, cwd: &str) -> ZedResult {
+    if db_path.is_empty() {
+        return ZedResult::Zed_unavailable;
+    }
+    let active_sql = "select i.kind as item_kind, e.item_id as editor_id, \
+       i.workspace_id as workspace_id, w.paths as workspace_paths, \
+       w.timestamp as timestamp, e.buffer_path as buffer_path \
+       from items i \
+       join panes p on p.pane_id = i.pane_id and p.workspace_id = i.workspace_id \
+       join workspaces w on w.workspace_id = i.workspace_id \
+       left join editors e on e.item_id = i.item_id and e.workspace_id = i.workspace_id \
+       where i.active = 1 and p.active = 1 \
+       order by w.timestamp desc";
+    let raw = match query_sqlite_json(db_path, active_sql) {
+        None => return ZedResult::Zed_unavailable,
+        Some(raw) => raw,
+    };
+    let raw_count = raw.len() as i64;
+    let rows: Vec<ZedEditorRow> =
+        raw.iter().filter_map(|json| zed_editor_row_of_json(json)).collect();
+    let row = match zed_active_row(raw_count, rows, cwd) {
+        ZedActiveRow::Unavailable => return ZedResult::Zed_unavailable,
+        ZedActiveRow::Empty => return ZedResult::Zed_empty,
+        ZedActiveRow::Row(row) => row,
+    };
+    let (buffer_path, editor_id) = match (row.buffer_path.clone(), row.editor_id) {
+        (Some(buffer_path), Some(editor_id)) => (buffer_path, editor_id),
+        _ => return ZedResult::Zed_empty,
+    };
+    let selections_sql = format!(
+        "select start as selection_start, end as selection_end \
+         from editor_selections \
+         where editor_id = {} and workspace_id = {}",
+        editor_id, row.workspace_id
+    );
+    let raw_selections = match query_sqlite_json(db_path, &selections_sql) {
+        None => return ZedResult::Zed_unavailable,
+        Some(rows) => rows,
+    };
+    let decoded: Vec<(Option<i64>, Option<i64>)> = raw_selections
+        .iter()
+        .filter_map(|json| {
+            match (
+                json_int_opt(json, "selection_start"),
+                json_int_opt(json, "selection_end"),
+            ) {
+                (Some(start), Some(end_)) => Some((start, end_)),
+                _ => None,
+            }
+        })
+        .collect();
+    if !raw_selections.is_empty() && decoded.is_empty() {
+        return ZedResult::Zed_unavailable;
+    }
+    let byte_ranges: Vec<(i64, i64)> = decoded
+        .into_iter()
+        .filter_map(|pair| match pair {
+            (Some(start), Some(end_)) => Some((start, end_)),
+            _ => None,
+        })
+        .collect();
+    if byte_ranges.is_empty() {
+        return ZedResult::Zed_unavailable;
+    }
+    let contents_sql = format!(
+        "select contents from editors \
+         where item_id = {} and workspace_id = {}",
+        editor_id, row.workspace_id
+    );
+    let contents = match query_sqlite_json(db_path, &contents_sql) {
+        Some(rows) if !rows.is_empty() => {
+            match json_string_opt(&rows[0], "contents") {
+                Some(Some(text)) => Some(text),
+                _ => read_file_opt(&buffer_path),
             }
         }
+        _ => read_file_opt(&buffer_path),
+    };
+    match contents {
+        None => ZedResult::Zed_unavailable,
+        Some(contents) => ZedResult::Zed_selection(zed_selection_of(
+            buffer_path,
+            &contents,
+            byte_ranges,
+        )),
     }
 }

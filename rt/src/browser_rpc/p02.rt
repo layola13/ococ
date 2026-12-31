@@ -136,11 +136,11 @@ pub fn bool_field( name: &str, json: &crate::json::Json, ) -> std::result::Resul
 pub fn optional_bool_field( name: &str, json: &crate::json::Json, ) -> std::result::Result<Option<bool>, String> { match field_of(name, json) { None => Ok(None),
         Some(crate::json::Json::Bool(b)) => Ok(Some(b)), Some(_) => Err(super::str_concat(name, " must be a boolean")), } }
 
-pub fn count_field( name: &str, json: &crate::json::Json, ) -> std::result::Result<i64, String> { match crate::json::as_int(require(name, json)?) { Some(n) if n >= 0 => Ok(n),
+pub fn count_field( name: &str, json: &crate::json::Json, ) -> std::result::Result<i64, String> { match crate::json::as_int(&(require(name, json)?)) { Some(n) if n >= 0 => Ok(n),
         _ => Err(super::str_concat(name, " must be a non-negative integer")), } }
 
 pub fn optional_count_field( name: &str, json: &crate::json::Json, ) -> std::result::Result<Option<i64>, String> { match field_of(name, json) { None => Ok(None),
-        Some(value) => match crate::json::as_int(value) { Some(n) if n >= 0 => Ok(Some(n)), _ => Err(super::str_concat(name, " must be a non-negative integer")), }, } }
+        Some(value) => match crate::json::as_int(&value) { Some(n) if n >= 0 => Ok(Some(n)), _ => Err(super::str_concat(name, " must be a non-negative integer")), }, } }
 
 pub fn tab_id_field( name: &str, json: &crate::json::Json, ) -> std::result::Result<String, String> { let s = string_field(None, name, json)?; if super::tab_id_valid(s.clone()) { Ok(s)
     } else { Err(super::str_concat(name, " is not a tab ID")) } }
@@ -227,7 +227,7 @@ pub fn shown_to_json(shown: Shown) -> crate::json::Json { let mut fields = vec![
 pub fn tunnel_target_of_json( json: crate::json::Json, ) -> std::result::Result<TunnelTarget, String> { let json = as_object("tunnel target", json)?;
     let host = string_field(None, "host", &json)?; let host_ok = host.len() >= 1 && host.len() <= 253 && super::all_chars( |c| { c.is_ascii_alphanumeric() || c == b'.' || c == b'_'
                     || c == b':' || c == b'%' || c == b'-' }, host.clone(), ); if !host_ok { return Err("host is not a tunnel host".to_string()); }
-    match crate::json::as_int(require("port", &json)?) { Some(port) if (1..=65_535).contains(&port) => Ok(TunnelTarget { host, port }),
+    match crate::json::as_int(&(require("port", &json)?)) { Some(port) if (1..=65_535).contains(&port) => Ok(TunnelTarget { host, port }),
         _ => Err("port must be an integer 1-65535".to_string()), } }
 
 pub fn tunnel_target_to_json(target: TunnelTarget) -> crate::json::Json { crate::json::Json::Object(vec![ ( "host".to_string(), crate::json::Json::String(target.host.clone()), ), (
@@ -242,7 +242,7 @@ pub fn tunnel_read_to_json(read: TunnelRead) -> crate::json::Json { crate::json:
 
 pub fn tunnel_ticket_of_json( json: crate::json::Json, ) -> std::result::Result<TunnelTicket, String> { let json = as_object("tunnel ticket", json)?;
     let ticket = string_field(Some(super::max_short), "ticket", &json)?; let expires_in = count_field("expiresIn", &json)?;
-    let protocol = match crate::json::as_int(require("protocol", &json)?) { Some(1) => 1, _ => return Err("protocol must be 1".to_string()), };
+    let protocol = match crate::json::as_int(&(require("protocol", &json)?)) { Some(1) => 1, _ => return Err("protocol must be 1".to_string()), };
     let ticket_path = string_field(None, "path", &json)?; if ticket_path != "/api/experimental/browser/tunnel" { Err("path must be /api/experimental/browser/tunnel".to_string()) } else {
         Ok(TunnelTicket { ticket, expires_in, protocol, ticket_path, }) } }
 
@@ -270,9 +270,9 @@ pub fn validate_against( schema: crate::message::Json, value: crate::json::Json,
     if let Some(crate::message::Json::Array(variants)) = get("anyOf") { if variants .into_iter() .any(|variant| validate_against(variant, value.clone()).is_ok()) { return Ok(()); }
         return Err("value does not match any allowed shape".to_string()); } match get("const") { Some(crate::message::Json::String(expected)) => { return match value {
                 crate::json::Json::String(actual) if actual == expected => Ok(()), _ => Err(super::str_concat("expected ", &expected)), }; } Some(crate::message::Json::Int(expected)) => {
-            return match crate::json::as_int(value) { Some(actual) if actual == expected => Ok(()), _ => Err(super::str_concat("expected ", &expected.to_string())), }; } _ => {} }
+            return match crate::json::as_int(&value) { Some(actual) if actual == expected => Ok(()), _ => Err(super::str_concat("expected ", &expected.to_string())), }; } _ => {} }
     if let Some(crate::message::Json::Array(allowed)) = get("enum") { let matches = allowed.into_iter().any(|candidate| match candidate { crate::message::Json::String(s) => match &value {
-                crate::json::Json::String(actual) => s == *actual, _ => false, }, crate::message::Json::Int(n) => { crate::json::as_int(value.clone()) == Some(n) } _ => false, });
+                crate::json::Json::String(actual) => s == *actual, _ => false, }, crate::message::Json::Int(n) => { crate::json::as_int(&value) == Some(n) } _ => false, });
         return if matches { Ok(()) } else { Err("value is not an allowed literal".to_string()) }; } let type_ = match get("type") { Some(crate::message::Json::String(type_)) => type_,
         _ => return Ok(()), }; match type_.as_str() { "string" => match value { crate::json::Json::String(s) => { if let Some(crate::message::Json::Int(max)) = get("maxLength") {
                     check_length("value", max, s.clone())?; } if let Some(crate::message::Json::Int(min)) = get("minLength") { if (s.len() as i64) < min {
@@ -284,9 +284,9 @@ pub fn validate_against( schema: crate::message::Json, value: crate::json::Json,
                             s.clone(), ) { return Err("value has invalid characters".to_string()); } } _ => {} } if let Some(crate::message::Json::String(enc)) = get("contentEncoding") {
                     if enc == "base64" { let decoded = super::base64_decode(s)?; if let Some(crate::message::Json::Int(max)) = get("maxBytes") { if (decoded.len() as i64) > max {
                                 return Err("decoded value is too large".to_string()); } } } } Ok(()) } _ => Err("value must be a string".to_string()), },
-        "integer" => match crate::json::as_int(value) { None => Err("value must be an integer".to_string()), Some(n) => { if let Some(crate::message::Json::Int(min)) = get("minimum") {
+        "integer" => match crate::json::as_int(&value) { None => Err("value must be an integer".to_string()), Some(n) => { if let Some(crate::message::Json::Int(min)) = get("minimum") {
                     if n < min { return Err("value is below its minimum".to_string()); } } if let Some(crate::message::Json::Int(max)) = get("maximum") { if n > max {
-                        return Err("value exceeds its maximum".to_string()); } } Ok(()) } }, "number" => match crate::json::as_float(value) { Some(f) if f.is_finite() => {
+                        return Err("value exceeds its maximum".to_string()); } } Ok(()) } }, "number" => match crate::json::as_float(&value) { Some(f) if f.is_finite() => {
                 if let Some(crate::message::Json::Int(min)) = get("minimum") { if f < min as f64 { return Err("value is below its minimum".to_string()); } } Ok(()) }
             _ => Err("value must be a finite number".to_string()), }, "boolean" => match value { crate::json::Json::Bool(_) => Ok(()), _ => Err("value must be a boolean".to_string()), },
         "null" => match value { crate::json::Json::Null => Ok(()), _ => Err("value must be null".to_string()), }, "array" => match value { crate::json::Json::Array(items) => {

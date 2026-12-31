@@ -1,17 +1,4 @@
 // Ported from lib/media_limit_wire.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
-fn list_concat_map<T: Drop, U: Drop, F: FnMut(T) -> Vec<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().flat_map(|x| f(x)).collect() }
-fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
-fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-fn list_assoc_opt<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(key, _)| *key == k).map(|(_, v)| v) }
-fn list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.into_iter().any(|(key, _)| key == k) }
-fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
-fn string_concat<S: AsRef<str> + Drop>(sep: &str, parts: Vec<S>) -> String { parts.iter().map(|p| p.as_ref()).collect::<Vec<_>>().join(sep) }
-fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
-fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
-
-
 /* MediaLimit wiring into the runner request path, aligned with
    packages/core/src/session/model-request.ts (prepare applies
    boundMedia(messages, mediaLimits?.bounds(session.id, model)))
@@ -28,198 +15,431 @@ fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as
    original removed-note text (user text / tool text), media it
    keeps is left untouched. Kept media still is not lowered into
    provider parts by the current adapters; that gap is unchanged. */
-pub fn service() {
-crate::media_limit::make_service(())
+
+use crate::media_limit;
+use crate::message;
+
+/* The OCaml [let service = Media_limit.make_service ()] process
+   global; the hashtables inside are mutated in place there, so
+   here it sits behind a Mutex. */
+static SERVICE: std::sync::Mutex<Option<media_limit::Service>> =
+    std::sync::Mutex::new(None);
+
+fn with_service<R: Drop, F: FnMut(&mut media_limit::Service) -> R + Drop>(
+    mut f: F,
+) -> R {
+    let mut guard = SERVICE.lock();
+    if guard.is_none() {
+        *guard = Some(media_limit::make_service(()));
+    }
+    f(guard.as_mut().unwrap())
 }
-pub fn max_media_recoveries() {
-4
+
+pub fn max_media_recoveries() -> i64 {
+    4
 }
-pub fn route<T0: Drop, T1: Drop, T2: Drop>(provider_id: T0, model_id: T1, base_url: T2) /* RT-TODO: labelled/optional params */ {
-crate::media_limit::route_key(ProviderId, ModelId)
-    (if base_url = "" { None } else { Some(base_url) }
+
+pub fn route<P: AsRef<str> + Drop, M: AsRef<str> + Drop, B: AsRef<str> + Drop>(
+    provider_id: P,
+    model_id: M,
+    base_url: B,
+) -> String {
+    let base_url = base_url.as_ref();
+    media_limit::route_key(
+        provider_id.as_ref().to_string(),
+        model_id.as_ref().to_string(),
+        if base_url.is_empty() {
+            None
+        } else {
+            Some(base_url.to_string())
+        },
+    )
+}
 
 /* ---------- history <-> Media_limit.message ---------- */
+
+fn string_field(
+    name: &str,
+    fields: &[(String, message::Json)],
+) -> Option<String> {
+    match fields.iter().find(|(key, _)| key == name) {
+        Some((_, message::Json::String(value))) => Some(value.clone()),
+        _ => None,
+    }
 }
-pub fn string_field<T0: Drop, T1: Drop>(name: T0, fields: T1) {
-match list_assoc_opt(name, fields) { /* RT-TODO: match arms/close */
-  Some((crate::message::String value)) => Some(value),
-  _ => None
 
 /* One user attachment. Inline base64 counts toward the budget;
    a uri source is remote and carries no local payload, matching
    mediaBytes. The declared mime is classified by essence, as
    mediaKind does. */
-}}
-pub fn attachment_part<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-  crate::message::Object Fields
-    when (match list_assoc_opt("native", fields) { /* RT-TODO: match arms/close */
-          Some((crate::message::Object native)) => (
-              match list_assoc_opt("opencode", native) { /* RT-TODO: match arms/close */
-              Some((crate::message::Object inner)) =>                   list_mem_assoc("transcriptionPart", inner),
-              _ => false),
-          _ => false) =>       /* Transcription parts are request-local and already
-         validated; boundMedia must not drop or note them. */
-      None
-  crate::message::Object fields => (
-      match string_field("mime", fields) { /* RT-TODO: match arms/close */
-      None => None,
-      Some(mime) =>           let source =
-            match string_field("data", fields) { /* RT-TODO: match arms/close */
-            Some(data) => crate::media_limit::Base64 data,
-            None => crate::media_limit::Remote;
-          Some((crate::media_limit::Media
-               { mime, name: string_field("name", fields), source })))
-  _ => None
-}}}}}}
-pub fn tool_content<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-  crate::message::ToolText { text } => crate::media_limit::Tool_text text,
-  crate::message::ToolFile { uri; mime; name } =>       crate::media_limit::Tool_file { uri; mime; name }
-}}
-pub fn of_history<T0: Drop>(history: T0) {
-list_map
-    (|_arg| match _arg { /* RT-TODO: function arms/close */
-      crate::message::User { text; files; _ } =>           let media =
-            option_value(files, Vec::new())  /* RT-TODO: pipe */  list_filter_map attachment_part;
-          {
-            crate::media_limit::role = "user";
-            content =
-              (if text = "" { Vec::new() } else { [ crate::media_limit::Text(text) ]) + media;
+pub fn attachment_part(file: &message::Json) -> Option<media_limit::Part> {
+    let fields = match file {
+        message::Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let transcription = match fields.iter().find(|(key, _)| key == "native") {
+        Some((_, message::Json::Object(native))) => {
+            match native.iter().find(|(key, _)| key == "opencode") {
+                Some((_, message::Json::Object(inner))) => {
+                    inner.iter().any(|(key, _)| key == "transcriptionPart")
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    };
+    if transcription {
+        /* Transcription parts are request-local and already
+           validated; boundMedia must not drop or note them. */
+        return None;
+    }
+    match string_field("mime", fields) {
+        None => None,
+        Some(mime) => {
+            let source = match string_field("data", fields) {
+                Some(data) => media_limit::MediaSource::Base64(data),
+                None => media_limit::MediaSource::Remote,
+            };
+            Some(media_limit::Part::Media {
+                mime,
+                name: string_field("name", fields),
+                source,
+            })
+        }
+    }
 }
-      crate::message::Synthetic { text; _ } =>           { crate::media_limit::role = "user", content: [ crate::media_limit::Text(text) ] },
-      crate::message::System { text; _ } =>           { crate::media_limit::role = "system", content: [ crate::media_limit::Text(text) ] },
-      crate::message::Assistant { content; _ } =>           let parts =
-            list_concat_map
-              (|_arg| match _arg { /* RT-TODO: function arms/close */
-                crate::message::Text { text; _ } => [ crate::media_limit::Text(text) ]
-                crate::message::Tool
-                    {
-                      state = crate::message::Completed { content; _ };
-                      _;
-                    } =>                     [
-                      crate::media_limit::Tool_result
-                        (list_map(tool_content, content)),
-                    ]
-                crate::message::Tool
-                    {
-                      state =
-                        crate::message::Err { content: Some(content), _ };
-                      _;
-                    } =>                     [
-                      crate::media_limit::Tool_result
-                        (list_map(tool_content, content)),
-                    ]
-                _ => Vec::new())
-              content;
-          { crate::media_limit::role = "assistant", content: parts }
-      crate::message::Skill { text; _ } =>           { crate::media_limit::role = "user", content: [ crate::media_limit::Text(text) ] },
-      crate::message::Shell { command; output; _ } =>           let text =
-            command
-            + (match output { /* RT-TODO: match arms/close */
-               Some(o) => "\n" + o.output,
-               None => "");
-          { crate::media_limit::role = "user", content: [ crate::media_limit::Text(text) ] }
-      crate::message::LocationSwitched { location; _ } =>           {
-            crate::media_limit::role = "user";
-            content =
-              [
-                crate::media_limit::Text
-                  ("The working directory has been changed to "
-                  + location.directory + "."),
-              ];
+
+pub fn tool_content(
+    content: &message::ToolContent,
+) -> media_limit::ToolContent {
+    match content {
+        message::ToolContent::ToolText { text } => {
+            media_limit::ToolContent::Tool_text(text.clone())
+        }
+        message::ToolContent::ToolFile { uri, mime, name } => {
+            media_limit::ToolContent::Tool_file {
+                uri: uri.clone(),
+                mime: mime.clone(),
+                name: name.clone(),
+            }
+        }
+    }
 }
-      crate::message::AgentSelected _ | crate::message::ModelSelected _ | crate::message::Idle(_)
-      crate::message::Compaction _ =>           { crate::media_limit::role = "user", content: Vec::new() })
+
+pub fn of_history(history: &[message::T]) -> Vec<media_limit::Message> {
     history
+        .iter()
+        .map(|entry| match entry {
+            message::T::User { text, files, .. } => {
+                let media: Vec<media_limit::Part> = files
+                    .as_ref()
+                    .map(|files| {
+                        files.iter().filter_map(attachment_part).collect()
+                    })
+                    .unwrap_or_default();
+                let mut content = if text.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![media_limit::Part::Text(text.clone())]
+                };
+                content.extend(media);
+                media_limit::Message { role: "user".to_string(), content }
+            }
+            message::T::Synthetic { text, .. } => media_limit::Message {
+                role: "user".to_string(),
+                content: vec![media_limit::Part::Text(text.clone())],
+            },
+            message::T::System { text, .. } => media_limit::Message {
+                role: "system".to_string(),
+                content: vec![media_limit::Part::Text(text.clone())],
+            },
+            message::T::Assistant { content, .. } => {
+                let mut parts: Vec<media_limit::Part> = Vec::new();
+                for item in content {
+                    match item {
+                        message::AssistantContent::Text { text, .. } => {
+                            parts.push(media_limit::Part::Text(text.clone()));
+                        }
+                        message::AssistantContent::Tool {
+                            state:
+                                message::ToolState::Completed { content, .. },
+                            ..
+                        } => {
+                            parts.push(media_limit::Part::Tool_result(
+                                content.iter().map(tool_content).collect(),
+                            ));
+                        }
+                        message::AssistantContent::Tool {
+                            state:
+                                message::ToolState::Error {
+                                    content: Some(content),
+                                    ..
+                                },
+                            ..
+                        } => {
+                            parts.push(media_limit::Part::Tool_result(
+                                content.iter().map(tool_content).collect(),
+                            ));
+                        }
+                        _ => {}
+                    }
+                }
+                media_limit::Message {
+                    role: "assistant".to_string(),
+                    content: parts,
+                }
+            }
+            message::T::Skill { text, .. } => media_limit::Message {
+                role: "user".to_string(),
+                content: vec![media_limit::Part::Text(text.clone())],
+            },
+            message::T::Shell { command, output, .. } => {
+                let text = format!(
+                    "{}{}",
+                    command,
+                    match output {
+                        Some(output) => format!("\n{}", output.output),
+                        None => String::new(),
+                    }
+                );
+                media_limit::Message {
+                    role: "user".to_string(),
+                    content: vec![media_limit::Part::Text(text)],
+                }
+            }
+            message::T::LocationSwitched { location, .. } => {
+                media_limit::Message {
+                    role: "user".to_string(),
+                    content: vec![media_limit::Part::Text(format!(
+                        "The working directory has been changed to {}.",
+                        location.directory
+                    ))],
+                }
+            }
+            message::T::AgentSelected { .. }
+            | message::T::ModelSelected { .. }
+            | message::T::Idle { .. }
+            | message::T::Compaction { .. } => media_limit::Message {
+                role: "user".to_string(),
+                content: Vec::new(),
+            },
+        })
+        .collect()
+}
 
 /* The removed notes are the only text the bound introduces, and
    they all start with "[This "; match exactly those so ordinary
    bracketed history text is never mistaken for a removal. */
-}}}}}
-pub fn is_removed_note<T0: Drop>(text: T0) {
-let prefix = "[This ";
-  string_length(text) >= string_length(prefix)
-  && string_sub(text, 0, (string_length(prefix))) = prefix
+pub fn is_removed_note(text: &str) -> bool {
+    text.starts_with("[This ")
 }
-pub fn removed_notes<T0: Drop>(bounded: T0) {
-list_map
-    (|(message : crate::media_limit::message)|       list_concat_map
-        (|_arg| match _arg { /* RT-TODO: function arms/close */
-          crate::media_limit::Text(text) if is_removed_note(text) => [ text ],
-          crate::media_limit::Tool_result content =>               list_filter_map
-                (|_arg| match _arg { /* RT-TODO: function arms/close */
-                  crate::media_limit::Tool_text text if is_removed_note(text) =>                       Some(text),
-                  _ => None)
-                content
-          _ => Vec::new())
-        message.content)
+
+pub fn removed_notes(bounded: &[media_limit::Message]) -> Vec<Vec<String>> {
     bounded
-}}}
-pub fn append_notes<T0: Drop, T1: Drop>(history: T0, notes: T1) {
-list_map2
-    (|message notes|       if notes = Vec::new() { message
-      } else {
-        let note = string_concat("\n\n", notes);
-        match message { /* RT-TODO: match arms/close */
-        crate::message::User(user) =>             crate::message::User
-              {
-                user with
-                text =
-                  (if user.text = "" { note
-                   } else { user.text + "\n\n" + note);
-                /* Dropped attachments must not be measured again on
-                   the retry; the bound already decided the newest
-                   ones stay, but this history copy is request-local,
-                   so clearing files only drops the note duplicates
-                   on re-prepare. Kept media lowering is unchanged. */
-                files = None;
+        .iter()
+        .map(|message| {
+            let mut notes: Vec<String> = Vec::new();
+            for part in &message.content {
+                match part {
+                    media_limit::Part::Text(text) if is_removed_note(text) => {
+                        notes.push(text.clone());
+                    }
+                    media_limit::Part::Tool_result(content) => {
+                        for item in content {
+                            if let media_limit::ToolContent::Tool_text(text) =
+                                item
+                            {
+                                if is_removed_note(text) {
+                                    notes.push(text.clone());
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            notes
+        })
+        .collect()
 }
-        crate::message::Synthetic(synthetic) =>             crate::message::Synthetic
-              { let mut __r = synthetic; __r.text = synthetic.text + "\n\n" + note; __r }
-        crate::message::Assistant(assistant) =>             crate::message::Assistant
-              {
-                assistant with
-                content =
-                  assistant.content
-                  + [ crate::message::Text { text: note, native: None } ];
-}
-        other => other)
-    history notes
 
-/** Bounds [history] for one request: default image/audio-video
-    budgets plus the learned caps for (session, route), exactly
-    where model-request prepare applies boundMedia. Returns the
-    request-local history and the measured sent media (counts and
-    inline bytes of the bounded request) for failure recording. */
-}}}}
-pub fn bound_history<T0: Drop, T1: Drop, T2: Drop>(session_id: T0, route: T1, history: T2) /* RT-TODO: labelled/optional params */ {
-let messages = of_history(history);
-  let overrides = crate::media_limit::bounds(service(), session_id, route);
-  let bounded = crate::media_limit::bound_media(messages, overrides);
-  let measured = crate::media_limit::measure_media(bounded);
-  (append_notes(history, (removed_notes(bounded))), measured)
+pub fn append_notes(
+    history: Vec<message::T>,
+    notes: Vec<Vec<String>>,
+) -> Vec<message::T> {
+    history
+        .into_iter()
+        .zip(notes)
+        .map(|(entry, notes)| {
+            if notes.is_empty() {
+                return entry;
+            }
+            let note = notes.join("\n\n");
+            match entry {
+                message::T::User { base, text, agents, skills, .. } => {
+                    message::T::User {
+                        base,
+                        text: if text.is_empty() {
+                            note
+                        } else {
+                            format!("{}\n\n{}", text, note)
+                        },
+                        /* Dropped attachments must not be measured again on
+                           the retry; the bound already decided the newest
+                           ones stay, but this history copy is request-local,
+                           so clearing files only drops the note duplicates
+                           on re-prepare. Kept media lowering is unchanged. */
+                        files: None,
+                        agents,
+                        skills,
+                    }
+                }
+                message::T::Synthetic { base, text, description } => {
+                    message::T::Synthetic {
+                        base,
+                        text: format!("{}\n\n{}", text, note),
+                        description,
+                    }
+                }
+                message::T::Assistant {
+                    base,
+                    agent,
+                    model,
+                    credentialID,
+                    mut content,
+                    snapshot,
+                    finish,
+                    rawFinish,
+                    native,
+                    cost,
+                    tokens,
+                    error,
+                    retry,
+                    time_first_token,
+                    time_streamed,
+                    time_completed,
+                } => {
+                    content.push(message::AssistantContent::Text {
+                        text: note,
+                        native: None,
+                    });
+                    message::T::Assistant {
+                        base,
+                        agent,
+                        model,
+                        credentialID,
+                        content,
+                        snapshot,
+                        finish,
+                        rawFinish,
+                        native,
+                        cost,
+                        tokens,
+                        error,
+                        retry,
+                        time_first_token,
+                        time_streamed,
+                        time_completed,
+                    }
+                }
+                other => other,
+            }
+        })
+        .collect()
 }
-pub fn measure_history<T0: Drop>(history: T0) {
-crate::media_limit::measure_media((OfHistory History))
 
-/** recoverMedia (runner/llm.ts): MediaLimit records the count
-    cap from the provider detail, PayloadTooLarge tightens the
-    byte budget. Returns true when the retry will send less. */
+/* Bounds [history] for one request: default image/audio-video
+   budgets plus the learned caps for (session, route), exactly
+   where model-request prepare applies boundMedia. Returns the
+   request-local history and the measured sent media (counts and
+   inline bytes of the bounded request) for failure recording. */
+pub fn bound_history<S: AsRef<str> + Drop, R: AsRef<str> + Drop>(
+    session_id: S,
+    route: R,
+    history: Vec<message::T>,
+) -> (Vec<message::T>, (media_limit::Counts, i64)) {
+    let messages = of_history(&history);
+    let overrides = with_service(|service| {
+        media_limit::bounds(
+            service,
+            session_id.as_ref().to_string(),
+            route.as_ref().to_string(),
+        )
+    });
+    let bounded = media_limit::bound_media(messages, overrides);
+    let measured = media_limit::measure_media(bounded.clone());
+    (append_notes(history, removed_notes(&bounded)), measured)
 }
-pub fn record_failure<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop>(session_id: T0, route: T1, problem: T2, message: T3, sent: T4) /* RT-TODO: labelled/optional params */ {
-let counts, bytes = sent;
-  match problem { /* RT-TODO: match arms/close */
-  "media-limit" =>       crate::media_limit::record_count_failure(service(), session_id, route, message)
-        counts
-  "payload-too-large" =>       crate::media_limit::record_payload_failure(service(), session_id, route)
-        bytes
-  _ => false
-}}
-pub fn recoverable<T0: Drop>(problem: T0) {
-problem = "media-limit" || problem = "payload-too-large"
 
-/** Compaction shrinks the history, so the session's learned caps
-    no longer apply (runner/llm.ts clearSession on compaction). */
+pub fn measure_history(
+    history: &[message::T],
+) -> (media_limit::Counts, i64) {
+    media_limit::measure_media(of_history(history))
 }
-pub fn clear_session<T0: Drop>(session_id: T0) {
-crate::media_limit::clear_session(Service, SessionId)
+
+/* Callers pass the measured sent pair by value or by reference. */
+pub trait SentArg: Drop {
+    fn into_sent(self) -> (media_limit::Counts, i64);
+}
+impl SentArg for (media_limit::Counts, i64) {
+    fn into_sent(self) -> (media_limit::Counts, i64) {
+        self
+    }
+}
+impl SentArg for &(media_limit::Counts, i64) {
+    fn into_sent(self) -> (media_limit::Counts, i64) {
+        self.clone()
+    }
+}
+
+/* recoverMedia (runner/llm.ts): MediaLimit records the count
+   cap from the provider detail, PayloadTooLarge tightens the
+   byte budget. Returns true when the retry will send less. */
+pub fn record_failure<
+    S: AsRef<str> + Drop,
+    R: AsRef<str> + Drop,
+    P: AsRef<str> + Drop,
+    M: AsRef<str> + Drop,
+    T: SentArg,
+>(
+    session_id: S,
+    route: R,
+    problem: P,
+    message: M,
+    sent: T,
+) -> bool {
+    let (counts, bytes) = sent.into_sent();
+    match problem.as_ref() {
+        "media-limit" => with_service(|service| {
+            media_limit::record_count_failure(
+                service,
+                session_id.as_ref().to_string(),
+                route.as_ref().to_string(),
+                message.as_ref().to_string(),
+                counts.clone(),
+            )
+        }),
+        "payload-too-large" => with_service(|service| {
+            media_limit::record_payload_failure(
+                service,
+                session_id.as_ref().to_string(),
+                route.as_ref().to_string(),
+                bytes,
+            )
+        }),
+        _ => false,
+    }
+}
+
+pub fn recoverable<P: AsRef<str> + Drop>(problem: P) -> bool {
+    problem.as_ref() == "media-limit"
+        || problem.as_ref() == "payload-too-large"
+}
+
+/* Compaction shrinks the history, so the session's learned caps
+   no longer apply (runner/llm.ts clearSession on compaction). */
+pub fn clear_session<S: AsRef<str> + Drop>(session_id: S) {
+    with_service(|service| {
+        media_limit::clear_session(service, session_id.as_ref().to_string())
+    })
 }

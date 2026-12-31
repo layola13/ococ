@@ -161,11 +161,11 @@ pub fn summary_to_json(summary: &SkillSummary) -> Json {
 
 pub fn summary_of_json(value: &Json) -> Option<SkillSummary> {
     let summary_id = crate::json::find("id", value)
-        .and_then(|v| crate::json::as_string(v))?;
+        .and_then(|v| crate::json::as_string(&v))?;
     let summary_name = crate::json::find("name", value)
-        .and_then(|v| crate::json::as_string(v))?;
+        .and_then(|v| crate::json::as_string(&v))?;
     let summary_description = crate::json::find("description", value)
-        .and_then(|v| crate::json::as_string(v))?;
+        .and_then(|v| crate::json::as_string(&v))?;
     Some(SkillSummary { summary_id, summary_name, summary_description })
 }
 
@@ -303,14 +303,14 @@ pub fn reference_summary_to_json(summary: &ReferenceSummary) -> Json {
 
 pub fn reference_summary_of_json(value: &Json) -> Option<ReferenceSummary> {
     let reference_name = crate::json::find("name", value)
-        .and_then(|v| crate::json::as_string(v))?;
+        .and_then(|v| crate::json::as_string(&v))?;
     let reference_path = crate::json::find("path", value)
-        .and_then(|v| crate::json::as_string(v))?;
+        .and_then(|v| crate::json::as_string(&v))?;
     Some(ReferenceSummary {
         reference_name,
         reference_path,
         reference_description: crate::json::find("description", value)
-            .and_then(|v| crate::json::as_string(v)),
+            .and_then(|v| crate::json::as_string(&v)),
     })
 }
 
@@ -452,9 +452,9 @@ pub fn mcp_summary_to_json(summary: &McpSummary) -> Json {
 
 pub fn mcp_summary_of_json(value: &Json) -> Option<McpSummary> {
     let mcp_server = crate::json::find("server", value)
-        .and_then(|v| crate::json::as_string(v))?;
+        .and_then(|v| crate::json::as_string(&v))?;
     let mcp_instructions = crate::json::find("instructions", value)
-        .and_then(|v| crate::json::as_string(v))?;
+        .and_then(|v| crate::json::as_string(&v))?;
     Some(McpSummary {
         mcp_server,
         mcp_instructions,

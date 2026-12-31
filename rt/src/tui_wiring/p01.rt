@@ -138,7 +138,7 @@ pub fn buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
 pub fn buffer_add_utf_8_uchar(b: &mut String, c: u32) {
     if let Some(ch) = char::from_u32(c) { b.push(ch); }
 }
-pub fn hashtbl_create<K, V>(_n: i64) -> std::collections::HashMap<K, V> {
+pub fn hashtbl_create<K: Eq + std::hash::Hash, V>(_n: i64) -> std::collections::HashMap<K, V> {
     std::collections::HashMap::new()
 }
 pub fn hashtbl_replace<K: Eq + std::hash::Hash, V>(
@@ -153,10 +153,10 @@ pub fn hashtbl_mem<K: Eq + std::hash::Hash, V>(
 pub fn hashtbl_remove<K: Eq + std::hash::Hash, V>(
     t: &mut std::collections::HashMap<K, V>, k: K,
 ) { t.remove(&k); }
-pub fn hashtbl_iter<K, V, F: FnMut(&K, &V)>(mut f: F, t: &std::collections::HashMap<K, V>) {
+pub fn hashtbl_iter<K: Eq + std::hash::Hash, V, F: FnMut(&K, &V)>(mut f: F, t: &std::collections::HashMap<K, V>) {
     for (k, v) in t { f(k, v); }
 }
-pub fn hashtbl_fold<K, V, A, F: FnMut(&K, &V, A) -> A>(
+pub fn hashtbl_fold<K: Eq + std::hash::Hash, V, A, F: FnMut(&K, &V, A) -> A>(
     mut f: F, t: &std::collections::HashMap<K, V>, init: A,
 ) -> A {
     let mut acc = init;
@@ -243,7 +243,7 @@ pub fn mutex_create() -> std::sync::Mutex<()> { std::sync::Mutex::new(()) }
 // not a value; lock leaks the guard, unlock is a no-op placeholder
 // until compile phase restructures to scoped guards.
 pub fn mutex_lock<T>(m: &std::sync::Mutex<T>) {
-    std::mem::forget(m.lock().unwrap());
+    std::mem::forget(m.lock());
 }
 pub fn mutex_unlock<T>(_m: &std::sync::Mutex<T>) {}
 pub fn thread_create<A: Send + 'static, F: FnOnce(A) + Send + 'static>(
@@ -363,8 +363,8 @@ pub fn pending_mode() -> &'static std::sync::Mutex<Option<(String, Option<Json>)
 }
 
 // lib/tui_wiring.ml:29-32
-pub fn take_pending_mode(_unit: ()) { { let mut mode = pending_mode().lock().unwrap().clone();
-        { *pending_mode().lock().unwrap() = None; mode
+pub fn take_pending_mode(_unit: ()) { { let mut mode = pending_mode().lock().clone();
+        { *pending_mode().lock() = None; mode
         }
     }
 }
@@ -381,8 +381,8 @@ pub fn epilogue_result() -> &'static std::sync::Mutex<Option<(Option<(String, St
 }
 
 // lib/tui_wiring.ml:42-45
-pub fn take_epilogue(_unit: ()) { { let mut result = epilogue_result().lock().unwrap().clone();
-        { *epilogue_result().lock().unwrap() = None; result
+pub fn take_epilogue(_unit: ()) { { let mut result = epilogue_result().lock().clone();
+        { *epilogue_result().lock() = None; result
         }
     }
 }

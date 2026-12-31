@@ -1,0 +1,554 @@
+// Ported from lib/tui_dialog.ml (ococ 0.1.249) — visible options.
+use super::*;
+pub fn visible_options_uncached(state: State) -> Vec<Item> {
+    let enabled = list_filter(|item: Item| !item.disabled, state.options.clone());
+    let ordered = |items: Vec<Item>| {
+        if state.flat && state.filter != "" { items } else { group_order(items) }
+    };
+    if state.skip_filter || !state.render_filter {
+        ordered(enabled)
+    } else if state.filter == "" {
+        ordered(match state.kind {
+            Kind::Commands => {
+                fn rank(item: Item) -> i64 {
+                    match item.value.as_str() {
+                        "session.list" => 0,
+                        "session.new" => 1,
+                        "model.list" => 2,
+                        "provider.connect" => 3,
+                        "opencode.settings" => 4,
+                        _ => 5,
+                    }
+                }
+                let suggested = list_map(
+                    |item: Item| Item {
+                        value: format!("suggested:{}", item.value.clone()),
+                        category: Some("Suggested".to_string()),
+                        ..item.clone()
+                    },
+                    list_stable_sort(
+                        |a: Item, b: Item| compare(rank(a), rank(b)),
+                        list_filter(|item: Item| item.suggested, enabled.clone()),
+                    ),
+                );
+                let session_label = crate::i18n::tr("Session");
+                list_append(
+                    suggested,
+                    list_filter(
+                        |item: Item| {
+                            !is_setting_option(item.clone())
+                                && !(item.category == Some(session_label.clone())
+                                    && string_length(item.value.clone()) > 8
+                                    && string_sub(item.value.clone(), 0, 8) == "session:")
+                        },
+                        enabled,
+                    ),
+                )
+            }
+            Kind::Model => model_collapsed_visible(state.model_expanded.clone(), enabled),
+            Kind::Agent | Kind::Sessions => enabled,
+        })
+    } else if state.kind == Kind::Model {
+        let needle = crate::fuzzy::trim_rust(state.filter.clone());
+        if needle == "" {
+            ordered(model_collapsed_visible(state.model_expanded.clone(), enabled))
+        } else {
+            let free_dialog = state.free_models;
+            let rows = if free_dialog {
+                enabled
+            } else {
+                list_filter(
+                    |item: Item| item.model_more.is_none() && !item.model_pinned,
+                    enabled,
+                )
+            };
+            let arr = rows.clone();
+            fn split_value(item: Item) -> (String, String) {
+                match item.model_identity.clone() {
+                    Some(identity) => identity,
+                    None => match string_index_opt(item.value.clone(), b'/') {
+                        Some(i) => (
+                            string_sub(item.value.clone(), 0, i),
+                            string_sub(
+                                item.value.clone(),
+                                i + 1,
+                                string_length(item.value.clone()) - i - 1,
+                            ),
+                        ),
+                        None => ("".to_string(), item.value.clone()),
+                    },
+                }
+            }
+            fn provider_name(item: Item) -> String {
+                item.search_description.clone().unwrap_or_default()
+            }
+            fn keys(item: Item) -> Vec<Option<String>> {
+                let (provider_id, model_id) = split_value(item.clone());
+                vec![
+                    Some(item.title.clone()),
+                    match item.search_category.clone() {
+                        Some(category) => Some(category),
+                        None => item.search_description.clone(),
+                    },
+                    Some(model_id),
+                    Some(provider_id),
+                ]
+            }
+            let go_combined = |search: String| {
+                crate::fuzzy::go(
+                    Some(0.0),
+                    None,
+                    keys,
+                    |_scores: Vec<f64>, combined: f64, _index: i64| combined,
+                    string_lowercase_ascii(search),
+                    rows.clone(),
+                )
+            };
+            let go_model = |search: String| {
+                crate::fuzzy::go(
+                    Some(0.0),
+                    None,
+                    keys,
+                    |scores: Vec<f64>, _c: f64, _i: i64| match scores.as_slice() {
+                        [_, _, model_id, _] => *model_id,
+                        _ => 0.0,
+                    },
+                    string_lowercase_ascii(search),
+                    rows.clone(),
+                )
+            };
+            let (matches, picked): (Vec<i64>, Option<String>) = if free_dialog {
+                let scores = std::sync::Arc::new(std::sync::Mutex::new(vec![
+                    0.0;
+                    rows.len()
+                ]));
+                let scores2 = scores.clone();
+                let found = crate::fuzzy::go(
+                    Some(0.0),
+                    None,
+                    |item: Item| vec![Some(item.title.clone())],
+                    move |key_scores: Vec<f64>, _combined: f64, index: i64| {
+                        match key_scores.as_slice() {
+                            [score] => {
+                                scores2.lock()[index as usize] = *score;
+                                *score
+                            }
+                            _ => 0.0,
+                        }
+                    },
+                    string_lowercase_ascii(needle.clone()),
+                    rows.clone(),
+                );
+                let arr2 = arr.clone();
+                let sorted = list_sort(
+                    |a: i64, b: i64| {
+                        match compare(
+                            !arr2[a as usize].favorite_priority,
+                            !arr2[b as usize].favorite_priority,
+                        ) {
+                            0 => match {
+                                let sb = scores.lock()[b as usize];
+                                let sa = scores.lock()[a as usize];
+                                if sb < sa {
+                                    -1
+                                } else if sb > sa {
+                                    1
+                                } else {
+                                    0
+                                }
+                            } {
+                                0 => compare(
+                                    arr2[a as usize].order_rank.unwrap_or(a),
+                                    arr2[b as usize].order_rank.unwrap_or(b),
+                                ),
+                                other => other,
+                            },
+                            other => other,
+                        }
+                    },
+                    found,
+                );
+                (sorted, None)
+            } else {
+                let search_found = |needle: String| -> Vec<i64> {
+                    match string_index_opt(needle.clone(), b'/') {
+                        None => go_combined(needle.clone()),
+                        Some(slash) => {
+                            let provider = crate::fuzzy::trim_rust(string_sub(
+                                needle.clone(),
+                                0,
+                                slash,
+                            ));
+                            let model = crate::fuzzy::trim_rust(string_sub(
+                                needle.clone(),
+                                slash + 1,
+                                string_length(needle.clone()) - slash - 1,
+                            ));
+                            let whole = go_model(needle.clone());
+                            let of_provider = if provider == "" {
+                                list_mapi(|index: i64, _item: Item| index, rows.clone())
+                            } else {
+                                crate::fuzzy::go(
+                                    Some(0.0),
+                                    None,
+                                    |item: Item| {
+                                        vec![
+                                            Some(provider_name(item.clone())),
+                                            Some(split_value(item).0),
+                                        ]
+                                    },
+                                    |_s: Vec<f64>, combined: f64, _i: i64| combined,
+                                    string_lowercase_ascii(provider.clone()),
+                                    rows.clone(),
+                                )
+                            };
+                            let by_parts = if model == "" {
+                                of_provider
+                            } else {
+                                let mut of_provider_set = vec![false; rows.len()];
+                                for index in of_provider {
+                                    of_provider_set[index as usize] = true;
+                                }
+                                crate::fuzzy::go(
+                                    Some(0.0),
+                                    None,
+                                    keys,
+                                    move |scores: Vec<f64>, _c: f64, index: i64| {
+                                        if of_provider_set[index as usize] {
+                                            match scores.as_slice() {
+                                                [title, _, model_id, _] => {
+                                                    if title > model_id { *title } else { *model_id }
+                                                }
+                                                _ => 0.0,
+                                            }
+                                        } else {
+                                            0.0
+                                        }
+                                    },
+                                    string_lowercase_ascii(model.clone()),
+                                    rows.clone(),
+                                )
+                            };
+                            let mut all = whole;
+                            all.extend(by_parts);
+                            all.sort();
+                            all.dedup();
+                            all
+                        }
+                    }
+                };
+                let words = crate::fuzzy::split_rust_whitespace(needle.clone());
+                let variant_search: Option<(Vec<i64>, String, String)> =
+                    if words.len() < 2 {
+                        None
+                    } else {
+                        fn try_word<F: Fn(String) -> Vec<i64> + Drop>(
+                            search_found: F,
+                            arr: Vec<Item>,
+                            words: Vec<String>,
+                            at: i64,
+                            rest_words: Vec<String>,
+                        ) -> Option<(Vec<i64>, String, String)> {
+                            match rest_words.split_first() {
+                                None => None,
+                                Some((word, tail)) => {
+                                    let rest = string_concat(
+                                        " ".to_string(),
+                                        list_filteri(
+                                            |i: i64, _w: String| i != at,
+                                            words.clone(),
+                                        ),
+                                    );
+                                    let arr2 = arr.clone();
+                                    let word2 = word.clone();
+                                    let found = list_filter(
+                                        |index: i64| {
+                                            list_exists(
+                                                |variant: String| {
+                                                    eq_ignore_ascii_case(
+                                                        variant,
+                                                        word2.clone(),
+                                                    )
+                                                },
+                                                arr2[index as usize].model_variants.clone(),
+                                            )
+                                        },
+                                        search_found(rest.clone()),
+                                    );
+                                    if !found.is_empty() {
+                                        Some((
+                                            found,
+                                            crate::fuzzy::lowercase_string(word.clone()),
+                                            rest,
+                                        ))
+                                    } else {
+                                        try_word(
+                                            search_found,
+                                            arr,
+                                            words,
+                                            at + 1,
+                                            tail.to_vec(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        try_word(
+                            search_found.clone(),
+                            arr.clone(),
+                            words.clone(),
+                            0,
+                            words.clone(),
+                        )
+                    };
+                let (found, picked, needle) = match variant_search {
+                    Some((found, variant, rest)) => (found, Some(variant), rest),
+                    None => (search_found(needle.clone()), None, needle.clone()),
+                };
+                let search = crate::fuzzy::lowercase_string(
+                    match string_index_opt(needle.clone(), b'/') {
+                        Some(slash) => crate::fuzzy::trim_rust(string_sub(
+                            needle.clone(),
+                            slash + 1,
+                            string_length(needle.clone()) - slash - 1,
+                        )),
+                        None => needle.clone(),
+                    },
+                );
+                let tier = |item: Item| -> i64 {
+                    let (provider_id, _) = split_value(item.clone());
+                    let starts = |text: String| {
+                        let text = crate::fuzzy::lowercase_string(text);
+                        string_length(text.clone()) >= string_length(search.clone())
+                            && string_sub(text, 0, string_length(search.clone())) == search
+                    };
+                    if starts(provider_name(item.clone())) || starts(provider_id) {
+                        0
+                    } else {
+                        let title = crate::fuzzy::lowercase_string(item.title.clone());
+                        let cps = crate::fuzzy::codepoints(title);
+                        fn word_of(cps: Vec<i64>) -> String {
+                            let mut buf = String::new();
+                            for cp in cps {
+                                crate::fuzzy::encode_cp(&mut buf, cp);
+                            }
+                            buf
+                        }
+                        fn split(
+                            acc: Vec<String>,
+                            word: Vec<i64>,
+                            rest: Vec<i64>,
+                        ) -> Vec<String> {
+                            match rest.split_first() {
+                                None => list_rev(if word.is_empty() {
+                                    acc
+                                } else {
+                                    list_append(vec![word_of(list_rev(word))], acc)
+                                }),
+                                Some((cp, tail)) => {
+                                    if is_unicode_alphanumeric(*cp) || *cp == 0x2E {
+                                        split(
+                                            acc,
+                                            list_append(vec![*cp], word),
+                                            tail.to_vec(),
+                                        )
+                                    } else if word.is_empty() {
+                                        split(acc, Vec::new(), tail.to_vec())
+                                    } else {
+                                        split(
+                                            list_append(
+                                                vec![word_of(list_rev(word))],
+                                                acc,
+                                            ),
+                                            Vec::new(),
+                                            tail.to_vec(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        let words = split(Vec::new(), Vec::new(), cps);
+                        let parts = crate::fuzzy::split_rust_whitespace(search.clone());
+                        if starts(item.title.clone())
+                            || (!parts.is_empty()
+                                && list_for_all(
+                                    |part: String| {
+                                        list_exists(
+                                            |word: String| {
+                                                string_length(word.clone())
+                                                    >= string_length(part.clone())
+                                                    && string_sub(
+                                                        word,
+                                                        0,
+                                                        string_length(part.clone()),
+                                                    ) == part
+                                            },
+                                            words.clone(),
+                                        )
+                                    },
+                                    parts,
+                                ))
+                        {
+                            1
+                        } else {
+                            let squash = |text: String| {
+                                let mut buffer = String::new();
+                                for cp in crate::fuzzy::codepoints(
+                                    crate::fuzzy::lowercase_string(text),
+                                ) {
+                                    if is_unicode_alphanumeric(cp) {
+                                        crate::fuzzy::encode_cp(&mut buffer, cp);
+                                    }
+                                }
+                                buffer
+                            };
+                            let haystack = squash(item.title.clone());
+                            let needle_squashed = squash(search.clone());
+                            fn contains(
+                                haystack: String,
+                                needle_squashed: String,
+                                index: i64,
+                            ) -> bool {
+                                index + string_length(needle_squashed.clone())
+                                    <= string_length(haystack.clone())
+                                    && (string_sub(
+                                        haystack.clone(),
+                                        index,
+                                        string_length(needle_squashed.clone()),
+                                    ) == needle_squashed
+                                        || contains(haystack, needle_squashed, index + 1))
+                            }
+                            if contains(haystack, needle_squashed, 0) { 2 } else { 3 }
+                        }
+                    }
+                };
+                let arr3 = arr.clone();
+                let ranked = list_sort(
+                    compare,
+                    list_map(
+                        |index: i64| {
+                            let item = arr3[index as usize].clone();
+                            (
+                                tier(item.clone()),
+                                !item.favorite_priority,
+                                item.recent_rank.unwrap_or(i64::MAX),
+                                item.order_rank.unwrap_or(index),
+                                index,
+                            )
+                        },
+                        found,
+                    ),
+                );
+                (
+                    list_map(|t: (i64, bool, i64, i64, i64)| t.4, ranked),
+                    picked,
+                )
+            };
+            list_map(
+                |i: i64| {
+                    let item = arr[i as usize].clone();
+                    match picked.clone() {
+                        None => item,
+                        Some(variant) => {
+                            let named = list_find_opt(
+                                |id: String| eq_ignore_ascii_case(id, variant.clone()),
+                                item.model_variants.clone(),
+                            );
+                            Item { picked_variant: named, ..item.clone() }
+                        }
+                    }
+                },
+                matches,
+            )
+        }
+    } else {
+        ordered(visible_scored(
+            state.filter.clone(),
+            Some(state.filter_threshold),
+            enabled,
+        ))
+    }
+}
+pub type VisibleOptionsCache = Option<(
+    Vec<Item>,
+    String,
+    bool,
+    Kind,
+    bool,
+    bool,
+    f64,
+    Vec<String>,
+    bool,
+    String,
+    Vec<Item>,
+)>;
+pub fn visible_options_cache() -> &'static std::sync::Mutex<VisibleOptionsCache> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<VisibleOptionsCache>> =
+        std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(None))
+}
+pub fn visible_options(state: State) -> Vec<Item> {
+    if state.options.len() <= 500 {
+        visible_options_uncached(state)
+    } else {
+        let cached = visible_options_cache().lock().clone();
+        match cached {
+            Some((
+                options,
+                filter,
+                flat,
+                kind,
+                skip_filter,
+                render_filter,
+                threshold,
+                model_expanded,
+                free_models,
+                session_label,
+                result,
+            )) if options == state.options
+                && filter == state.filter
+                && flat == state.flat
+                && kind == state.kind
+                && skip_filter == state.skip_filter
+                && render_filter == state.render_filter
+                && threshold == state.filter_threshold
+                && model_expanded == state.model_expanded
+                && free_models == state.free_models
+                && session_label == crate::i18n::tr("Session") =>
+            {
+                result
+            }
+            _ => {
+                let result = visible_options_uncached(state.clone());
+                *visible_options_cache().lock() = Some((
+                    state.options.clone(),
+                    state.filter.clone(),
+                    state.flat,
+                    state.kind.clone(),
+                    state.skip_filter,
+                    state.render_filter,
+                    state.filter_threshold,
+                    state.model_expanded.clone(),
+                    state.free_models,
+                    crate::i18n::tr("Session"),
+                    result.clone(),
+                ));
+                result
+            }
+        }
+    }
+}
+pub fn selected_option(state: State) -> Option<Item> {
+    let options = visible_options(state.clone());
+    if options.is_empty() {
+        None
+    } else {
+        Some(
+            options[max(
+                0,
+                min(state.selected, options.len() as i64 - 1),
+            ) as usize]
+                .clone(),
+        )
+    }
+}

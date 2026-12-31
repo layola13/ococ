@@ -8,36 +8,52 @@
 // RT-TODO: unknown-record-type x2 at source lines 21715,21762
 
 pub fn form_lines(color: Option<bool>, height: Option<i64>, width: i64, state: super::State, view: crate::form_present::View) -> Vec<String> {
-    let theme = super::tui(state).theme;
-    let color = color.clone().unwrap_or(super::tui(state).color_enabled);
-    let raised = theme.background_raised_base;
-    let styled = |fg, bg, bold, text| crate::tui_theme::style(color, fg, bg, bold, text);
-    let base = theme.text_base;
-    let muted = theme.text_muted;
-    let ff = theme.text_formfield;
-    // segments are (text, fg, bold)
-    let row = |segments| {
-        let visible = segments.clone()
-        .into_iter().fold(1, |acc, (t, _, _)| acc + crate::tui::text_width(t));
-        format!("{}{}{}", styled(theme.background_action_primary.focused, raised, false, "┃".to_string()), segments.clone()
-            .into_iter().map(|(text, fg, bold)| styled(fg, raised, bold, text))
-                .collect::<Vec<_>>().join(""), styled(raised, raised, false, std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>()))
+    let theme = super::tui(state.clone()).theme.clone();
+    let color = color.clone().unwrap_or(super::tui(state.clone()).color_enabled);
+    let raised = theme.background_raised_base.clone();
+    let styled = move |fg: crate::tui_theme::Color, bg: crate::tui_theme::Color, bold: bool, text: String| crate::tui_theme::style(Some(color), Some(fg.clone()), Some(bg.clone()), Some(bold), None::<bool>, None::<bool>, None::<bool>, None::<bool>, &text);
+    let row_bg = {
+        let theme = theme.clone();
+        let state = state.clone();
+        move |bg: crate::tui_theme::Color, segments: Vec<(String, crate::tui_theme::Color)>| {
+            let visible = segments.clone()
+            .into_iter().fold(1, |acc, (t, _)| acc + crate::tui::text_width(&t));
+            format!("{}{}{}", super::styled(color, state.clone(), theme.background_action_primary.focused.clone(), bg.clone(), "┃".to_string()), segments.clone()
+                .into_iter().map(|(text, fg)| super::styled(color, state.clone(), fg.clone(), bg.clone(), text.clone()))
+                    .collect::<Vec<_>>().join(""), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(0, width - visible) as usize).collect::<String>()))
+        }
     };
-    let seg = |text, fg| (text, fg, false);
+    let base = theme.text_base.clone();
+    let muted = theme.text_muted.clone();
+    let ff = theme.text_formfield.clone();
+    // segments are (text, fg, bold)
+    let row = {
+        let theme = theme.clone();
+        let raised = raised.clone();
+        let styled = styled.clone();
+        move |segments: Vec<(String, crate::tui_theme::Color, bool)>| {
+            let visible = segments.clone()
+            .into_iter().fold(1, |acc, (t, _, _)| acc + crate::tui::text_width(&t));
+            format!("{}{}{}", styled(theme.background_action_primary.focused.clone(), raised.clone(), false, "┃".to_string()), segments.clone()
+                .into_iter().map(|(text, fg, bold)| styled(fg.clone(), raised.clone(), bold, text.clone()))
+                    .collect::<Vec<_>>().join(""), styled(raised.clone(), raised.clone(), false, std::iter::repeat(b' ' as char).take(super::rt_max(0, width - visible) as usize).collect::<String>()))
+        }
+    };
+    let seg = |text: String, fg: crate::tui_theme::Color| (text.clone(), fg.clone(), false);
     let blank = row(vec![]);
     // form.tsx fields(): tabs/review/count run over the active
     //     fields only (when-hidden fields leave no tab)
-    let fields = crate::form_present::active_fields(view);
+    let fields = crate::form_present::active_fields(view.clone());
     let count = (fields.len() as i64);
-    let truncate_label = crate::form_present::truncate_label;
-    let origin = match state.form_owner { Some(owner) => super::ask_origin(state, owner), None => None };
+    let truncate_label = |max: i64, label: String| crate::form_present::truncate_label(max, label.clone());
+    let origin = match state.form_owner.clone() { Some(owner) => super::ask_origin(state.clone(), owner.clone()), None => None };
     // form.rs title_row always renders, origin under it when the
     //     asker sits below the viewed session; "1 of N" rides the
     //     title row's right end while more forms wait in the viewed
     //     session's subtree (context.waiting)
     let waiting = crate::form_present::waiting_label(
         crate::form_present::waiting_count(
-        super::subagent_subtree_ids(state, crate::session::id(super::tui(state).session)),
+        super::subagent_subtree_ids(state.clone(), crate::session::id(&super::tui(state.clone()).session)),
     ),
     );
     let title_row = super::rt_append(vec![
@@ -46,16 +62,16 @@ pub fn form_lines(color: Option<bool>, height: Option<i64>, width: i64, state: s
             None =>
                 vec![
                     seg("  ".to_string(), muted),
-                    seg(crate::tui::truncate((1).max(width - 4), &view.view_title), muted),
+                    seg(crate::tui::truncate(super::rt_max(1, width - 4), &view.view_title), muted),
                 ],
             Some(label) => {
-                let title = crate::tui::truncate((1).max(width - 5 - crate::tui::text_width(&label)), &view.view_title);
-                let gap = (1).max(width - 4 - crate::tui::text_width(&title) - crate::tui::text_width(&label));
+                let title = crate::tui::truncate(super::rt_max(1, width - 5 - crate::tui::text_width(&label)), &view.view_title);
+                let gap = super::rt_max(1, width - 4 - crate::tui::text_width(&title) - crate::tui::text_width(&label));
                 vec![
                     seg("  ".to_string(), muted),
-                    seg(title, muted),
+                    seg(title.clone(), muted.clone()),
                     seg(std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), muted),
-                    seg(label, muted),
+                    seg(label.clone(), muted.clone()),
                 ]
             }
         },
@@ -63,22 +79,22 @@ pub fn form_lines(color: Option<bool>, height: Option<i64>, width: i64, state: s
     ], super::rt_append(match origin {
         Some(origin) =>
             vec![
-                row(vec![seg("    ".to_string(), muted), seg(crate::tui::truncate((1).max(width - 6), origin), muted)]),
+                row(vec![seg("    ".to_string(), muted), seg(crate::tui::truncate(super::rt_max(1, width - 6), &origin), muted)]),
             ],
         None => vec![],
-    }, match view.view_message {
+    }, match view.view_message.clone() {
         // form.rs view(): metadata.message under the title, in
         //       text.base; a present-but-empty message still takes its
         //       row (the Rust Option, not the TS falsy check)
-        Some(message) => vec![row(vec![seg("  ".to_string(), base), seg(crate::tui::truncate((1).max(width - 4), &message), base)])],
+        Some(message) => vec![row(vec![seg("  ".to_string(), base.clone()), seg(crate::tui::truncate(super::rt_max(1, width - 4), &message), base)])],
         _ => vec![],
     }));
-    let tabs_row = if crate::form_present::single(view) {
+    let tabs_row = if crate::form_present::single(view.clone()) {
         vec![]
     } else {
         let labels =
             super::rt_append(fields.clone()
-        .into_iter().map(|field| truncate_label(24, crate::form_present::field_label(field)))
+        .into_iter().map(|field| truncate_label(24, crate::form_present::field_label(field.clone())))
             .collect::<Vec<_>>(), vec!["Submit".to_string()]);
         // form.rs tabbed(): each truncated label + 3, Submit + 3,
         //         against the app width - 8; the box width here is the
@@ -87,14 +103,14 @@ pub fn form_lines(color: Option<bool>, height: Option<i64>, width: i64, state: s
             labels.clone()
                 .into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i < count)(*__rt_i as i64, __rt_x.clone()))
                     .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>()
-                        .into_iter().fold(0, |acc, l| acc + crate::form_present::label_char_count(l) + 3) + ("Submit".len() as i64) + 3;
+                        .into_iter().fold(0, |acc, l| acc + crate::form_present::label_char_count(l.clone()) + 3) + ("Submit".len() as i64) + 3;
         if total <= width - 8 {
             vec![
                 row(
                     super::rt_cons(seg("  ".to_string(), muted), (labels.clone()
                             .into_iter().enumerate()
                                 .map(|(i, label)| { let i = i as i64; vec![
-                        seg(i == view.tab, label, if i == view.tab { base } else { muted }),
+                        (label.clone(), if i == view.tab { base.clone() } else { muted.clone() }, i == view.tab),
                         seg("  ".to_string(), muted),
                     ] })
                                     .collect::<Vec<_>>())
@@ -108,14 +124,14 @@ pub fn form_lines(color: Option<bool>, height: Option<i64>, width: i64, state: s
                     vec![
                     seg("  ".to_string(), muted),
                     seg(
-                        format!("{}{}", if crate::form_present::confirm(view) {
+                        format!("{}{}", if crate::form_present::confirm(view.clone()) {
                         "Review".to_string()
                     } else {
-                        format!("Field {} of {}", (view.tab).min((0).max(count - 1)) + 1, count)
+                        format!("Field {} of {}", super::rt_min(view.tab, super::rt_max(0, count - 1)) + 1, count)
                     }, if count == 0 {
                         "".to_string()
                     } else {
-                        format!("   · {}/{} completed", crate::form_present::answered_count(view), count)
+                        format!("   · {}/{} completed", crate::form_present::answered_count(view.clone()), count)
                     }),
                         muted,
                     ),
@@ -124,88 +140,92 @@ pub fn form_lines(color: Option<bool>, height: Option<i64>, width: i64, state: s
             ]
         }
     };
-    let body = if crate::form_present::confirm(view) {
-        let wrap_segments = |segments| {
-            let room = (1).max(width - 3);
-            let rows = super::rt_ref(Vec::new());
-            let current = super::rt_ref(Vec::new());
-            let used = super::rt_ref(0);
-            let flush = |_| {
-                *rows.lock() = super::rt_cons((*current.lock()).clone().clone()
-        .into_iter().rev().collect::<Vec<_>>(), (*rows.lock()).clone());
-                *current.lock() = vec![];
-                *used.lock() = 0
-            };
-            for __rt_item in segments.clone() { (|(text, fg)| for __rt_item in crate::tui_util::graphemes(text) { (|grapheme| if grapheme == "\n" {
-                        flush()
-                    } else {
-                        let w = (1).max(crate::tui_util::grapheme_width(grapheme));
-                        if (*used.lock()).clone() > 0 && (*used.lock()).clone() + w > room {
-                            flush();
-                            *current.lock() = super::rt_cons((grapheme, fg), (*current.lock()).clone());
-                            *used.lock() = (*used.lock()).clone() + w
+    let body = if crate::form_present::confirm(view.clone()) {
+        let wrap_segments = {
+            let row = row.clone();
+            let seg = seg.clone();
+            let muted = muted.clone();
+            move |segments: Vec<(String, crate::tui_theme::Color)>| {
+                let room = super::rt_max(1, width - 3);
+                let mut rows: Vec<Vec<(String, crate::tui_theme::Color)>> = vec![];
+                let mut current: Vec<(String, crate::tui_theme::Color)> = vec![];
+                let mut used = 0;
+                for (text, fg) in segments.clone() {
+                    for grapheme in crate::tui_util::graphemes(&text) {
+                        if grapheme == "\n".to_string() {
+                            rows.push(current.clone());
+                            current = vec![];
+                            used = 0;
+                        } else {
+                            let w = super::rt_max(1, crate::tui_util::grapheme_width(&grapheme));
+                            if used > 0 && used + w > room {
+                                rows.push(current.clone());
+                                current = vec![];
+                                used = 0;
+                            }
+                            current.push((grapheme.clone(), fg.clone()));
+                            used = used + w;
                         }
-                    })(__rt_item); })(__rt_item); }
-            if (*current.lock()).clone() != vec![] || (*rows.lock()).clone() == vec![] {
-                flush();
-                (*rows.lock()).clone().clone()
-            .into_iter().rev().collect::<Vec<_>>()
-                .into_iter().map(|pieces| row(
-                        super::rt_cons(seg("  ".to_string(), muted), pieces.clone()
-                    .into_iter().map(|(text, fg)| seg(text, fg))
+                    }
+                }
+                if !current.clone().is_empty() || rows.clone().is_empty() {
+                    rows.push(current.clone());
+                }
+                rows.clone().into_iter().map(|pieces| row(
+                    super::rt_cons(seg("  ".to_string(), muted.clone()), pieces.clone()
+                        .into_iter().map(|(text, fg)| seg(text.clone(), fg.clone()))
                         .collect::<Vec<_>>()),
-                    ))
-                            .collect::<Vec<_>>()
+                )).collect::<Vec<_>>()
             }
         };
         let rows = fields.clone()
                                 .into_iter().flat_map(|field: crate::form_present::Field| wrap_segments(
                 vec![
-                (format!("{}{}", truncate_label(40, crate::form_present::field_label(field)), ": "), muted),
+                (format!("{}{}", truncate_label(40, crate::form_present::field_label(field.clone())), ": "), muted),
                 (
-                    crate::form_present::display_value(view, field),
+                    crate::form_present::display_value(view.clone(), field.clone()),
                     if field.type_ == "external" {
-                        if crate::form_present::answer_of(view, field.key) == Some(crate::json::Json::Bool(true)) {
-                            theme.text_feedback_success.base
+                        if crate::form_present::answer_of(view.clone(), field.key.clone()) == Some(crate::json::Json::Bool(true)) {
+                            theme.text_feedback_success.base.clone()
                         } else {
-                            theme.text_feedback_error.base
+                            theme.text_feedback_error.base.clone()
                         }
-                    } else if crate::form_present::validate_field(view, field) != None {
-                        theme.text_feedback_error.base
-                    } else if crate::form_present::answer_of(view, field.key) == None { muted } else { base },
+                    } else if crate::form_present::validate_field(view.clone(), field.clone()) != None {
+                        theme.text_feedback_error.base.clone()
+                    } else if crate::form_present::answer_of(view.clone(), field.key.clone()) == None { muted.clone() } else { base.clone() },
                 ),
             ],
             ))
                                     .collect::<Vec<_>>();
-        match height {
-            None => rows,
+        match height.clone() {
+            None => rows.clone(),
             Some(height) => {
-                let estimate = crate::form_present::review_lines(state.live.app.width, view);
-                let box_ = (estimate).min(crate::form_present::review_max_height(height));
-                let scroll = (0).max((view.review_scroll).min((0).max((rows.len() as i64) - box_)));
+                let estimate = crate::form_present::review_lines(state.live.app.width, view.clone());
+                let box_ = super::rt_min(estimate, crate::form_present::review_max_height(height));
+                let scroll = super::rt_max(0, super::rt_min(view.review_scroll, super::rt_max(0, (rows.len() as i64) - box_)));
                 let window =
                     rows.clone()
                                         .into_iter()
                                             .enumerate()
                                                 .filter(|(__rt_i, __rt_x)| (|i, _| i >= scroll && i < scroll + box_)(*__rt_i as i64, __rt_x.clone()))
                                                     .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>();
-                super::rt_append(window, (0..(0).max(box_ - (window.len() as i64))).map(|_| blank).collect::<Vec<_>>())
+                super::rt_append(window, (0..super::rt_max(0, box_ - (window.len() as i64))).map(|_| blank.clone()).collect::<Vec<_>>())
             }
         }
     } else {
-        match crate::form_present::current_field(view) {
+        match crate::form_present::current_field(view.clone()) {
             None => vec![],
             Some(field) => {
                 let heading = vec![
                     row(
                         vec![
-                        seg("  ".to_string(), base),
+                        seg("  ".to_string(), base.clone()),
                         seg(
                             crate::tui::truncate(
-                            (1).max(width - 4),
-                            match field.description {
+                            super::rt_max(1, width - 4),
+                            match field.description.clone() {
                             Some(description) => &description,
-                            None => &crate::form_present::field_label(field),
+                            None => &crate::form_present::field_label(field.clone()),
                         },
                         ),
                             base,
@@ -214,24 +234,24 @@ pub fn form_lines(color: Option<bool>, height: Option<i64>, width: i64, state: s
                     ),
                 ];
                 if field.type_ == "external" {
-                    let external_rows = super::rt_append(match field.title {
+                    let external_rows = super::rt_append(match field.title.clone() {
                         Some(title) =>
                             vec![
                                 row(
                                     vec![
-                                    seg("  ".to_string(), base),
-                                    seg(crate::tui::truncate((1).max(width - 4), &title), base),
+                                    seg("  ".to_string(), base.clone()),
+                                    seg(crate::tui::truncate(super::rt_max(1, width - 4), &title), base),
                                 ],
                                 ),
                             ],
                         _ => vec![],
-                    }, super::rt_append(match field.description {
+                    }, super::rt_append(match field.description.clone() {
                         Some(description) =>
                             vec![
                                 row(
                                     vec![
                                     seg("  ".to_string(), muted),
-                                    seg(crate::tui::truncate((1).max(width - 4), &description), muted),
+                                    seg(crate::tui::truncate(super::rt_max(1, width - 4), &description), muted),
                                 ],
                                 ),
                             ],
@@ -239,26 +259,26 @@ pub fn form_lines(color: Option<bool>, height: Option<i64>, width: i64, state: s
                     }, vec![
                         row(
                             vec![
-                            seg("  ".to_string(), base),
+                            seg("  ".to_string(), base.clone()),
                             seg(
-                                crate::tui::truncate((1).max(width - 4), &field.url.clone().unwrap_or("".to_string())),
-                                theme.text_action_primary.base,
+                                crate::tui::truncate(super::rt_max(1, width - 4), &field.url.clone().unwrap_or("".to_string())),
+                                theme.text_action_primary.base.clone(),
                             ),
                         ],
                         ),
                         row(
                             vec![
-                            seg("  ".to_string(), base),
+                            seg("  ".to_string(), base.clone()),
                             seg(
-                                if crate::form_present::answer_of(view, field.key) == Some(crate::json::Json::Bool(true)) {
+                                if crate::form_present::answer_of(view.clone(), field.key.clone()) == Some(crate::json::Json::Bool(true)) {
                                 "✓ Acknowledged".to_string()
-                            } else if view.external_ready.contains(&field.key) {
+                            } else if view.external_ready.clone().contains(&field.key.clone()) {
                                 "Complete the external action, then press enter to confirm.".to_string()
                             } else {
                                 "Open or copy the URL, complete the external action, then confirm.".to_string()
                             },
-                                if crate::form_present::answer_of(view, field.key) == Some(crate::json::Json::Bool(true)) {
-                                theme.text_feedback_success.base
+                                if crate::form_present::answer_of(view.clone(), field.key.clone()) == Some(crate::json::Json::Bool(true)) {
+                                theme.text_feedback_success.base.clone()
                             } else {
                                 muted
                             },
@@ -266,31 +286,41 @@ pub fn form_lines(color: Option<bool>, height: Option<i64>, width: i64, state: s
                         ],
                         ),
                     ]));
-                    external_rows.clone().into_iter().enumerate().map(|(i, line)| { let i = i as i64; if i == 0 { vec![line] } else { vec![blank, line] } }).collect::<Vec<_>>().into_iter().flatten().collect::<Vec<_>>()
-                } else if crate::form_present::textual(field) {
-                    super::rt_append(heading, super::rt_append(vec![blank], if view.text == "" {
+                    external_rows.clone().into_iter().enumerate().map(|(i, line)| { let i = i as i64; if i == 0 { vec![line.clone()] } else { vec![blank.clone(), line.clone()] } }).collect::<Vec<_>>().into_iter().flatten().collect::<Vec<_>>()
+                } else if crate::form_present::textual(field.clone()) {
+                    super::rt_append(heading.clone(), super::rt_append(vec![blank.clone()], if view.text == "".to_string() {
                         vec![
-                            row(vec![seg("   ".to_string(), base), seg(crate::form_present::placeholder(field), muted)]),
+                            row(vec![seg("   ".to_string(), base), seg(crate::form_present::placeholder(field.clone()), muted)]),
                         ]
                     } else {
-                        view.text.split(b'\n' as char).map(|__p| __p.to_string()).collect::<Vec<_>>().into_iter().map(|line| row(vec![seg("   ".to_string(), base), seg(line, base)])).collect::<Vec<_>>()
+                        view.text.split(b'\n' as char).map(|__p| __p.to_string()).collect::<Vec<_>>().into_iter().map(|line| row(vec![seg("   ".to_string(), base), seg(line.clone(), base.clone())])).collect::<Vec<_>>()
                     }))
                 } else {
-                    let rows = crate::form_present::rows_of(view, field);
-                    let answer = crate::form_present::answer_of(view, field.key);
-                    let picked = |value| match answer {
-                            Some(crate::json::Json::Array(values)) => values.contains(&value),
-                            Some(other) => other == value,
+                    let rows = crate::form_present::rows_of(view.clone(), field.clone());
+                    let answer = crate::form_present::answer_of(view.clone(), field.key.clone());
+                    let picked = {
+                        let answer = answer.clone();
+                        move |value: crate::json::Json| match answer.clone() {
+                            Some(crate::json::Json::Array(values)) => values.clone().contains(&value.clone()),
+                            Some(other) => other.clone() == value.clone(),
                             None => false,
-                        };
+                        }
+                    };
                     let multi = field.type_ == "multiselect";
-                    let option_row = |custom, i, label, description, is_picked| {
+                    let option_row = {
+                        let row = row.clone();
+                        let seg = seg.clone();
+                        let base = base.clone();
+                        let muted = muted.clone();
+                        let ff = ff.clone();
+                        let view = view.clone();
+                        move |custom: bool, i: i64, label: String, description: Option<String>, is_picked: bool| {
                         let active = i == view.selected;
                         let checkbox = if multi {
                             vec![
                                 seg(
                                     if is_picked { "[✓] ".to_string() } else { "[ ] ".to_string() },
-                                    if active { ff.focused } else { if is_picked { ff.selected } else { muted } },
+                                    if active { ff.focused.clone() } else { if is_picked { ff.selected.clone() } else { muted.clone() } },
                                 ),
                             ]
                         } else {
@@ -298,77 +328,83 @@ pub fn form_lines(color: Option<bool>, height: Option<i64>, width: i64, state: s
                         };
                         super::rt_cons(row(
                             super::rt_append(vec![
-                            seg("  ".to_string(), base),
+                            seg("  ".to_string(), base.clone()),
                             seg(format!("{}. ", i + 1), if active { ff.focused } else { muted }),
                         ], super::rt_append(checkbox, super::rt_append(vec![
                             seg(
-                                crate::tui::truncate((1).max(width - 12), label),
-                                if active { ff.focused } else { ff.base },
+                                crate::tui::truncate(super::rt_max(1, width - 12), &label),
+                                if active { ff.focused.clone() } else { ff.base.clone() },
                             ),
                         ], if !multi && is_picked {
-                            vec![seg(if custom { "✓".to_string() } else { " ✓".to_string() }, ff.selected)]
+                            vec![seg(if custom { "✓".to_string() } else { " ✓".to_string() }, ff.selected.clone())]
                         } else {
                             vec![]
                         }))),
-                        ), match description {
+                        ), match description.clone() {
                             Some(description) =>
                                 vec![
                                     row(
                                         vec![
-                                        seg(if multi { "         ".to_string() } else { "     ".to_string() }, muted),
-                                        seg(crate::tui::truncate((1).max(width - 14), description), muted),
+                                        seg(if multi { "         ".to_string() } else { "     ".to_string() }, muted.clone()),
+                                        seg(crate::tui::truncate(super::rt_max(1, width - 14), &description), muted.clone()),
                                     ],
                                     ),
                                 ],
                             _ => vec![],
                         })
+                        }
                     };
                     let option_rows =
-                        rows.clone().into_iter().enumerate().map(|(i, x)| { let i = i as i64; option_row(i, label, description, picked(value)) }).collect::<Vec<_>>().into_iter().flatten().collect::<Vec<_>>();
-                    let custom_rows = if crate::form_present::has_custom(field) {
-                        let input = crate::form_present::custom_input(view, field);
+                        rows.clone().into_iter().enumerate().map(|(i, x)| { let i = i as i64; let (value, label, description) = x.clone(); option_row(false, i, label.clone(), description.clone(), picked(value.clone())) }).collect::<Vec<_>>().into_iter().flatten().collect::<Vec<_>>();
+                    let custom_rows = if crate::form_present::has_custom(field.clone()) {
+                        let input = crate::form_present::custom_input(view.clone(), field.clone());
                         option_row(
                             true,
                             (rows.len() as i64),
-                            if input == "" { &crate::i18n::tr(&"Type your own answer".to_string()) } else { &input },
+                            if input == "".to_string() { crate::i18n::tr("Type your own answer") } else { input.clone() },
                             None,
                             if view.editing && !multi {
                             false
                         } else {
-                            crate::form_present::custom_picked(view, field)
+                            crate::form_present::custom_picked(view.clone(), field.clone())
                                 || multi && view.editing && view.selected == (rows.len() as i64)
                         },
                         )
                     } else {
                         vec![]
                     };
-                    super::rt_append(heading, super::rt_append(vec![blank], super::rt_append(option_rows, custom_rows)))
+                    super::rt_append(heading.clone(), super::rt_append(vec![blank.clone()], super::rt_append(option_rows.clone(), custom_rows.clone())))
                 }
             }
         }
     };
     let footer = {
     // form.tsx footer hints: key in text.base, label muted
-    let hint = |key, label| vec![seg(key, base), seg(format!("{}{}{}", " ", label, "  "), muted)];
+    let hint = {
+        let seg = seg.clone();
+        let base = base.clone();
+        let muted = muted.clone();
+        move |key: String, label: String| vec![seg(key.clone(), base.clone()), seg(format!("{}{}{}", " ", label.clone(), "  "), muted.clone())]
+    };
     let textual =
-        match crate::form_present::current_field(view) { Some(field) => crate::form_present::textual(field), None => false };
+        match crate::form_present::current_field(view.clone()) { Some(field) => crate::form_present::textual(field.clone()), None => false };
     let review_overflows = crate::form_present::confirm(view)
-        && (match height {
-        Some(height) => crate::form_present::review_lines(state.live.app.width, view) > crate::form_present::review_max_height(height),
+        && (match height.clone() {
+        Some(height) => crate::form_present::review_lines(state.live.app.width, view.clone()) > crate::form_present::review_max_height(height),
         None => false,
     });
-    let hints = super::rt_append(if crate::form_present::single(view) { vec![] } else { hint("⇆".to_string(), "tab".to_string()) }, super::rt_append(if !crate::form_present::confirm(view) && !textual && crate::form_present::external_field(view) == None
+    let hints = super::rt_append(if crate::form_present::single(view.clone()) { vec![] } else { hint("⇆".to_string(), "tab".to_string()) }, super::rt_append(if !crate::form_present::confirm(view.clone()) && !textual && crate::form_present::external_field(view.clone()) == None
         && !view.editing {
         hint("↑↓".to_string(), "select".to_string())
     } else {
         vec![]
-    }, super::rt_append(if review_overflows { hint("↑↓".to_string(), "scroll".to_string()) } else { vec![] }, super::rt_append(hint("enter".to_string(), crate::form_present::action_label(view)), super::rt_append(if crate::form_present::external_field(view) != None { hint("c".to_string(), "copy".to_string()) } else { vec![] }, super::rt_append(hint("esc".to_string(), if view.editing && !textual { "close".to_string() } else { "dismiss".to_string() }), match origin { Some(_) => vec![seg("view".to_string(), base), seg("  ".to_string(), muted)], None => vec![] }))))));
+    }, super::rt_append(if review_overflows { hint("↑↓".to_string(), "scroll".to_string()) } else { vec![] }, super::rt_append(hint("enter".to_string(), crate::form_present::action_label(view.clone())), super::rt_append(if crate::form_present::external_field(view.clone()) != None { hint("c".to_string(), "copy".to_string()) } else { vec![] }, super::rt_append(hint("esc".to_string(), if view.editing && !textual { "close".to_string() } else { "dismiss".to_string() }), match origin.clone() { Some(_) => vec![seg("view".to_string(), base), seg("  ".to_string(), muted)], None => vec![] }))))));
     let left_width = hints.clone()
-        .into_iter().fold(2, |acc, (t, _, _)| acc + crate::tui::text_width(t));
-    let error = view.error;
-    let gap = (1).max(width - 1 - left_width - crate::tui::text_width(&error) - 3);
+        .into_iter().fold(2, |acc, (t, _, _)| acc + crate::tui::text_width(&t));
+    let error = view.error.clone();
+    let gap = super::rt_max(1, width - 1 - left_width - crate::tui::text_width(&error) - 3);
     row(
-        super::rt_cons(seg("  ".to_string(), muted), super::rt_append(hints, vec![
+        super::rt_cons(seg("  ".to_string(), muted), super::rt_append(hints.clone(), vec![
         seg(std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), muted),
         seg(error, theme.text_feedback_error.base),
     ])),
@@ -376,8 +412,11 @@ pub fn form_lines(color: Option<bool>, height: Option<i64>, width: i64, state: s
 };
     // form.tsx box gap=1 paddingTop/Bottom=1: blank between title,
     //     tabs and body sections
-    let section = |rows| if rows == vec![] { vec![] } else { super::rt_append(rows, vec![blank]) };
-    super::rt_append(vec![blank], super::rt_append(section(title_row), super::rt_append(section(tabs_row), super::rt_append(body, vec![blank, footer, blank]))))
+    let section = {
+        let blank = blank.clone();
+        move |rows: Vec<String>| if rows.clone().is_empty() { vec![] } else { super::rt_append(rows.clone(), vec![blank.clone()]) }
+    };
+    super::rt_append(vec![blank.clone()], super::rt_append(section(title_row.clone()), super::rt_append(section(tabs_row.clone()), super::rt_append(body.clone(), vec![blank.clone(), footer.clone(), blank.clone()]))))
 }
 
 // Clamp the review scroll offset to the scrollbox content
@@ -385,15 +424,15 @@ pub fn form_lines(color: Option<bool>, height: Option<i64>, width: i64, state: s
 //   width - 4; the session column is content_width less both
 //   pads), so keyboard/wheel overshoot is not remembered.
 pub fn clamp_form_review_scroll(state: super::State, view: crate::form_present::View) -> crate::form_present::View {
-    let w = super::width(state);
-    let h = super::height(state);
-    let inner = if super::is_home(state) {
-        (1).max(w - 4)
+    let w = super::width(state.clone());
+    let h = super::height(state.clone());
+    let inner = if super::is_home(state.clone()) {
+        super::rt_max(1, w - 4)
     } else {
-        let layout = super::layout_of(w, state);
-        (1).max(layout.content_width - 2 * super::narrow_pad(w))
+        let layout = super::layout_of(w, state.clone());
+        super::rt_max(1, layout.content_width - 2 * super::narrow_pad(w))
     };
-    crate::form_present::clamp_review_scroll(w, inner, h, view)
+    crate::form_present::clamp_review_scroll(w, inner, h, view.clone())
 }
 
 // form.tsx mouse geometry, mirroring form_lines row order:
@@ -402,132 +441,131 @@ pub fn clamp_form_review_scroll(state: super::State, view: crate::form_present::
 //   (content_lines_inner bottom + trailing pad row), inside the
 //   session padding and right of any vertical tab strip.
 pub fn form_mouse_step_action(state: super::State, kind: super::Poly, x: i64, y: i64) -> (super::State, Option<crate::form_present::Outcome>, Option<super::Action>) {
-    match super::visible_form(state) {
-        None => (state, None, None),
+    match super::visible_form(state.clone()) {
+        None => (state.clone(), None, None),
         Some(view) => {
-            let w = super::width(state);
-            let h = super::height(state);
-            let layout = super::layout_of(w, state);
+            let w = super::width(state.clone());
+            let h = super::height(state.clone());
+            let layout = super::layout_of(w, state.clone());
             let strip = if layout.tabs_horizontal { 1 } else { 0 };
             // home overlay padding is a fixed 2 (routes/home.tsx)
-            let pad = if super::is_home(state) { 2 } else { super::narrow_pad(super::width(state)) };
-            let inner = (1).max(layout.content_width - 2 * pad);
-            let form_len = (super::form_lines(Some(false), Some(h), inner, state, view).len() as i64);
+            let pad = if super::is_home(state.clone()) { 2 } else { super::narrow_pad(super::width(state.clone())) };
+            let inner = super::rt_max(1, layout.content_width - 2 * pad);
+            let form_len = (super::form_lines(Some(false), Some(h), inner, state.clone(), view.clone()).len() as i64);
             let form_top = strip + h - strip - 1 - form_len;
             let row = y - form_top;
             let col = x - layout.tabs_width - pad;
             if row < 0 || row >= form_len || col < 0 || col >= inner {
-                (state, None, None)
+                (state.clone(), None, None)
             } else {
                 // form_lines: blank, title, origin?, blank, (tabs,
                 //           blank)?, body, blank, footer, blank
-                let origin = match state.form_owner { Some(owner) => super::ask_origin(state, owner), None => None };
+                let origin = match state.form_owner.clone() { Some(owner) => super::ask_origin(state.clone(), owner.clone()), None => None };
                 let title_rows =
-                    2 + (if origin != None { 1 } else { 0 }) + (match view.view_message { Some(_) => 1, None => 0 });
+                    2 + (if origin != None { 1 } else { 0 }) + (match view.view_message.clone() { Some(_) => 1, None => 0 });
                 let tabs_row = 1 + title_rows;
-                let has_tabs = !crate::form_present::single(view);
+                let has_tabs = !crate::form_present::single(view.clone());
                 let body_top = tabs_row + (if has_tabs { 2 } else { 0 });
-                let truncate_label = crate::form_present::truncate_label;
+                let truncate_label = |max: i64, label: String| crate::form_present::truncate_label(max, label.clone());
                 // tab labels: row prefix is border + two spaces, each
                 //           label truncated to 24 plus two trailing spaces; the
                 //           compact Field x of N row is not clickable in the
                 //           original either (tabbed() false)
-                let tab_at = |_| if !has_tabs || row != tabs_row {
+                let tab_at = || if !has_tabs || row != tabs_row {
                         None
                     } else {
-                        let active = crate::form_present::active_fields(view);
+                        let active = crate::form_present::active_fields(view.clone());
                         let labels =
                             super::rt_append(active.clone()
-        .into_iter().map(|field| truncate_label(24, crate::form_present::field_label(field)))
+        .into_iter().map(|field| truncate_label(24, crate::form_present::field_label(field.clone())))
             .collect::<Vec<_>>(), vec!["Submit".to_string()]);
                         let count = (active.len() as i64);
                         let total =
                             labels.clone()
                 .into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i < count)(*__rt_i as i64, __rt_x.clone()))
                     .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>()
-                        .into_iter().fold(0, |acc, l| acc + crate::form_present::label_char_count(l) + 3) + ("Submit".len() as i64) + 3;
+                        .into_iter().fold(0, |acc, l| acc + crate::form_present::label_char_count(l.clone()) + 3) + ("Submit".len() as i64) + 3;
                         if total > inner - 8 {
                             None
                         } else {
-                            // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
-                            let go = |index, start| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                                    [] => None,
-                                    [label, rest @ ..] => {
-                                        let stop = start + crate::tui::text_width(label) + 2;
-                                        if col >= start && col < stop { Some(index) } else { go(index + 1, stop, rest) }
-                                    }
-                                };
-                            go(0, 3, labels)
+                            let mut found: Option<i64> = None;
+                            let mut start = 3;
+                            for (index, label) in labels.clone().into_iter().enumerate() {
+                                let stop = start + crate::tui::text_width(&label) + 2;
+                                if col >= start && col < stop {
+                                    found = Some(index as i64);
+                                    break;
+                                }
+                                start = stop;
+                            }
+                            found.clone()
                         }
                     };
                 // option rows: heading (description ?? label) then one
                 //           row per option plus its description row, then the
                 //           custom row
-                let option_at = |_| if crate::form_present::confirm(view) {
+                let option_at = || if crate::form_present::confirm(view.clone()) {
                         None
                     } else {
-                        match crate::form_present::current_field(view) {
+                        match crate::form_present::current_field(view.clone()) {
                             None => None,
                             Some(field) =>
-                                if crate::form_present::textual(field) {
+                                if crate::form_present::textual(field.clone()) {
                                     None
                                 } else {
                                     let heading = 2;
-                                    let rows = crate::form_present::rows_of(view, field);
-                                    // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
-                                    let go = |index, at| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                                            [] =>
-                                                if crate::form_present::has_custom(field) && row == body_top + heading + at {
-                                                    Some((rows.len() as i64))
-                                                } else {
-                                                    None
-                                                },
-                                            [(_, _, description), rest @ ..] => {
-                                                let span = 1 + (match description { Some(_) => 1, None => 0 });
-                                                if row >= body_top + heading + at && row < body_top + heading + at + span {
-                                                    Some(index)
-                                                } else {
-                                                    go(index + 1, at + span, rest)
-                                                }
-                                            }
-                                        };
-                                    go(0, 0, rows)
+                                    let rows = crate::form_present::rows_of(view.clone(), field.clone());
+                                    let mut found: Option<i64> = None;
+                                    let mut at = 0;
+                                    for (index, entry) in rows.clone().into_iter().enumerate() {
+                                        let span = 1 + (match entry.2.clone() { Some(_) => 1, None => 0 });
+                                        if row >= body_top + heading + at && row < body_top + heading + at + span {
+                                            found = Some(index as i64);
+                                            break;
+                                        }
+                                        at = at + span;
+                                    }
+                                    if found.clone() != None {
+                                        found.clone()
+                                    } else if crate::form_present::has_custom(field.clone()) && row == body_top + heading + at {
+                                        Some((rows.len() as i64))
+                                    } else {
+                                        None
+                                    }
                                 },
                         }
                     };
                 // footer hints (form.rs footer): enter submits only on
                 //           the review tab, esc dismisses (cancels even while the
                 //           label reads close), view jumps to the asker
-                let footer_at = |_| if row != form_len - 2 {
+                let footer_at = || if row != form_len - 2 {
                         None
                     } else {
-                        let textual = match crate::form_present::current_field(view) {
-                            Some(field) => crate::form_present::textual(field),
+                        let textual = match crate::form_present::current_field(view.clone()) {
+                            Some(field) => crate::form_present::textual(field.clone()),
                             None => false,
                         };
-                        let hints = super::rt_append(if crate::form_present::single(view) {
+                        let hints = super::rt_append(if crate::form_present::single(view.clone()) {
                             vec![]
                         } else {
                             vec![("tab".to_string(), "⇆ tab  ".to_string())]
-                        }, super::rt_append(if !crate::form_present::confirm(view) && !textual
-                            && crate::form_present::external_field(view) == None
+                        }, super::rt_append(if !crate::form_present::confirm(view.clone()) && !textual
+                            && crate::form_present::external_field(view.clone()) == None
                             && !view.editing {
                             vec![("select".to_string(), "↑↓ select  ".to_string())]
                         } else {
                             vec![]
-                        }, super::rt_append(if crate::form_present::confirm(view)
-                            && crate::form_present::review_lines(w, view) > crate::form_present::review_max_height(h) {
+                        }, super::rt_append(if crate::form_present::confirm(view.clone())
+                            && crate::form_present::review_lines(w, view.clone()) > crate::form_present::review_max_height(h) {
                             vec![("scroll".to_string(), "↑↓ scroll  ".to_string())]
                         } else {
                             vec![]
                         }, super::rt_append(vec![
                             (
                                 "enter".to_string(),
-                                format!("{}{}{}", "enter ", crate::form_present::action_label(view), "  "),
+                                format!("{}{}{}", "enter ", crate::form_present::action_label(view.clone()), "  "),
                             ),
-                        ], super::rt_append(if crate::form_present::external_field(view) != None {
+                        ], super::rt_append(if crate::form_present::external_field(view.clone()) != None {
                             vec![("copy".to_string(), "c copy  ".to_string())]
                         } else {
                             vec![]
@@ -536,66 +574,70 @@ match __rt_arg.clone().as_slice() {
                                 "esc".to_string(),
                                 format!("{}{}{}", "esc ", if view.editing && !textual { "close".to_string() } else { "dismiss".to_string() }, "  "),
                             ),
-                        ], match origin { Some(_) => vec![("view".to_string(), "view  ".to_string())], None => vec![] }))))));
-                        // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
-                        let go = |start| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                                [] => None,
-                                [(name, text), rest @ ..] => {
-                                    let stop = start + crate::tui::text_width(text);
-                                    if col >= start && col < stop { Some(name) } else { go(stop, rest) }
-                                }
-                            };
-                        go(3, hints)
+                        ], match origin.clone() { Some(_) => vec![("view".to_string(), "view  ".to_string())], None => vec![] }))))));
+                        let mut found: Option<String> = None;
+                        let mut start = 3;
+                        for (name, text) in hints.clone() {
+                            let stop = start + crate::tui::text_width(&text);
+                            if col >= start && col < stop {
+                                found = Some(name.clone());
+                                break;
+                            }
+                            start = stop;
+                        }
+                        found.clone()
                     };
-                let apply = |view, outcome| (super::State { form_prompt: Some(view), ..state }, outcome, None);
-                match kind {
+                let apply = {
+                    let state = state.clone();
+                    move |view: crate::form_present::View, outcome: Option<crate::form_present::Outcome>| (super::State { form_prompt: Some(view.clone()), ..state.clone() }, outcome.clone(), None)
+                };
+                match kind.clone() {
                     super::Poly::Drag | super::Poly::Press(super::PolyPress::Direction(crate::tui_app::notty::Direction::Left)) =>
                         match option_at() {
-                            Some(index) => apply(crate::form_present::select_option(view, index), None),
-                            None => (state, None, None),
+                            Some(index) => apply(crate::form_present::select_option(view.clone(), index), None),
+                            None => (state.clone(), None, None),
                         },
                     super::Poly::Press(super::PolyPress::Scroll(direction)) =>
-                        if crate::form_present::confirm(view) {
+                        if crate::form_present::confirm(view.clone()) {
                             let delta =
-                                match direction.as_str() { "Down" => 1, "Up" => -1, _ => 0 };
+                                match direction.clone().as_str() { "Down" => 1, "Up" => -1, _ => 0 };
                             apply(
                                 super::clamp_form_review_scroll(
-                                state,
+                                state.clone(),
                                 crate::form_present::View {
-                                review_scroll: (0).max(view.review_scroll + delta),
-                                ..view
+                                review_scroll: super::rt_max(0, view.review_scroll + delta),
+                                ..view.clone()
                             },
                             ),
                                 None,
                             )
                         } else {
-                            (state, None, None)
+                            (state.clone(), None, None)
                         },
                     super::Poly::Release =>
                         match footer_at() {
-                            Some("enter") =>
-                                if crate::form_present::confirm(view) || crate::form_present::external_field(view) != None {
+                            Some(name) if name == "enter".to_string() =>
+                                if crate::form_present::confirm(view.clone()) || crate::form_present::external_field(view.clone()) != None {
                                     let (view, outcome) =
-                                        crate::form_present::step_view(view, crate::form_present::ViewKey::Enter_key);
-                                    apply(view, outcome)
+                                        crate::form_present::step_view(view.clone(), crate::form_present::ViewKey::Enter_key);
+                                    apply(view.clone(), outcome.clone())
                                 } else {
                                     (state, None, None)
                                 },
-                            Some("copy") => {
+                            Some(name) if name == "copy".to_string() => {
                                 let (view, outcome) =
-                                    crate::form_present::step_view(view, crate::form_present::ViewKey::Char_key("c".to_string()));
-                                apply(view, outcome)
+                                    crate::form_present::step_view(view.clone(), crate::form_present::ViewKey::Char_key("c".to_string()));
+                                apply(view.clone(), outcome.clone())
                             }
-                            Some("esc") => (state, Some(crate::form_present::Outcome::Cancelled), None),
-                            Some("view") =>
-                                match state.form_owner {
-                                    Some(owner) => (state, None, Some(super::Action::Activate_session(owner))),
-                                    None => (state, None, None),
+                            Some(name) if name == "esc".to_string() => (state.clone(), Some(crate::form_present::Outcome::Cancelled), None),
+                            Some(name) if name == "view".to_string() =>
+                                match state.form_owner.clone() {
+                                    Some(owner) => (state.clone(), None, Some(super::Action::Activate_session(owner.clone()))),
+                                    None => (state.clone(), None, None),
                                 },
                             _ =>
-                                match match crate::form_present::external_field(view) {
-                                    Some(field) if !crate::form_present::confirm(view)
+                                match match crate::form_present::external_field(view.clone()) {
+                                    Some(field) if !crate::form_present::confirm(view.clone())
                                         && row == body_top + (if field.title != None { 1 } else { 0 }) + (if field.description != None { 1 } else { 0 }) => Some(field),
                                     _ => None,
                                 } {
@@ -604,28 +646,28 @@ match __rt_arg.clone().as_slice() {
                                             crate::form_present::View {
                                             error: "".to_string(),
                                             effect: Some(
-                                                super::Poly::Open_external(field.url.clone().unwrap_or("".to_string())),
+                                                crate::form_present::Effect::Open_external(field.url.clone().unwrap_or("".to_string())),
                                             ),
-                                            ..view
+                                            ..view.clone()
                                         },
                                             None,
                                         ),
                                     None =>
                                         match tab_at() {
-                                            Some(tab) => apply(crate::form_present::select_tab(view, tab), None),
+                                            Some(tab) => apply(crate::form_present::select_tab(view.clone(), tab), None),
                                             None =>
                                                 match option_at() {
                                                     Some(index) => {
-                                                        let view = crate::form_present::select_option(view, index);
-                                                        let (view, outcome) = crate::form_present::confirm_option(view);
-                                                        apply(view, outcome)
+                                                        let view = crate::form_present::select_option(view.clone(), index);
+                                                        let (view, outcome) = crate::form_present::confirm_option(view.clone());
+                                                        apply(view.clone(), outcome.clone())
                                                     }
-                                                    None => (state, None, None),
+                                                    None => (state.clone(), None, None),
                                                 },
                                         },
                                 },
                         },
-                    _ => (state, None, None),
+                    _ => (state.clone(), None, None),
                 }
             }
         }
@@ -633,7 +675,7 @@ match __rt_arg.clone().as_slice() {
 }
 
 pub fn form_mouse_step(state: super::State, kind: super::Poly, x: i64, y: i64) -> (super::State, Option<crate::form_present::Outcome>) {
-    let (state, outcome, _action) = super::form_mouse_step_action(state, kind, x, y);
+    let (state, outcome, _action) = super::form_mouse_step_action(state.clone(), kind.clone(), x, y);
     (state, outcome)
 }
 
@@ -643,43 +685,42 @@ pub fn form_mouse_step(state: super::State, kind: super::Poly, x: i64, y: i64) -
 //   rows render in the transcript instead (UserMessage with
 //   border.base while delivery is pending).
 pub fn queued_dock_lines(color: Option<bool>, width: i64, state: super::State) -> Vec<String> {
-    // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match super::queued_for_current(state).as_slice() {
-        [] => vec![],
-        queued => {
-            let theme = super::tui(state).theme;
+    let queued = super::queued_for_current(state.clone());
+    if queued.clone().is_empty() {
+        vec![]
+    } else {
+            let theme = super::tui(state.clone()).theme.clone();
             let count = (queued.len() as i64);
             let next =
                 String::from_utf8(queued[0].clone().1.clone().pending_text.bytes()
         .map(|c| if c == b'\n' { b' ' } else { c }).collect::<Vec<u8>>()).unwrap();
             let label = format!("{} queued", count);
-            let inner = (1).max(width - 1 - 4);
+            let inner = super::rt_max(1, width - 1 - 4);
             // QueuedPromptDock: the " · next" suffix only shows for a
             //         non-empty next text; the row text truncates with an
             //         ellipsis (wrapMode none + truncate), the label span
             //         keeping text.base where it survives the cut
             let visible = crate::tui_util::truncate_width(
-                if next == "" { label } else { format!("{}{}{}", label, " · ", next) },
+                &if next == "".to_string() { label.clone() } else { format!("{}{}{}", label.clone(), " · ", next.clone()) },
                 inner,
             );
             let label_shown =
-                if crate::tui::text_width(visible) <= crate::tui::text_width(&label) { visible } else { label };
-            let rendered = format!("{}{}", super::styled(color, state, None::<String>, theme.text_base, label_shown), super::styled(color, state, None::<String>, theme.text_muted, visible[(label_shown.len() as i64) as usize..((label_shown.len() as i64) + (visible.len() as i64) - (label_shown.len() as i64)) as usize].to_string()));
+                if crate::tui::text_width(&visible) <= crate::tui::text_width(&label) { visible.clone() } else { label.clone() };
+            let rendered = format!("{}{}", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_base.clone(), label_shown.clone()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_muted.clone(), visible.clone()[(label_shown.len() as i64) as usize..((label_shown.len() as i64) + (visible.len() as i64) - (label_shown.len() as i64)) as usize].to_string()));
             // QueuedPromptDock: hover deepens the raised background
             //         (theme.decrease), onMouseUp opens the queued dialog
             let bg = if state.queued_hovered {
-                crate::tui_theme::decrease(theme, theme.background_raised_base, 1)
+                crate::tui_theme::decrease(&theme, &theme.background_raised_base, 1)
             } else {
-                theme.background_raised_base
+                theme.background_raised_base.clone()
             };
-            let border_row = format!("{}{}", super::styled(color, state, None::<String>, theme.border_base, "┃".to_string()), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take((0).max(width - 1) as usize).collect::<String>()));
+            let border_row = format!("{}{}", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.border_base.clone(), "┃".to_string()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(0, width - 1) as usize).collect::<String>()));
             vec![
-                border_row,
-                format!("{}{}", super::styled(color, state, None::<String>, theme.border_base, "┃".to_string()), super::styled(color, state, None::<String>, bg, format!("{}{}{}{}", "  ", rendered, std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(visible)) as usize).collect::<String>(), "  "))),
-                border_row,
-                crate::tui::pad(width, "".to_string()),
+                border_row.clone(),
+                format!("{}{}", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.border_base.clone(), "┃".to_string()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), format!("{}{}{}{}", "  ", rendered.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(0, inner - crate::tui::text_width(&visible)) as usize).collect::<String>(), "  "))),
+                border_row.clone(),
+                crate::tui::pad(width, ""),
             ]
-        }
     }
 }
 
@@ -693,122 +734,153 @@ match super::queued_for_current(state).as_slice() {
 //   right -- under terminal width 80 the footer stacks (column,
 //   gap 1) instead.
 pub fn location_missing_lines(color: Option<bool>, terminal_width: Option<i64>, width: i64, state: super::State, directory: String) -> Vec<String> {
-    let theme = super::tui(state).theme;
-    let raised = theme.background_raised_base;
-    let actions_bg = crate::tui_theme::decrease(theme, raised, 1);
-    let row = |bg, segments| {
-        let visible = segments.clone()
-        .into_iter().fold(1, |acc, (t, _)| acc + crate::tui::text_width(t));
-        format!("{}{}{}", super::styled(color, state, theme.background_action_primary.focused, bg, "┃".to_string()), segments.clone()
-            .into_iter().map(|(text, fg)| super::styled(color, state, fg, bg, text))
-                .collect::<Vec<_>>().join(""), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>()))
+    let theme = super::tui(state.clone()).theme.clone();
+    let raised = theme.background_raised_base.clone();
+    let actions_bg = crate::tui_theme::decrease(&theme, &raised, 1);
+    let row = {
+        let theme = theme.clone();
+        let state = state.clone();
+        let raised = raised.clone();
+        move |segments: Vec<(String, crate::tui_theme::Color)>| {
+            let visible = segments.clone()
+            .into_iter().fold(1, |acc, (t, _)| acc + crate::tui::text_width(&t));
+            format!("{}{}{}", super::styled(color, state.clone(), theme.background_action_primary.focused.clone(), raised.clone(), "┃".to_string()), segments.clone()
+                .into_iter().map(|(text, fg)| super::styled(color, state.clone(), fg.clone(), raised.clone(), text.clone()))
+                    .collect::<Vec<_>>().join(""), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, raised.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(0, width - visible) as usize).collect::<String>()))
+        }
     };
-    let base = theme.text_base;
-    let muted = theme.text_muted;
-    let shown = crate::tui_util::truncate_middle(crate::tui_util::abbreviate_home(state.screens.home, directory), 72);
+    let row_bg = {
+        let theme = theme.clone();
+        let state = state.clone();
+        move |bg: crate::tui_theme::Color, segments: Vec<(String, crate::tui_theme::Color)>| {
+            let visible = segments.clone()
+            .into_iter().fold(1, |acc, (t, _)| acc + crate::tui::text_width(&t));
+            format!("{}{}{}", super::styled(color, state.clone(), theme.background_action_primary.focused.clone(), bg.clone(), "┃".to_string()), segments.clone()
+                .into_iter().map(|(text, fg)| super::styled(color, state.clone(), fg.clone(), bg.clone(), text.clone()))
+                    .collect::<Vec<_>>().join(""), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(0, width - visible) as usize).collect::<String>()))
+        }
+    };
+    let base = theme.text_base.clone();
+    let muted = theme.text_muted.clone();
+    let shown = crate::tui_util::truncate_middle(&crate::tui_util::abbreviate_home(&state.screens.home, &directory), 72);
     // body text width: border + content/body paddingLeft + the
     //     content paddingRight 3
-    let body_width = (1).max(width - 6);
-    let wrapped = |fg, text| crate::tui_util::wrap_rows(body_width, text)
-        .into_iter().map(|(start, stop)| row(vec![("  ".to_string(), fg), (text[start as usize..(start + stop - start) as usize].to_string(), fg)]))
-            .collect::<Vec<_>>();
+    let body_width = super::rt_max(1, width - 6);
+    let wrapped = {
+        let row = row.clone();
+        move |fg: crate::tui_theme::Color, text: String| crate::tui_util::wrap_rows(body_width, &text)
+            .into_iter().map(|(start, stop)| row(vec![("  ".to_string(), fg.clone()), (text.clone()[start as usize..(start + stop - start) as usize].to_string(), fg.clone())]))
+                .collect::<Vec<_>>()
+    };
     let narrow = terminal_width.clone().unwrap_or(width) < 80;
-    let option_label = crate::i18n::tr("Choose directory".to_string());
+    let option_label = crate::i18n::tr("Choose directory");
     let option = super::styled(
         color,
-        state,
-        theme.text_action_primary.focused,
-        theme.background_action_primary.focused,
-        format!("{}{}{}", " ", option_label, " "),
+        state.clone(),
+        theme.text_action_primary.focused.clone(),
+        theme.background_action_primary.focused.clone(),
+        format!("{}{}{}", " ", option_label.clone(), " "),
     );
-    let option_visible = crate::tui::text_width(option_label) + 2;
+    let option_visible = crate::tui::text_width(&option_label) + 2;
     let hint_visible = "enter confirm".to_string();
     let hint =
-        format!("{}{}", super::styled(color, state, base, actions_bg, "enter ".to_string()), super::styled(color, state, muted, actions_bg, "confirm".to_string()));
-    let actions_row = |segments, visible| format!("{}{}{}", super::styled(color, state, theme.background_action_primary.focused, actions_bg, "┃".to_string()), segments.join(""), super::styled(color, state, None::<String>, actions_bg, std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>()));
+        format!("{}{}", super::styled(color, state.clone(), base.clone(), actions_bg.clone(), "enter ".to_string()), super::styled(color, state.clone(), muted.clone(), actions_bg.clone(), "confirm".to_string()));
+    let actions_row = {
+        let theme = theme.clone();
+        let state = state.clone();
+        let actions_bg = actions_bg.clone();
+        move |segments: Vec<String>, visible: i64| format!("{}{}{}", super::styled(color, state.clone(), theme.background_action_primary.focused.clone(), actions_bg.clone(), "┃".to_string()), segments.clone().join(""), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, actions_bg.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(0, width - visible) as usize).collect::<String>()))
+    };
     let footer = if narrow {
         vec![
-            row(actions_bg, vec![]),
-            actions_row(vec![super::styled(color, state, None::<String>, actions_bg, "  ".to_string()), option], 1 + 2 + option_visible),
-            row(actions_bg, vec![]),
+            row_bg(actions_bg.clone(), vec![]),
+            actions_row(vec![super::styled(color, state.clone(), None::<crate::tui_theme::Color>, actions_bg.clone(), "  ".to_string()), option.clone()], 1 + 2 + option_visible),
+            row_bg(actions_bg.clone(), vec![]),
             actions_row(
-                vec![super::styled(color, state, None::<String>, actions_bg, "  ".to_string()), hint],
+                vec![super::styled(color, state.clone(), None::<crate::tui_theme::Color>, actions_bg.clone(), "  ".to_string()), hint.clone()],
                 1 + 2 + (hint_visible.len() as i64),
             ),
-            row(actions_bg, vec![]),
+            row_bg(actions_bg.clone(), vec![]),
         ]
     } else {
-        let gap = (1).max(width - 1 - 2 - option_visible - (hint_visible.len() as i64) - 3);
+        let gap = super::rt_max(1, width - 1 - 2 - option_visible - (hint_visible.len() as i64) - 3);
         vec![
-            row(actions_bg, vec![]),
+            row_bg(actions_bg.clone(), vec![]),
             actions_row(
                 vec![
-                super::styled(color, state, None::<String>, actions_bg, "  ".to_string()),
-                option,
-                super::styled(color, state, None::<String>, actions_bg, std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>()),
-                hint,
+                super::styled(color, state.clone(), None::<crate::tui_theme::Color>, actions_bg.clone(), "  ".to_string()),
+                option.clone(),
+                super::styled(color, state.clone(), None::<crate::tui_theme::Color>, actions_bg.clone(), std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>()),
+                hint.clone(),
             ],
                 1 + 2 + option_visible + gap + (hint_visible.len() as i64),
             ),
-            row(actions_bg, vec![]),
+            row_bg(actions_bg.clone(), vec![]),
         ]
     };
     super::rt_append(vec![row(vec![])], super::rt_append(vec![
         row(
             vec![
-            ("  ".to_string(), base),
-            ("△ ".to_string(), theme.text_feedback_warning.base),
-            ("Session location unavailable".to_string(), base),
+            ("  ".to_string(), base.clone()),
+            ("△ ".to_string(), theme.text_feedback_warning.base.clone()),
+            ("Session location unavailable".to_string(), base.clone()),
         ],
         ),
-    ], super::rt_append(vec![row(vec![])], super::rt_append(wrapped(muted, shown), super::rt_append(vec![row(vec![])], super::rt_append(wrapped(base, "Choose another directory to continue this session.".to_string()), super::rt_append(vec![row(vec![])], footer)))))))
+    ], super::rt_append(vec![row(vec![])], super::rt_append(wrapped(muted.clone(), shown.clone()), super::rt_append(vec![row(vec![])], super::rt_append(wrapped(base.clone(), "Choose another directory to continue this session.".to_string()), super::rt_append(vec![row(vec![])], footer)))))))
 }
 
 pub fn compaction_queued_lines(color: Option<bool>, width: i64, state: super::State) -> Vec<String> {
-    if !super::compaction_queued_visible(state) {
+    if !super::compaction_queued_visible(state.clone()) {
         vec![]
     } else {
-        let theme = super::tui(state).theme;
+        let theme = super::tui(state.clone()).theme.clone();
         // Animated spinner: a static queued divider for the whole
         //       summary call read as a frozen UI.
         let label = format!("{}{}{}", " ", crate::tui_message::spinner_frame(state.live.frame), " Compaction queued ");
-        let label_w = crate::tui::text_width(label);
-        let side = (0).max((width - label_w) / 2);
-        let right = (0).max(width - label_w - side);
-        let rule = |n| (0..n)
+        let label_w = crate::tui::text_width(&label);
+        let side = super::rt_max(0, (width - label_w) / 2);
+        let right = super::rt_max(0, width - label_w - side);
+        let rule = |n: i64| (0..n)
         .map(|_| "─").collect::<Vec<_>>().join("");
         vec![
             "".to_string(),
-            format!("{}{}{}", super::styled(color, state, None::<String>, theme.border_base, rule(side)), super::styled(color, state, None::<String>, theme.text_muted, label), super::styled(color, state, None::<String>, theme.border_base, rule(right))),
+            format!("{}{}{}", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.border_base.clone(), rule(side)), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_muted.clone(), label.clone()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.border_base.clone(), rule(right))),
         ]
     }
 }
 
 pub fn steer_pending_lines(color: Option<bool>, width: i64, state: super::State) -> Vec<String> {
     let entries =
-        super::pending_for_current(state).into_iter()
+        super::pending_for_current(state.clone()).into_iter()
             .filter(|(_, entry)| entry.pending_delivery == super::Delivery::Steer).collect::<Vec<_>>();
-    if entries == vec![] {
+    if entries.clone().is_empty() {
         vec![]
     } else {
         // blank row between the streaming text and the pending
         //       steer block (routes/session pending prompt margin)
-        super::rt_cons(crate::tui::pad(width, "".to_string()), entries.clone()
-        .into_iter().flat_map(|(_, entry)| crate::tui_message::message_lines(
-                color.clone().unwrap_or(super::tui(state).color_enabled),
-                super::tui(state).theme,
-                super::tui(state).agent_colors,
-                super::tui(state).session.agent.clone().unwrap_or("build".to_string()),
-                super::tui(state).new_designs,
-                true,
-                width,
-                crate::message::user(
-                entry.pending_id,
-                entry.pending_admitted_at,
-                Some(crate::prompt_attach::files_json(entry.pending_files)),
-                entry.pending_text,
-            ),
-            ))
+        super::rt_cons(crate::tui::pad(width, ""), entries.clone()
+        .into_iter().flat_map(|(_, entry)| {
+                let tui = super::tui(state.clone());
+                let params = crate::tui_message::CtxParams {
+                    color: color.clone().unwrap_or(tui.color_enabled),
+                    theme: Some(tui.theme.clone()),
+                    agent_colors: tui.agent_colors.clone(),
+                    session_agent: tui.session.agent.clone().unwrap_or("build".to_string()),
+                    new_designs: tui.new_designs,
+                    pending: true,
+                    ..crate::tui_message::ctx_params(width)
+                };
+                let message = crate::message::user(
+                    Some(entry.pending_id.clone()),
+                    None,
+                    crate::prompt_attach::files_json(&entry.pending_files),
+                    None,
+                    None,
+                    Some(entry.pending_admitted_at),
+                    entry.pending_text.clone(),
+                );
+                crate::tui_message::message_lines(params, None, None, &message)
+            })
             .collect::<Vec<_>>())
     }
 }

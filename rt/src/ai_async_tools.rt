@@ -278,7 +278,7 @@ pub fn result_output(r: &ToolResult) -> String {
     match r.result_type.as_str() {
         "text" | "error" => match &r.result {
             Json::String(s) => s.clone(),
-            other => crate::json::to_string(other),
+            other => crate::json::to_string(&other),
         },
         _ => crate::json::to_string(&r.result),
     }

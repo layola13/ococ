@@ -10,7 +10,7 @@ pub struct WorkerInner {
     pub carrier: Carrier,
     pub ciphers: Ciphers,
     pub worker_mux: Option<mux::Session>,
-    pub control_inbox: std::collections::VecDeque<String>,
+    pub control_inbox: std::collections::VecDeque<Vec<u8>>,
 }
 
 #[derive(Clone, Drop)]
@@ -32,9 +32,9 @@ pub fn make_worker(machine: String, carrier: Carrier, ciphers: Ciphers) -> Worke
 
 pub fn worker_connect(
     carrier: Carrier,
-    home: String,
+    home: Vec<u8>,
     identity: Identity,
-    secret: Option<String>,
+    secret: Option<Vec<u8>>,
     hello: crate::json::Json,
 ) -> Worker {
     let (machine, ciphers) = dial_handshake(
@@ -49,7 +49,7 @@ pub fn worker_connect(
     write_frames(
         carrier.clone(),
         ciphers.clone(),
-        crate::json::to_string(hello),
+        crate::json::to_string(&hello).into_bytes(),
     );
     make_worker(machine, carrier, ciphers)
 }
@@ -65,9 +65,13 @@ pub fn worker_send(worker: Worker, json: crate::json::Json) {
     };
     match session {
         Some(session) => {
-            mux::send_control(session, crate::json::to_string(json))
+            mux::send_control(session, crate::json::to_string(&json).into_bytes())
         }
-        None => write_frames(carrier, ciphers, crate::json::to_string(json)),
+        None => write_frames(
+            carrier,
+            ciphers,
+            crate::json::to_string(&json).into_bytes(),
+        ),
     }
 }
 
@@ -94,7 +98,8 @@ pub fn worker_receive(worker: Worker) -> crate::json::Json {
             read_frames(carrier, ciphers)
         }
     };
-    match crate::json::parse(bytes) {
+    // Control messages are JSON text.
+    match crate::json::parse(&String::from_utf8_lossy(&bytes)) {
         Ok(json) => json,
         Err(_) => panic!("Refused"),
     }
@@ -175,9 +180,9 @@ pub fn worker_bulk_open(incoming: mux::Incoming) {
                     return;
                 }
             };
-            let size = match crate::json::find("size".to_string(), info.clone())
+            let size = match crate::json::find("size", &info)
             {
-                Some(value) => crate::json::as_int(value).unwrap_or(0),
+                Some(value) => crate::json::as_int(&value).unwrap_or(0),
                 None => 0,
             };
             let (offset, length) = match range {
@@ -196,8 +201,7 @@ pub fn worker_bulk_open(incoming: mux::Incoming) {
                 start + length.max(0) as usize,
                 bytes.len(),
             );
-            let slice =
-                String::from_utf8_lossy(&bytes[start..end]).into_owned();
+            let slice = bytes[start..end].to_vec();
             if let Some(channel) = (incoming.accept)(0, Some(info)) {
                 let _ = mux::channel_send(channel.clone(), false, slice);
                 let _ = mux::channel_finish(channel);
@@ -211,7 +215,7 @@ pub fn worker_bulk_open(incoming: mux::Incoming) {
                     let _ = mux::channel_send(
                         channel.clone(),
                         true,
-                        mux::encode_bulk_write_outcome(outcome),
+                        mux::encode_bulk_write_outcome(outcome).into_bytes(),
                     );
                     let _ = mux::channel_finish(channel);
                 }
@@ -223,7 +227,7 @@ pub fn worker_bulk_open(incoming: mux::Incoming) {
 fn write_file_mode(
     path: &str,
     mode: &str,
-    body: &str,
+    body: &[u8],
 ) -> Result<(), String> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
@@ -236,7 +240,7 @@ fn write_file_mode(
     let mut file = options
         .open(path)
         .map_err(|error| error.to_string())?;
-    file.write_all(body.as_bytes())
+    file.write_all(body)
         .map_err(|error| error.to_string())
 }
 
@@ -246,7 +250,7 @@ pub struct WorkerProcessInner {
     pub wp_id: String,
     pub wp_pid: i64,
     pub wp_stdin: Option<i64>,
-    pub wp_output: String,
+    pub wp_output: Vec<u8>,
     pub wp_attached: bool,
     pub wp_exit: Option<crate::json::Json>,
 }
@@ -358,8 +362,7 @@ pub fn worker_handle_process(worker: Worker, json: crate::json::Json) -> bool {
                                     "data".to_string(),
                                     crate::json::Json::String(
                                         base64_encode(
-                                            output[from as usize..]
-                                                .to_string(),
+                                            &output[from as usize..],
                                         ),
                                     ),
                                 ),
@@ -390,7 +393,7 @@ pub fn worker_handle_process(worker: Worker, json: crate::json::Json) -> bool {
             true
         }
         "stdin" => {
-            let req = crate::json::find("req".to_string(), json.clone());
+            let req = crate::json::find("req", &json);
             let process = worker_processes().lock().get(&id).cloned();
             let reply = |ok: bool, message: Option<String>| {
                 let mut fields = vec![
@@ -498,7 +501,7 @@ pub fn worker_serve_fs(
             // This worker has no Iroh binding, so peer links cannot come
             // up (iroh.ts); revoking a grant and closing a link still
             // answer, and a close is reported back (wire.ts).
-            let req = crate::json::find("req".to_string(), json.clone());
+            let req = crate::json::find("req", &json);
             let reply = |ok: bool, message: Option<String>| {
                 let mut fields = vec![(
                     "type".to_string(),
@@ -563,7 +566,7 @@ pub fn worker_serve_fs(
 }
 
 fn handle_fs(json: crate::json::Json) -> crate::json::Json {
-    let req = crate::json::find("req".to_string(), json.clone());
+    let req = crate::json::find("req", &json);
     let reply = |ok: bool, fields: Vec<(String, crate::json::Json)>| {
         let mut all = vec![(
             "type".to_string(),
@@ -651,13 +654,13 @@ fn handle_fs_inner(
         Some("read") => {
             let info =
                 file_info(path).map_err(|error| io_fs_error(path, error))?;
-            let size = match crate::json::find("size".to_string(), info.clone())
+            let size = match crate::json::find("size", &info)
             {
-                Some(value) => crate::json::as_int(value).unwrap_or(0),
+                Some(value) => crate::json::as_int(&value).unwrap_or(0),
                 None => 0,
             };
             let (offset, length) =
-                match crate::json::find("range".to_string(), json.clone()) {
+                match crate::json::find("range", &json) {
                     Some(range) => (
                         int_field(range.clone(), "offset".to_string())
                             .unwrap_or(0),
@@ -679,19 +682,18 @@ fn handle_fs_inner(
                 (
                     "bytes".to_string(),
                     crate::json::Json::String(base64_encode(
-                        String::from_utf8_lossy(&bytes[start..end])
-                            .into_owned(),
+                        &bytes[start..end],
                     )),
                 ),
             ]))
         }
         Some("write") | Some("append") => {
             let bytes =
-                match crate::json::find("bytes".to_string(), json.clone()) {
+                match crate::json::find("bytes", &json) {
                     Some(crate::json::Json::String(encoded)) => {
-                        base64_decode(encoded).unwrap_or_default()
+                        base64_decode(&encoded).unwrap_or_default()
                     }
-                    _ => "".to_string(),
+                    _ => vec![],
                 };
             let mode = if call.as_deref() == Some("append") {
                 "append"
@@ -736,9 +738,9 @@ fn handle_fs_inner(
 // connectMux).
 pub fn worker_connect_mux(
     carrier: Carrier,
-    home: String,
+    home: Vec<u8>,
     identity: Identity,
-    secret: Option<String>,
+    secret: Option<Vec<u8>>,
     hello: crate::json::Json,
 ) -> Worker {
     let (machine, ciphers) = dial_handshake(
@@ -753,7 +755,7 @@ pub fn worker_connect_mux(
     write_frames(
         carrier.clone(),
         ciphers.clone(),
-        crate::json::to_string(hello),
+        crate::json::to_string(&hello).into_bytes(),
     );
     let first = match (carrier.receive)(()) {
         None => panic!("Refused"),
@@ -762,10 +764,10 @@ pub fn worker_connect_mux(
             Err(_) => panic!("Refused"),
         },
     };
-    if !mux::is_mux_frame(first.clone()) {
+    if !mux::is_mux_frame(&first) {
         panic!("Refused");
     }
-    let settings = match mux::decode_frame(first) {
+    let settings = match mux::decode_frame(&first) {
         Ok(mux::Frame::Settings(settings)) => settings,
         _ => panic!("Refused"),
     };
@@ -789,7 +791,7 @@ pub fn worker_connect_mux(
             mb: settings.max_bulk_payload.unwrap_or(mux::max_payload),
             ps: true,
         }),
-        std::sync::Arc::new(move |bytes: String| {
+        std::sync::Arc::new(move |bytes: Vec<u8>| {
             on_control_worker
                 .inner
                 .lock()

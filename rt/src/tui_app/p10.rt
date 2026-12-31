@@ -82,7 +82,7 @@ pub fn apply_layout_request_inner(
                         pane.renderer_path = renderer_path.clone();
                     }
                     state.split = Some(pane);
-                    (split_refresh(true, state), Action::Continue)
+                    (split_refresh(None, Some(true), state), Action::Continue)
                 }
                 None => {
                     let live_id = crate::session::id(&tui(state.clone()).session);
@@ -132,7 +132,7 @@ pub fn apply_layout_request_inner(
                                 maximized: false,
                             };
                             state.split = Some(pane);
-                            (split_refresh(true, state), Action::Continue)
+                            (split_refresh(None, Some(true), state), Action::Continue)
                         }
                     }
                 }
@@ -229,7 +229,7 @@ pub fn apply_layout_request_inner(
                             pane.renderer_path = renderer_path.clone();
                         }
                         state.split = Some(pane);
-                        (split_refresh(true, state), Action::Continue)
+                        (split_refresh(None, Some(true), state), Action::Continue)
                     }
                     None => {
                         let current = tui(state.clone()).session;
@@ -241,8 +241,20 @@ pub fn apply_layout_request_inner(
                             unix_gettimeofday(),
                         );
                         let fresh = crate::session::create_new(
-                            current.projectID.clone(),
-                            current.location.clone(),
+                            None,
+                            None,
+                            Some(current.projectID.clone()),
+                            None,
+                            None,
+                            None,
+                            None,
+                            None,
+                            None,
+                            Some(current.location.clone()),
+                            current.subpath.clone(),
+                            None,
+                            None,
+                            None,
                         );
                         let mut state = switch_session(state, fresh);
                         pane.renderer_path = renderer_path.clone();
@@ -342,16 +354,17 @@ pub fn user_message_options(state: State) -> Vec<crate::tui_dialog::Item> {
     let mut tui_state = tui(state);
     list_map(
         |m: crate::message::Message| {
-            crate::tui_dialog::make_item(
-                crate::message::id(&m),
-                str_map(
+            crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
+                value: crate::message::id(&m),
+                title: str_map(
                     |c: u8| if c == b'\n' { b' ' } else { c },
                     &crate::message::text_of(&m),
                 ),
-                crate::tui_dialog::timeline_time(
+                footer: Some(crate::tui_dialog::timeline_time(
                     crate::message::time_created(&m) as f64,
-                ),
-            )
+                )),
+                ..Default::default()
+            })
         },
         list_rev(list_filter(
             |m: crate::message::Message| {
@@ -364,7 +377,7 @@ pub fn user_message_options(state: State) -> Vec<crate::tui_dialog::Item> {
 
 
 pub fn diff_base_current(state: State, name: String) -> bool {
-    let strip_ref = |reference: String| crate::tui_feature::diff_base_short(reference);
+    let strip_ref = |reference: String| crate::tui_feature::diff_base_short(&reference);
     match state.screens.diff_base.clone() {
         Some(base) => strip_ref(base) == name,
         None => {
@@ -372,7 +385,7 @@ pub fn diff_base_current(state: State, name: String) -> bool {
                 == Some(format!("vs {}", name))
                 || match state.screens.diff_source_detail.clone() {
                     Some(detail) => {
-                        match crate::tui_feature::diff_detail_reported(detail) {
+                        match crate::tui_feature::diff_detail_reported(&detail) {
                             Some((_, ref_)) => strip_ref(ref_) == name,
                             None => false,
                         }
@@ -390,11 +403,12 @@ pub fn diff_base_items(
 ) -> Vec<crate::tui_dialog::Item> {
     list_map(
         |name: String| {
-            crate::tui_dialog::make_item(
-                name.clone(),
-                name.clone(),
-                diff_base_current(state.clone(), name),
-            )
+            crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
+                value: name.clone(),
+                title: name.clone(),
+                current: diff_base_current(state.clone(), name),
+                ..Default::default()
+            })
         },
         names,
     )
@@ -407,26 +421,27 @@ pub fn diff_base_dialog(
     names: Vec<String>,
 ) -> crate::tui_dialog::State {
     let tui_state = tui(state.clone());
-    crate::tui_dialog::create(
-        tui_state.theme.clone(),
-        tui_state.color_enabled,
-        crate::tui_dialog::Kind::Commands,
-        "Base branch".to_string(),
-        "Search local and remote branches".to_string(),
-        true,
-        true,
-        true,
-        "Remembered until the TUI exits".to_string(),
-        match status.as_str() {
+    crate::tui_dialog::create(crate::tui_dialog::CreateDialog {
+        theme: Some(tui_state.theme.clone()),
+        color_enabled: Some(tui_state.color_enabled),
+        kind: Some(crate::tui_dialog::Kind::Commands),
+        title: "Base branch".to_string(),
+        title_placeholder: Some("Search local and remote branches".to_string()),
+        flat: true,
+        search_in_title: true,
+        render_filter: Some(true),
+        description: Some("Remembered until the TUI exits".to_string()),
+        empty_view: Some(match status.as_str() {
             "Loading" => "Loading branches\u{2026}".to_string(),
             "Error" => {
                 "Could not load branches. Reopen the picker to try again.".to_string()
             }
             _ => "No branches found".to_string(),
-        },
-        status == "Error".to_string(),
-        diff_base_items(state, names),
-    )
+        }),
+        empty_error: status == "Error".to_string(),
+        options: diff_base_items(state, names),
+        ..Default::default()
+    })
 }
 
 
@@ -472,7 +487,7 @@ pub fn current_project_name(state: State) -> String {
     let tui_state = tui(state.clone());
     match list_find_opt(
         |project: crate::tui_screens::OpenProject| {
-            project.project_id == state.screens.workspace_project_id
+            project.project_id == Some(state.screens.workspace_project_id.clone())
         },
         state.screens.open_projects.clone(),
     ) {
@@ -619,7 +634,7 @@ pub fn palette_dialog_of(
         ),
     );
     let settings = list_map(
-        |setting: crate::tui_dialogs::Setting| crate::tui_dialog::TuiDialog {
+        |setting: crate::tui_dialogs::Setting| crate::tui_dialog::PaletteSetting {
             setting_id: crate::tui_dialogs::setting_id(&setting),
             setting_title: setting.title.clone(),
             setting_category: setting.category.clone(),
@@ -654,47 +669,48 @@ pub fn palette_dialog_of(
                 layout_state.tabs_width,
                 state.clone(),
             ));
-    crate::tui_dialog::command_palette(
-        tui_state.theme.clone(),
-        tui_state.color_enabled,
-        commands,
-        is_home(state.clone()),
-        settings,
-        has_compaction_fold,
-        stuck_header_of(state.clone()).is_some(),
-        session_find(state.clone())
+    crate::tui_dialog::command_palette(crate::tui_dialog::CommandPalette {
+        theme: Some(tui_state.theme.clone()),
+        color_enabled: Some(tui_state.color_enabled),
+        commands: Some(commands),
+        home: is_home(state.clone()),
+        settings: settings,
+        has_compaction_fold: has_compaction_fold,
+        has_stuck_group: stuck_header_of(state.clone()).is_some(),
+        has_session_find: session_find(state.clone())
             && !is_home(state.clone())
             && prompt_shown,
-        prompt_shown,
-        (*session_gallery_nonempty_hook().lock())(state.clone()),
-        state.pip_item.is_some(),
-        !state.screens.highlights_items.is_empty(),
-        sidebar_open,
-        state.terminal_active,
-        tabs_toggle_available(state.clone()) && !state.media_viewer,
-        rail_hidden(state.clone()),
-        (state.screens.experiments_flag_enabled)("rich_media".to_string()),
-        palette_has_media_attachments(state.clone()),
-        editor_context_visible(state.clone()).is_some(),
-        !state.input.text.is_empty(),
-        !state.screens.stash_entries.is_empty(),
-        tui_state.session.revert.is_some(),
-        !queued_for_current(state.clone()).is_empty(),
-        state.session_tabs_enabled,
-        !state.sessions.is_empty(),
-        !model_variants_of(
+        prompt_shown: Some(prompt_shown),
+        has_session_media: Some((*session_gallery_nonempty_hook().lock())(state.clone())),
+        has_pip: state.pip_item.is_some(),
+        has_highlights: Some(!state.screens.highlights_items.is_empty()),
+        sidebar_open: sidebar_open,
+        terminal_open: state.terminal_active,
+        tabs_toggle_available: tabs_toggle_available(state.clone()) && !state.media_viewer,
+        tabs_hidden: rail_hidden(state.clone()),
+        rich_media: (state.screens.experiments_flag_enabled)("rich_media".to_string()),
+        has_image_attachments: palette_has_media_attachments(state.clone()),
+        has_editor_context: editor_context_visible(state.clone()).is_some(),
+        has_prompt_text: Some(!state.input.text.is_empty()),
+        has_stash: Some(!state.screens.stash_entries.is_empty()),
+        has_revert: Some(tui_state.session.revert.is_some()),
+        has_queued_prompts: Some(!queued_for_current(state.clone()).is_empty()),
+        tabs_enabled: Some(state.session_tabs_enabled),
+        has_sessions: !state.sessions.is_empty(),
+        has_variants: !model_variants_of(
             state.clone(),
             tui_state.provider.clone(),
             tui_state.model.clone(),
         )
         .is_empty(),
-        models_connected(state.clone()),
-        state.sessions.clone(),
-        palette_projects(state.clone()),
-        filter,
-        remote_session,
-        searching,
-    )
+        connected: models_connected(state.clone()),
+        sessions: state.sessions.clone(),
+        projects: palette_projects(state.clone()),
+        filter: filter,
+        remote_session: remote_session,
+        searching: searching,
+        ..Default::default()
+    })
 }
 
 pub fn permission_waiting(state: State) -> i64 {
@@ -884,7 +900,7 @@ pub fn open_picker_dialog(
                 ),
                 list_find_opt(
                     |p: crate::tui_screens::OpenProject| {
-                        p.project_id == state.screens.workspace_project_id
+                        p.project_id == Some(state.screens.workspace_project_id.clone())
                     },
                     state.screens.open_projects.clone(),
                 )

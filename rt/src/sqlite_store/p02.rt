@@ -74,7 +74,7 @@ pub fn instruction_entries(mut store: SqliteStore, mut session_id: String) -> Re
             if *removed == "1".to_string() || *value == "".to_string() {
                 None
             } else {
-                match crate::json::parse(value.clone()) {
+                match crate::json::parse(value) {
                     Ok(json) => Some((key.clone(), json)),
                     Err(_) => None,
                 }
@@ -87,7 +87,7 @@ pub fn instruction_entries(mut store: SqliteStore, mut session_id: String) -> Re
 pub fn instruction_entry_put(mut store: SqliteStore, mut session_id: String, mut key: String, mut value: Option<crate::json::Json>) -> Result<(), Error> {
     let now = now_ms();
     let (value_sql, removed) = match value {
-        Some(json) => (sql_text(crate::json::to_string(json)), "0"),
+        Some(json) => (sql_text(crate::json::to_string(&json)), "0"),
         None => ("NULL".to_string(), "1"),
     };
     exec(store, format!(
@@ -136,8 +136,8 @@ pub fn externalize_for_store(mut store: SqliteStore, mut message: crate::message
    upsert with seq. Bytes were staged before the transaction. */
 pub fn blob_refs_sql(mut store: SqliteStore, mut session_id: String, mut seq: i64, mut stored: crate::message::Message, mut blobs: Vec<crate::session_blob::Blob>) -> String {
     let now = now_ms();
-    let refs: Vec<(String, String, Option<String>)> = crate::session_blob::refs_of(stored.clone());
-    let message_id: String = crate::message::id(stored);
+    let refs: Vec<(String, String, Option<String>)> = crate::session_blob::refs_of(&stored);
+    let message_id: String = crate::message::id(&stored);
     let mut statements: Vec<String> = vec![];
     for (hash, mime, name) in refs {
         let size = match blobs.iter().find(|blob| blob.hash == hash) {
@@ -176,7 +176,7 @@ pub fn release_refs_sql(mut where_clause: String) -> String {
    hashes are touched, never the whole folder. */
 pub fn release_blob_files(mut store: SqliteStore, mut hashes: Vec<String>) {
     for hash in hashes {
-        let is_hash: bool = crate::session_blob::is_hash(hash.clone());
+        let is_hash: bool = crate::session_blob::is_hash(&hash);
         if is_hash {
             let nested = store.inner.lock().in_transaction;
             if !nested {
@@ -301,9 +301,9 @@ pub fn model_of_sql(mut value: Option<String>) -> Result<Option<crate::message::
 pub fn json_of_sql(mut value: Option<String>) -> Result<Option<crate::json::Json>, Error> {
     match value {
         None => Ok(None),
-        Some(text) => match crate::json::parse(text) {
+        Some(text) => match crate::json::parse(&text) {
             Ok(json) => Ok(Some(json)),
-            Err(error) => Err(Error::Decode_error(crate::json::error_to_string(error))),
+            Err(error) => Err(Error::Decode_error(crate::json::error_to_string(&error))),
         },
     }
 }
@@ -311,7 +311,7 @@ pub fn json_of_sql(mut value: Option<String>) -> Result<Option<crate::json::Json
 pub fn json_to_sql(mut value: Option<crate::json::Json>) -> String {
     match value {
         None => "NULL".to_string(),
-        Some(json) => sql_text(crate::json::to_string(json)),
+        Some(json) => sql_text(crate::json::to_string(&json)),
     }
 }
 
@@ -328,7 +328,7 @@ pub fn metadata_of_sql(mut value: Option<String>) -> Result<Option<Vec<(String, 
 pub fn metadata_to_sql(mut value: Option<Vec<(String, crate::json::Json)>>) -> String {
     match value {
         None => "NULL".to_string(),
-        Some(fields) => sql_text(crate::json::to_string(crate::json::Json::Object(fields))),
+        Some(fields) => sql_text(crate::json::to_string(&crate::json::Json::Object(fields))),
     }
 }
 
@@ -367,13 +367,13 @@ pub fn revert_of_sql(mut value: Option<String>) -> Result<Option<crate::session:
 }
 
 pub fn revert_to_sql(mut revert: Option<crate::session::Revert>) -> String {
-    json_to_sql(revert.map(|revert| crate::session::revert_json(revert)))
+    json_to_sql(revert.map(|revert| crate::session::revert_json(&revert)))
 }
 
 pub fn fork_boundary_of_sql(mut value: Option<String>) -> Option<(String, String)> {
     match value {
         None => None,
-        Some(text) => match crate::json::parse(text) {
+        Some(text) => match crate::json::parse(&text) {
             Ok(crate::json::Json::Object(fields)) => {
                 let type_ = match fields.iter().find(|(key, _)| *key == "type".to_string()) {
                     Some((_, crate::json::Json::String(value))) => value.clone(),
@@ -393,7 +393,7 @@ pub fn fork_boundary_of_sql(mut value: Option<String>) -> Option<(String, String
 pub fn fork_boundary_to_sql(mut fork: Option<crate::session::Fork>) -> String {
     match fork {
         None => "NULL".to_string(),
-        Some(fork) => sql_text(crate::json::to_string(crate::json::Json::Object(vec![
+        Some(fork) => sql_text(crate::json::to_string(&crate::json::Json::Object(vec![
             ("type".to_string(), crate::json::Json::String(fork.boundary_type)),
             ("messageID".to_string(), crate::json::Json::String(fork.boundary_messageID)),
         ]))),

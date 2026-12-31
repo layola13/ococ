@@ -116,12 +116,12 @@ pub fn run_capture(argv: &[String]) -> (i64, String, String) {
     if argv.is_empty() {
         return (127, String::new(), String::new());
     }
-    // RT-TODO: exact crate::platform::process::noninteractive_env
-    // shape (env entries as "KEY=value" strings) from that port.
+    // platform::process::noninteractive_env(&[String]) -> Vec<String>,
+    // env entries as "KEY=value" strings (settled round 4).
     let env = crate::platform::process::noninteractive_env(
-        std::env::vars()
+        &std::env::vars()
             .map(|(key, value)| format!("{}={}", key, value))
-            .collect(),
+            .collect::<Vec<String>>(),
     );
     let mut command = RtStubCommand::new(&argv[0]);
     command
@@ -276,8 +276,9 @@ pub fn ensure(
     if let Some(branch) = branch {
         // OCaml: Repository.validate_branch raises
         // Invalid_branch (_, message).
-        // RT-TODO: exact Err shape of crate::repository::
-        // validate_branch (exception pair) from that port.
+        // repository::validate_branch(&str) ->
+        // Result<(), RepositoryError::InvalidBranch(branch, message)>
+        // (settled round 4).
         if let Err(crate::repository::RepositoryError::InvalidBranch(_, message)) =
             crate::repository::validate_branch(branch)
         {
@@ -289,7 +290,7 @@ pub fn ensure(
     let _guard = lock.lock();
     let key = format!("repository-cache:{}", local_path);
     let attempted_at = || match kv_get(&key) {
-        Some(json) => match crate::json::find("attemptedAt", json) {
+        Some(json) => match crate::json::find("attemptedAt", &json) {
             Some(Json::Number(text)) => text.parse::<f64>().ok(),
             _ => None,
         },

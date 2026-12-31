@@ -157,8 +157,8 @@ pub fn vertex_discovery(
 pub fn adc_quota_project(content: Option<String>) -> Option<String> {
     match content {
         None => None,
-        Some(content) => match crate::json::parse_strict(content) {
-            Ok(json) => match crate::json::find("quota_project_id".to_string(), json) {
+        Some(content) => match crate::json::parse_strict(&content) {
+            Ok(json) => match crate::json::find("quota_project_id", &json) {
                 Some(crate::json::Json::String(value)) => Some(value),
                 _ => None,
             },

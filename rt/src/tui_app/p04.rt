@@ -242,7 +242,7 @@ pub fn iter_line_cells<F: FnMut(i64, i64, i64, i64) + Drop>(line: String, mut f:
             f(i, stop - i, cell, -1);
             i = stop;
         } else {
-            let (cp, step) = crate::tui_util::decode(line.clone(), i);
+            let (cp, step) = crate::tui_util::decode(&line, i);
             let mut w = if cp == 0x200D {
                 join_next = true;
                 0
@@ -376,11 +376,11 @@ pub fn cell_class(g: String) -> &'static str {
 pub fn line_cell_spans(line: String) -> Vec<(i64, i64, String)> {
     let cell = std::cell::Cell::new(0i64);
     list_map(|g: String| {
-        let w = std::cmp::max(1, crate::tui_util::grapheme_width(g.clone()));
+        let w = std::cmp::max(1, crate::tui_util::grapheme_width(&g));
         let at = cell.get();
         cell.set(at + w);
         (at, w, g)
-    }, crate::tui_util::graphemes(line))
+    }, crate::tui_util::graphemes(&line))
 }
 
 
@@ -609,7 +609,7 @@ pub fn update_notification_geometry(terminal_width: Option<i64>, terminal_height
                     None => None,
                     Some(text) => {
                         let mut logo_w = crate::tui::logo_width(((terminal_width).unwrap_or(width)), ((terminal_height).unwrap_or(height)));
-                        let mut box_width = std::cmp::min(width, (std::cmp::max(logo_w, (crate::tui::text_width(&text)))));
+                        let mut box_width = std::cmp::min(width, (std::cmp::max(logo_w, (crate::tui::text_width(text.as_str())))));
                         let mut left = std::cmp::max(0, (((((width - box_width) + 1)) / 2)));
                         Some((left, box_width, text, notification))
                     },

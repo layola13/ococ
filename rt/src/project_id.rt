@@ -3,10 +3,9 @@
    (core/src/project.ts): a git checkout is identified by
    sha1("git-remote:<host>/<path>") of its origin remote, else the
    cached id in <git-dir>/opencode, else sha1("directory:<dir>")
-   of the resolved directory. Hash.fast is SHA-1 hex. */ pub type RtAny = String;
+   of the resolved directory. Hash.fast is SHA-1 hex. */
 
 pub fn vec_concat<T: Drop>(mut a : Vec<T>, b : Vec<T>) -> Vec<T> { a.extend(b); a }
-// RT-TODO: placeholder type
 // --- OCaml stdlib helpers (body-layer pass) ---
 fn char_code(c : u8) -> i64 {
 c as i64}
@@ -151,8 +150,21 @@ b.len() as i64}
 pub fn clear(b : &mut String) {
 b.clear();
 }
-pub fn add_channel(_b : &mut String, _ic : i64, _n : i64) {
-panic!("RT-STUB: Buffer.add_channel")}
+pub fn add_channel(b: &mut String, ic: i64, n: i64) {
+        use std::io::Read as _;
+        use std::os::unix::io::FromRawFd as _;
+        let mut file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(ic as i32) });
+        let mut left = n;
+        let mut chunk = [0u8; 4096];
+        while left > 0 {
+            let want = std::cmp::min(left, chunk.len() as i64) as usize;
+            match file.read(&mut chunk[..want]) {
+                Ok(0) => panic!("End_of_file"),
+                Ok(got) => { b.push_str(&String::from_utf8_lossy(&chunk[..got])); left -= got as i64; }
+                Err(e) => panic!("Unix_error: {}", e),
+            }
+        }
+    }
 }
 mod filename {
 pub fn concat(a : &str, b : &str) -> String {
@@ -170,8 +182,23 @@ pub fn check_suffix(p : &str, suffix : &str) -> bool {
 p.ends_with(suffix)}
 pub fn get_temp_dir_name() -> String {
 std::env::temp_dir().to_string_lossy().to_string()}
-pub fn temp_file(prefix : &str, suffix : &str) -> String {
-panic!("RT-STUB: Filename.temp_file {} {}", prefix, suffix)}
+pub fn temp_file(prefix: &str, suffix: &str) -> String {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().to_string_lossy().into_owned();
+        for attempt in 0..1000i64 {
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+            let path = format!("{}/{}{}-{}-{}{}", dir, prefix, std::process::id(), stamp, attempt, suffix);
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(_) => {
+                    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+                    return path;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("Filename.temp_file: {}", e),
+            }
+        }
+        panic!("Filename.temp_file: cannot create in {}", dir)
+    }
 pub fn quote(s : &str) -> String {
 format!("'{}'", s.replace('\'', "'\\''"))}
 }
@@ -216,30 +243,109 @@ std::fs::set_permissions(p, std::fs::Permissions::from_mode(perm as u32)).unwrap
 }
 pub fn environment() -> Vec <String > {
 std::env::vars().map(|(k, v) |format!("{}={}", k, v)).collect()}
-pub fn isatty(_fd : i64) -> bool {
-panic!("RT-STUB: Unix.isatty")}
-pub fn openfile(_p : &str, _flags : Vec <String >, _perm : i64) -> i64 {
-panic!("RT-STUB: Unix.openfile")}
-pub fn close(_fd : i64) {
-panic!("RT-STUB: Unix.close")}
-pub fn read(_fd : i64, _buf : &mut Vec <u8 >, _off : i64, _len : i64) -> i64 {
-panic!("RT-STUB: Unix.read")}
-pub fn write_substring(_fd : i64, _s : &str, _off : i64, _len : i64) -> i64 {
-panic!("RT-STUB: Unix.write_substring")}
-pub fn waitpid(_flags : Vec <String >, _pid : i64) ->(i64, String) {
-panic!("RT-STUB: Unix.waitpid subprocess")}
-pub fn pipe() ->(i64, i64) {
-panic!("RT-STUB: Unix.pipe subprocess")}
-pub fn open_process_in(_cmd : &str) -> i64 {
-panic!("RT-STUB: Unix.open_process_in subprocess")}
-pub fn close_process_in(_ic : i64) -> String {
-panic!("RT-STUB: Unix.close_process_in subprocess")}
-pub fn out_channel_of_descr(_fd : i64) -> i64 {
-panic!("RT-STUB: Unix.out_channel_of_descr")}
-pub fn set_close_on_exec(_fd : i64) {
-panic!("RT-STUB: Unix.set_close_on_exec")}
-pub fn fchmod(_fd : i64, _perm : i64) {
-panic!("RT-STUB: Unix.fchmod")}
+pub fn isatty(fd: i64) -> bool {
+        match crate::cshim::isatty(fd as i32) {
+            Ok(v) => v,
+            // ENOTTY: a valid fd that is not a terminal (OCaml
+            // Unix.isatty answers false; only EBADF raises).
+            Err(e) if e.errno == 25 => false,
+            Err(e) => panic!("Unix_error: {}", e.message()),
+        }
+    }
+pub fn openfile(p: &str, flags: Vec<String>, perm: i64) -> i64 {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        use std::os::unix::io::IntoRawFd as _;
+        let has = |f: &str| flags.iter().any(|x| x == f);
+        let mut opts = std::fs::OpenOptions::new();
+        if has("O_WRONLY") { opts.write(true); }
+        if has("O_RDWR") { opts.read(true).write(true); }
+        if !has("O_WRONLY") && !has("O_RDWR") { opts.read(true); }
+        if has("O_CREAT") { opts.create(true); }
+        if has("O_EXCL") { opts.create_new(true); }
+        if has("O_TRUNC") { opts.truncate(true); }
+        if has("O_APPEND") { opts.append(true); }
+        for flag in &flags {
+            match flag.as_str() {
+                "O_RDONLY" | "O_WRONLY" | "O_RDWR" | "O_CREAT" | "O_EXCL" | "O_TRUNC" | "O_APPEND" | "O_CLOEXEC" | "O_NONBLOCK" => {}
+                other => panic!("Unix.openfile: unsupported flag {}", other),
+            }
+        }
+        opts.mode(perm as u32);
+        match opts.open(p) {
+            Ok(file) => {
+                let fd = file.into_raw_fd();
+                if has("O_NONBLOCK") {
+                    if let Err(e) = crate::cshim::set_nonblock(fd, true) {
+                        let _ = crate::cshim::close(fd);
+                        panic!("Unix_error: {}", e.message());
+                    }
+                }
+                fd as i64
+            }
+            Err(e) => panic!("Unix_error: {}", e),
+        }
+    }
+pub fn close(fd: i64) {
+        if let Err(e) = crate::cshim::close(fd as i32) { panic!("Unix_error: {}", e.message()); }
+    }
+pub fn read(fd: i64, buf: &mut Vec<u8>, off: i64, len: i64) -> i64 {
+        use std::io::Read as _;
+        use std::os::unix::io::FromRawFd as _;
+        if off < 0 || len < 0 || off + len > buf.len() as i64 { panic!("Invalid_argument: Unix.read"); }
+        let mut file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd as i32) });
+        match file.read(&mut buf[off as usize..(off + len) as usize]) {
+            Ok(n) => n as i64,
+            Err(e) => panic!("Unix_error: {}", e),
+        }
+    }
+pub fn write_substring(fd: i64, s: &str, off: i64, len: i64) -> i64 {
+        use std::io::Write as _;
+        use std::os::unix::io::FromRawFd as _;
+        if off < 0 || len < 0 || off + len > s.len() as i64 { panic!("Invalid_argument: Unix.write_substring"); }
+        let mut file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd as i32) });
+        match file.write(&s.as_bytes()[off as usize..(off + len) as usize]) {
+            Ok(n) => n as i64,
+            Err(e) => panic!("Unix_error: {}", e),
+        }
+    }
+pub fn waitpid(flags: Vec<String>, pid: i64) -> (i64, String) {
+        let mut options = 0i32;
+        for flag in &flags {
+            match flag.as_str() {
+                "WNOHANG" => options |= 1,
+                "WUNTRACED" => options |= 2,
+                other => panic!("Unix.waitpid: unsupported flag {}", other),
+            }
+        }
+        match crate::cshim::wait_pid(pid as i32, options) {
+            Ok(None) => (0, "WEXITED 0".to_string()),
+            Ok(Some(crate::cshim::ExitStatus::Exited(code))) => (pid, format!("WEXITED {}", code)),
+            Ok(Some(crate::cshim::ExitStatus::Signaled(sig))) => (pid, format!("WSIGNALED {}", sig)),
+            Ok(Some(crate::cshim::ExitStatus::Stopped(sig))) => (pid, format!("WSTOPPED {}", sig)),
+            Ok(Some(crate::cshim::ExitStatus::Continued)) => (pid, "WCONTINUED".to_string()),
+            Err(e) => panic!("Unix_error: {}", e.message()),
+        }
+    }
+pub fn pipe() -> (i64, i64) {
+        match crate::cshim::pipe() {
+            Ok((r, w)) => (r as i64, w as i64),
+            Err(e) => panic!("Unix_error: {}", e.message()),
+        }
+    }
+pub fn open_process_in(cmd: &str) -> i64 { panic!("RT-STUB: Unix.open_process_in subprocess channel shape; use crate::cshim::spawn ({})", cmd) }
+pub fn close_process_in(ic: i64) -> String { panic!("RT-STUB: Unix.close_process_in subprocess channel shape; use crate::cshim::wait_pid ({})", ic) }
+pub fn out_channel_of_descr(fd: i64) -> i64 { panic!("RT-STUB: Unix.out_channel_of_descr channel shape; write via crate::cshim fd ({})", fd) }
+pub fn set_close_on_exec(fd: i64) {
+        if let Err(e) = crate::cshim::set_cloexec(fd as i32, true) { panic!("Unix_error: {}", e.message()); }
+    }
+pub fn fchmod(fd: i64, perm: i64) {
+        use std::os::unix::fs::PermissionsExt as _;
+        use std::os::unix::io::FromRawFd as _;
+        let file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd as i32) });
+        if let Err(e) = file.set_permissions(std::fs::Permissions::from_mode(perm as u32)) {
+            panic!("Unix_error: {}", e);
+        }
+    }
 pub const stdin : i64 = 0;
 pub const stdout : i64 = 1;
 pub const stderr : i64 = 2;
@@ -439,6 +545,50 @@ pub fn origin_normalized(directory : &str) -> Option<String> {
     let (_root, git_dir) = git_dir_of(directory)?;
     option::bind(origin_url(&common_git_dir(&git_dir)), |url : String| normalize_remote(&url))
 }
+/* Root commit of the checkout at [root], or None when git fails
+   or answers anything but a 40-char hash. */
+pub fn root_commit(root: &str) -> Option<String> {
+    use std::io::{BufRead as _, BufReader};
+    use std::os::unix::io::FromRawFd as _;
+    let mut env: Vec<String> = std::env::vars()
+        .filter(|(key, _)| {
+            key != "GIT_TERMINAL_PROMPT" && key != "GCM_INTERACTIVE"
+        })
+        .map(|(key, value)| format!("{}={}", key, value))
+        .collect();
+    env.push("GIT_TERMINAL_PROMPT=0".to_string());
+    env.push("GCM_INTERACTIVE=never".to_string());
+    let child = crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv: vec![
+            "git".to_string(),
+            "-C".to_string(),
+            root.to_string(),
+            "rev-list".to_string(),
+            "--max-parents=0".to_string(),
+            "HEAD".to_string(),
+        ],
+        env: Some(env),
+        cwd: None,
+        stdin: crate::cshim::Stdio::Null,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Null,
+    })
+    .ok()?;
+    let stdout_fd = child.stdout?;
+    let mut reader =
+        BufReader::new(unsafe { std::fs::File::from_raw_fd(stdout_fd) });
+    let mut line = String::new();
+    let _ = reader.read_line(&mut line);
+    drop(reader);
+    let _ = child.wait();
+    let line = line.trim().to_string();
+    if line.len() == 40 {
+        Some(line)
+    } else {
+        None
+    }
+}
+
 pub fn resolve(directory : &str) -> String {
     match git_dir_of(directory) {
         Some((root, git_dir)) => {
@@ -449,12 +599,15 @@ pub fn resolve(directory : &str) -> String {
                     Some(id) => id,
                     None => {
                         /* No origin remote: the root commit identifies the
-                           checkout (project.ts). Subprocess is a loud
-                           RT-STUB until the C shim lands (rt/C-SHIM.md). */
-                        let _ic = unix::open_process_in(&format!(
-                            "GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -C {} rev-list --max-parents=0 HEAD </dev/null 2>{}",
-                            filename::quote(&root), crate::platform::process::devnull_path()));
-                        sha1_hex(&("directory:".to_string() + &root))
+                           checkout (project.ts). git runs through
+                           crate::cshim with credential prompts
+                           disabled, stdin/stderr to devnull. */
+                        match root_commit(&root) {
+                            Some(id) => id,
+                            None => sha1_hex(
+                                &("directory:".to_string() + &root),
+                            ),
+                        }
                     }
                 },
             }

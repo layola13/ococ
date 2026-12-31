@@ -91,10 +91,11 @@ impl<'a> JsonParser<'a> {
                         b'b' => buf.push(8),
                         b'f' => buf.push(12),
                         b'u' if self.pos + 4 < self.s.len() => {
-                            let hex = String::from_utf8_lossy(
+                            let hex = std::str::from_utf8(
                                 &self.s[self.pos + 1..self.pos + 5],
                             )
-                            .into_owned();
+                            .unwrap_or("")
+                            .to_string();
                             self.pos += 4;
                             if let Ok(cp) =
                                 i64::from_str_radix(&hex, 16)
@@ -190,7 +191,8 @@ impl<'a> JsonParser<'a> {
                     self.pos += 1;
                 }
                 Json::JNum(
-                    String::from_utf8_lossy(&self.s[start..self.pos])
+                    std::str::from_utf8(&self.s[start..self.pos])
+                        .unwrap_or("")
                         .parse::<i64>()
                         .unwrap_or(0),
                 )
@@ -399,7 +401,9 @@ pub fn parse_url(s: &str) -> Result<Url, String> {
 #[derive(Drop)]
 pub struct ChannelInner {
     pub read: Box<dyn FnMut(&mut [u8], i64, i64) -> i64 + Drop>,
-    pub write_all: Box<dyn FnMut(String) + Drop>,
+    // Raw wire bytes: TLS records, SOCKS5 and WS frames are not
+    // UTF-8, so the channel never carries String.
+    pub write_all: Box<dyn FnMut(&[u8]) + Drop>,
     pub close: Box<dyn FnMut() + Drop>,
     pub shutdown: Box<dyn FnMut() + Drop>,
     pub set_read_timeout: Box<dyn FnMut(f64) + Drop>,
@@ -425,8 +429,11 @@ impl Channel {
     pub fn read(&self, buf: &mut [u8], off: i64, len: i64) -> i64 {
         (self.inner.lock().read)(buf, off, len)
     }
-    pub fn write_all(&self, s: String) {
-        (self.inner.lock().write_all)(s)
+    pub fn write_all(&self, bytes: &[u8]) {
+        (self.inner.lock().write_all)(bytes)
+    }
+    pub fn write_str(&self, s: &str) {
+        self.write_all(s.as_bytes())
     }
     pub fn close(&self) {
         (self.inner.lock().close)()
@@ -476,10 +483,10 @@ pub fn connect_plain(host: &str, port: i64) -> Channel {
                 Err(e) => panic!("{}", e),
             }
         }),
-        write_all: Box::new(move |s: String| {
+        write_all: Box::new(move |bytes: &[u8]| {
             use std::io::Write;
             let mut stream: &std::net::TcpStream = &fd_write;
-            if let Err(e) = stream.write_all(s.as_bytes()) {
+            if let Err(e) = stream.write_all(bytes) {
                 panic!("{}", e);
             }
         }),
@@ -513,8 +520,8 @@ pub fn channel_of_tls(c: Tls::Conn) -> Channel {
                 Err(e) => panic!("{}", e),
             }
         }),
-        write_all: Box::new(move |s: String| {
-            if let Err(e) = (c_write.lock().write_all)(s.as_bytes()) {
+        write_all: Box::new(move |bytes: &[u8]| {
+            if let Err(e) = (c_write.lock().write_all)(bytes) {
                 panic!("{}", e);
             }
         }),
@@ -617,8 +624,8 @@ pub fn build_request(
     url: &Url,
     target: &str,
     headers: &[(String, String)],
-    body: &str,
-) -> String {
+    body: &[u8],
+) -> Vec<u8> {
     // merge duplicates case-insensitively, first casing wins for
     // unknown names, canonical casing for known ones
     let mut merged: Vec<(String, String, Vec<String>)> = vec![];
@@ -687,10 +694,11 @@ pub fn build_request(
         emit(&mut buf, "Content-Length", &body.len().to_string());
     }
     buf.push_str("\r\n");
+    let mut out = buf.into_bytes();
     if meth != "GET" && meth != "HEAD" {
-        buf.push_str(body);
+        out.extend_from_slice(body);
     }
-    buf
+    out
 }
 
 // ---------- buffered reader over a channel ----------

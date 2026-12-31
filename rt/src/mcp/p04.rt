@@ -164,9 +164,9 @@ pub fn request_ex(
             });
         }
         let _ = crate::platform::process::select(
-            vec![wake_r],
-            vec![],
-            vec![],
+            &[wake_r as i32],
+            &[],
+            &[],
             remaining,
         );
     };
@@ -517,7 +517,7 @@ pub fn spawn(
     let (stdin_read, stdin_write) = unix_pipe();
     let (stdout_read, stdout_write) = unix_pipe();
     let (stderr_read, stderr_write) = unix_pipe();
-    crate::platform::process::set_nonblock(stderr_read);
+    crate::platform::process::set_nonblock(stderr_read as i32);
     let cwd = resolve_cwd(directory, &local.cwd);
     let environment = {
         let host: Vec<String> = std::env::vars()
@@ -551,17 +551,16 @@ pub fn spawn(
     // child exiting 127; the exception branch below closes every
     // pipe end and reports it as Error, the existing
     // fork-failure shape.
-    match crate::platform::process::spawn(
-        environment,
-        cwd,
-        program.clone(),
-        local.command.clone(),
-        stdin_read,
-        stdout_write,
-        stderr_write,
-        (),
-    ) {
-        Ok(pid) => {
+    match crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv: local.command.clone(),
+        env: Some(environment),
+        cwd: Some(cwd),
+        stdin: crate::cshim::Stdio::Fd(stdin_read as i32),
+        stdout: crate::cshim::Stdio::Fd(stdout_write as i32),
+        stderr: crate::cshim::Stdio::Fd(stderr_write as i32),
+    }) {
+        Ok(child) => {
+            let pid = child.pid as i64;
             try_unix_close(stdin_read);
             try_unix_close(stdout_write);
             try_unix_close(stderr_write);
@@ -608,7 +607,11 @@ pub fn spawn(
             ] {
                 try_unix_close(fd);
             }
-            Err(error)
+            Err(spawn_error(match error.errno {
+                2 => "NotFound",
+                13 => "PermissionDenied",
+                _ => "Unknown",
+            }))
         }
     }
 }

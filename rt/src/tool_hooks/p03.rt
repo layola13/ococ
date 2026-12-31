@@ -165,23 +165,23 @@ pub struct Service {
     // Configured selection (editor.default), wins over kv when it
     // is false/random/a known provider, as selection() reads.
     pub configured: Option<Selection>,
-    pub kv_get: Rc<dyn Fn() -> Option<Json> + Drop>,
-    pub kv_set: Rc<dyn Fn(Json) + Drop>,
-    pub kv_remove: Rc<dyn Fn() + Drop>,
+    pub kv_get: std::sync::Arc<dyn Fn() -> Option<Json> + Send + Sync + Drop>,
+    pub kv_set: std::sync::Arc<dyn Fn(Json) + Send + Sync + Drop>,
+    pub kv_remove: std::sync::Arc<dyn Fn() + Send + Sync + Drop>,
     // provider -> query:string ->
     //   (search_result list, execute_error) result
-    pub execute: Rc<
+    pub execute: std::sync::Arc<
         dyn Fn(
             &Provider,
             &str,
-        ) -> Result<Vec<SearchResult>, ExecuteError> + Drop,
+        ) -> Result<Vec<SearchResult>, ExecuteError> + Send + Sync + Drop,
     >,
-    pub now_ms: Rc<dyn Fn() -> i64 + Drop>,
-    pub random: Rc<dyn Fn() -> f64 + Drop>,
+    pub now_ms: std::sync::Arc<dyn Fn() -> i64 + Send + Sync + Drop>,
+    pub random: std::sync::Arc<dyn Fn() -> f64 + Send + Sync + Drop>,
     // Session affinity + cooldowns, process-lifetime.
-    pub preferred:
-        RefCell<HashMap<Option<String>, Rc<RefCell<Option<String>>>>>,
-    pub cooldowns: RefCell<HashMap<String, (i64, Error)>>,
+    pub preferred: std::sync::Mutex<
+        HashMap<Option<String>, std::sync::Arc<std::sync::Mutex<Option<String>>>>>,
+    pub cooldowns: std::sync::Mutex<HashMap<String, (i64, Error)>>,
 }
 
 // OCaml: make_service ~configured ~kv_get ~kv_set ~kv_remove
@@ -191,15 +191,16 @@ pub struct Service {
 //        ?(random = fun () -> Random.float 1.0) ()
 pub fn make_service(
     configured: Option<Selection>,
-    kv_get: Rc<dyn Fn() -> Option<Json> + Drop>,
-    kv_set: Rc<dyn Fn(Json) + Drop>,
-    kv_remove: Rc<dyn Fn() + Drop>,
-    execute: Rc<
-        dyn Fn(&Provider, &str) -> Result<Vec<SearchResult>, ExecuteError> + Drop,
+    kv_get: std::sync::Arc<dyn Fn() -> Option<Json> + Send + Sync + Drop>,
+    kv_set: std::sync::Arc<dyn Fn(Json) + Send + Sync + Drop>,
+    kv_remove: std::sync::Arc<dyn Fn() + Send + Sync + Drop>,
+    execute: std::sync::Arc<
+        dyn Fn(&Provider, &str) -> Result<Vec<SearchResult>, ExecuteError>
+            + Send + Sync + Drop,
     >,
     providers: Option<Vec<Provider>>,
-    now_ms: Option<Rc<dyn Fn() -> i64 + Drop>>,
-    random: Option<Rc<dyn Fn() -> f64 + Drop>>,
+    now_ms: Option<std::sync::Arc<dyn Fn() -> i64 + Send + Sync + Drop>>,
+    random: Option<std::sync::Arc<dyn Fn() -> f64 + Send + Sync + Drop>>,
 ) -> Service {
     Service {
         providers: providers.unwrap_or_else(super::p03::providers),
@@ -209,7 +210,7 @@ pub fn make_service(
         kv_remove,
         execute,
         now_ms: now_ms.unwrap_or_else(|| {
-            Rc::new(|| {
+            std::sync::Arc::new(|| {
                 // Unix.gettimeofday () *. 1000.
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -218,18 +219,35 @@ pub fn make_service(
             })
         }),
         random: random.unwrap_or_else(|| {
-            Rc::new(|| rt_random_float_1())
+            std::sync::Arc::new(|| rt_random_float_1())
         }),
-        preferred: RefCell::new(HashMap::new()),
-        cooldowns: RefCell::new(HashMap::new()),
+        preferred: std::sync::Mutex::new(HashMap::new()),
+        cooldowns: std::sync::Mutex::new(HashMap::new()),
     }
 }
 
-// RT-STUB: Random.float (OCaml Random state; std has no RNG).
-// Loud stub: compile phase wires the shared runtime RNG.
-pub fn rt_random_float_1() -> f64 {
-    panic!("RT-STUB: Random.float")
+
+// Random.float/int: xorshift64 seeded from time/pid (OCaml Random
+// state has no std equivalent; distribution, not sequence, matters
+// at these call sites: retry jitter and boundary/token suffixes).
+pub fn rt_random_unit() -> f64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static STATE: AtomicU64 = AtomicU64::new(0);
+    let mut state = STATE.load(Ordering::Relaxed);
+    if state == 0 {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64).unwrap_or(0);
+        state = now ^ (std::process::id() as u64) << 32
+            | 0x9e3779b97f4a7c15;
+    }
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    STATE.store(state, Ordering::Relaxed);
+    (state >> 11) as f64 / (1u64 << 53) as f64
 }
+pub fn rt_random_float_1() -> f64 { rt_random_unit() }
 
 pub fn known_in(list: &[Provider], id: &str) -> bool {
     list.iter().any(|provider| provider.id == id)
@@ -279,9 +297,9 @@ pub fn default_provider(
         Some(Selection::Random) => {
             let active = service
                 .preferred
-                .borrow()
+                .lock()
                 .get(&None)
-                .map(|cell| cell.borrow().clone())
+                .map(|cell| cell.lock().clone())
                 .unwrap_or(None);
             let provider = match &active {
                 Some(id) => service
@@ -480,14 +498,14 @@ pub fn failover_until(error: &ExecuteError, now: i64) -> Option<i64> {
 
 pub fn random_provider(
     service: &Service,
-    affinity: &Rc<RefCell<Option<String>>>,
+    affinity: &std::sync::Arc<std::sync::Mutex<Option<String>>>,
     attempted: &[String],
 ) -> Option<Provider> {
     let now = (service.now_ms)();
-    service.cooldowns.borrow_mut().retain(|id, (until, _)| {
+    service.cooldowns.lock().retain(|id, (until, _)| {
         !(*until <= now || !known_in(&service.providers, id))
     });
-    let current = match &*affinity.borrow() {
+    let current = match &*affinity.lock() {
         Some(id) => service
             .providers
             .iter()
@@ -497,7 +515,7 @@ pub fn random_provider(
     };
     match current {
         Some(provider)
-            if !service.cooldowns.borrow().contains_key(&provider.id)
+            if !service.cooldowns.lock().contains_key(&provider.id)
                 && !attempted.contains(&provider.id) =>
         {
             Some(provider)
@@ -509,7 +527,7 @@ pub fn random_provider(
                 .filter(|provider| {
                     !service
                         .cooldowns
-                        .borrow()
+                        .lock()
                         .contains_key(&provider.id)
                         && !attempted.contains(&provider.id)
                 })
@@ -523,7 +541,7 @@ pub fn random_provider(
                     ((service.random)() * available.len() as f64) as i64,
                 );
                 let provider = available[index as usize].clone();
-                *affinity.borrow_mut() = Some(provider.id.clone());
+                *affinity.lock() = Some(provider.id.clone());
                 Some(provider)
             }
         }
@@ -565,14 +583,14 @@ where
     };
     let affinity = {
         let key = session_id.map(|s| s.to_string());
-        match service.preferred.borrow().get(&key) {
+        match service.preferred.lock().get(&key) {
             Some(cell) => cell.clone(),
             None => {
-                let cell = Rc::new(RefCell::new(None));
+                let cell = std::sync::Arc::new(std::sync::Mutex::new(None));
                 if choice == Some(Selection::Random) {
                     service
                         .preferred
-                        .borrow_mut()
+                        .lock()
                         .insert(key, cell.clone());
                 }
                 cell
@@ -601,7 +619,7 @@ where
         let cooldown = if choice == Some(Selection::Random) {
             service
                 .cooldowns
-                .borrow()
+                .lock()
                 .get(&provider.id)
                 .cloned()
         } else {
@@ -628,7 +646,7 @@ where
                     match until {
                         None => Outcome::Done(Err(error)),
                         Some(until) => {
-                            service.cooldowns.borrow_mut().insert(
+                            service.cooldowns.lock().insert(
                                 provider.id.clone(),
                                 (until, error),
                             );
@@ -647,7 +665,7 @@ where
                     None => {
                         return match service
                             .cooldowns
-                            .borrow()
+                            .lock()
                             .get(&provider.id)
                         {
                             Some((_, error)) => Err(error.clone()),

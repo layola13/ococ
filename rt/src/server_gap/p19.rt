@@ -25,13 +25,13 @@ let at = vec![pv_k("action"), pv_k("to")];
                      b'#')))) }  })) } 
       _ => { false }  } }); match 
 
-        crate::json::find("to", action) { 
+        crate::json::find("to", &action) { 
     None => { None } 
     Some(target @ crate::json::Json::Object(_)) => { (
 
-        match (crate::json::find("session", target), 
-          crate::json::find("subagent", target), 
-          crate::json::find("model", target)) { (
+        match (crate::json::find("session", &target), 
+          crate::json::find("subagent", &target), 
+          crate::json::find("model", &target)) { (
 
         Some(_), Some(_), _) | (Some(_), None, Some(_)) | (None, None, _) => { 
           pv_expected("Automation.Target", at) } (
@@ -57,28 +57,28 @@ let at = vec![pv_k("action"), pv_k("to")];
 // an unknown or missing tag reports the union itself.
 pub fn pv_automation_trigger(creating: bool, payload: crate::json::Json) -> RtValue {
 let at = vec![pv_k("trigger")]; match 
-        crate::json::find("trigger", payload) { 
+        crate::json::find("trigger", &payload) { 
     None => { if creating { pv_missing(at) } else { None } } 
     Some(trigger @ crate::json::Json::Object(_)) => { (match 
-            crate::json::find("type", trigger) { 
-        Some(crate::json::Json::String("at")) => { 
+            crate::json::find("type", &trigger) { 
+        Some(crate::json::Json::String("at".to_string())) => { 
           pv_first(
             vec![pv_req_string("string", at, None, trigger, "at"), 
               pv_opt_string("string", false, at, None, trigger, "tz")]) } 
-        Some(crate::json::Json::String("every")) => { 
+        Some(crate::json::Json::String("every".to_string())) => { 
           pv_first(
             vec![pv_req_string("Automation.Duration", at, None, 
                 trigger, "every"), 
               pv_opt_string("string", false, at, None, trigger, "tz")]) } 
-        Some(crate::json::Json::String("cron")) => { 
+        Some(crate::json::Json::String("cron".to_string())) => { 
           pv_first(
             vec![pv_req_string("string", at, None, trigger, "cron"), 
               pv_opt_string("string", false, at, None, trigger, "tz")]) } 
-        Some(crate::json::Json::String("event")) => { 
+        Some(crate::json::Json::String("event".to_string())) => { 
           pv_first(
             vec![pv_min_string(true, at, trigger, "server"), 
               pv_min_string(true, at, trigger, "event"), 
-              (match crate::json::find("args", trigger) { 
+              (match crate::json::find("args", &trigger) { 
                  None => { None } 
                  Some(crate::json::Json::Object(fields)) => { 
                            let json_ok = std::sync::Arc::new(move |rt_arg| match rt_arg { 
@@ -88,15 +88,15 @@ let at = vec![pv_k("trigger")]; match
                            None => { false }  }) } 
                        crate::json::Json::Array(items) => { rt_list_for_all(json_ok, items) } 
                        crate::json::Json::Object(fields) => { 
-                         rt_list_for_all((std::sync::Arc::new(move |_rt_arg0| { let (_, v) = _rt_arg0; json_ok(v) })), fields) } 
+                         rt_list_for_all((move |_rt_arg0| { let (_, v) = _rt_arg0; json_ok(v) }), fields) } 
                        _ => { true }  }); 
 
                    rt_list_find_map(
-                     (std::sync::Arc::new(move |_rt_arg0| { let (key, value) = _rt_arg0; 
+                     (move |_rt_arg0| { let (key, value) = _rt_arg0; 
                        if json_ok(value) { None } else { 
 
                          pv_expected("JSON value", 
-                           (rt_list_append(at, vec![pv_k("args"), pv_k(key)]))) } })), 
+                           (rt_list_append(at, vec![pv_k("args"), pv_k(key)]))) } }), 
                      fields) } 
                  Some(_) => { pv_expected("object", (rt_list_append(at, vec![pv_k("args")]))) }  })]) } 
         _ => { pv_expected("Automation.Trigger", at) }  }) } 
@@ -107,17 +107,17 @@ let at = vec![pv_k("trigger")]; match
 // order; an unknown or missing tag reports the union itself.
 pub fn pv_automation_action(creating: bool, payload: crate::json::Json) -> RtValue {
 let at = vec![pv_k("action")]; match 
-        crate::json::find("action", payload) { 
+        crate::json::find("action", &payload) { 
     None => { if creating { pv_missing(at) } else { None } } 
     Some(action @ crate::json::Json::Object(_)) => { (match 
-            crate::json::find("type", action) { 
-        Some(crate::json::Json::String("prompt")) => { 
+            crate::json::find("type", &action) { 
+        Some(crate::json::Json::String("prompt".to_string())) => { 
           pv_first(
             vec![pv_min_string(true, at, action, "prompt"), 
               pv_automation_target(action)]) } 
-        Some(crate::json::Json::String("code")) => { 
+        Some(crate::json::Json::String("code".to_string())) => { 
           pv_min_string(true, at, action, "code") } 
-        Some(crate::json::Json::String("shell")) => { 
+        Some(crate::json::Json::String("shell".to_string())) => { 
           pv_min_string(true, at, action, "command") } 
         _ => { pv_expected("Automation.Action", at) }  }) } 
     Some(_) => { pv_expected("Automation.Action", at) }  }
@@ -127,22 +127,22 @@ let at = vec![pv_k("action")]; match
 // { type: "url", url: String }, fields in schema order; a
 // non-object element reports the struct itself.
 pub fn pv_machine_reach(payload: crate::json::Json) -> RtValue {
-match crate::json::find("reach", payload) { 
+match crate::json::find("reach", &payload) { 
     None => { pv_missing(vec![pv_k("reach")]) } 
     Some(crate::json::Json::Array(items)) => { 
       rt_list_find_map(
-        (std::sync::Arc::new(move |_rt_arg0| { let (index, item) = _rt_arg0; 
+        (move |_rt_arg0| { let (index, item) = _rt_arg0; 
               let at = vec![pv_k("reach"), (index).to_string()]; 
                 match item { 
             crate::json::Json::Object(_) => { 
               pv_first(
-                vec![(match crate::json::find("type", item) { 
+                vec![(match crate::json::find("type", &item) { 
                      None => { pv_missing((rt_list_append(at, vec![pv_k("type")]))) } 
-                     Some(crate::json::Json::String("url")) => { None } 
+                     Some(crate::json::Json::String("url".to_string())) => { None } 
                      Some(_) => { pv_expected("\"url\"", (rt_list_append(at, vec![pv_k("type")]))) }  }), 
                   pv_req_string("string", at, None, item, "url")]) } 
-            _ => { pv_expected("Machine.Reach", at) }  } })), 
-        (rt_list_mapi((std::sync::Arc::new(move |index, item| { (index, item) })), items))) } 
+            _ => { pv_expected("Machine.Reach", at) }  } }), 
+        (rt_list_mapi((move |index, item| { (index, item) }), items))) } 
     Some(_) => { pv_expected("array", vec![pv_k("reach")]) }  }
 }
 

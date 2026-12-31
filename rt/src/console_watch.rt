@@ -1,8 +1,11 @@
 // Ported from lib/console_watch.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// Console event watches: tools, shared event connection,
+// tidy hooks.
 pub mod p01;
 pub use p01::*;
 pub mod p02;
 pub use p02::*;
 pub mod p03;
 pub use p03::*;
+pub mod p04;
+pub use p04::*;

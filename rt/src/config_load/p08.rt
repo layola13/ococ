@@ -1,45 +1,55 @@
 // Ported from lib/config_load.ml (ococ 0.1.249) (part p08)
-// Copy phase: no compile/run/proof. OCaml-inferred types are
-// marked RtTodo; compile phase replaces them with real types.
-// Labelled/optional OCaml args are positionalised in OCaml order;
-// cross-module call sites may need None padding for omitted optionals.
-// RT-TODO categories in this module (counts): cons-pattern x4, ctor-owning-type x1, format x1, in-channel-length x1, list-pattern x6, nested-fn-capture x122, param-pattern-type x2, param-type x203, partial-application x1, pipe-complex x1, really-input-string x1, record-type-unknown x2, reserved-name x21, return-type x143, try-exception-identity x2
-// RT-STUBs in this module: unix_EACCES, unix_ENOENT, unix_ENOTDIR, unix_EPERM, unix_O_RDONLY, unix_Unix_error, unix_close, unix_error_message, unix_openfile, unix_read
+// Round 4: real signatures from the OCaml source; bodies fixed.
+// Labelled/optional OCaml args are positionalised in OCaml order.
 use crate::json::Json;
 use super::p01::*;
 use super::p02::*;
 
 // --- document parsing (parseInfo) ---
 pub fn parse_document(
-    getenv: Option<super::RtTodo>, home: super::RtTodo, dir: super::RtTodo, source: super::RtTodo, text: super::RtTodo
-) -> super::RtTodo {
+    getenv: Option<&dyn Fn(&str) -> Option<String>>, home: &str, dir: &str, source: &str, text: &str,
+) -> (Option<crate::config::Config>, Vec<SourcedDiagnostic>, Vec<String>) {
     let (substituted, references) = substitute(getenv, home, dir, text);
-    match crate::json::parse(substituted) {
-        Error(_) => {
-            ((None, vec![SourcedDiagnostic { source, diagnostic: crate::config::Diagnostic { kind: crate::config::Invalid, path: vec!["$"], message: "rejected malformed JSON or JSONC document" } }], references))
-        }
+    match crate::json::parse(&substituted) {
+        Err(_) => (
+            None,
+            vec![SourcedDiagnostic {
+                source: source.to_string(),
+                diagnostic: crate::config::Diagnostic {
+                    kind: crate::config::DiagnosticKind::Invalid,
+                    path: vec!["$".to_string()],
+                    message: "rejected malformed JSON or JSONC document".to_string(),
+                },
+            }],
+            references,
+        ),
         Ok(value) => {
-            {
-                {
-                let (normalized, legacy_diagnostics) = normalize_legacy(value);
-                // A non-object root is rejected outright: no document
-                // entry at all (parseInfo returns undefined).
-                match value {
-                    Json::Object(_) => {
-                        {
-                            match crate::config::decode(normalized) {
-                            Ok((info, found)) => {
-                                ((Some(info), super::p01::rt_map(|diagnostic| SourcedDiagnostic { source, diagnostic }, (super::p01::rt_append(legacy_diagnostics, found))), references))
-                            }
-                            Error(found) => {
-                                ((None, super::p01::rt_map(|diagnostic| SourcedDiagnostic { source, diagnostic }, (super::p01::rt_append(legacy_diagnostics, found))), references))
-                            }
-                        }
-                        }
-                    }
-                    _ => ((None, super::p01::rt_map(|diagnostic| SourcedDiagnostic { source, diagnostic }, legacy_diagnostics), references)),
+            let is_object = matches!(value, Json::Object(_));
+            let (normalized, legacy_diagnostics) = normalize_legacy(value);
+            // A non-object root is rejected outright: no document
+            // entry at all (parseInfo returns undefined).
+            if is_object {
+                match crate::config::decode(&normalized) {
+                    Ok((info, found)) => (
+                        Some(info),
+                        rt_append(legacy_diagnostics, found).into_iter()
+                            .map(|diagnostic| SourcedDiagnostic { source: source.to_string(), diagnostic }).collect(),
+                        references,
+                    ),
+                    Err(found) => (
+                        None,
+                        rt_append(legacy_diagnostics, found).into_iter()
+                            .map(|diagnostic| SourcedDiagnostic { source: source.to_string(), diagnostic }).collect(),
+                        references,
+                    ),
                 }
-            }
+            } else {
+                (
+                    None,
+                    legacy_diagnostics.into_iter()
+                        .map(|diagnostic| SourcedDiagnostic { source: source.to_string(), diagnostic }).collect(),
+                    references,
+                )
             }
         }
     }
@@ -48,190 +58,198 @@ pub fn parse_document(
 // fs.readFileStringSafe: NotFound/AccessDenied yield undefined,
 // every other error (EISDIR when OPENCODE_CONFIG points at a
 // directory) propagates and fails the load.
-pub fn read_file_safe(path: super::RtTodo) -> super::RtTodo {
-    match super::p01::rt_try(|| {
-        let fd = unix_openfile(path, vec![unix_O_RDONLY], 0);
-        let mut buf = String::with_capacity((4096) as usize);
-        let chunk = vec![0u8; (8192) as usize];
-        fn go() -> super::RtTodo {
-            match unix_read(fd, chunk, 0, ((chunk).len() as i64)) {
-                0 => (),
-                n => { (buf).push_str(&String::from_utf8_lossy(&(chunk)[(0) as usize..((0) + (n)) as usize])); go() }
-            }
-        }
-        go();
-        unix_close(fd);
-        Some(((buf).clone()))
-    }) {
-        Ok(__rt_value) => __rt_value,
-        Err(_) => { /* RT-TODO: OCaml exception pattern unix_Unix_error((unix_ENOENT | unix_ENOTDIR | unix_EACCES | unix_EPERM, _, _)) */
-            None
-        }
-        Err(_) => { /* RT-TODO: OCaml exception pattern unix_Unix_error((error, _, _)) */
-            raise((Sys_error((format!("{}: {}", path, (unix_error_message(error)))))))
-        }
+pub fn read_file_safe(path: &str) -> Option<String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(error) => match error.kind() {
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => None,
+            _ => panic!("{}: {}", path, error),
+        },
     }
 }
 
-pub fn load_file(getenv: Option<super::RtTodo>, home: super::RtTodo, path: super::RtTodo) -> super::RtTodo {
+pub fn load_file(
+    getenv: Option<&dyn Fn(&str) -> Option<String>>, home: &str, path: &str,
+) -> (Option<Entry>, Vec<SourcedDiagnostic>, Vec<String>) {
     match read_file_safe(path) {
-        None => ((None, Vec::new(), Vec::new())),
+        None => (None, Vec::new(), Vec::new()),
         Some(text) => {
-            let (
-                info, (diagnostics, references)
-            ) = parse_document(getenv, home, (std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".to_string())), path, text);
-            let entry = (info).map(|info| Document { path: Some(path), info });
-            ((entry, diagnostics, super::p01::rt_cons(path, references)))
+            let dir = match path.rfind('/') {
+                Some(0) => "/".to_string(),
+                Some(index) => path[..index].to_string(),
+                None => ".".to_string(),
+            };
+            let (info, diagnostics, references) = parse_document(getenv, home, &dir, path, &text);
+            let entry = info.map(|info| Entry::Document { path: Some(path.to_string()), info });
+            (entry, diagnostics, rt_cons(path.to_string(), references))
         }
     }
 }
 
 // loadDirectory: opencode.json then opencode.jsonc, then the
 // directory entry itself, even when the directory is absent.
-pub fn load_directory(getenv: Option<super::RtTodo>, home: super::RtTodo, directory: super::RtTodo) -> super::RtTodo {
-    let (entries, (diagnostics, references)) = super::p01::rt_fold_left(|(entries, diagnostics, references), name| {
-        let (entry, (found, refs)) = load_file(getenv, home, (join(directory, name)));
-        ((super::p01::rt_append(entries, (entry).into_iter().collect::<Vec<_>>()), super::p01::rt_append(diagnostics, found), super::p01::rt_append(references, refs)))
-    }, ((Vec::new(), Vec::new(), Vec::new())), crate::config_discovery::names);
-    ((super::p01::rt_append(entries, vec![Directory(directory)]), diagnostics, references))
+pub fn load_directory(
+    getenv: Option<&dyn Fn(&str) -> Option<String>>, home: &str, directory: &str,
+) -> (Vec<Entry>, Vec<SourcedDiagnostic>, Vec<String>) {
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut diagnostics: Vec<SourcedDiagnostic> = Vec::new();
+    let mut references: Vec<String> = Vec::new();
+    for name in crate::config_discovery::names() {
+        let (entry, found, refs) = load_file(getenv, home, &join(directory, &name));
+        if let Some(entry) = entry {
+            entries.push(entry);
+        }
+        diagnostics.extend(found);
+        references.extend(refs);
+    }
+    entries.push(Entry::Directory(directory.to_string()));
+    (entries, diagnostics, references)
 }
 
 // FlagResolve for project_overlay only (flag/resolve.ts): env
 // OPENCODE_FLAGS override, then the last experimental document,
 // then all/all_flags, then the channel default (on in local/dev,
 // off in releases). Channel is the embedded latest here.
-pub fn project_overlay_enabled(getenv: Option<super::RtTodo>, entries: super::RtTodo) -> super::RtTodo {
-    let getenv = (getenv).unwrap_or(|__rt_name: &str| std::env::var(__rt_name).ok());
-    let overrides = ((getenv("OPENCODE_FLAGS"))).unwrap_or("");
-    let env = (super::p01::rt_map(|item| if item.as_bytes()[0 as usize] == b'-' {
-        (((item)[(1) as usize..((1) + (((item).len() as i64 - 1))) as usize].to_string(), false))
-    } else {
-        ((item, true))
-    }, super::p01::rt_filter(|item| item != "", super::p01::rt_map(|__rt_s: String| __rt_s.trim().to_string(), (overrides).split((b',') as char).map(|s| s.to_string()).collect::<Vec<_>>())))).into_iter().rev().collect::<Vec<_>>();
-    fn experimental_of(__rt_arg: super::RtTodo) -> super::RtTodo {
-        match __rt_arg {
-            Document { info, .. } => super::p01::rt_assoc_opt("experimental", info.extra),
-            Integration { info, .. } => super::p01::rt_assoc_opt("experimental", info.extra),
-            Wellknown { info, .. } => super::p01::rt_assoc_opt("experimental", info.extra),
-            Directory(_) => None,
+pub fn project_overlay_enabled(getenv: Option<&dyn Fn(&str) -> Option<String>>, entries: &[Entry]) -> bool {
+    let default_getenv = |name: &str| std::env::var(name).ok();
+    let getenv: &dyn Fn(&str) -> Option<String> = match getenv {
+        Some(getenv) => getenv,
+        None => &default_getenv,
+    };
+    let overrides = getenv("OPENCODE_FLAGS").unwrap_or_default();
+    let mut env: Vec<(String, bool)> = overrides.split(',')
+        .map(|item| item.trim().to_string())
+        .filter(|item| !item.is_empty())
+        .map(|item| {
+            if item.starts_with('-') {
+                (item[1..].to_string(), false)
+            } else {
+                (item, true)
+            }
+        })
+        .collect();
+    env.reverse();
+    let experimental_of = |entry: &Entry| -> Option<Json> {
+        match entry {
+            Entry::Document { info, .. } | Entry::Integration { info, .. } | Entry::Wellknown { info, .. } => {
+                rt_assoc_opt("experimental", &info.extra)
+            }
+            Entry::Directory(_) => None,
+        }
+    };
+    let mut last_experimental: Option<Json> = None;
+    for entry in entries {
+        if let Some(value) = experimental_of(entry) {
+            last_experimental = Some(value);
         }
     }
-    let last_experimental = super::p01::rt_fold_left(|acc, entry| match experimental_of(entry) {
-        value @ Some(_) => value,
-        None => acc,
-    }, None, entries);
-    let all_flags = super::p01::rt_fold_left(|acc, entry| match experimental_of(entry) {
-        Some(experimental) => {
-            {
-                match crate::json::find("all_flags", experimental) {
-                Some(Json::Bool(flag)) => flag,
-                _ => acc,
-            }
+    let mut all_flags = false;
+    for entry in entries {
+        if let Some(experimental) = experimental_of(entry) {
+            if let Some(Json::Bool(flag)) = crate::json::find("all_flags", &experimental) {
+                all_flags = flag;
             }
         }
-        None => acc,
-    }, false, entries);
-    let override_ = match super::p01::rt_assoc_opt("project_overlay", env) {
-        value @ Some(_) => value,
-        None => if super::p01::rt_assoc_opt("all", env) == Some(true) { Some(true) } else { None },
+    }
+    let override_flag = match rt_assoc_opt("project_overlay", &env) {
+        Some(value) => Some(value),
+        None => if rt_assoc_opt("all", &env) == Some(true) { Some(true) } else { None },
     };
-    match override_ {
+    match override_flag {
         Some(enabled) => enabled,
         None => {
-            {
-                {
-                let configured = match last_experimental {
-                    Some(experimental) => {
-                        {
-                            match crate::json::find("project_overlay", experimental) {
-                            Some(Json::Bool(flag)) => Some(flag),
-                            _ => None,
-                        }
-                        }
-                    }
-                    None => None,
-                };
-                match configured {
-                    Some(enabled) => enabled,
-                    None => all_flags,
-                }
-            }
+            let configured = match &last_experimental {
+                Some(experimental) => match crate::json::find("project_overlay", experimental) {
+                    Some(Json::Bool(flag)) => Some(flag),
+                    _ => None,
+                },
+                None => None,
+            };
+            match configured {
+                Some(enabled) => enabled,
+                None => all_flags,
             }
         }
     }
 }
 
 pub fn load(
-    getenv: Option<super::RtTodo>, content: Option<super::RtTodo>, paths: crate::platform::paths::Paths,
-    sources: crate::config_discovery::Sources, start: super::RtTodo
-) -> super::RtTodo {
-    let home = paths.home;
-    let mut diagnostics = Box::new(Vec::new());
-    let mut references = Box::new(Vec::new());
-    fn collect((entries, found, refs): super::RtTodo) -> super::RtTodo {
-        *diagnostics = super::p01::rt_append(*diagnostics, found);
-        *references = super::p01::rt_append(*references, refs);
-        entries
-    }
-    let managed = match sources.system {
-        Some((directory, true)) => collect((load_directory(getenv, home, directory))),
+    getenv: Option<&dyn Fn(&str) -> Option<String>>, content: Option<String>,
+    paths: &crate::platform::paths::Paths, sources: &crate::config_discovery::Sources, start: &str,
+) -> Loaded {
+    let home = paths.home.clone();
+    let mut diagnostics: Vec<SourcedDiagnostic> = Vec::new();
+    let mut references: Vec<String> = Vec::new();
+    let managed = match &sources.system {
+        Some((directory, true)) => {
+            let (entries, found, refs) = load_directory(getenv, &home, directory);
+            diagnostics.extend(found);
+            references.extend(refs);
+            entries
+        }
         _ => Vec::new(),
     };
-    let managed_policies = (super::p01::rt_filter_map({
-        |__rt_arg| match __rt_arg {
-        Document { path, info, .. } => {
-            {
-                match info.policies {
-                Some(_) => Some((Document { path, info: { let mut __rt = crate::config::empty.clone(); __rt.policies = info.policies; __rt } })),
-                None => None,
+    let mut managed_policies: Vec<Entry> = managed.iter().filter_map(|entry| match entry {
+        Entry::Document { path, info } => match &info.policies {
+            Some(policies) => {
+                let mut only = crate::config::empty();
+                only.policies = Some(policies.clone());
+                Some(Entry::Document { path: path.clone(), info: only })
             }
-            }
+            None => None,
+        },
+        _ => None,
+    }).collect();
+    managed_policies.reverse();
+    let managed_settings: Vec<Entry> = managed.into_iter().map(|entry| match entry {
+        Entry::Document { path, info } => {
+            let mut info = info;
+            info.policies = None;
+            Entry::Document { path, info }
         }
-        Integration(_) => None,
-        Wellknown(_) => None,
-        Directory(_) => None,
-    }
-    }, managed)).into_iter().rev().collect::<Vec<_>>();
-    let managed_settings = super::p01::rt_map({
-        |__rt_arg| match __rt_arg {
-        Document { path, info, .. } => Document { path, info: { let mut __rt = info.clone(); __rt.policies = None; __rt } },
-        entry @ Integration(_) => entry,
-        entry @ Wellknown(_) => entry,
-        entry @ Directory(_) => entry,
-    }
-    }, managed);
-    let global_entries = match sources.global {
-        Some(directory) => collect((load_directory(getenv, home, directory))),
+        entry => entry,
+    }).collect();
+    let global_entries = match &sources.global {
+        Some(directory) => {
+            let (entries, found, refs) = load_directory(getenv, &home, directory);
+            diagnostics.extend(found);
+            references.extend(refs);
+            entries
+        }
         None => Vec::new(),
     };
-    let explicit = match sources.explicit {
+    let explicit = match &sources.explicit {
         Some(path) => {
-            collect({
-                {
-                let (entry, (found, refs)) = load_file(getenv, home, path);
-                (((entry).into_iter().collect::<Vec<_>>(), found, refs))
-            }
-            })
+            let (entry, found, refs) = load_file(getenv, &home, path);
+            diagnostics.extend(found);
+            references.extend(refs);
+            entry.into_iter().collect::<Vec<Entry>>()
         }
         None => Vec::new(),
     };
-    let direct = super::p01::rt_concat_map(|path| collect({
-        {
-        let (entry, (found, refs)) = load_file(getenv, home, path);
-        (((entry).into_iter().collect::<Vec<_>>(), found, refs))
+    let mut direct: Vec<Entry> = Vec::new();
+    for path in &sources.direct {
+        let (entry, found, refs) = load_file(getenv, &home, path);
+        diagnostics.extend(found);
+        references.extend(refs);
+        direct.extend(entry);
     }
-    }), sources.direct);
-    let project = super::p01::rt_concat_map(
-        (|(directory, _)| collect((load_directory(getenv, home, directory)))),
-        super::p01::rt_filter(|(_, present)| present, sources.project)
-    );
+    let mut project: Vec<Entry> = Vec::new();
+    for (directory, present) in &sources.project {
+        if *present {
+            let (entries, found, refs) = load_directory(getenv, &home, directory);
+            diagnostics.extend(found);
+            references.extend(refs);
+            project.extend(entries);
+        }
+    }
     let content_entries = match content {
         None => Vec::new(),
         Some(text) => {
-            let (info, (found, refs)) = parse_document(getenv, home, start, "OPENCODE_CONFIG_CONTENT", text);
-            *diagnostics = super::p01::rt_append(*diagnostics, found);
-            *references = super::p01::rt_append(*references, refs);
-            (((info).map(|info| Document { path: None, info }))).into_iter().collect::<Vec<_>>()
+            let (info, found, refs) = parse_document(getenv, &home, start, "OPENCODE_CONFIG_CONTENT", &text);
+            diagnostics.extend(found);
+            references.extend(refs);
+            info.map(|info| Entry::Document { path: None, info }).into_iter().collect::<Vec<Entry>>()
         }
     };
     // Project overlay: <global config>/project/<project-id>, read
@@ -240,46 +258,140 @@ pub fn load(
     // from everything but the overlay itself; a missing overlay
     // directory still contributes its Directory entry so later
     // creation is picked up on reload.
+    let below: Vec<Entry> = [managed_policies.clone(), global_entries.clone(), explicit.clone(), direct.clone(), project.clone()].concat();
     let overlay_entries = {
-        let below = super::p01::rt_append(
-            managed_policies,
-            (super::p01::rt_append(global_entries, (super::p01::rt_append(explicit, (super::p01::rt_append(direct, project))))))
-        );
-        if project_overlay_enabled(
-            getenv, (super::p01::rt_append(below, (super::p01::rt_append(content_entries, managed_settings))))
-        ) {
-            let directory = join((join(paths.config, "project")), (crate::project_id::resolve(start)));
-            collect((load_directory(getenv, home, directory)))
+        let mut check = below;
+        check.extend(content_entries.clone());
+        check.extend(managed_settings.clone());
+        if project_overlay_enabled(getenv, &check) {
+            let directory = join(&join(&paths.config, "project"), &crate::project_id::resolve(start));
+            let (entries, found, refs) = load_directory(getenv, &home, &directory);
+            diagnostics.extend(found);
+            references.extend(refs);
+            entries
         } else {
             Vec::new()
         }
     };
-    let entries = super::p01::rt_append(
-        managed_policies,
-        (super::p01::rt_append(global_entries, (super::p01::rt_append(explicit, (super::p01::rt_append(direct, (super::p01::rt_append(project, (super::p01::rt_append(overlay_entries, (super::p01::rt_append(content_entries, managed_settings))))))))))))
-    );
-    let config = crate::config::merge((super::p01::rt_filter_map({
-        |__rt_arg| match __rt_arg {
-        Document { info, .. } => Some(info),
-        Integration { info, .. } => Some(info),
-        Wellknown { info, .. } => Some(info),
-        Directory(_) => None,
-    }
-    }, entries)));
+    let entries: Vec<Entry> = [managed_policies, global_entries, explicit, direct, project, overlay_entries, content_entries, managed_settings].concat();
+    let config = crate::config::merge(&entries.iter().filter_map(|entry| entry_info(entry)).collect::<Vec<crate::config::Config>>());
     Loaded {
         entries,
         config,
-        diagnostics: *diagnostics,
-        references: crate::config_discovery::dedup(*references),
+        diagnostics,
+        references: crate::config_discovery::dedup(references),
     }
 }
 
 // --- Remote integration documents (config/integration.ts) ---
+
 // ConfigPolicy.Action / Effect literals.
-pub const policy_actions: &[&str] = &[
-    "provider.use", "tool.use", "experimental.tool.auto", "experimental.permission.save", "experimental.server.pair",
-    "integration.connect", "integration.use", "mcp.use", "skill.use", "plugin.use", "websearch.use"
-];
+pub fn policy_actions() -> Vec<String> {
+    vec![
+        "provider.use".to_string(),
+        "tool.use".to_string(),
+        "experimental.tool.auto".to_string(),
+        "experimental.permission.save".to_string(),
+        "experimental.server.pair".to_string(),
+        "integration.connect".to_string(),
+        "integration.use".to_string(),
+        "mcp.use".to_string(),
+        "skill.use".to_string(),
+        "plugin.use".to_string(),
+        "websearch.use".to_string(),
+    ]
+}
+
+fn without_credentials(value: Json) -> Json {
+    match value {
+        Json::Object(fields) => Json::Object(fields.into_iter()
+            .filter(|(key, _)| !matches!(key.as_str(), "apiKey" | "authToken" | "accessToken")).collect()),
+        other => other,
+    }
+}
+
+fn sanitize_settings(fields: Vec<(String, Json)>) -> Vec<(String, Json)> {
+    fields.into_iter().map(|(key, value)| {
+        if key == "settings" { (key, without_credentials(value)) } else { (key, value) }
+    }).collect()
+}
+
+fn sanitize_model(value: Json) -> Option<Json> {
+    match value {
+        Json::Object(fields) => {
+            let fields = sanitize_settings(fields);
+            let fields = fields.into_iter().map(|(key, value)| match (key.as_str(), value) {
+                ("variants", Json::Array(variants)) => (
+                    key,
+                    Json::Array(variants.into_iter().map(|variant| match variant {
+                        Json::Object(variant) => Json::Object(sanitize_settings(variant)),
+                        other => other,
+                    }).collect()),
+                ),
+                (_, value) => (key, value),
+            }).collect();
+            Some(Json::Object(fields))
+        }
+        _ => None,
+    }
+}
+
+fn sanitize_provider(value: Json) -> Option<Json> {
+    match value {
+        Json::Object(fields) => {
+            let fields = sanitize_settings(fields.into_iter().filter(|(key, _)| key != "env").collect());
+            let models = match rt_assoc_opt("models", &fields) {
+                None => Some(fields),
+                Some(Json::Object(models)) => {
+                    let mut acc: Vec<(String, Json)> = Vec::new();
+                    for (id, model) in models {
+                        match sanitize_model(model) {
+                            Some(model) => acc.push((id, model)),
+                            None => return None,
+                        }
+                    }
+                    Some(fields.into_iter().map(|(key, value)| {
+                        if key == "models" { (key, Json::Object(acc.clone())) } else { (key, value) }
+                    }).collect())
+                }
+                Some(_) => None,
+            };
+            models.map(Json::Object)
+        }
+        _ => None,
+    }
+}
+
+// ConfigModel.Selection: "provider/model[#variant]" or
+// {providerID, model, variant?}. Returns the provider ID.
+fn model_provider(value: &Json) -> Option<String> {
+    match value {
+        Json::String(text) => match text.find('/') {
+            Some(slash) if slash > 0 && slash < text.len() - 1 => {
+                let provider = &text[..slash];
+                if provider.contains('#') { None } else { Some(provider.to_string()) }
+            }
+            _ => None,
+        },
+        Json::Object(fields) => {
+            let provider = rt_assoc_opt("providerID", fields).and_then(|v| crate::json::as_string(&v));
+            let model = rt_assoc_opt("model", fields).and_then(|v| crate::json::as_string(&v));
+            match (provider, model) {
+                (Some(provider), Some(model))
+                    if !provider.is_empty() && !model.is_empty()
+                        && !provider.contains('/') && !provider.contains('#') && !model.contains('#') => {
+                    match rt_assoc_opt("variant", fields) {
+                        None => Some(provider),
+                        Some(Json::String(variant)) if !variant.is_empty() && !variant.contains('#') => Some(provider),
+                        Some(_) => None,
+                    }
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
 
 // ConfigIntegration.Remote + make: the allow-listed keys of a
 // remote config (Console), sanitized before it enters config
@@ -295,398 +407,256 @@ pub const policy_actions: &[&str] = &[
 // that agent, and a policy statement whose action/effect this
 // version does not know is dropped so a newer source can extend
 // either enum (malformed statements still reject).
-pub fn sanitize_remote(remote: crate::json::Json) -> Option<crate::json::Json> {
-    fn fields_of(__rt_arg: super::RtTodo) -> super::RtTodo {
-        match __rt_arg {
-            Json::Object(fields) => Some(fields),
+pub fn sanitize_remote(remote: Json) -> Option<Json> {
+    let fields = match remote {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let get = |key: &str| rt_assoc_opt(key, &fields);
+    // Strict: providers.
+    let providers: Option<Option<Vec<(String, Json)>>> = match get("providers") {
+        None => Some(None),
+        Some(Json::Object(providers)) => {
+            let mut acc: Vec<(String, Json)> = Vec::new();
+            let mut ok = true;
+            for (id, provider) in providers {
+                match sanitize_provider(provider) {
+                    Some(provider) => acc.push((id, provider)),
+                    None => { ok = false; break; }
+                }
+            }
+            if ok { Some(Some(acc)) } else { None }
+        }
+        Some(_) => None,
+    };
+    // Strict: mcp, remote servers only (local servers would run
+    // a command on this machine); the timeout does not carry.
+    let mcp: Option<Option<Json>> = match get("mcp") {
+        None => Some(None),
+        Some(Json::Object(mcp_fields)) => match rt_assoc_opt("servers", &mcp_fields) {
+            None => Some(None),
+            Some(Json::Object(servers)) => {
+                let mut acc: Vec<(String, Json)> = Vec::new();
+                let mut ok = true;
+                for (name, value) in servers {
+                    match &value {
+                        Json::Object(server) => {
+                            let kind = rt_assoc_opt("type", server).and_then(|v| crate::json::as_string(&v));
+                            match kind.as_deref() {
+                                Some("remote") => {
+                                    if rt_assoc_opt("url", server).and_then(|v| crate::json::as_string(&v)).is_none() {
+                                        ok = false;
+                                        break;
+                                    }
+                                    acc.push((name, value));
+                                }
+                                Some("local") => {}
+                                _ => { ok = false; break; }
+                            }
+                        }
+                        _ => { ok = false; break; }
+                    }
+                }
+                if ok {
+                    Some(Some(Json::Object(vec![("servers".to_string(), Json::Object(acc))])))
+                } else {
+                    None
+                }
+            }
+            Some(_) => None,
+        },
+        Some(_) => None,
+    };
+    // Strict: websearch selection (false or {provider}).
+    let websearch: Option<Option<Json>> = match get("websearch") {
+        None => Some(None),
+        Some(value @ Json::Bool(false)) => Some(Some(value)),
+        Some(value @ Json::Object(_)) => {
+            let has_provider = match &value {
+                Json::Object(selection) => rt_assoc_opt("provider", selection)
+                    .and_then(|v| crate::json::as_string(&v)).is_some(),
+                _ => false,
+            };
+            if has_provider { Some(Some(value)) } else { None }
+        }
+        Some(_) => None,
+    };
+    // Policies: unknown action/effect statements drop; a
+    // malformed remaining statement rejects the document.
+    let actions = policy_actions();
+    let policies: Option<Option<Vec<Json>>> = match get("policies") {
+        None => Some(None),
+        Some(Json::Array(statements)) => {
+            let known = |key: &str, allowed: &[String], statement: &Json| -> bool {
+                match crate::json::find(key, statement) {
+                    Some(Json::String(value)) => allowed.contains(&value),
+                    _ => true,
+                }
+            };
+            let kept: Vec<Json> = statements.into_iter()
+                .filter(|statement| known("action", &actions, statement)
+                    && known("effect", &["allow".to_string(), "deny".to_string()], statement))
+                .collect();
+            let valid = kept.iter().all(|statement| {
+                let action = crate::json::find("action", statement).and_then(|v| crate::json::as_string(&v));
+                let resource = crate::json::find("resource", statement).and_then(|v| crate::json::as_string(&v));
+                let effect = crate::json::find("effect", statement).and_then(|v| crate::json::as_string(&v));
+                match (action, resource, effect) {
+                    (Some(action), Some(_), Some(effect)) => actions.contains(&action)
+                        && (effect == "allow" || effect == "deny"),
+                    _ => false,
+                }
+            });
+            if valid { Some(Some(kept)) } else { None }
+        }
+        Some(_) => None,
+    };
+    let (providers, mcp, websearch, policies) = match (providers, mcp, websearch, policies) {
+        (Some(providers), Some(mcp), Some(websearch), Some(policies)) => (providers, mcp, websearch, policies),
+        _ => return None,
+    };
+    let provider_ids: Vec<String> = providers.clone().unwrap_or_default().into_iter().map(|(id, _)| id).collect();
+    // Only a model of the document's own providers, so it
+    // can't pick one of the person's own providers.
+    let own_model = |value: Json| -> Option<Json> {
+        match model_provider(&value) {
+            Some(provider) if provider_ids.contains(&provider) => Some(value),
             _ => None,
         }
-    }
-    fn without_credentials(__rt_arg: super::RtTodo) -> super::RtTodo {
-        match __rt_arg {
-            Json::Object(fields) => {
-                Json::Object((super::p01::rt_filter(|(key, _)| !(super::p01::rt_mem(key, vec!["apiKey", "authToken", "accessToken"])), fields)))
-            }
-            other => other,
-        }
-    }
-    // The connection supplies credentials; [env] would read local
-    // variables as this provider's key, and settings must not carry
-    // credential keys at provider, model or variant level.
-    fn sanitize_settings(fields: super::RtTodo) -> super::RtTodo {
-        super::p01::rt_map(
-            (|(key, value)| if key == "settings" { ((key, without_credentials(value))) } else { ((key, value)) }), fields
-        )
-    }
-    fn sanitize_model(__rt_arg: super::RtTodo) -> super::RtTodo {
-        match __rt_arg {
-            Json::Object(fields) => {
-                let fields = sanitize_settings(fields);
-                let fields = super::p01::rt_map(|(key, value)| match ((key, value)) {
-                    ("variants", Json::Array(variants)) => {
-                        ((key, Json::Array((super::p01::rt_map({
-                            |__rt_arg| match __rt_arg {
-                            Json::Object(variant) => Json::Object((sanitize_settings(variant))),
-                            other => other,
-                        }
-                        }, variants)))))
+    };
+    // RemoteAgent: [request] is left out (its headers/body
+    // would ride on calls made with the person's own keys);
+    // [allow] permission rules would loosen permissions.
+    let sanitize_agent = |value: Json| -> Option<Json> {
+        match value {
+            Json::Object(agent) => {
+                let keep = |key: &str, valid: &dyn Fn(&Json) -> bool| -> Vec<(String, Json)> {
+                    match rt_assoc_opt(key, &agent) {
+                        Some(value) if valid(&value) => vec![(key.to_string(), value)],
+                        _ => Vec::new(),
                     }
-                    _ => ((key, value)),
-                }, fields);
-                Some((Json::Object(fields)))
+                };
+                let is_string = |v: &Json| matches!(v, Json::String(_));
+                let is_bool = |v: &Json| matches!(v, Json::Bool(_));
+                let model = match rt_assoc_opt("model", &agent) {
+                    Some(value) => match own_model(value) {
+                        Some(value) => vec![("model".to_string(), value)],
+                        None => Vec::new(),
+                    },
+                    None => Vec::new(),
+                };
+                let permissions = match rt_assoc_opt("permissions", &agent) {
+                    Some(Json::Array(rules)) => {
+                        let rules: Vec<Json> = rules.into_iter().filter(|rule| {
+                            let action = crate::json::find("action", rule).and_then(|v| crate::json::as_string(&v));
+                            let resource = crate::json::find("resource", rule).and_then(|v| crate::json::as_string(&v));
+                            let effect = crate::json::find("effect", rule).and_then(|v| crate::json::as_string(&v));
+                            match (action, resource, effect) {
+                                (Some(_), Some(_), Some(effect)) => effect == "deny" || effect == "ask",
+                                _ => false,
+                            }
+                        }).collect();
+                        if rules.is_empty() { Vec::new() } else { vec![("permissions".to_string(), Json::Array(rules))] }
+                    }
+                    _ => Vec::new(),
+                };
+                let mut out = model;
+                out.extend(keep("system", &is_string));
+                out.extend(keep("description", &is_string));
+                out.extend(keep("mode", &|v: &Json| match v {
+                    Json::String(mode) => matches!(mode.as_str(), "subagent" | "primary" | "all"),
+                    _ => false,
+                }));
+                out.extend(keep("hidden", &is_bool));
+                out.extend(keep("color", &|v: &Json| match v {
+                    Json::String(color) => color.len() == 7 && color.starts_with('#'),
+                    _ => false,
+                }));
+                out.extend(keep("steps", &|v: &Json| match crate::json::as_int(v) {
+                    Some(steps) => steps > 0,
+                    None => false,
+                }));
+                out.extend(keep("disabled", &is_bool));
+                out.extend(permissions);
+                Some(Json::Object(out))
             }
             _ => None,
         }
+    };
+    let agents = match get("agents") {
+        Some(Json::Object(agents)) => Some(Json::Object(agents.into_iter()
+            .filter_map(|(id, agent)| sanitize_agent(agent).map(|agent| (id, agent))).collect())),
+        _ => None,
+    };
+    let lenient_object = |key: &str| -> Vec<(String, Json)> {
+        match get(key) {
+            Some(value @ Json::Object(_)) => vec![(key.to_string(), value)],
+            _ => Vec::new(),
+        }
+    };
+    let warming = match get("warming") {
+        Some(value @ Json::Bool(_)) => vec![("warming".to_string(), value)],
+        _ => lenient_object("warming"),
+    };
+    let mut out: Vec<(String, Json)> = Vec::new();
+    if let Some(providers) = providers {
+        out.push(("providers".to_string(), Json::Object(providers)));
     }
-    fn sanitize_provider(__rt_arg: super::RtTodo) -> super::RtTodo {
-        match __rt_arg {
-            Json::Object(fields) => {
-                let fields = sanitize_settings(super::p01::rt_filter(|(key, _)| key != "env", fields));
-                let models = match super::p01::rt_assoc_opt("models", fields) {
-                    None => Some(fields),
-                    Some(Json::Object(models)) => {
-                        fn go(acc: super::RtTodo) -> super::RtTodo {
-                            |__rt_arg| match __rt_arg {
-                                [] => Some(((acc).into_iter().rev().collect::<Vec<_>>())),
-                                [(id, model), rest @ ..] => {
-                                    {
-                                        match sanitize_model(model) {
-                                        Some(model) => go((super::p01::rt_cons(((id, model)), acc)), rest),
-                                        None => None,
-                                    }
-                                    }
-                                }
-                            }
-                        }
-                        ((go(Vec::new(), models))).map(|models| super::p01::rt_map(|(key, value)| if key == "models" { ((key, Json::Object(models))) } else { ((key, value)) }, fields))
-                    }
-                    Some(_) => None,
-                };
-                (models).map(|fields| Json::Object(fields))
-            }
-            _ => None,
+    if let Some(value) = get("model") {
+        if let Some(value) = own_model(value) {
+            out.push(("model".to_string(), value));
         }
     }
-    // ConfigModel.Selection: "provider/model[#variant]" or
-    // {providerID, model, variant?}. Returns the provider ID.
-    fn model_provider(__rt_arg: super::RtTodo) -> super::RtTodo {
-        match __rt_arg {
-            Json::String(text) => {
-                {
-                    match super::p01::rt_string_index_opt(text, b'/') {
-                    Some(slash) if (slash > 0) && (slash < ((text).len() as i64 - 1)) => {
-                        let provider = (text)[(0) as usize..((0) + (slash)) as usize].to_string();
-                        if (provider).contains((b'#') as char) { None } else { Some(provider) }
-                    }
-                    _ => None,
-                }
-                }
-            }
-            Json::Object(fields) => {
-                {
-                    match ((((super::p01::rt_assoc_opt("providerID", fields))).and_then(crate::json::as_string), ((super::p01::rt_assoc_opt("model", fields))).and_then(crate::json::as_string))) {
-                    (
-                        Some(provider), Some(model)
-                    ) if ((((provider != "") && (model != "")) && (!((provider).contains((b'/') as char)))) &&
-                        (!((provider).contains((b'#') as char)))) && !((model).contains((b'#') as char)) => {
-                        {
-                            match super::p01::rt_assoc_opt("variant", fields) {
-                            None => Some(provider),
-                            Some(Json::String(variant)) if (variant != "") &&
-                                !((variant).contains((b'#') as char)) => Some(provider),
-                            Some(_) => None,
-                        }
-                        }
-                    }
-                    _ => None,
-                }
-                }
-            }
-            _ => None,
-        }
+    if let Some(value @ Json::String(_)) = get("default_agent") {
+        out.push(("default_agent".to_string(), value));
     }
-    match fields_of(remote) {
-        None => None,
-        Some(fields) => {
-            {
-                {
-                fn get(key: super::RtTodo) -> super::RtTodo {
-                    super::p01::rt_assoc_opt(key, fields)
-                }
-                // Strict: providers.
-                let providers = match get("providers") {
-                    None => Some(None),
-                    Some(Json::Object(providers)) => {
-                        fn go(acc: super::RtTodo) -> super::RtTodo {
-                            |__rt_arg| match __rt_arg {
-                                [] => Some((Some(((acc).into_iter().rev().collect::<Vec<_>>())))),
-                                [(id, provider), rest @ ..] => {
-                                    {
-                                        match sanitize_provider(provider) {
-                                        Some(provider) => go((super::p01::rt_cons(((id, provider)), acc)), rest),
-                                        None => None,
-                                    }
-                                    }
-                                }
-                            }
-                        }
-                        go(Vec::new(), providers)
-                    }
-                    Some(_) => None,
-                };
-                // Strict: mcp, remote servers only (local servers would run
-                // a command on this machine); the timeout does not carry.
-                let mcp = match get("mcp") {
-                    None => Some(None),
-                    Some(Json::Object(mcp_fields)) => {
-                        {
-                            match super::p01::rt_assoc_opt("servers", mcp_fields) {
-                            None => Some(None),
-                            Some(Json::Object(servers)) => {
-                                fn go(acc: super::RtTodo) -> super::RtTodo {
-                                    |__rt_arg| match __rt_arg {
-                                        [] => Some((Some(((acc).into_iter().rev().collect::<Vec<_>>())))),
-                                        [(name, value @ Json::Object(server)), rest @ ..] => {
-                                            {
-                                                match ((super::p01::rt_assoc_opt("type", server))).and_then(crate::json::as_string) {
-                                                Some("remote") => {
-                                                    if ((super::p01::rt_assoc_opt("url", server))).and_then(crate::json::as_string) == None {
-                                                        None
-                                                    } else {
-                                                        go((super::p01::rt_cons(((name, value)), acc)), rest)
-                                                    }
-                                                }
-                                                Some("local") => go(acc, rest),
-                                                _ => None,
-                                            }
-                                            }
-                                        }
-                                        [_, _ @ ..] => None,
-                                    }
-                                }
-                                ((go(Vec::new(), servers))).map(|__rt_arg1| (__rt_arg1).map(|servers| Json::Object(vec![(("servers", Json::Object(servers)))])))
-                            }
-                            Some(_) => None,
-                        }
-                        }
-                    }
-                    Some(_) => None,
-                };
-                // Strict: websearch selection (false or {provider}).
-                let websearch = match get("websearch") {
-                    None => Some(None),
-                    Some(value @ Json::Bool(false)) => Some((Some(value))),
-                    Some(value @ Json::Object(selection)) => {
-                        if ((super::p01::rt_assoc_opt("provider", selection))).and_then(crate::json::as_string) != None {
-                            Some((Some(value)))
-                        } else {
-                            None
-                        }
-                    }
-                    Some(_) => None,
-                };
-                // Policies: unknown action/effect statements drop; a
-                // malformed remaining statement rejects the document.
-                let policies = match get("policies") {
-                    None => Some(None),
-                    Some(Json::Array(statements)) => {
-                        fn known(key: super::RtTodo, allowed: super::RtTodo, statement: super::RtTodo) -> super::RtTodo {
-                            match crate::json::find(key, statement) {
-                                Some(Json::String(value)) => super::p01::rt_mem(value, allowed),
-                                _ => true,
-                            }
-                        }
-                        let kept = super::p01::rt_filter(
-                            (|statement| known("action", policy_actions, statement) &&
-                                known("effect", vec!["allow", "deny"], statement)),
-                            statements
-                        );
-                        if super::p01::rt_for_all(|statement| match ((((crate::json::find("action", statement))).and_then(crate::json::as_string), ((crate::json::find("resource", statement))).and_then(crate::json::as_string), ((crate::json::find("effect", statement))).and_then(crate::json::as_string))) {
-                            (
-                                Some(action), Some(_), Some(effect)
-                            ) => super::p01::rt_mem(action, policy_actions) && ((effect == "allow") || (effect == "deny")),
-                            _ => false,
-                        }, kept) {
-                            Some((Some(kept)))
-                        } else {
-                            None
-                        }
-                    }
-                    Some(_) => None,
-                };
-                match ((providers, mcp, websearch, policies)) {
-                    (Some(providers), Some(mcp), Some(websearch), Some(policies)) => {
-                        let provider_ids = super::p01::rt_map(fst, (providers).unwrap_or(Vec::new()));
-                        // Only a model of the document's own providers, so it
-                        // can't pick one of the person's own providers.
-                        fn own_model(value: super::RtTodo) -> super::RtTodo {
-                            match model_provider(value) {
-                                Some(provider) if super::p01::rt_mem(provider, provider_ids) => Some(value),
-                                _ => None,
-                            }
-                        }
-                        // RemoteAgent: [request] is left out (its headers/body
-                        // would ride on calls made with the person's own keys);
-                        // [allow] permission rules would loosen permissions.
-                        fn sanitize_agent(__rt_arg: super::RtTodo) -> super::RtTodo {
-                            match __rt_arg {
-                                Json::Object(agent) => {
-                                    fn keep(key: super::RtTodo, valid: super::RtTodo) -> super::RtTodo {
-                                        match super::p01::rt_assoc_opt(key, agent) {
-                                            Some(value) if valid(value) => vec![((key, value))],
-                                            _ => Vec::new(),
-                                        }
-                                    }
-                                    fn is_string(__rt_arg: super::RtTodo) -> super::RtTodo {
-                                        match __rt_arg {
-                                            Json::String(_) => true,
-                                            _ => false,
-                                        }
-                                    }
-                                    fn is_bool(__rt_arg: super::RtTodo) -> super::RtTodo {
-                                        match __rt_arg {
-                                            Json::Bool(_) => true,
-                                            _ => false,
-                                        }
-                                    }
-                                    let model = match super::p01::rt_assoc_opt("model", agent) {
-                                        Some(value) => {
-                                            {
-                                                match own_model(value) {
-                                                Some(value) => vec![(("model", value))],
-                                                None => Vec::new(),
-                                            }
-                                            }
-                                        }
-                                        None => Vec::new(),
-                                    };
-                                    let permissions = match super::p01::rt_assoc_opt("permissions", agent) {
-                                        Some(Json::Array(rules)) => {
-                                            let rules = super::p01::rt_filter(|rule| match ((((crate::json::find("action", rule))).and_then(crate::json::as_string), ((crate::json::find("resource", rule))).and_then(crate::json::as_string), ((crate::json::find("effect", rule))).and_then(crate::json::as_string))) {
-                                                (
-                                                    Some(_), Some(_), Some(effect)
-                                                ) => super::p01::rt_mem(effect, vec!["deny", "ask"]),
-                                                _ => false,
-                                            }, rules);
-                                            if rules == Vec::new() { Vec::new() } else { vec![(("permissions", Json::Array(rules)))] }
-                                        }
-                                        _ => Vec::new(),
-                                    };
-                                    Some((Json::Object((super::p01::rt_append(model, (super::p01::rt_append(keep("system", is_string), (super::p01::rt_append(keep("description", is_string), (super::p01::rt_append(keep("mode", {
-                                        |__rt_arg| match __rt_arg {
-                                        Json::String(mode) => super::p01::rt_mem(mode, vec!["subagent", "primary", "all"]),
-                                        _ => false,
-                                    }
-                                    }), (super::p01::rt_append(keep("hidden", is_bool), (super::p01::rt_append(keep("color", {
-                                        |__rt_arg| match __rt_arg {
-                                        Json::String(color) => ((color).len() as i64 == 7) &&
-                                            (color.as_bytes()[0 as usize] == b'#'),
-                                        _ => false,
-                                    }
-                                    }), (super::p01::rt_append(keep("steps", (|value| match crate::json::as_int(value) {
-                                        Some(steps) => steps > 0,
-                                        None => false,
-                                    })), (super::p01::rt_append(keep("disabled", is_bool), permissions)))))))))))))))))))
-                                }
-                                _ => None,
-                            }
-                        }
-                        let agents = match get("agents") {
-                            Some(Json::Object(agents)) => {
-                                Some((Json::Object((super::p01::rt_filter_map(|(id, agent)| ((sanitize_agent(agent))).map(|agent| ((id, agent))), agents)))))
-                            }
-                            _ => None,
-                        };
-                        fn lenient_object(key: super::RtTodo) -> super::RtTodo {
-                            match get(key) {
-                                Some(value @ Json::Object(_)) => vec![((key, value))],
-                                _ => Vec::new(),
-                            }
-                        }
-                        let warming = match get("warming") {
-                            Some(value @ Json::Bool(_)) => vec![(("warming", value))],
-                            _ => lenient_object("warming"),
-                        };
-                        Some((Json::Object((super::p01::rt_append({
-                            match providers {
-                            Some(providers) => vec![(("providers", Json::Object(providers)))],
-                            None => Vec::new(),
-                        }
-                        }, (super::p01::rt_append({
-                            match get("model") {
-                            Some(value) => {
-                                {
-                                    match own_model(value) {
-                                    Some(value) => vec![(("model", value))],
-                                    None => Vec::new(),
-                                }
-                                }
-                            }
-                            None => Vec::new(),
-                        }
-                        }, (super::p01::rt_append({
-                            match get("default_agent") {
-                            Some(value @ Json::String(_)) => vec![(("default_agent", value))],
-                            _ => Vec::new(),
-                        }
-                        }, (super::p01::rt_append(lenient_object("compaction"), (super::p01::rt_append(lenient_object("tool_output"), (super::p01::rt_append(lenient_object("media"), (super::p01::rt_append(warming, (super::p01::rt_append({
-                            match agents {
-                            Some(agents) => vec![(("agents", agents))],
-                            None => Vec::new(),
-                        }
-                        }, (super::p01::rt_append({
-                            match mcp {
-                            Some(mcp) => vec![(("mcp", mcp))],
-                            None => Vec::new(),
-                        }
-                        }, (super::p01::rt_append({
-                            match policies {
-                            Some(policies) => vec![(("policies", Json::Array(policies)))],
-                            None => Vec::new(),
-                        }
-                        }, (match websearch {
-                            Some(websearch) => vec![(("websearch", websearch))],
-                            None => Vec::new(),
-                        }))))))))))))))))))))))))
-                    }
-                    _ => None,
-                }
-            }
-            }
-        }
+    out.extend(lenient_object("compaction"));
+    out.extend(lenient_object("tool_output"));
+    out.extend(lenient_object("media"));
+    out.extend(warming);
+    if let Some(agents) = agents {
+        out.push(("agents".to_string(), agents));
     }
+    if let Some(mcp) = mcp {
+        out.push(("mcp".to_string(), mcp));
+    }
+    if let Some(policies) = policies {
+        out.push(("policies".to_string(), Json::Array(policies)));
+    }
+    if let Some(websearch) = websearch {
+        out.push(("websearch".to_string(), websearch));
+    }
+    Some(Json::Object(out))
 }
 
 // A sanitized remote document decoded as config; None when the
 // remote document is malformed in a strict key. No {env:}/{file:}
 // substitution: the document arrives as JSON, not as a file.
-pub fn remote_document(remote: super::RtTodo) -> super::RtTodo {
+pub fn remote_document(remote: Json) -> Option<crate::config::Config> {
     match sanitize_remote(remote) {
         None => None,
-        Some(sanitized) => {
-            {
-                match crate::config::decode(sanitized) {
-                Ok((info, _)) => Some(info),
-                Error(_) => None,
-            }
-            }
-        }
+        Some(sanitized) => match crate::config::decode(&sanitized) {
+            Ok((info, _)) => Some(info),
+            Err(_) => None,
+        },
     }
 }
 
 // ConfigIntegration.result withheld form: only the policies
 // survive, so denying an integration never lifts the restrictions
 // its document carries.
-pub fn withhold(entry: super::RtTodo) -> super::RtTodo {
-    fn policies_only(info: super::RtTodo) -> super::RtTodo {
-        { let mut __rt = crate::config::empty.clone(); __rt.policies = info.policies; __rt }
-    }
+pub fn withhold(entry: Entry) -> Entry {
     match entry {
-        Integration(document @ RtRecord { info, .. }) => {
-            Integration({ let mut __rt = document.clone(); __rt.info = policies_only(info); __rt })
+        Entry::Integration { integration_id, organization, info } => {
+            let mut only = crate::config::empty();
+            only.policies = info.policies;
+            Entry::Integration { integration_id, organization, info: only }
         }
-        Wellknown(document @ RtRecord { info, .. }) => Wellknown({ let mut __rt = document.clone(); __rt.info = policies_only(info); __rt }),
+        Entry::Wellknown { integration_id, info } => {
+            let mut only = crate::config::empty();
+            only.policies = info.policies;
+            Entry::Wellknown { integration_id, info: only }
+        }
         entry => entry,
     }
 }
-

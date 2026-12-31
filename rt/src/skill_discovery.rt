@@ -66,7 +66,7 @@ pub fn http_fetch(url: &str, headers: &[(String, String)]) -> Option<(i64, Strin
     ) {
         Err(_) => None,
         Ok(collected) => {
-            if crate::http_engine::exit_code(&collected.status) != 0 {
+            if crate::http_engine::exit_code(collected.status) != 0 {
                 None
             } else {
                 match crate::http_engine::split_head(&collected.raw) {
@@ -110,14 +110,31 @@ pub fn fetch_ok(
     attempt(fetch, url, headers, 2, 0.2)
 }
 
-// RT-STUB: Random.float / Random.int (OCaml Random state; std has no
-// RNG). Loud stub: compile phase wires the shared runtime RNG.
-pub fn rt_random_float_1() -> f64 {
-    panic!("RT-STUB: Random.float")
+
+// Random.float/int: xorshift64 seeded from time/pid (OCaml Random
+// state has no std equivalent; distribution, not sequence, matters
+// at these call sites: retry jitter and boundary/token suffixes).
+pub fn rt_random_unit() -> f64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static STATE: AtomicU64 = AtomicU64::new(0);
+    let mut state = STATE.load(Ordering::Relaxed);
+    if state == 0 {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64).unwrap_or(0);
+        state = now ^ (std::process::id() as u64) << 32
+            | 0x9e3779b97f4a7c15;
+    }
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    STATE.store(state, Ordering::Relaxed);
+    (state >> 11) as f64 / (1u64 << 53) as f64
 }
-// RT-STUB: Random.int
-pub fn rt_random_int(_bound: i64) -> i64 {
-    panic!("RT-STUB: Random.int")
+pub fn rt_random_float_1() -> f64 { rt_random_unit() }
+pub fn rt_random_int(bound: i64) -> i64 {
+    if bound <= 0 { panic!("Invalid_argument: Random.int") }
+    (rt_random_unit() * bound as f64) as i64
 }
 
 // Hash.fast is SHA-1 hex; Digest.string is MD5, which put the
@@ -232,21 +249,21 @@ pub struct IndexSkill {
 
 // Schema decode: any type mismatch fails the whole index.
 pub fn decode_index(body: &str) -> Option<Vec<IndexSkill>> {
-    let json = match crate::json::parse(body.to_string()) {
+    let json = match crate::json::parse(body) {
         Ok(json) => json,
         Err(_) => return None,
     };
     let items = crate::json::find("skills", &json)
-        .and_then(|v| crate::json::as_array(v))?;
+        .and_then(|v| crate::json::as_array(&v))?;
     let decode = |item: &Json| -> Option<IndexSkill> {
         let name = crate::json::find("name", item)
-            .and_then(|v| crate::json::as_string(v))?;
+            .and_then(|v| crate::json::as_string(&v))?;
         let version_field = crate::json::find("version", item);
         let files = crate::json::find("files", item)
-            .and_then(|v| crate::json::as_array(v))?;
+            .and_then(|v| crate::json::as_array(&v))?;
         let version: Option<Option<String>> = match version_field {
             None => Some(None),
-            Some(value) => crate::json::as_string(value).map(|v| Some(v)),
+            Some(value) => crate::json::as_string(&value).map(|v| Some(v)),
         };
         let mut decoded_files: Option<Vec<String>> = Some(Vec::new());
         for file in files.iter().rev() {

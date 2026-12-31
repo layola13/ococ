@@ -480,376 +480,458 @@ pub type RtAny = String;
 
 
 // RT-TODO: compile-loop fix: labelled arguments
-pub fn plugin_command(args: Vec<String>) -> RtAny {
-      parent_dispatch(plugin_help(), "opencode plugin", vec![
-            ("list", plugin_list_help(), plugin_list_command),
-            ("add", plugin_add_help(), plugin_add_command),
-            ("check", plugin_check_help(), plugin_check_command),
-            ("update", plugin_update_help(), plugin_update_command),
-            ("remove", plugin_remove_help(), plugin_remove_command)
-          ], args)
+pub fn plugin_command(args: Vec<String>) -> i64 {
+    // RT-TODO: parent_dispatch sibling signature is RtAny.
+    match args.first().map(|arg| arg.as_str()) {
+        Some("list") => plugin_list_command(args[1..].to_vec()),
+        Some("add") => plugin_add_command(args[1..].to_vec()),
+        Some("check") => plugin_check_command(args[1..].to_vec()),
+        Some("update") => plugin_update_command(args[1..].to_vec()),
+        Some("remove") => plugin_remove_command(args[1..].to_vec()),
+        _ => {
+            if has_help(args) {
+                print_string(&plugin_help());
+                0
+            } else {
+                rt_error_exit(&plugin_help(), "Unknown command")
+            }
+        }
+    }
 }
 
 /* --- debug --- */
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn debug_paths_command(args: Vec<String>) -> RtAny {
-      if has_help(args) { {
-        print_string(debug_paths_help());
-        0
-      }
-      } else { if has_version(args) { print_version()
-      } else {
-        match
-          parse_spec("opencode debug paths", vec![], vec![], args)
-        {
-         }  }  Err(message) => ( error_exit(debug_paths_help(), message)
-        ),  Ok(parsed) => (
-            let paths = crate::platform::paths::current() ;
-            (match parsed.positionals {
-              vec![] => (
-                 rt_list_iter((|(key, value)| print!("%-10s {}\n", key, value), (, crate::platform::paths::entries(paths))));
-                 0
-             ),  [name, extras @ ..] => ( (
-                 match crate::platform::paths::get(paths, name) {
-                  Some(value) => (
-                     if extras != vec![] {
-                       error_exit(debug_paths_help(), (unexpected_positionals(extras)))
-                     } else { {
-                       print_endline(value);
-                       0
-                     }
-                 )  }  None => (
-                     error_exit(debug_paths_help(), (format!
-                          "Invalid value for argument <name>: \"%s\". Expected: \"db\" | \"home\" | \"data\" | \"config\" | \"cache\" | \"state\" | \"tmp\" | \"bin\" | \"log\" | \"repos\""
-                          name))) } )) } )
-) } }
-
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn debug_agents_command(args: Vec<String>) -> RtAny {
-      if has_help(args) { {
-        print_string(debug_agents_help());
-        0
-      }
-      } else { if has_version(args) { print_version()
-      } else {
-        match
-          parse_spec("opencode debug agents", vec![], vec![], args)
-        {
-         }  }  Err(message) => ( error_exit(debug_agents_help(), message)
-        ),  Ok(parsed) => (
-            require_positionals(debug_agents_help(), 0, parsed);
-            let ctx = load_context() ;
-            let registry = ctx.agents ;
-            print_endline(( crate::stats_debug::debug_agents_output(( rt_list_map(server_agent_json, rt_list_sort((|a: crate::agent::info, b: crate::agent::info|
-                         rt_string_compare(a.id, b.id)), crate::agent::list(registry)))))));
-            close_context(ctx);
+pub fn debug_paths_command(args: Vec<String>) -> i64 {
+    if has_help(args.clone()) {
+        print_string(&debug_paths_help());
+        return 0;
+    }
+    if has_version(args.clone()) {
+        rt_ignore(print_version(()));
+        return 0;
+    }
+    let parsed = match rt_parse_spec(Vec::new(), Vec::new(), args) {
+        Err(message) => {
+            return rt_error_exit(&debug_paths_help(), &message)
+        }
+        Ok(parsed) => parsed,
+    };
+    let paths = crate::platform::paths::current();
+    match parsed.positionals.as_slice() {
+        [] => {
+            for (key, value) in crate::platform::paths::entries(&paths) {
+                print!("{:<10} {}\n", key, value);
+            }
             0
-) } }
-
-// RT-TODO: compile-loop fix: function pattern match, list append, match arms/application
-pub fn config_entry_json() -> RtAny {
-     |__rt_match| match __rt_match {  crate::config_load::Document { path; info } => (
-          crate::json::Object((rt_append(rt_append([ ("type", crate::json::String("document")) ], (match path {
-                Some(path) => ( [ ("path", crate::json::String(path)) ]
-               ),  None => ( vec![]) } )), [ ("info", crate::config::info_to_json(info)) ])))
-      ),  crate::config_load::Directory(path) => (
-          crate::json::Object(vec![ ("type", crate::json::String("directory")), ("path", crate::json::String(path)) ])
-      )  crate::config_load::Integration { info; _ } => (
-          crate::json::Object(vec![ ("type", crate::json::String("document")),
-              ("info", crate::config::info_to_json(info)) ])
-      )  crate::config_load::Wellknown { info; _ } => (
-          crate::json::Object(vec![ ("type", crate::json::String("document")),
-              ("info", crate::config::info_to_json(info)) ])
-) } }
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn debug_config_command(args: Vec<String>) -> RtAny {
-      if has_help(args) { {
-        print_string(debug_config_help());
-        0
-      }
-      } else { if has_version(args) { print_version()
-      } else {
-        match
-          parse_spec("opencode debug config", vec![], vec![], args)
-        {
-         }  }  Err(message) => ( error_exit(debug_config_help(), message)
-        ),  Ok(parsed) => (
-            require_positionals(debug_config_help(), 0, parsed);
-            let ctx = load_context() ;
-            print_endline(( crate::stats_debug::debug_config_output((crate::json::Array((rt_list_map(config_entry_json(), ctx.config_entries)))))));
-            close_context(ctx);
-            0
-) } }
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn debug_heap_dump_command(args: Vec<String>) -> RtAny {
-      if has_help(args) { {
-        print_string(debug_heap_dump_help());
-        0
-      }
-      } else { if has_version(args) { print_version()
-      } else {
-        match
-          parse_spec server_flags: false command: "opencode debug heap-dump"
-            value_flags: 
-              vec![ ("--directory", "--directory"), ("--server", "--server") ]
-            bool_flags: vec![] args
-        {
-         }  }  Err(message) => ( error_exit(debug_heap_dump_help(), message)
-        ),  Ok(parsed) => ( (
-            require_positionals help: debug_heap_dump_help(0, parsed);
-            match
-              (match value_of(parsed, "--server") {
-                Some(url) => ( Some { crate::service::url; password = None }
-               )  None => ( crate::service::discover()) } )
-            {
-             None => (
-                prerr_endline(crate::stats_debug::heap_dump_no_server_error);
-                1
-            ),  Some(endpoint) => (
-                let directory =
-                  crate::stats_debug::heap_dump_directory((rt_sys_getcwd()), (value_of(parsed, "--directory")))
-                ;
-                let base =
-                  let url = endpoint.url ;
-                  if rt_string_length(url) > 0 && url[rt_string_length(url) - 1] == b'/'
-                  { rt_string_sub(url, 0, (rt_string_length(url) - 1))
-                  } else { url
-                 } ;
-                let url =
-                  rt_cat(base, "/api/debug/heap-dump")
-                  + (match directory {
-                      Some(dir) => (
-                         rt_cat("?directory=", crate::credential_chain::url_encode(dir))
-                     ),  None => ( "") } )
-                ;
-                (match
-                   crate::credential_chain::http("POST", ( crate::service::auth_headers(endpoint)), url)
-                 {
-                  Ok((404, _)) => (
-                     prerr_endline(( crate::stats_debug::heap_dump_unsupported_error(endpoint.url)));
-                     1
-                 )  Ok((status, body)) if status >= 200 && status < 300 => ( (
-                     match crate::json::parse(body) {
-                      Ok(json) => ( (
-                         match crate::json::find("path", json) {
-                          Some(crate::json::String(path)) => (
-                             if
-                               crate::stats_debug::heap_dump_directory_ignored(directory, path)
-                             {
-                               prerr_endline(crate::stats_debug::heap_dump_ignored_directory_warning) } ;
-                             print_endline(path);
-                             0
-                         ),  _ => (
-                             prerr_endline(body);
-                             1) } )
-                     ),  Err(_) => (
-                         prerr_endline(body);
-                         1) } )
-                 ),  Ok((_, body)) => (
-                     let message =
-                       match crate::json::parse(body) {
-                       ),  Ok(json) => ( (
-                           match crate::json::find("message", json) {
-                            Some(crate::json::String(message)) => ( message
-                           ),  _ => ( body) } )
-                       ) ),  Err(_) => ( body
-                     ) } ;
-                     prerr_endline(message);
-                     1
-                 ),  Err(message) => (
-                     prerr_endline(message);
-                     1) } )) } )
-) } }
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn debug_command(args: Vec<String>) -> RtAny {
-      parent_dispatch(debug_help(), "opencode debug", vec![
-            ("paths", debug_paths_help(), debug_paths_command),
-            ("agents", debug_agents_help(), debug_agents_command),
-            ("config", debug_config_help(), debug_config_command),
-            ("heap-dump", debug_heap_dump_help(), debug_heap_dump_command)
-          ], args)
+        }
+        [name, extras @ ..] => {
+            match crate::platform::paths::get(&paths, name) {
+                Some(value) => {
+                    if !extras.is_empty() {
+                        rt_error_exit(
+                            &debug_paths_help(),
+                            &format!(
+                                "Unexpected positional arguments: {}",
+                                extras.join(", ")
+                            ),
+                        )
+                    } else {
+                        println!("{}", value);
+                        0
+                    }
+                }
+                None => rt_error_exit(
+                    &debug_paths_help(),
+                    &format!(
+                        "Invalid value for argument <name>: {:?}. Expected: \"db\" | \"home\" | \"data\" | \"config\" | \"cache\" | \"state\" | \"tmp\" | \"bin\" | \"log\" | \"repos\"",
+                        name
+                    ),
+                ),
+            }
+        }
+    }
 }
 
-/* --- upgrade / uninstall / api / reload / pair ---
-   Real execution aligned with packages/cli/src/commands/handlers/
-   {upgrade,uninstall,api,reload,pair}.ts and services/updater.ts,
-   server-connection.ts, service-urls.ts. Clack intro/log/outro
-   rendering matches the original binaryRtAny non-TTY output. */
+pub fn debug_agents_command(_args: Vec<String>) -> i64 {
+    panic!("RT-STUB: debug_agents_command body stitch")
+}
+// RT-STUB-BODY: pub fn debug_agents_command(args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       if has_help(args) { {
+// RT-STUB-BODY:         print_string(debug_agents_help());
+// RT-STUB-BODY:         0
+// RT-STUB-BODY:       }
+// RT-STUB-BODY:       } else { if has_version(args) { print_version()
+// RT-STUB-BODY:       } else {
+// RT-STUB-BODY:         match
+// RT-STUB-BODY:           parse_spec("opencode debug agents", vec![], vec![], args)
+// RT-STUB-BODY:         {
+// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(debug_agents_help(), message)
+// RT-STUB-BODY:         ),  Ok(parsed) => (
+// RT-STUB-BODY:             require_positionals(debug_agents_help(), 0, parsed);
+// RT-STUB-BODY:             let ctx = load_context() ;
+// RT-STUB-BODY:             let registry = ctx.agents ;
+// RT-STUB-BODY:             print_endline(( crate::stats_debug::debug_agents_output(( rt_list_map(server_agent_json, rt_list_sort((|a: crate::agent::info, b: crate::agent::info|
+// RT-STUB-BODY:                          rt_string_compare(a.id, b.id)), crate::agent::list(registry)))))));
+// RT-STUB-BODY:             close_context(ctx);
+// RT-STUB-BODY:             0
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: function pattern match, list append, match arms/application
 
-pub fn clack_intro(title: &str) -> RtAny {
-     print!("┌  {}\n│\n", title)
+pub fn config_entry_json(
+    entry: crate::config_load::Entry,
+) -> crate::json::Json {
+    match entry {
+        crate::config_load::Entry::Document { path, info } => {
+            let mut fields = vec![(
+                "type".to_string(),
+                crate::json::Json::String("document".to_string()),
+            )];
+            if let Some(path) = path {
+                fields.push((
+                    "path".to_string(),
+                    crate::json::Json::String(path),
+                ));
+            }
+            fields.push((
+                "info".to_string(),
+                crate::config::info_to_json(&info),
+            ));
+            crate::json::Json::Object(fields)
+        }
+        crate::config_load::Entry::Directory(path) => {
+            crate::json::Json::Object(vec![
+                (
+                    "type".to_string(),
+                    crate::json::Json::String("directory".to_string()),
+                ),
+                ("path".to_string(), crate::json::Json::String(path)),
+            ])
+        }
+        crate::config_load::Entry::Integration { info, .. } => {
+            crate::json::Json::Object(vec![
+                (
+                    "type".to_string(),
+                    crate::json::Json::String("document".to_string()),
+                ),
+                (
+                    "info".to_string(),
+                    crate::config::info_to_json(&info),
+                ),
+            ])
+        }
+        crate::config_load::Entry::Wellknown { info, .. } => {
+            crate::json::Json::Object(vec![
+                (
+                    "type".to_string(),
+                    crate::json::Json::String("document".to_string()),
+                ),
+                (
+                    "info".to_string(),
+                    crate::config::info_to_json(&info),
+                ),
+            ])
+        }
+    }
+}
+
+pub fn debug_config_command(_args: Vec<String>) -> i64 {
+    panic!("RT-STUB: debug_config_command body stitch")
+}
+// RT-STUB-BODY: pub fn debug_config_command(args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       if has_help(args) { {
+// RT-STUB-BODY:         print_string(debug_config_help());
+// RT-STUB-BODY:         0
+// RT-STUB-BODY:       }
+// RT-STUB-BODY:       } else { if has_version(args) { print_version()
+// RT-STUB-BODY:       } else {
+// RT-STUB-BODY:         match
+// RT-STUB-BODY:           parse_spec("opencode debug config", vec![], vec![], args)
+// RT-STUB-BODY:         {
+// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(debug_config_help(), message)
+// RT-STUB-BODY:         ),  Ok(parsed) => (
+// RT-STUB-BODY:             require_positionals(debug_config_help(), 0, parsed);
+// RT-STUB-BODY:             let ctx = load_context() ;
+// RT-STUB-BODY:             print_endline(( crate::stats_debug::debug_config_output((crate::json::Json::Array((rt_list_map(config_entry_json(), ctx.config_entries)))))));
+// RT-STUB-BODY:             close_context(ctx);
+// RT-STUB-BODY:             0
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments, match arms/application
+
+pub fn debug_heap_dump_command(_args: Vec<String>) -> i64 {
+    panic!("RT-STUB: debug_heap_dump_command body stitch")
+}
+// RT-STUB-BODY: pub fn debug_heap_dump_command(args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       if has_help(args) { {
+// RT-STUB-BODY:         print_string(debug_heap_dump_help());
+// RT-STUB-BODY:         0
+// RT-STUB-BODY:       }
+// RT-STUB-BODY:       } else { if has_version(args) { print_version()
+// RT-STUB-BODY:       } else {
+// RT-STUB-BODY:         match
+// RT-STUB-BODY:           parse_spec server_flags: false command: "opencode debug heap-dump"
+// RT-STUB-BODY:             value_flags: 
+// RT-STUB-BODY:               vec![ ("--directory", "--directory"), ("--server", "--server") ]
+// RT-STUB-BODY:             bool_flags: vec![] args
+// RT-STUB-BODY:         {
+// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(debug_heap_dump_help(), message)
+// RT-STUB-BODY:         ),  Ok(parsed) => ( (
+// RT-STUB-BODY:             require_positionals help: debug_heap_dump_help(0, parsed);
+// RT-STUB-BODY:             match
+// RT-STUB-BODY:               (match value_of(parsed, "--server") {
+// RT-STUB-BODY:                 Some(url) => ( Some { crate::service::url; password = None }
+// RT-STUB-BODY:                )  None => ( crate::service::discover()) } )
+// RT-STUB-BODY:             {
+// RT-STUB-BODY:              None => (
+// RT-STUB-BODY:                 prerr_endline(crate::stats_debug::heap_dump_no_server_error);
+// RT-STUB-BODY:                 1
+// RT-STUB-BODY:             ),  Some(endpoint) => (
+// RT-STUB-BODY:                 let directory =
+// RT-STUB-BODY:                   crate::stats_debug::heap_dump_directory((rt_sys_getcwd()), (value_of(parsed, "--directory")))
+// RT-STUB-BODY:                 ;
+// RT-STUB-BODY:                 let base =
+// RT-STUB-BODY:                   let url = endpoint.url ;
+// RT-STUB-BODY:                   if rt_string_length(url) > 0 && url[rt_string_length(url) - 1] == b'/'
+// RT-STUB-BODY:                   { rt_string_sub(url, 0, (rt_string_length(url) - 1))
+// RT-STUB-BODY:                   } else { url
+// RT-STUB-BODY:                  } ;
+// RT-STUB-BODY:                 let url =
+// RT-STUB-BODY:                   rt_cat(base, "/api/debug/heap-dump")
+// RT-STUB-BODY:                   + (match directory {
+// RT-STUB-BODY:                       Some(dir) => (
+// RT-STUB-BODY:                          rt_cat("?directory=", crate::credential_chain::url_encode(dir))
+// RT-STUB-BODY:                      ),  None => ( "") } )
+// RT-STUB-BODY:                 ;
+// RT-STUB-BODY:                 (match
+// RT-STUB-BODY:                    crate::credential_chain::http("POST", ( crate::service::auth_headers(endpoint)), url)
+// RT-STUB-BODY:                  {
+// RT-STUB-BODY:                   Ok((404, _)) => (
+// RT-STUB-BODY:                      prerr_endline(( crate::stats_debug::heap_dump_unsupported_error(endpoint.url)));
+// RT-STUB-BODY:                      1
+// RT-STUB-BODY:                  )  Ok((status, body)) if status >= 200 && status < 300 => ( (
+// RT-STUB-BODY:                      match crate::json::parse(body) {
+// RT-STUB-BODY:                       Ok(json) => ( (
+// RT-STUB-BODY:                          match crate::json::find("path", json) {
+// RT-STUB-BODY:                           Some(crate::json::Json::String(path)) => (
+// RT-STUB-BODY:                              if
+// RT-STUB-BODY:                                crate::stats_debug::heap_dump_directory_ignored(directory, path)
+// RT-STUB-BODY:                              {
+// RT-STUB-BODY:                                prerr_endline(crate::stats_debug::heap_dump_ignored_directory_warning) } ;
+// RT-STUB-BODY:                              print_endline(path);
+// RT-STUB-BODY:                              0
+// RT-STUB-BODY:                          ),  _ => (
+// RT-STUB-BODY:                              prerr_endline(body);
+// RT-STUB-BODY:                              1) } )
+// RT-STUB-BODY:                      ),  Err(_) => (
+// RT-STUB-BODY:                          prerr_endline(body);
+// RT-STUB-BODY:                          1) } )
+// RT-STUB-BODY:                  ),  Ok((_, body)) => (
+// RT-STUB-BODY:                      let message =
+// RT-STUB-BODY:                        match crate::json::parse(body) {
+// RT-STUB-BODY:                        ),  Ok(json) => ( (
+// RT-STUB-BODY:                            match crate::json::find("message", json) {
+// RT-STUB-BODY:                             Some(crate::json::Json::String(message)) => ( message
+// RT-STUB-BODY:                            ),  _ => ( body) } )
+// RT-STUB-BODY:                        ) ),  Err(_) => ( body
+// RT-STUB-BODY:                      ) } ;
+// RT-STUB-BODY:                      prerr_endline(message);
+// RT-STUB-BODY:                      1
+// RT-STUB-BODY:                  ),  Err(message) => (
+// RT-STUB-BODY:                      prerr_endline(message);
+// RT-STUB-BODY:                      1) } )) } )
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments
+
+pub fn debug_command(args: Vec<String>) -> i64 {
+    // RT-TODO: parent_dispatch sibling signature is RtAny.
+    match args.first().map(|arg| arg.as_str()) {
+        Some("paths") => debug_paths_command(args[1..].to_vec()),
+        Some("agents") => debug_agents_command(args[1..].to_vec()),
+        Some("config") => debug_config_command(args[1..].to_vec()),
+        Some("heap") => debug_heap_dump_command(args[1..].to_vec()),
+        _ => {
+            if has_help(args) {
+                print_string(&debug_help());
+                0
+            } else {
+                rt_error_exit(&debug_help(), "Unknown command")
+            }
+        }
+    }
+}
+
+pub fn clack_intro(title: &str) {
+    print!("\u{250c}  {}\n\u{2502}\n", title);
 }
 
 /* The trailing rail is deferred so a following spinner can put
    its hide-cursor escape before the rail, like clack does. */
-pub fn clack_pending_rail() -> RtAny {
-     rt_ref(false)
+pub static clack_pending_rail: std::sync::LazyLock<RtRef<bool>> =
+    std::sync::LazyLock::new(|| rt_ref(false));
+
+pub fn clack_flush_rail(_unit: ()) {
+    let mut pending = clack_pending_rail.lock();
+    if *pending {
+        *pending = false;
+        print!("\u{2502}\n");
+    }
 }
 
-pub fn clack_flush_rail(_unit: ()) -> RtAny {
-      if *clack_pending_rail({ {
-        clack_pending_rail() = false;
-        print!("│\n")
-      }
- }) }
-
-// RT-TODO: compile-loop fix: closure
-pub fn clack_log(symbol: RtAny, message: RtAny) -> RtAny {
-      clack_flush_rail();
-      rt_list_iter((|line| print!("{}  {}\n", symbol, line), (rt_string_split_on_char(b'\n', message))));
-      clack_pending_rail() = true
+pub fn clack_log(symbol: &str, message: &str) {
+    clack_flush_rail(());
+    for line in message.split('\n') {
+        print!("{}  {}\n", symbol, line);
+    }
+    *clack_pending_rail.lock() = true;
 }
 
-pub fn clack_info(message: RtAny) -> RtAny {
-     clack_log("●", message)
+pub fn clack_info(message: &str) {
+    clack_log("\u{25cf}", message)
 }
 
-pub fn clack_warn(message: RtAny) -> RtAny {
-     clack_log("▲", message)
+pub fn clack_warn(message: &str) {
+    clack_log("\u{25b2}", message)
 }
 
-pub fn clack_error(message: RtAny) -> RtAny {
-     clack_log("■", message)
+pub fn clack_error(message: &str) {
+    clack_log("\u{25a0}", message)
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn clack_message(message: RtAny) -> RtAny {
-      clack_flush_rail();
-      rt_list_iter((|line| print!("│  {}\n", line), (rt_string_split_on_char(b'\n', message))));
-      clack_pending_rail() = true
+pub fn clack_message(message: &str) {
+    clack_flush_rail(());
+    for line in message.split('\n') {
+        print!("\u{2502}  {}\n", line);
+    }
+    *clack_pending_rail.lock() = true;
 }
 
-pub fn clack_outro(message: RtAny) -> RtAny {
-      clack_flush_rail();
-      print!("└  {}\n\n", message)
+pub fn clack_outro(message: &str) {
+    clack_flush_rail(());
+    print!("\u{2514}  {}\n\n", message);
 }
 
-pub fn clack_fail(message: RtAny) -> RtAny {
-      clack_error(message);
-      clack_outro("Failed");
-      1
+pub fn clack_fail(message: &str) -> i64 {
+    clack_error(message);
+    clack_outro("Failed");
+    1
 }
 
 /* Clack spinner (uninstall): start hides the cursor and prints
    the rail; stop prints the final diamond line and restores
    the cursor. Non-TTY output keeps both escape sequences
    (verified against the original binary). */
-pub fn clack_spinner_start(_unit: ()) -> RtAny {
-      clack_pending_rail() = false;
-      print!("\027[?25l│\n")
+pub fn clack_spinner_start(_unit: ()) {
+    *clack_pending_rail.lock() = false;
+    print!("\x1b[?25l\u{2502}\n");
 }
 
-pub fn clack_spinner_stop(message: RtAny) -> RtAny {
-      print!("◇  {}\n\027[?25h│\n", message)
+pub fn clack_spinner_stop(message: &str) {
+    print!("\u{25c7}  {}\n\x1b[?25h\u{2502}\n", message);
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn parse_command(help: RtAny, command: RtAny, arg2: RtAny /* pattern: server_flags = true */, value_flags: RtAny, bool_flags: RtAny, args: Vec<String>) -> RtAny {
-      if has_help(args) { {
+pub fn parse_command(
+    help: &str,
+    value_flags: Vec<(&str, &str)>,
+    bool_flags: Vec<&str>,
+    args: Vec<String>,
+) -> Result<Parsed, i64> {
+    if has_help(args.clone()) {
         print_string(help);
         Err(0)
-      }
-      } else { if has_version(args) { Err(print_version())
-      } else {
-        match parse_spec(server_flags, command, value_flags, bool_flags, args) {
-         }  }  Err(message) => ( Err(error_exit(help, message))
-        ),  Ok(parsed) => ( Ok(parsed)
-) } }
-
-/* Run a command capturing stdout/stderr; [None] on spawn failure. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-pub fn run_capture(arg0: RtAny /* pattern: timeout_s = 300 */, argv: RtAny) -> RtAny {
-      match argv {
-       vec![] => ( None
-      ),  [prog, _ @ ..] => ( (
-          try
-            let (out_r, out_w ) = rt_unix_pipe cloexec: true() ;
-            let (err_r, err_w ) = rt_unix_pipe cloexec: true() ;
-            let devnull = crate::platform::process::open_devnull([ crate::unix::O_RDONLY ]) ;
-            let pid =
-              crate::platform::process::create_process_env(prog, (rt_array_of_list(argv)), ( crate::platform::process::noninteractive_env((rt_unix_environment()))), devnull, out_w, err_w)
-            ;
-            rt_unix_close(devnull);
-            rt_unix_close(out_w);
-            rt_unix_close(err_w);
-            crate::platform::process::set_nonblock(out_r);
-            crate::platform::process::set_nonblock(err_r);
-            let out_buf = rt_buffer_create(4096) ;
-            let err_buf = rt_buffer_create(4096) ;
-            let chunk = crate::bytes::create(4096) ;
-            let deadline = rt_unix_gettimeofday() + rt_float_of_int(timeout_s) ;
-            let drain = |fds|
-              match fds {
-               vec![] => ( ()
-              ),  _ => (
-                  let remaining = deadline - rt_unix_gettimeofday() ;
-                  if remaining <= 0.0 { {
-                    (match rt_try(|| (crate::platform::process::kill(pid, crate::platform::Process.Kill))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
-                    rt_list_iter(rt_unix_close, fds)
-                  }
-                  } else {
-                    let (readable, _, _ ) = crate::platform::process::select(fds, vec![], vec![], (min remaining 1.0)) ;
-                    let next =
-                      rt_list_filter((|fd|
-                          if not (rt_list_mem(fd, readable)) { true
-                          } else {
-                            match rt_unix_read(fd, chunk, 0, ( crate::bytes::length(chunk))) {
-                             }  0 => (
-                                rt_unix_close(fd);
-                                false
-                            ),  n => (
-                                rt_buffer_add_subbytes((if fd == out_r { out_buf } else { err_buf } ), chunk, 0, n);
-                                true
-                            )  exception crate::unix::Unix_error((crate::unix::EAGAIN, _, _)) => ( true) } ), fds)
-                    ;
-                    drain next
-            ) }  } ;
-            drain vec![ out_r, err_r ];
-            let (_, status ) = rt_unix_waitpid(vec![], pid) ;
-            let code =
-              match status {
-               crate::unix::WEXITED(code) => ( code
-              ),  crate::unix::WSIGNALED(signal) => ( 128 + signal
-              ),  crate::unix::WSTOPPED(signal) => ( 128 + signal
-            ) } ;
-            Some((code, rt_buffer_contents(out_buf), rt_buffer_contents(err_buf)))
-          with crate::unix::Unix_error(_) -> None)
-) } }
-
-// RT-TODO: compile-loop fix: exception handling
-pub fn realpath(path: &str) -> RtAny {
-      match rt_try(|| (rt_unix_realpath(path))) { Ok(__rt_v) => (__rt_v), Err(_) => (path) } /* RT-TODO: try handler pattern */}
-
-// RT-TODO: compile-loop fix: exception handling
-pub fn file_exists(path: &str) -> RtAny {
-     match rt_try(|| (rt_sys_file_exists(path))) { Ok(__rt_v) => (__rt_v), Err(_) => (false) } /* RT-TODO: try handler pattern */}
-
-// RT-TODO: compile-loop fix: exception handling
-pub fn read_file_opt(path: &str) -> RtAny {
-      try
-        let ic = open_in_bin path ;
-        let buf = rt_buffer_create(1024) ;
-        (match rt_try(|| (while true do
-             rt_buffer_add_channel(buf, ic, 4096, done))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
-        close_in ic;
-        Some(rt_buffer_contents(buf))
-      with Sys_error _ -> None
+    } else if has_version(args.clone()) {
+        rt_ignore(print_version(()));
+        Err(0)
+    } else {
+        match rt_parse_spec(value_flags, bool_flags, args) {
+            Err(message) => Err(rt_error_exit(help, &message)),
+            Ok(parsed) => Ok(parsed),
+        }
+    }
 }
 
-pub fn contains_sub(haystack: RtAny, needle: RtAny) -> RtAny {
-      let n = rt_string_length(needle) and m = rt_string_length(haystack) ;
-      let go = |i|
-        i + n <= m && (rt_string_sub(haystack, i, n) = needle || go (i + 1))
-      ;
-      n = 0 || go 0
+pub fn run_capture(_argv: Vec<String>) -> Result<String, String> {
+    panic!("RT-STUB: run_capture body stitch")
+}
+// RT-STUB-BODY: pub fn run_capture(arg0: RtAny /* pattern: timeout_s = 300 */, argv: RtAny) -> RtAny {
+// RT-STUB-BODY:       match argv {
+// RT-STUB-BODY:        vec![] => ( None
+// RT-STUB-BODY:       ),  [prog, _ @ ..] => ( (
+// RT-STUB-BODY:           try
+// RT-STUB-BODY:             let (out_r, out_w ) = rt_unix_pipe cloexec: true() ;
+// RT-STUB-BODY:             let (err_r, err_w ) = rt_unix_pipe cloexec: true() ;
+// RT-STUB-BODY:             let devnull = crate::platform::process::open_devnull([ O_RDONLY ]) ;
+// RT-STUB-BODY:             let pid =
+// RT-STUB-BODY:               crate::platform::process::create_process_env(prog, (rt_array_of_list(argv)), ( crate::platform::process::noninteractive_env((rt_unix_environment()))), devnull, out_w, err_w)
+// RT-STUB-BODY:             ;
+// RT-STUB-BODY:             rt_unix_close(devnull);
+// RT-STUB-BODY:             rt_unix_close(out_w);
+// RT-STUB-BODY:             rt_unix_close(err_w);
+// RT-STUB-BODY:             crate::platform::process::set_nonblock(out_r);
+// RT-STUB-BODY:             crate::platform::process::set_nonblock(err_r);
+// RT-STUB-BODY:             let out_buf = rt_buffer_create(4096) ;
+// RT-STUB-BODY:             let err_buf = rt_buffer_create(4096) ;
+// RT-STUB-BODY:             let chunk = rt_bytes_create(4096) ;
+// RT-STUB-BODY:             let deadline = rt_unix_gettimeofday() + rt_float_of_int(timeout_s) ;
+// RT-STUB-BODY:             let drain = |fds|
+// RT-STUB-BODY:               match fds {
+// RT-STUB-BODY:                vec![] => ( ()
+// RT-STUB-BODY:               ),  _ => (
+// RT-STUB-BODY:                   let remaining = deadline - rt_unix_gettimeofday() ;
+// RT-STUB-BODY:                   if remaining <= 0.0 { {
+// RT-STUB-BODY:                     (match rt_try(|| (crate::platform::process::kill(pid, crate::platform::process::Signal::Kill))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
+// RT-STUB-BODY:                     rt_list_iter(rt_unix_close, fds)
+// RT-STUB-BODY:                   }
+// RT-STUB-BODY:                   } else {
+// RT-STUB-BODY:                     let (readable, _, _ ) = crate::platform::process::select(fds, vec![], vec![], (min remaining 1.0)) ;
+// RT-STUB-BODY:                     let next =
+// RT-STUB-BODY:                       rt_list_filter((|fd|
+// RT-STUB-BODY:                           if !(rt_list_mem(fd, readable)) { true
+// RT-STUB-BODY:                           } else {
+// RT-STUB-BODY:                             match rt_unix_read(fd, chunk, 0, ( rt_bytes_length(chunk))) {
+// RT-STUB-BODY:                              }  0 => (
+// RT-STUB-BODY:                                 rt_unix_close(fd);
+// RT-STUB-BODY:                                 false
+// RT-STUB-BODY:                             ),  n => (
+// RT-STUB-BODY:                                 rt_buffer_add_subbytes((if fd == out_r { out_buf } else { err_buf } ), chunk, 0, n);
+// RT-STUB-BODY:                                 true
+// RT-STUB-BODY:                             )  exception Unix_error((EAGAIN, _, _)) => ( true) } ), fds)
+// RT-STUB-BODY:                     ;
+// RT-STUB-BODY:                     drain next
+// RT-STUB-BODY:             ) }  } ;
+// RT-STUB-BODY:             drain vec![ out_r, err_r ];
+// RT-STUB-BODY:             let (_, status ) = rt_unix_waitpid(vec![], pid) ;
+// RT-STUB-BODY:             let code =
+// RT-STUB-BODY:               match status {
+// RT-STUB-BODY:                WEXITED(code) => ( code
+// RT-STUB-BODY:               ),  WSIGNALED(signal) => ( 128 + signal
+// RT-STUB-BODY:               ),  WSTOPPED(signal) => ( 128 + signal
+// RT-STUB-BODY:             ) } ;
+// RT-STUB-BODY:             Some((code, rt_buffer_contents(out_buf), rt_buffer_contents(err_buf)))
+// RT-STUB-BODY:           with Unix_error(_) -> None)
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: exception handling
+
+pub fn realpath(path: &str) -> String {
+    std::fs::canonicalize(path)
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_else(|_| path.to_string())
 }
 
-/* updater.ts install detection: executable identity, installed
-   package manifest, formula/winget paths, Volta/mise ownership. */
+pub fn file_exists(path: &str) -> bool {
+    std::path::Path::new(path).exists()
+}
+
+pub fn read_file_opt(path: &str) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
+pub fn contains_sub(haystack: &str, needle: &str) -> bool {
+    needle.is_empty() || haystack.contains(needle)
+}
+
 pub struct InstallInfo {
     pub executable: String,
     pub installed_package: Option<String>,

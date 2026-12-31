@@ -424,7 +424,7 @@ pub fn footer_usage(color: Option<bool>, cost: Option<(f64, f64)>, show_cost: Op
     match state.mode {
         super::Mode::Shell => None,
         super::Mode::Normal => {
-            let history = crate::session::history(&state.session);
+            let history = { let mut session = state.session.clone(); crate::session::history(&mut session) };
             let usage = crate::context_usage::of_messages(
                 state.session.revert.as_ref().map(|r| r.messageID.clone()),
                 state.cache_support_models.clone(), history.clone());
@@ -437,8 +437,8 @@ pub fn footer_usage(color: Option<bool>, cost: Option<(f64, f64)>, show_cost: Op
                             crate::message::Message::Assistant { cost, .. } => { total += cost.unwrap_or(0.0); },
                             crate::message::Message::Compaction { status } => {
                                 match status {
-                                    crate::message::CompactionStatus::Compaction_completed { cost } => { total += cost.unwrap_or(0.0); },
-                                    crate::message::CompactionStatus::Compaction_failed { cost } => { total += cost.unwrap_or(0.0); },
+                                    crate::message::CompactionStatus::Compaction_completed { cost, .. } => { total += cost.unwrap_or(0.0); },
+                                    crate::message::CompactionStatus::Compaction_failed { cost, .. } => { total += cost.unwrap_or(0.0); },
                                     _ => {},
                                 }
                             },
@@ -770,7 +770,7 @@ pub fn footer_line(color: Option<bool>, prefix: Option<Vec<(String, String)>>, l
 }
 pub fn message_lines(color: Option<bool>, width: i64, state: &super::State) -> Vec<String> {
     let mut lines = Vec::new();
-    for message in crate::session::history(&state.session) {
+    for message in { let mut session = state.session.clone(); crate::session::history(&mut session) } {
         let is_user = crate::message::type_name(&message) == "user";
         let prefix = if is_user {
             format!("{} ", super::styled(color, state, Some(state.theme.border_base), None, None, None, None, "┃"))
@@ -855,7 +855,7 @@ pub fn step(mut state: super::State, key: Key) -> (super::State, Action) {
             if text.is_empty() {
                 (state, Action::Continue)
             } else {
-                crate::session::add_user(&state.session, text.clone());
+                crate::session::add_user(None, None, &mut state.session, text.clone());
                 state.input = "".to_string();
                 state.placeholder_index = super::random_placeholder_index();
                 (state, Action::Submit(text))
@@ -885,7 +885,7 @@ pub fn terminal_size() -> (i64, i64) {
     /* Live winsize first: COLUMNS/LINES are set once by the shell
        and never track a window resize, so mini painted at the
        startup width forever. Env stays as the non-tty fallback. */
-    match crate::notty_unix::winsize(1 /*Unix.stdout fd*/) {
+    match crate::cshim::winsize_get(1 /*Unix.stdout fd*/).ok().map(|(w, h)| (w as i64, h as i64)) {
         Some((width, height)) if width > 0 && height > 0 => {
             crate::tui_util::clamp_terminal_size(width, height)
         },
@@ -905,7 +905,7 @@ pub fn read_key(fd: i64) -> Key {
        and surface a timeout as Other so the loop repaints at the
        new console size.  POSIX keeps the single blocking read. */
     if crate::platform::is_windows() {
-        match crate::platform::process::select(vec![fd], Vec::new(), Vec::new(), 0.25) {
+        match crate::platform::process::select(&[fd as i32], &[], &[], 0.25) {
             (readable, _, _) if readable.is_empty() => return Key::Other,
             _ => {},
         }
@@ -946,7 +946,7 @@ pub fn run(agent: Option<String>, model: Option<String>, provider: Option<String
                 Ok(line) => {
                     let text = line.trim().to_string();
                     if !text.is_empty() {
-                        crate::session::add_user(&session, text);
+                        crate::session::add_user(None, None, &mut state.session, text);
                     }
                 },
                 Err(_) => break,
@@ -954,11 +954,16 @@ pub fn run(agent: Option<String>, model: Option<String>, provider: Option<String
         }
         0
     } else {
+        // platform::terminal::create(fd, WindowsMode, Fn(&[u8]) -> Vec<u8>).
+        // Owner gap: the transform is opaque termios bytes, so the
+        // OCaml field clearing (c_icanon/c_echo/c_isig/c_ixon/c_icrnl/
+        // c_opost false, c_vmin 1, c_vtime 0) cannot be expressed
+        // until the C shim lands; create itself is RT-STUB loud, and
+        // this closure stays loud rather than faking raw mode.
         let term_mode = crate::platform::terminal::create(0 /*Unix.stdin fd*/,
-            crate::platform::terminal::Raw_no_isig,
-            |original| crate::unix::Record {
-                c_icanon: false, c_echo: false, c_isig: false, c_ixon: false,
-                c_icrnl: false, c_opost: false, c_vmin: 1, c_vtime: 0, ..original
+            crate::platform::terminal::WindowsMode::Raw_no_isig,
+            |_original: &[u8]| -> Vec<u8> {
+                panic!("RT-STUB: termios raw transform, C shim not landed (rt/C-SHIM.md)")
             });
         crate::platform::terminal::apply(&term_mode);
         print!("\u{1b}[?1049h");
@@ -979,7 +984,7 @@ pub fn run(agent: Option<String>, model: Option<String>, provider: Option<String
                 Action::Continue | Action::Submit(_) => {},
             }
         }
-        crate::platform::terminal::restore(term_mode);
+        crate::platform::terminal::restore(&term_mode);
         print!("\u{1b}[?1049l\u{1b}[?25h");
         let _ = std::io::stdout().flush();
         exit_code

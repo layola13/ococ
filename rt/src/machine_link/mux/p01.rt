@@ -132,7 +132,7 @@ pub enum Frame {
         channel: i64,
         fin: bool,
         msg_end: bool,
-        payload: String,
+        payload: Vec<u8>,
     },
     Window_update(i64, i64),
     Reset(i64, i64, Option<String>),
@@ -296,8 +296,8 @@ pub fn ack_json(ack: OpenAck) -> crate::json::Json {
 }
 
 pub fn int_field(json: crate::json::Json, name: String) -> Option<i64> {
-    match crate::json::find(name, json) {
-        Some(value) => crate::json::as_int(value),
+    match crate::json::find(&name, &json) {
+        Some(value) => crate::json::as_int(&value),
         None => None,
     }
 }
@@ -305,7 +305,7 @@ pub fn int_field(json: crate::json::Json, name: String) -> Option<i64> {
 pub fn parse_settings(json: crate::json::Json) -> Option<Settings> {
     let version = int_field(json.clone(), "version".to_string());
     let credit = int_field(json.clone(), "controlCredit".to_string());
-    let channels = match crate::json::find("channels".to_string(), json.clone()) {
+    let channels = match crate::json::find("channels", &json) {
         Some(crate::json::Json::Array(channels)) => channels,
         _ => return None,
     };
@@ -347,7 +347,7 @@ pub fn parse_open(json: crate::json::Json) -> Option<OpenPayload> {
     }
     match kind.as_str() {
         "bulk-read" => {
-            let range = match crate::json::find("range".to_string(), json) {
+            let range = match crate::json::find("range", &json) {
                 None => Some(None),
                 Some(range) => {
                     let offset = int_field(range.clone(), "offset".to_string());
@@ -385,13 +385,13 @@ pub fn parse_open(json: crate::json::Json) -> Option<OpenPayload> {
 }
 
 pub fn parse_ack(json: crate::json::Json) -> Option<OpenAck> {
-    match crate::json::find("ok".to_string(), json.clone()) {
+    match crate::json::find("ok", &json) {
         Some(crate::json::Json::Bool(true)) => {
             let credit = int_field(json.clone(), "initialCredit".to_string())?;
             if is_uint32(credit) {
                 Some(OpenAck::Ack_ok {
                     initial_credit: credit,
-                    info: crate::json::find("info".to_string(), json),
+                    info: crate::json::find("info", &json),
                 })
             } else {
                 None
@@ -404,7 +404,7 @@ pub fn parse_ack(json: crate::json::Json) -> Option<OpenAck> {
                 Some(OpenAck::Ack_error {
                     code,
                     message,
-                    fs_error: crate::json::find("fsError".to_string(), json),
+                    fs_error: crate::json::find("fsError", &json),
                 })
             } else {
                 None
@@ -418,8 +418,8 @@ pub fn pack(
     kind_: i64,
     flags: i64,
     channel: i64,
-    payload: String,
-) -> Result<String, FrameError> {
+    payload: Vec<u8>,
+) -> Result<Vec<u8>, FrameError> {
     if !is_uint32(channel) {
         Err(FrameError::Bad_frame)
     } else if payload.len() as i64 > max_payload {
@@ -430,8 +430,8 @@ pub fn pack(
         for i in 0..4usize {
             out[1 + i] = ((channel >> ((3 - i) * 8)) & 0xff) as u8;
         }
-        out[header_len as usize..].copy_from_slice(payload.as_bytes());
-        Ok(String::from_utf8_lossy(&out).into_owned())
+        out[header_len as usize..].copy_from_slice(&payload);
+        Ok(out)
     }
 }
 
@@ -467,36 +467,36 @@ pub fn encode_reason(reason: Option<String>) -> Result<String, FrameError> {
     }
 }
 
-pub fn is_mux_frame(plaintext: String) -> bool {
+pub fn is_mux_frame(plaintext: &[u8]) -> bool {
     plaintext.len() as i64 >= header_len && {
-        let kind_ = (plaintext.as_bytes()[0] >> 4) as i64;
+        let kind_ = (plaintext[0] >> 4) as i64;
         kind_ >= kind::settings && kind_ <= kind::go_away
     }
 }
 
-pub fn continues(plaintext: String) -> bool {
+pub fn continues(plaintext: &[u8]) -> bool {
     if (plaintext.len() as i64) < header_len {
         true
     } else {
-        let kind_ = (plaintext.as_bytes()[0] >> 4) as i64;
-        let flags = (plaintext.as_bytes()[0] & 0x0f) as i64;
-        let channel = ((plaintext.as_bytes()[1] as i64) << 24)
-            | ((plaintext.as_bytes()[2] as i64) << 16)
-            | ((plaintext.as_bytes()[3] as i64) << 8)
-            | (plaintext.as_bytes()[4] as i64);
+        let kind_ = (plaintext[0] >> 4) as i64;
+        let flags = (plaintext[0] & 0x0f) as i64;
+        let channel = ((plaintext[1] as i64) << 24)
+            | ((plaintext[2] as i64) << 16)
+            | ((plaintext[3] as i64) << 8)
+            | (plaintext[4] as i64);
         kind_ == kind::data
             && channel == control_channel
             && flags & flag::msg_end == 0
     }
 }
 
-pub fn encode_frame(frame: Frame) -> Result<String, FrameError> {
+pub fn encode_frame(frame: Frame) -> Result<Vec<u8>, FrameError> {
     match frame {
         Frame::Settings(settings) => pack(
             kind::settings,
             0,
             0,
-            crate::json::to_string(settings_json(settings)),
+            crate::json::to_string(&settings_json(settings)).into_bytes(),
         ),
         Frame::Open(channel, open_) => {
             if channel < 2 {
@@ -506,7 +506,7 @@ pub fn encode_frame(frame: Frame) -> Result<String, FrameError> {
                     kind::open_,
                     0,
                     channel,
-                    crate::json::to_string(open_json(open_)),
+                    crate::json::to_string(&open_json(open_)).into_bytes(),
                 )
             }
         }
@@ -518,7 +518,7 @@ pub fn encode_frame(frame: Frame) -> Result<String, FrameError> {
                     kind::open_ack,
                     0,
                     channel,
-                    crate::json::to_string(ack_json(ack)),
+                    crate::json::to_string(&ack_json(ack)).into_bytes(),
                 )
             }
         }
@@ -552,7 +552,7 @@ pub fn encode_frame(frame: Frame) -> Result<String, FrameError> {
                     kind::window_update,
                     0,
                     channel,
-                    String::from_utf8_lossy(&payload).into_owned(),
+                    payload,
                 )
             }
         }
@@ -567,7 +567,7 @@ pub fn encode_frame(frame: Frame) -> Result<String, FrameError> {
                     kind::reset,
                     0,
                     channel,
-                    String::from_utf8_lossy(&payload).into_owned(),
+                    payload,
                 )
             }
         }
@@ -586,30 +586,32 @@ pub fn encode_frame(frame: Frame) -> Result<String, FrameError> {
                     kind::go_away,
                     0,
                     0,
-                    String::from_utf8_lossy(&payload).into_owned(),
+                    payload,
                 )
             }
         }
     }
 }
 
-pub fn decode_frame(plaintext: String) -> Result<Frame, FrameError> {
+pub fn decode_frame(plaintext: &[u8]) -> Result<Frame, FrameError> {
     let length = plaintext.len() as i64;
     if length < header_len || length > header_len + max_payload {
         return Err(FrameError::Bad_frame);
     }
-    let kind_ = (plaintext.as_bytes()[0] >> 4) as i64;
-    let flags = (plaintext.as_bytes()[0] & 0x0f) as i64;
-    let channel = ((plaintext.as_bytes()[1] as i64) << 24)
-        | ((plaintext.as_bytes()[2] as i64) << 16)
-        | ((plaintext.as_bytes()[3] as i64) << 8)
-        | (plaintext.as_bytes()[4] as i64);
-    let payload = plaintext[header_len as usize..].to_string();
+    let kind_ = (plaintext[0] >> 4) as i64;
+    let flags = (plaintext[0] & 0x0f) as i64;
+    let channel = ((plaintext[1] as i64) << 24)
+        | ((plaintext[2] as i64) << 16)
+        | ((plaintext[3] as i64) << 8)
+        | (plaintext[4] as i64);
+    let payload = plaintext[header_len as usize..].to_vec();
+    // Settings/open/ack payloads are JSON text.
+    let payload_text = String::from_utf8_lossy(&payload).into_owned();
     if kind_ == kind::settings {
         if flags != 0 || channel != 0 {
             Err(FrameError::Bad_frame)
         } else {
-            match crate::json::parse(payload)
+            match crate::json::parse(&payload_text)
                 .ok()
                 .and_then(parse_settings)
             {
@@ -621,7 +623,7 @@ pub fn decode_frame(plaintext: String) -> Result<Frame, FrameError> {
         if flags != 0 || channel < 2 {
             Err(FrameError::Bad_frame)
         } else {
-            match crate::json::parse(payload).ok().and_then(parse_open) {
+            match crate::json::parse(&payload_text).ok().and_then(parse_open) {
                 Some(open_) => Ok(Frame::Open(channel, open_)),
                 None => Err(FrameError::Bad_frame),
             }
@@ -630,7 +632,7 @@ pub fn decode_frame(plaintext: String) -> Result<Frame, FrameError> {
         if flags != 0 || channel < 2 {
             Err(FrameError::Bad_frame)
         } else {
-            match crate::json::parse(payload).ok().and_then(parse_ack) {
+            match crate::json::parse(&payload_text).ok().and_then(parse_ack) {
                 Some(ack) => Ok(Frame::Open_ack(channel, ack)),
                 None => Err(FrameError::Bad_frame),
             }
@@ -655,10 +657,10 @@ pub fn decode_frame(plaintext: String) -> Result<Frame, FrameError> {
         if flags != 0 || channel < 1 || payload.len() != 4 {
             Err(FrameError::Bad_frame)
         } else {
-            let increment = ((payload.as_bytes()[0] as i64) << 24)
-                | ((payload.as_bytes()[1] as i64) << 16)
-                | ((payload.as_bytes()[2] as i64) << 8)
-                | (payload.as_bytes()[3] as i64);
+            let increment = ((payload[0] as i64) << 24)
+                | ((payload[1] as i64) << 16)
+                | ((payload[2] as i64) << 8)
+                | (payload[3] as i64);
             if increment == 0 {
                 Err(FrameError::Bad_frame)
             } else {
@@ -673,14 +675,14 @@ pub fn decode_frame(plaintext: String) -> Result<Frame, FrameError> {
         {
             Err(FrameError::Bad_frame)
         } else {
-            let code = payload.as_bytes()[0] as i64;
+            let code = payload[0] as i64;
             if !is_reset_code(code) {
                 Err(FrameError::Bad_frame)
             } else {
                 let reason = if payload.len() == 1 {
                     None
                 } else {
-                    Some(payload[1..].to_string())
+                    Some(String::from_utf8_lossy(&payload[1..]).into_owned())
                 };
                 Ok(Frame::Reset(channel, code, reason))
             }
@@ -693,18 +695,18 @@ pub fn decode_frame(plaintext: String) -> Result<Frame, FrameError> {
         {
             Err(FrameError::Bad_frame)
         } else {
-            let last = ((payload.as_bytes()[0] as i64) << 24)
-                | ((payload.as_bytes()[1] as i64) << 16)
-                | ((payload.as_bytes()[2] as i64) << 8)
-                | (payload.as_bytes()[3] as i64);
-            let code = payload.as_bytes()[4] as i64;
+            let last = ((payload[0] as i64) << 24)
+                | ((payload[1] as i64) << 16)
+                | ((payload[2] as i64) << 8)
+                | (payload[3] as i64);
+            let code = payload[4] as i64;
             if !is_reset_code(code) {
                 Err(FrameError::Bad_frame)
             } else {
                 let reason = if payload.len() == 5 {
                     None
                 } else {
-                    Some(payload[5..].to_string())
+                    Some(String::from_utf8_lossy(&payload[5..]).into_owned())
                 };
                 Ok(Frame::Go_away(last, code, reason))
             }
@@ -718,11 +720,11 @@ pub fn encode_bulk_write_outcome(
     outcome: Result<(), crate::json::Json>,
 ) -> String {
     match outcome {
-        Ok(()) => crate::json::to_string(crate::json::Json::Object(vec![(
+        Ok(()) => crate::json::to_string(&crate::json::Json::Object(vec![(
             "ok".to_string(),
             crate::json::Json::Bool(true),
         )])),
-        Err(error) => crate::json::to_string(crate::json::Json::Object(vec![
+        Err(error) => crate::json::to_string(&crate::json::Json::Object(vec![
             ("ok".to_string(), crate::json::Json::Bool(false)),
             ("error".to_string(), error),
         ])),
@@ -730,13 +732,14 @@ pub fn encode_bulk_write_outcome(
 }
 
 pub fn decode_bulk_write_outcome(
-    text: String,
+    text: &[u8],
 ) -> Option<Result<(), crate::json::Json>> {
-    let json = crate::json::parse(text).ok()?;
-    match crate::json::find("ok".to_string(), json.clone()) {
+    // Outcome is JSON text: lossy at this boundary.
+    let json = crate::json::parse(&String::from_utf8_lossy(text)).ok()?;
+    match crate::json::find("ok", &json) {
         Some(crate::json::Json::Bool(true)) => Some(Ok(())),
         Some(crate::json::Json::Bool(false)) => {
-            match crate::json::find("error".to_string(), json) {
+            match crate::json::find("error", &json) {
                 Some(error) => Some(Err(error)),
                 None => None,
             }

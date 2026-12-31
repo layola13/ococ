@@ -17,10 +17,9 @@
    Identity: Identity -> Mcp_remote -> Mcp -> Config); decoding
    to Identity.info happens here, invalid entries dropped like
    the schema decode. */ /* Identity.configured over decoded config entries, lowest to
-   highest priority; later document replaces same ID. */ pub type RtAny = String;
+   highest priority; later document replaces same ID. */
 
 pub fn vec_concat<T: Drop>(mut a : Vec<T>, b : Vec<T>) -> Vec<T> { a.extend(b); a }
-// RT-TODO: placeholder type
 // --- OCaml stdlib helpers (body-layer pass) ---
 fn cons <T : Drop >(head : T, mut tail : Vec <T >) -> Vec <T > {
 tail.insert(0, head);

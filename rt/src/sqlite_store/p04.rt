@@ -13,8 +13,8 @@ pub fn asset_rows_sql(mut store: SqliteStore, mut session_id: String, mut seq: i
     let local = workspace_id.is_none();
     let home = std::env::var("HOME").ok();
     let drafts: Vec<crate::session_asset::Draft> = crate::session_asset::extract(home.as_deref(), &message, &directory);
-    let message_id: String = crate::message::id(message.clone());
-    let time_created: i64 = crate::message::time_created(message);
+    let message_id: String = crate::message::id(&message);
+    let time_created: i64 = crate::message::time_created(&message);
     let mut keys: Vec<String> = vec![];
     let blob_column = |column: &str, hash: &str| {
         format!("(SELECT b.{} FROM blob_v2 b WHERE b.session_id = {} AND b.hash = {} ORDER BY b.time_created ASC LIMIT 1)",
@@ -226,7 +226,7 @@ pub fn append_message(mut store: SqliteStore, mut session_id: String, mut messag
         asset_rows_sql(store.clone(), session_id.clone(), seq, stored),
         sql_int64(now_ms()), sql_text(session_id.clone()));
     exec(store.clone(), script)?;
-    let message_id: String = crate::message::id(message.clone());
+    let message_id: String = crate::message::id(&message);
     let mut inner = store.inner.lock();
     if let Some(cache) = inner.saved_messages.get_mut(&session_id) {
         cache.insert(message_id, (message, seq));
@@ -351,7 +351,7 @@ pub fn session_unchecked_message_ids(mut store: SqliteStore, mut session_id: Str
             Err(_) => None, /* corrupt: checked, shows nothing */
             Ok(message) => {
                 let drafts: Vec<crate::session_asset::Draft> = crate::session_asset::extract(home.as_deref(), &message, &directory);
-                let type_name: String = crate::message::type_name(message);
+                let type_name: String = crate::message::type_name(&message);
                 let pending_home = type_name == "assistant".to_string() && home.is_none();
                 let unchecked = pending_home || drafts.into_iter().any(|draft| match draft.candidates {
                     None => false,

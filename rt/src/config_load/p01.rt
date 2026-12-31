@@ -1,87 +1,67 @@
 // Ported from lib/config_load.ml (ococ 0.1.249) (part p01)
-// Copy phase: no compile/run/proof. OCaml-inferred types are
-// marked RtTodo; compile phase replaces them with real types.
+// Round 4: real signatures from the OCaml source; bodies fixed.
 // Labelled/optional OCaml args are positionalised in OCaml order;
 // cross-module call sites may need None padding for omitted optionals.
-// RT-TODO categories in this module (counts): cons-pattern x4, ctor-owning-type x1, format x1, in-channel-length x1, list-pattern x6, nested-fn-capture x122, param-pattern-type x2, param-type x203, partial-application x1, pipe-complex x1, really-input-string x1, record-type-unknown x2, reserved-name x21, return-type x143, try-exception-identity x2
-// RT-STUBs in this module: unix_EACCES, unix_ENOENT, unix_ENOTDIR, unix_EPERM, unix_O_RDONLY, unix_Unix_error, unix_close, unix_error_message, unix_openfile, unix_read
 use crate::json::Json;
 use super::p02::*;
 use super::p08::*;
 
-// OCaml stdlib shape helpers (copy phase; compile phase may inline).
-pub fn rt_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
-pub fn rt_assoc_opt<K: PartialEq, V: Clone>(
-    k: K, xs: Vec<(K, V)>
-) -> Option<V> { xs.into_iter().find(|(kk, _)| *kk == k).map(|(_, v)| v) }
-pub fn rt_compare<T: Ord>(
-    a: T, b: T
-) -> i64 { match a.cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
-pub fn rt_concat_map<T, U, F: FnMut(T) -> Vec<U>>(
-    mut f: F, xs: Vec<T>
-) -> Vec<U> { xs.into_iter().flat_map(|x| f(x)).collect() }
-pub fn rt_cons<T>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
-pub fn rt_exists<T, F: FnMut(&T) -> bool>(mut f: F, xs: Vec<T>) -> bool { xs.iter().any(|x| f(x)) }
-pub fn rt_filter<T, F: FnMut(&T) -> bool>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
-pub fn rt_filter_map<T, U, F: FnMut(T) -> Option<U>>(
-    mut f: F, xs: Vec<T>
-) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
-pub fn rt_fold_left<A, T, F: FnMut(
-    A, T
-) -> A>(mut f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, |acc, x| f(acc, x)) }
-pub fn rt_for_all<T, F: FnMut(&T) -> bool>(mut f: F, xs: Vec<T>) -> bool { xs.iter().all(|x| f(x)) }
-pub fn rt_iter<T, F: FnMut(T)>(mut f: F, xs: Vec<T>) { for x in xs { f(x); } }
-pub fn rt_map<T, U, F: FnMut(T) -> U>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-pub fn rt_mapi<T, U, F: FnMut(
-    i64, T
-) -> U>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
-pub fn rt_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
-pub fn rt_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(kk, _)| *kk == k) }
-pub fn rt_partition_map<T, A, B, F: FnMut(T) -> Result<A, B>>(
-    mut f: F, xs: Vec<T>
-) -> (Vec<A>, Vec<B>) { let mut a = Vec::new(); let mut b = Vec::new(); for x in xs { match f(x) { Ok(v) => a.push(v), Err(v) => b.push(v) } } (a, b) }
-pub fn rt_really_input_string(
-    mut f: std::fs::File, n: i64
-) -> String { use std::io::Read; let mut buf = vec![0u8; n.max(0) as usize]; f.read_exact(&mut buf).expect("End_of_file"); String::from_utf8_lossy(&buf).into_owned() }
-pub fn rt_remove_assoc<K: PartialEq, V>(
-    k: K, xs: Vec<(K, V)>
-) -> Vec<(K, V)> { let mut seen = false; xs.into_iter().filter(|(kk, _)| { if !seen && *kk == k { seen = true; false } else { true } }).collect() }
-pub fn rt_sort<T: Clone, F: FnMut(
-    T, T
-) -> i64>(mut cmp: F, mut xs: Vec<T>) -> Vec<T> { xs.sort_by(|a, b| cmp(a.clone(), b.clone()).cmp(&0)); xs }
-pub fn rt_string_for_all<F: FnMut(u8) -> bool>(mut f: F, s: String) -> bool { s.bytes().all(|b| f(b)) }
-pub fn rt_string_index_from_opt(
-    s: String, from: i64, c: u8
-) -> Option<i64> { s.bytes().skip(from.max(0) as usize).position(|b| b == c).map(|i| i as i64 + from.max(0)) }
-pub fn rt_string_index_opt(s: String, c: u8) -> Option<i64> { s.bytes().position(|b| b == c).map(|i| i as i64) }
-pub fn rt_string_rindex_from_opt(
-    s: String, from: i64, c: u8
-) -> Option<i64> { s.bytes().take((from + 1).max(0) as usize).collect::<Vec<u8>>().iter().rposition(|b| *b == c).map(|i| i as i64) }
-pub fn rt_try<T, F: FnOnce() -> T>(f: F) -> Result<T, String> { std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| "OCaml exception".to_string()) }
-// RT-STUB: Unix.EACCES (flag/error constant, value unpinned)
-pub const unix_EACCES: i64 = 0;
-// RT-STUB: Unix.ENOENT (flag/error constant, value unpinned)
-pub const unix_ENOENT: i64 = 0;
-// RT-STUB: Unix.ENOTDIR (flag/error constant, value unpinned)
-pub const unix_ENOTDIR: i64 = 0;
-// RT-STUB: Unix.EPERM (flag/error constant, value unpinned)
-pub const unix_EPERM: i64 = 0;
-// RT-STUB: Unix.O_RDONLY (flag/error constant, value unpinned)
-pub const unix_O_RDONLY: i64 = 0;
-// RT-STUB: Unix.Unix_error (flag/error constant, value unpinned)
-pub const unix_Unix_error: i64 = 0;
-// RT-STUB: Unix.close
-pub fn unix_close(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.close"); }
-// RT-STUB: Unix.error_message
-pub fn unix_error_message(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.error_message"); }
-// RT-STUB: Unix.openfile
-pub fn unix_openfile(
-    _a0: super::RtTodo, _a1: super::RtTodo, _a2: super::RtTodo
-) -> super::RtTodo { panic!("RT-STUB: Unix.openfile"); }
-// RT-STUB: Unix.read
-pub fn unix_read(
-    _a0: super::RtTodo, _a1: super::RtTodo, _a2: super::RtTodo, _a3: super::RtTodo
-) -> super::RtTodo { panic!("RT-STUB: Unix.read"); }
+// OCaml stdlib shape helpers (compile phase; signatures pinned
+// for the normalize_legacy fragments p03-p07).
+pub fn rt_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+pub fn rt_assoc_opt<V: Clone + Drop>(k: &str, xs: &[(String, V)]) -> Option<V> {
+    xs.iter().find(|(kk, _)| kk == k).map(|(_, v)| v.clone())
+}
+pub fn rt_compare<T: Ord + Drop>(a: T, b: T) -> i64 {
+    match a.cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 }
+}
+pub fn rt_concat_map<T: Drop, U: Drop, F: FnMut(T) -> Vec<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> {
+    xs.into_iter().flat_map(|x| f(x)).collect()
+}
+pub fn rt_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
+pub fn rt_exists<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.iter().any(|x| f(x)) }
+pub fn rt_filter<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> {
+    xs.into_iter().filter(|x| f(x)).collect()
+}
+pub fn rt_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> {
+    xs.into_iter().filter_map(|x| f(x)).collect()
+}
+pub fn rt_fold_left<A: Drop, T: Drop, F: FnMut(A, T) -> A + Drop>(mut f: F, init: A, xs: Vec<T>) -> A {
+    xs.into_iter().fold(init, |acc, x| f(acc, x))
+}
+pub fn rt_for_all<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.iter().all(|x| f(x)) }
+pub fn rt_iter<T: Drop, F: FnMut(T) + Drop>(mut f: F, xs: Vec<T>) { for x in xs { f(x); } }
+pub fn rt_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> {
+    xs.into_iter().map(|x| f(x)).collect()
+}
+pub fn rt_mapi<T: Drop, U: Drop, F: FnMut(i64, T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> {
+    xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect()
+}
+pub fn rt_mem<T: PartialEq + Drop>(x: &T, xs: &[T]) -> bool { xs.contains(x) }
+pub fn rt_mem_assoc<V: Drop>(k: &str, xs: &[(String, V)]) -> bool { xs.iter().any(|(kk, _)| kk == k) }
+pub fn rt_partition_map<T: Drop, A: Drop, B: Drop, F: FnMut(T) -> Result<A, B> + Drop>(
+    mut f: F, xs: Vec<T>,
+) -> (Vec<A>, Vec<B>) {
+    let mut a = Vec::new();
+    let mut b = Vec::new();
+    for x in xs {
+        match f(x) { Ok(v) => a.push(v), Err(v) => b.push(v) }
+    }
+    (a, b)
+}
+pub fn rt_remove_assoc<V: Drop>(k: &str, xs: Vec<(String, V)>) -> Vec<(String, V)> {
+    let mut seen = false;
+    xs.into_iter().filter(|(kk, _)| {
+        if !seen && kk == k { seen = true; false } else { true }
+    }).collect()
+}
+pub fn rt_sort<T: Clone + Drop, F: FnMut(T, T) -> i64 + Drop>(mut cmp: F, mut xs: Vec<T>) -> Vec<T> {
+    xs.sort_by(|a, b| cmp(a.clone(), b.clone()).cmp(&0));
+    xs
+}
+pub fn fst<A: Clone + Drop, B: Clone + Drop>(p: (A, B)) -> A { p.0 }
+pub fn snd<A: Clone + Drop, B: Clone + Drop>(p: (A, B)) -> B { p.1 }
+pub fn abs_float(x: f64) -> f64 { x.abs() }
 
 // Config file loading, mirroring opencode packages/core/src/config.ts
 // (load / loadFile / loadDirectory / parseInfo), config/variable.ts
@@ -99,45 +79,41 @@ pub fn unix_read(
 // explicit file, direct files (far to near), project .opencode
 // directories (far to near), inline content, managed settings
 // (system directory without policies).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Entry {
     Document { path: Option<String>, info: crate::config::Config },
     Directory(String),
+    // ConfigIntegration.Document (config/integration.ts): Console
+    // document carrying organization for policy messages.
     Integration { integration_id: String, organization: Option<String>, info: crate::config::Config },
+    // ConfigIntegration.WellKnownDocument: a document a well-known
+    // origin delivers; integration_id is the origin, so
+    // integration.use decides its providers by origin.
     Wellknown { integration_id: String, info: crate::config::Config },
 }
-// ConfigIntegration.Document (config/integration.ts): Console
-// document carrying organization for policy messages.
-// ConfigIntegration.WellKnownDocument: a document a well-known
-// origin delivers; integration_id is the origin, so
-// integration.use decides its providers by origin.
 
-pub fn entry_info(__rt_arg: super::RtTodo) -> super::RtTodo {
-    match __rt_arg {
-        Document { info, .. } => Some(info),
-        Integration { info, .. } => Some(info),
-        Wellknown { info, .. } => Some(info),
-        Directory(_) => None,
+pub fn entry_info(entry: &Entry) -> Option<crate::config::Config> {
+    match entry {
+        Entry::Document { info, .. } => Some(info.clone()),
+        Entry::Integration { info, .. } => Some(info.clone()),
+        Entry::Wellknown { info, .. } => Some(info.clone()),
+        Entry::Directory(_) => None,
     }
 }
 
 // ConfigIntegration.suppliers: the well-known origin whose
 // document last defines each provider.
-pub fn suppliers(entries: super::RtTodo) -> super::RtTodo {
-    rt_fold_left(|acc, entry| match entry {
-        Wellknown { integration_id, info, .. } => {
-            rt_fold_left(
-                (
-                    |acc,
-                    (
-                        provider_id, _
-                    )| rt_cons(((provider_id, integration_id)), rt_remove_assoc(provider_id, acc))
-                ),
-                acc, ((info.providers).unwrap_or(Vec::new()))
-            )
+pub fn suppliers(entries: Vec<Entry>) -> Vec<(String, String)> {
+    let mut acc: Vec<(String, String)> = Vec::new();
+    for entry in entries {
+        if let Entry::Wellknown { integration_id, info } = entry {
+            for (provider_id, _) in info.providers.unwrap_or_default() {
+                acc.retain(|(id, _)| *id != provider_id);
+                acc.insert(0, (provider_id, integration_id.clone()));
+            }
         }
-        _ => acc,
-    }, Vec::new(), entries)
+    }
+    acc
 }
 
 // par186 dual-serve: config numbers decode as JS doubles.
@@ -147,122 +123,94 @@ pub fn suppliers(entries: super::RtTodo) -> super::RtTodo {
 // 9007199254740992, 1e3 prints 1000).
 pub const max_safe_integer: f64 = 9007199254740991.0;
 
-pub fn finite_number(__rt_arg: super::RtTodo) -> super::RtTodo {
-    match __rt_arg {
-        Json::Number(text) => {
-            {
-                match (text).parse::<f64>().ok() {
-                Some(value) if (value).is_finite() => Some(value),
-                _ => None,
-            }
-            }
-        }
+pub fn finite_number(value: &Json) -> Option<f64> {
+    match value {
+        Json::Number(text) => match text.parse::<f64>() {
+            Ok(value) if value.is_finite() => Some(value),
+            _ => None,
+        },
         _ => None,
     }
 }
 
-pub fn safe_int_number(value: super::RtTodo) -> super::RtTodo {
+pub fn safe_int_number(value: &Json) -> bool {
     match finite_number(value) {
-        Some(n) => ((n).fract() == 0.0) && (abs_float(n) <= max_safe_integer),
+        Some(n) => n.fract() == 0.0 && n.abs() <= max_safe_integer,
         None => false,
     }
 }
 
-pub fn positive_safe_int_number(value: super::RtTodo) -> super::RtTodo {
+pub fn positive_safe_int_number(value: &Json) -> bool {
     match finite_number(value) {
-        Some(n) => ((n > 0.0) && ((n).fract() == 0.0)) && (n <= max_safe_integer),
+        Some(n) => n > 0.0 && n.fract() == 0.0 && n <= max_safe_integer,
         None => false,
     }
 }
 
-pub fn js_number_text(value: super::RtTodo) -> super::RtTodo {
+pub fn js_number_text(value: f64) -> String {
     if value == 0.0 {
-        "0"
+        return "0".to_string();
+    }
+    // Shortest decimal that round-trips, as digits + exponent.
+    let mut prec = 0usize;
+    let text = loop {
+        let text = format!("{:.*e}", prec, value);
+        if text.parse::<f64>().map(|v| v == value).unwrap_or(false) || prec >= 17 {
+            break text;
+        }
+        prec += 1;
+    };
+    let (mantissa, exponent) = match text.split_once('e') {
+        Some((m, e)) => (m.to_string(), e.parse::<i64>().unwrap_or(0)),
+        None => (text, 0),
+    };
+    let (sign, mantissa) = if mantissa.starts_with('-') {
+        ("-", mantissa[1..].to_string())
     } else {
-        // Shortest decimal that round-trips, as digits + exponent.
-        fn shortest(prec: super::RtTodo) -> super::RtTodo {
-            let text = format!("{e}", prec, value);
-            if ((text).parse::<f64>().expect("Failure: float_of_string") == value) || (prec >= 17) {
-                text
-            } else {
-                shortest((prec + 1))
-            }
-        }
-        let text = shortest(0);
-        let (mantissa, exponent) = match (text).split((b'e') as char).map(|s| s.to_string()).collect::<Vec<_>>() {
-            [m, e] => ((m, (e).parse::<i64>().expect("Failure: int_of_string"))),
-            _ => ((text, 0)),
-        };
-        let (sign, mantissa) = if ((mantissa).len() as i64 > 0) && (mantissa.as_bytes()[0 as usize] == b'-') {
-            (("-", (mantissa)[(1) as usize..((1) + (((mantissa).len() as i64 - 1))) as usize].to_string()))
+        ("", mantissa)
+    };
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let mut digits = digits;
+    while digits.len() > 1 && digits.ends_with('0') {
+        digits.pop();
+    }
+    let ndigits = digits.len() as i64;
+    // value = digits * 10^(exponent - ndigits + 1)
+    if exponent >= 21 || exponent <= -7 {
+        let mantissa = if ndigits == 1 {
+            digits
         } else {
-            (("", mantissa))
+            format!("{}.{}", &digits[..1], &digits[1..])
         };
-        let digits = (((mantissa).split((b'.') as char).map(|s| s.to_string()).collect::<Vec<_>>())).join("");
-        let digits = {
-            fn strip(d: super::RtTodo) -> super::RtTodo {
-                if ((d).len() as i64 > 1) && (d.as_bytes()[(d).len() as i64 - 1 as usize] == b'0') {
-                    strip(((d)[(0) as usize..((0) + (((d).len() as i64 - 1))) as usize].to_string()))
-                } else {
-                    d
-                }
-            }
-            strip(digits)
-        };
-        let ndigits = (digits).len() as i64;
-        // value = digits * 10^(exponent - ndigits + 1)
-        if (exponent >= 21) || (exponent <= -7) {
-            let mantissa = if ndigits == 1 {
-                digits
-            } else {
-                format!(
-                    "{}{}", (digits)[(0) as usize..((0) + (1)) as usize].to_string(),
-                    (format!("{}{}", ".", (digits)[(1) as usize..((1) + ((ndigits - 1))) as usize].to_string()))
-                )
-            };
-            format!("{}{}e{}{}", sign, mantissa, (if exponent >= 0 { "+" } else { "-" }), ((exponent).abs()))
-        } else if exponent >= (ndigits - 1) {
-            format!(
-                "{}{}", sign,
-                (format!("{}{}", digits, std::iter::repeat((b'0') as char).take((((exponent - ndigits) + 1)) as usize).collect::<String>()))
-            )
-        } else if exponent >= 0 {
-            format!(
-                "{}{}", sign,
-                (format!("{}{}", (digits)[(0) as usize..((0) + ((exponent + 1))) as usize].to_string(), (format!("{}{}", ".", (digits)[((exponent + 1)) as usize..(((exponent + 1)) + (((ndigits - exponent) - 1))) as usize].to_string()))))
-            )
-        } else {
-            format!(
-                "{}{}", sign,
-                (format!("{}{}", "0.", (format!("{}{}", std::iter::repeat((b'0') as char).take(((-exponent - 1)) as usize).collect::<String>(), digits))))
-            )
-        }
+        format!("{}{}e{}{}", sign, mantissa, if exponent >= 0 { "+" } else { "-" }, exponent.abs())
+    } else if exponent >= ndigits - 1 {
+        format!("{}{}{}", sign, digits, "0".repeat((exponent - ndigits + 1) as usize))
+    } else if exponent >= 0 {
+        format!("{}{}.{}", sign, &digits[..(exponent + 1) as usize], &digits[(exponent + 1) as usize..])
+    } else {
+        format!("{}0.{}{}", sign, "0".repeat((-exponent - 1) as usize), digits)
     }
 }
 
-pub fn js_normalize_json(__rt_arg: super::RtTodo) -> super::RtTodo {
-    match __rt_arg {
-        Json::Number(text) => {
-            {
-                match (text).parse::<f64>().ok() {
-                Some(value) if (value).is_finite() => Json::Number((js_number_text(value))),
-                _ => Json::Null,
-            }
-            }
-        }
-        Json::Array(items) => Json::Array((rt_map(js_normalize_json, items))),
-        Json::Object(fields) => Json::Object((rt_map(|(k, v)| ((k, js_normalize_json(v))), fields))),
+pub fn js_normalize_json(value: Json) -> Json {
+    match value {
+        Json::Number(text) => match text.parse::<f64>() {
+            Ok(value) if value.is_finite() => Json::Number(js_number_text(value)),
+            _ => Json::Null,
+        },
+        Json::Array(items) => Json::Array(items.into_iter().map(js_normalize_json).collect()),
+        Json::Object(fields) => Json::Object(fields.into_iter().map(|(k, v)| (k, js_normalize_json(v))).collect()),
         value => value,
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct SourcedDiagnostic {
     pub source: String,
     pub diagnostic: crate::config::Diagnostic,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Loaded {
     pub entries: Vec<Entry>,
     pub config: crate::config::Config,
@@ -270,192 +218,181 @@ pub struct Loaded {
     pub references: Vec<String>,
 }
 
-pub use crate::platform::p01::join;
+pub fn join(dir: &str, name: &str) -> String {
+    crate::platform::paths::join(dir, name)
+}
 
-pub fn read_file(path: super::RtTodo) -> super::RtTodo {
-    match rt_try(|| {
-        let channel = std::fs::File::open(path).expect("Sys_error: open_in_bin");
-        let length = (channel).metadata().map(|m| m.len() as i64).unwrap_or(0);
-        let text = rt_really_input_string(channel, length);
-        drop(channel);
-        Some(text)
-    }) {
-        Ok(__rt_value) => __rt_value,
-        Err(_) => { /* RT-TODO: OCaml exception pattern Sys_error(_) | End_of_file */
-            None
-        }
-    }
+pub fn read_file(path: &str) -> Option<String> {
+    std::fs::read_to_string(path).ok()
 }
 
 // --- {env:VAR} / {file:path} substitution (config/variable.ts) ---
-pub fn replace_env(getenv: super::RtTodo, escape: super::RtTodo, text: super::RtTodo) -> super::RtTodo {
-    let mut buf = String::with_capacity((((text).len() as i64)) as usize);
-    let len = (text).len() as i64;
-    fn loop_(i: super::RtTodo) -> super::RtTodo {
-        if i >= len {
-            (buf).clone()
-        } else if ((i + 5) <= len) && ((text)[(i) as usize..((i) + (5)) as usize].to_string() == "{env:") {
-            match rt_string_index_from_opt(text, i, b'}') {
-                Some(close) if close > (i + 5) => {
-                    let name = (text)[((i + 5)) as usize..(((i + 5)) + (((close - i) - 5))) as usize].to_string();
-                    let value = ((getenv(name))).unwrap_or("");
+
+pub type GetenvFn = Box<dyn Fn(&str) -> Option<String> + Drop>;
+
+pub fn replace_env(getenv: &dyn Fn(&str) -> Option<String>, escape: bool, text: &str) -> String {
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let mut buf: Vec<u8> = Vec::with_capacity(len);
+    let mut i = 0usize;
+    while i < len {
+        if i + 5 <= len && &text[i..i + 5] == "{env:" {
+            match text[i..].find('}').map(|offset| i + offset) {
+                Some(close) if close > i + 5 => {
+                    let name = &text[i + 5..close];
+                    let value = getenv(name).unwrap_or_default();
                     let value = if escape {
-                        let printed = crate::json::to_string((Json::String(value)));
-                        (printed)[(1) as usize..((1) + (((printed).len() as i64 - 2))) as usize].to_string()
+                        let printed = crate::json::to_string(&Json::String(value));
+                        printed[1..printed.len() - 1].to_string()
                     } else {
                         value
                     };
-                    (buf).push_str(&value);
-                    loop_((close + 1))
+                    buf.extend_from_slice(value.as_bytes());
+                    i = close + 1;
                 }
-                _ => { (buf).push((text.as_bytes()[i as usize]) as char); loop_((i + 1)) }
+                _ => {
+                    buf.push(bytes[i]);
+                    i += 1;
+                }
             }
         } else {
-            {
-                (buf).push((text.as_bytes()[i as usize]) as char);
-                loop_((i + 1))
-            }
+            buf.push(bytes[i]);
+            i += 1;
         }
     }
-    loop_(0)
+    String::from_utf8_lossy(&buf).into_owned()
 }
 
-pub fn contains_sub(text: super::RtTodo, needle: super::RtTodo) -> super::RtTodo {
-    let len = (text).len() as i64;
-    let nlen = (needle).len() as i64;
-    fn go(i: super::RtTodo) -> super::RtTodo {
-        ((i + nlen) <= len) && (((text)[(i) as usize..((i) + (nlen)) as usize].to_string() == needle) || go((i + 1)))
-    }
-    go(0)
+pub fn contains_sub(text: &str, needle: &str) -> bool {
+    text.contains(needle)
 }
 
-pub fn trim(text: super::RtTodo) -> super::RtTodo {
-    let len = (text).len() as i64;
-    fn is_space(__rt_arg: super::RtTodo) -> super::RtTodo {
-        match __rt_arg {
-            b' ' | b'\t' | b'\n' | b'\r' | b'\x0a' | b'\x09' => true,
-            _ => false,
-        }
+pub fn trim(text: &str) -> String {
+    // OCaml is_space: ' ' | '\t' | '\n' | '\r' | '\012' | '\011'
+    // (octal escapes duplicate \n and \t).
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let is_space = |c: u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r');
+    let mut first = 0usize;
+    let mut last = len as i64 - 1;
+    while first < len && is_space(bytes[first]) {
+        first += 1;
     }
-    let mut first = Box::new(0);
-    let mut last = Box::new((len - 1));
-    while (*first < len) && is_space(text.as_bytes()[*first as usize]) {
-        *(first) += 1
-    };
-    while (*last >= *first) && is_space(text.as_bytes()[*last as usize]) {
-        *(last) -= 1
-    };
-    if *last < *first {
-        ""
+    while last >= first as i64 && is_space(bytes[last as usize]) {
+        last -= 1;
+    }
+    if last < first as i64 {
+        String::new()
     } else {
-        (text)[(*first) as usize..((*first) + (((*last - *first) + 1))) as usize].to_string()
+        text[first..=last as usize].to_string()
     }
 }
 
-pub fn substitute_files(home: super::RtTodo, dir: super::RtTodo, text: super::RtTodo) -> super::RtTodo {
-    let mut buf = String::with_capacity((((text).len() as i64)) as usize);
-    let mut references = Box::new(Vec::new());
-    let len = (text).len() as i64;
-    fn loop_(i: super::RtTodo) -> super::RtTodo {
-        if i >= len {
-            (((buf).clone(), (*references).into_iter().rev().collect::<Vec<_>>()))
-        } else if ((i + 6) <= len) && ((text)[(i) as usize..((i) + (6)) as usize].to_string() == "{file:") {
-            match rt_string_index_from_opt(text, i, b'}') {
-                Some(close) if close > (i + 6) => {
-                    let token = (text)[(i) as usize..((i) + (((close - i) + 1))) as usize].to_string();
-                    let line_start = match if i == 0 { None } else { rt_string_rindex_from_opt(text, (i - 1), b'\n') } {
-                        Some(index) => index + 1,
-                        None => 0,
-                    };
-                    let prefix = trim(((text)[(line_start) as usize..((line_start) + ((i - line_start))) as usize].to_string()));
-                    if ((prefix).len() as i64 >= 2) && ((prefix)[(0) as usize..((0) + (2)) as usize].to_string() == "//") {
-                        {
-                            (buf).push_str(&token);
-                            loop_((close + 1))
-                        }
+pub fn substitute_files(home: &str, dir: &str, text: &str) -> (String, Vec<String>) {
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let mut buf: Vec<u8> = Vec::with_capacity(len);
+    let mut references: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while i < len {
+        if i + 6 <= len && &text[i..i + 6] == "{file:" {
+            match text[i..].find('}').map(|offset| i + offset) {
+                Some(close) if close > i + 6 => {
+                    let token = &text[i..=close];
+                    let line_start = if i == 0 {
+                        0
                     } else {
-                        {
-                            let file_path = (text)[((i + 6)) as usize..(((i + 6)) + (((close - i) - 6))) as usize].to_string();
-                            let expanded = if ((file_path).len() as i64 >= 2) &&
-                                ((file_path)[(0) as usize..((0) + (2)) as usize].to_string() == "~/") {
-                                join(
-                                    home,
-                                    ((file_path)[(2) as usize..((2) + (((file_path).len() as i64 - 2))) as usize].to_string())
-                                )
-                            } else {
-                                file_path
-                            };
-                            let resolved = if ((expanded).len() as i64 > 0) && (expanded.as_bytes()[0 as usize] == b'/') {
-                                crate::config_discovery::normalize(expanded)
-                            } else {
-                                crate::config_discovery::normalize((join(dir, expanded)))
-                            };
-                            *references = rt_cons(resolved, *references);
-                            // A missing or unreadable file substitutes empty, like a
-                            // missing {env:VAR}.
-                            let content = ((read_file(resolved))).unwrap_or("");
-                            let printed = crate::json::to_string((Json::String((trim(content)))));
-                            (buf).push_str(&((printed)[(1) as usize..((1) + (((printed).len() as i64 - 2))) as usize].to_string()));
-                            loop_((close + 1))
+                        match text[..i].rfind('\n') {
+                            Some(index) => index + 1,
+                            None => 0,
                         }
+                    };
+                    let prefix = trim(&text[line_start..i]);
+                    if prefix.len() >= 2 && &prefix[..2] == "//" {
+                        buf.extend_from_slice(token.as_bytes());
+                        i = close + 1;
+                    } else {
+                        let file_path = &text[i + 6..close];
+                        let expanded = if file_path.len() >= 2 && &file_path[..2] == "~/" {
+                            join(home, &file_path[2..])
+                        } else {
+                            file_path.to_string()
+                        };
+                        let resolved = if expanded.starts_with('/') {
+                            crate::config_discovery::normalize(expanded)
+                        } else {
+                            crate::config_discovery::normalize(join(dir, &expanded))
+                        };
+                        references.push(resolved.clone());
+                        // A missing or unreadable file substitutes empty, like a
+                        // missing {env:VAR}.
+                        let content = read_file(&resolved).unwrap_or_default();
+                        let printed = crate::json::to_string(&Json::String(trim(&content)));
+                        buf.extend_from_slice(printed[1..printed.len() - 1].as_bytes());
+                        i = close + 1;
                     }
                 }
-                _ => { (buf).push((text.as_bytes()[i as usize]) as char); loop_((i + 1)) }
+                _ => {
+                    buf.push(bytes[i]);
+                    i += 1;
+                }
             }
         } else {
-            {
-                (buf).push((text.as_bytes()[i as usize]) as char);
-                loop_((i + 1))
-            }
+            buf.push(bytes[i]);
+            i += 1;
         }
     }
-    loop_(0)
+    (String::from_utf8_lossy(&buf).into_owned(), references)
 }
 
-pub fn substitute(
-    getenv: Option<super::RtTodo>, home: super::RtTodo, dir: super::RtTodo, text: super::RtTodo
-) -> super::RtTodo {
-    let getenv = getenv.unwrap_or_else(|| |__rt_name: &str| std::env::var(__rt_name).ok());
-    if !(contains_sub(text, "{file:")) {
-        ((crate::config::substitute_env(getenv, text), Vec::new()))
+pub fn substitute(getenv: Option<&dyn Fn(&str) -> Option<String>>, home: &str, dir: &str, text: &str) -> (String, Vec<String>) {
+    let default_getenv = |name: &str| std::env::var(name).ok();
+    let getenv: &dyn Fn(&str) -> Option<String> = match getenv {
+        Some(getenv) => getenv,
+        None => &default_getenv,
+    };
+    if !contains_sub(text, "{file:") {
+        (crate::config::substitute_env(|name: &str| getenv(name), text), Vec::new())
     } else {
-        let (raw, references) = substitute_files(home, dir, (replace_env(getenv, false, text)));
-        if !(contains_sub(text, "{env:")) {
-            ((raw, references))
+        let (raw, references) = substitute_files(home, dir, &replace_env(getenv, false, text));
+        if !contains_sub(text, "{env:") {
+            (raw, references)
         } else {
-            match crate::json::parse(raw) {
-                Ok(_) => ((raw, references)),
-                Error(_) => substitute_files(home, dir, (replace_env(getenv, true, text))),
+            match crate::json::parse(&raw) {
+                Ok(_) => (raw, references),
+                Err(_) => substitute_files(home, dir, &replace_env(getenv, true, text)),
             }
         }
     }
 }
 
 // --- legacy normalization (config/normalize.ts) ---
-pub fn normalize_action(__rt_arg: super::RtTodo) -> super::RtTodo {
-    match __rt_arg {
-        "write" | "patch" | "apply_patch" => "edit",
-        "task" => "subagent",
-        "bash" => "shell",
-        "experimental_image_generate" => "generate_image",
-        "experimental_video_generate" => "generate_video",
-        action => action,
+
+pub fn normalize_action(action: &str) -> String {
+    match action {
+        "write" | "patch" | "apply_patch" => "edit".to_string(),
+        "task" => "subagent".to_string(),
+        "bash" => "shell".to_string(),
+        "experimental_image_generate" => "generate_image".to_string(),
+        "experimental_video_generate" => "generate_video".to_string(),
+        action => action.to_string(),
     }
 }
 
-pub fn renamed_tool(__rt_arg: super::RtTodo) -> super::RtTodo {
-    match __rt_arg {
-        "experimental_image_generate" => "generate_image",
-        "experimental_video_generate" => "generate_video",
-        action => action,
+pub fn renamed_tool(action: &str) -> String {
+    match action {
+        "experimental_image_generate" => "generate_image".to_string(),
+        "experimental_video_generate" => "generate_video".to_string(),
+        action => action.to_string(),
     }
 }
 
-pub fn provider_id(__rt_arg: super::RtTodo) -> super::RtTodo {
-    match __rt_arg {
-        "azure-cognitive-services" => "azure",
-        "google-vertex-anthropic" => "google-vertex",
-        id => id,
+pub fn provider_id(id: &str) -> String {
+    match id {
+        "azure-cognitive-services" => "azure".to_string(),
+        "google-vertex-anthropic" => "google-vertex".to_string(),
+        id => id.to_string(),
     }
 }
-
+pub fn rt_string_for_all<F: Fn(u8) -> bool + Drop>(f: F, s: &str) -> bool { s.bytes().all(|c| f(c)) }
+pub fn rt_string_index_opt(s: &str, c: u8) -> Option<i64> { s.bytes().position(|b| b == c).map(|i| i as i64) }

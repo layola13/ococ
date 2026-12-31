@@ -49,7 +49,7 @@ pub fn connect_oauth_geometry(mut theme: crate::tui_theme::T, mut width: i64, mu
     let footer_y = box_y + head + notty_image::height(&body) + (if tight { 1 } else { 2 });
     let copy_title: String = crate::connect::copy_action_title(attempt.clone());
     let actions = vec![(copy_title, "c".to_string()), ("open link".to_string(), "enter".to_string())];
-    let widths: Vec<i64> = actions.iter().map(|(title, key)| crate::tui::text_width(title.clone()) + crate::tui::text_width(key.clone()) + 3).collect::<Vec<_>>();
+    let widths: Vec<i64> = actions.iter().map(|(title, key)| crate::tui::text_width(&title) + crate::tui::text_width(&key) + 3).collect::<Vec<_>>();
     let total = widths.iter().sum::<i64>() + std::cmp::max(0, widths.len() as i64 - 1);
     let footer_x = box_x + bw - (inset - 1) - total;
     /* same width the body renders LinkRows at: inner + insets + 2 */
@@ -272,8 +272,8 @@ pub fn connect_string_choice_image(mut base: Option<notty_image::Image>, mut new
         };
         let shown_fg = if editing && custom_text == "".to_string() { theme.text_muted.clone() } else { fg(custom_index) };
         row(Some(bg.clone()), inner, notty_image::hcat(vec![
-            text(Some(fg(custom_index)), Some(bg.clone()), None, crate::tui::text_width(prefix.clone()), prefix.clone()),
-            text(Some(shown_fg), Some(bg.clone()), None, std::cmp::max(0, inner - crate::tui::text_width(prefix)), shown),
+            text(Some(fg(custom_index)), Some(bg.clone()), None, crate::tui::text_width(&prefix), prefix.clone()),
+            text(Some(shown_fg), Some(bg.clone()), None, std::cmp::max(0, inner - crate::tui::text_width(&prefix)), shown),
         ]))
     };
     let skip_row: Vec<notty_image::Image> = if required {

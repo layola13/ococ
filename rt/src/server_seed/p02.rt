@@ -1,97 +1,424 @@
-// Ported from lib/server_seed.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
-fn list_concat_map<T: Drop, U: Drop, F: FnMut(T) -> Vec<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().flat_map(|x| f(x)).collect() }
-fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
-fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-fn list_rev<T: Drop>(xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.reverse(); v }
+// Ported from lib/server_seed.ml (ococ 0.1.249) — part 2.
+// Config policies, flag resolution (core/src/flag/resolve.ts over
+// schema/config/flag.ts; policy statements mirror
+// schema/config/policy.ts including the legacy integration.use
+// prefix conversion), seeding Server_gap's collections, and the
+// config.get entry encoding.
+use super::p01::*;
+use crate::auth_login;
+use crate::config;
+use crate::config_load;
+use crate::instructions;
+use crate::json::Json;
+use crate::mcp;
+use crate::permission;
+use crate::plugin;
+use crate::server_gap;
 
+// --- config policy (ConfigPolicy.Info) ---
 
-#[derive(Drop)]
+pub fn policy_actions() -> Vec<&'static str> {
+    vec![
+        "provider.use", "tool.use", "experimental.tool.auto",
+        "experimental.permission.save", "experimental.server.pair",
+        "integration.connect", "integration.use", "mcp.use",
+        "skill.use", "plugin.use", "websearch.use",
+    ]
+}
+
+pub fn normalize_policy(message: Option<&str>, value: &Json) -> Option<Json> {
+    let action = match crate::json::find("action", value) {
+        Some(Json::String(action)) => action,
+        _ => return None,
+    };
+    let resource = match crate::json::find("resource", value) {
+        Some(Json::String(resource)) => resource,
+        _ => return None,
+    };
+    let effect = match crate::json::find("effect", value) {
+        Some(Json::String(effect)) => effect,
+        _ => return None,
+    };
+    if !policy_actions().contains(&action.as_str())
+        || (effect != "allow" && effect != "deny")
+    {
+        return None;
+    }
+    let (action, resource) = if action == "integration.use" {
+        match resource.find(':') {
+            Some(i) => {
+                let prefix = &resource[..i];
+                let rest = resource[i + 1..].to_string();
+                match prefix {
+                    "mcp" => ("mcp.use".to_string(), rest),
+                    "skill" => ("skill.use".to_string(), rest),
+                    "plugin" => ("plugin.use".to_string(), rest),
+                    _ => (action, resource),
+                }
+            }
+            None => (action, resource),
+        }
+    } else {
+        (action, resource)
+    };
+    let mut fields = vec![
+        ("action".to_string(), str_(&action)),
+        ("resource".to_string(), str_(&resource)),
+        ("effect".to_string(), str_(&effect)),
+    ];
+    let own_message = crate::json::find("message", value)
+        .and_then(|v| crate::json::as_string(&v));
+    match (message, own_message) {
+        (_, Some(m)) => fields.push(("message".to_string(), str_(&m))),
+        (Some(m), None) => fields.push(("message".to_string(), str_(m))),
+        (None, None) => {}
+    }
+    Some(obj(fields))
+}
+
+fn entry_policies(entry: &config_load::Entry) -> Vec<Json> {
+    match entry {
+        config_load::Entry::Directory(_) => Vec::new(),
+        config_load::Entry::Integration { organization, info, .. } => info
+            .policies
+            .clone()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|value| {
+                normalize_policy(
+                    Some(&permission::policy_blocked_message(Some(
+                        organization.as_deref().unwrap_or(""),
+                    ))),
+                    value,
+                )
+            })
+            .collect(),
+        config_load::Entry::Document { info, .. } => info
+            .policies
+            .clone()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|value| normalize_policy(None, value))
+            .collect(),
+        config_load::Entry::Wellknown { info, .. } => info
+            .policies
+            .clone()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|value| normalize_policy(None, value))
+            .collect(),
+    }
+}
+
+// Policies evaluate earliest-loaded first (config.ts), so the
+// seeded list keeps entry order; generated provider policies in
+// config_load already live inside each document's policies.
+pub fn policies(entries: &[config_load::Entry]) -> Vec<Json> {
+    entries.iter().flat_map(entry_policies).collect()
+}
+
+// --- experimental.flag.get (flag/resolve.ts) ---
+
+pub fn flag_registry() -> Vec<&'static str> {
+    vec![
+        "todo", "media_blob", "session_asset", "artifacts",
+        "console_watches", "model_promotions", "model_speeds",
+        "full_codemode", "codemode_wait", "subagent_join",
+        "codemode_repl", "codemode_shell_timeout", "codemode_agents",
+        "machines", "home_memory", "project_overlay", "opencode_api",
+        "idle_compaction", "compaction_jobs", "sqlite_fts", "portkey",
+        "bifrost", "gateway_discovery", "identity_status",
+        "browser_stream_tunnel", "rich_media", "mcp_apps",
+        "no_project", "sidebar_multi_select", "env_secrets",
+    ]
+}
+
+// v2.5.1 binary reports three UI flags; sidebar_multi_select /
+// no_project joined the registry after that build.
+pub fn flag_ui() -> Vec<&'static str> {
+    vec!["full_codemode", "mcp_apps", "env_secrets"]
+}
+
+pub fn flag_opt_in_only() -> Vec<&'static str> {
+    vec!["todo", "codemode_wait", "env_secrets", "model_speeds", "idle_compaction"]
+}
+
+pub fn flag_local_only() -> Vec<&'static str> {
+    vec!["opencode_api"]
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
+pub struct FlagState {
+    pub enabled: bool,
+    pub source: String,
+}
+
+pub fn resolve_flags(
+    getenv: &dyn Fn(&str) -> Option<String>,
+    channel: &str,
+    entries: &[config_load::Entry],
+) -> Vec<(String, FlagState)> {
+    let overrides = getenv("OPENCODE_FLAGS").unwrap_or_default();
+    // A Map in the original: a repeated key's last entry wins.
+    let mut env: Vec<(String, bool)> = overrides
+        .split(',')
+        .map(|item| {
+            item.trim_matches(|c| {
+                c == ' ' || c == '\t' || c == '\n' || c == '\r'
+                    || c == '\x0b' || c == '\x0c'
+            })
+            .to_string()
+        })
+        .filter(|item| !item.is_empty())
+        .map(|item| match item.strip_prefix('-') {
+            Some(rest) => (rest.to_string(), false),
+            None => (item, true),
+        })
+        .collect();
+    env.reverse();
+    let assoc = |key: &str| {
+        env.iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| *value)
+    };
+    let all = assoc("all") == Some(true);
+    let experimental_of = |entry: &config_load::Entry| -> Option<Json> {
+        let info = match entry {
+            config_load::Entry::Document { info, .. } => info,
+            config_load::Entry::Integration { info, .. } => info,
+            config_load::Entry::Wellknown { info, .. } => info,
+            config_load::Entry::Directory(_) => return None,
+        };
+        info.extra
+            .iter()
+            .find(|(key, _)| key == "experimental")
+            .map(|(_, value)| value.clone())
+    };
+    let mut last_experimental: Option<Json> = None;
+    for entry in entries {
+        if let Some(value) = experimental_of(entry) {
+            last_experimental = Some(value);
+        }
+    }
+    let mut all_flags = false;
+    for entry in entries {
+        if let Some(experimental) = experimental_of(entry) {
+            if let Some(Json::Bool(flag)) =
+                crate::json::find("all_flags", &experimental)
+            {
+                all_flags = flag;
+            }
+        }
+    }
+    let on_by_default = channel == "local" || channel == "dev";
+    flag_registry()
+        .iter()
+        .map(|key| {
+            let state = if flag_local_only().contains(key) && !on_by_default {
+                FlagState { enabled: false, source: "default".to_string() }
+            } else {
+                let opt_in_only = flag_opt_in_only().contains(key);
+                let override_ = match assoc(key) {
+                    Some(value) => Some(value),
+                    None => {
+                        if all && !opt_in_only {
+                            Some(true)
+                        } else {
+                            None
+                        }
+                    }
+                };
+                let configured = {
+                    let from_experimental = match &last_experimental {
+                        Some(experimental) => {
+                            match crate::json::find(key, experimental) {
+                                Some(Json::Bool(flag)) => Some(flag),
+                                _ => None,
+                            }
+                        }
+                        None => None,
+                    };
+                    match from_experimental {
+                        Some(value) => Some(value),
+                        None => {
+                            if all_flags && !opt_in_only {
+                                Some(true)
+                            } else {
+                                None
+                            }
+                        }
+                    }
+                };
+                match override_ {
+                    Some(enabled) => FlagState {
+                        enabled,
+                        source: "env".to_string(),
+                    },
+                    None => match configured {
+                        Some(enabled) => FlagState {
+                            enabled,
+                            source: "config".to_string(),
+                        },
+                        None => FlagState {
+                            enabled: !opt_in_only && on_by_default,
+                            source: "default".to_string(),
+                        },
+                    },
+                }
+            };
+            (key.to_string(), state)
+        })
+        .collect()
+}
+
+pub fn flag_ui_json(states: &[(String, FlagState)]) -> Json {
+    obj(flag_ui()
+        .iter()
+        .map(|key| {
+            (
+                key.to_string(),
+                Json::Bool(
+                    states
+                        .iter()
+                        .find(|(name, _)| name == key)
+                        .map(|(_, state)| state.enabled)
+                        .unwrap_or(false),
+                ),
+            )
+        })
+        .collect())
+}
+
+// --- seeding ---
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Input {
-    pub config: crate::config::Config,
-    pub entries: Vec<crate::config_load::Entry>,
+    pub config: config::Config,
+    pub entries: Vec<config_load::Entry>,
     pub directory: String,
     pub home: String,
     pub repos: String,
     pub project_id: String,
     pub channel: String,
-    pub skills: Vec<crate::instructions::Skill>,
-    pub mcp_statuses: Vec<(crate::mcp::ServerStatus , Option<String>)>,
-    pub plugin_infos: Vec<crate::plugin::Info>,
-    pub integrations: Vec<crate::auth_login::Integration>,
-    pub permission_saved: Vec<(String , String)>,
-    pub permission_requests: Vec<crate::json::Json>,
-    pub forms: Vec<crate::json::Json>,
-    pub shells: Vec<crate::json::Json>,
-    pub ptys: Vec<crate::json::Json>,
-}/* Evaluation order for Server_gap.policy_effect: earliest-loaded
-   document first, last statement within a document first. */
-pub fn policies_evaluation<T0: Drop>(entries: T0) {
-list_concat_map
-    (|entry|       match entry { /* RT-TODO: match arms/close */
-      crate::config_load::Directory _ => Vec::new(),
-      crate::config_load::Integration { organization; info; _ } =>           list_rev((option_value(info.crate::config::policies, Vec::new())
-            list_filter_map
-                 (normalize_policy
-                    
-                      (crate::permission::policy_blocked_message((match organization { /* RT-TODO: match arms/close */
-                          Some(_) as org => org,
-                          None => Some("")))))),
-      crate::config_load::Document { info; _ } =>           list_rev((option_value info.crate::config::policies Vec::new()
-            list_filter_map normalize_policy))
-      crate::config_load::Wellknown { info; _ } =>           list_rev((option_value info.crate::config::policies Vec::new()
-            list_filter_map normalize_policy))))
-    entries
-}}}
-pub fn seed_with_mcp_prompts<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(plugin_commands: T0, state: T1, input: T2, mcp_prompts: T3) /* RT-TODO: labelled/optional params */ {
-crate::server_gap::seed(State, "Command")
-    (commands_with plugin_commands input.entries mcp_prompts
-       input.config);
-  crate::server_gap::seed(State, "Reference")
-    (references input.directory input.home
-       input.repos input.entries);
-  crate::server_gap::seed(state, "skill", (skills input.skills));
-  crate::server_gap::seed(state, "form", input.forms);
-  crate::server_gap::seed(state, "mcp", (mcp_servers input.mcp_statuses));
-  crate::server_gap::seed(state, "plugin", (plugins input.plugin_infos));
-  crate::server_gap::seed(state, "shell", input.shells);
-  crate::server_gap::seed(state, "pty", input.ptys);
-  state.crate::server_gap::project_id = input.project_id;
-  crate::server_gap::seed(state, "worktree", (git_worktrees input.directory));
-  crate::server_gap::seed(state, "permission", input.permission_requests);
-  crate::server_gap::seed(State, "PermissionSaved")
-    (permission_saved input.project_id input.permission_saved);
-  crate::server_gap::seed(state, "integration", (integrations input.integrations));
-  crate::server_gap::set_policies(state, (policies_evaluation(input.entries)));
-  /* state.flags carries the whole registry for flag_enabled
-     gates (artifacts/machines/...) plus top-level automations
-     (enabled by default, config/normalize.ts); the flag.get
-     endpoint filters to the UI subset. */
-  crate::server_gap::set_flags(State)
-    (obj
-       (list_map
-          (|(key, flag_state)| (key, crate::json::bool(flag_state.enabled)))
-          (resolve_flags input.channel input.entries)
-       + [ ( "automations",
-             crate::json::bool((option_value input.config.crate::config::automations
-                  true)) ) ]))
+    pub skills: Vec<instructions::Skill>,
+    pub mcp_statuses: Vec<(mcp::ServerStatus, Option<String>)>,
+    pub plugin_infos: Vec<plugin::Info>,
+    pub integrations: Vec<auth_login::Integration>,
+    pub permission_saved: Vec<(String, String)>,
+    pub permission_requests: Vec<Json>,
+    pub forms: Vec<Json>,
+    pub shells: Vec<Json>,
+    pub ptys: Vec<Json>,
 }
-pub fn seed<T0: Drop, T1: Drop>(state: T0, input: T1) {
-seed_with_mcp_prompts state input Vec::new()
 
-/* config.get: Config.Entry array (schema/config.ts Document /
-   Directory), info carrying policies and experimental verbatim. */
+// Evaluation order for Server_gap.policy_effect: earliest-loaded
+// document first, last statement within a document first.
+pub fn policies_evaluation(entries: &[config_load::Entry]) -> Vec<Json> {
+    entries
+        .iter()
+        .flat_map(|entry| {
+            let mut policies = entry_policies(entry);
+            policies.reverse();
+            policies
+        })
+        .collect()
 }
-pub fn entry_json<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-  crate::config_load::Document { path; info } =>       obj
-        ([ ("type", str "document") ] + opt_string "path" path
-        + [ ("info", crate::config::info_to_json(info)) ])
-  crate::config_load::Directory path =>       obj [ ("type", str "directory"), ("path", str path) ],
-  crate::config_load::Integration { info; _ } =>       /* Wire Entry schema strips organization (schema/config.ts). */
-      obj [ ("type", str "document"), ("info", crate::config::info_to_json(info)) ]
-  crate::config_load::Wellknown { info; _ } =>       obj [ ("type", str "document"), ("info", crate::config::info_to_json(info)) ]
-}}
-pub fn entries_json<T0: Drop>(entries: T0) {
-list_map(entry_json, entries)
+
+pub fn seed_with_mcp_prompts(
+    plugin_commands: &[(String, Option<String>)],
+    state: &mut server_gap::State,
+    input: &Input,
+    mcp_prompts: &[mcp::Prompt],
+) {
+    server_gap::seed(
+        state,
+        "command".to_string(),
+        commands_with(plugin_commands, &input.entries, mcp_prompts, &input.config),
+    );
+    server_gap::seed(
+        state,
+        "reference".to_string(),
+        references(&input.directory, &input.home, &input.repos, &input.entries),
+    );
+    server_gap::seed(state, "skill".to_string(), skills(&input.skills));
+    server_gap::seed(state, "form".to_string(), input.forms.clone());
+    server_gap::seed(state, "mcp".to_string(), mcp_servers(&input.mcp_statuses));
+    server_gap::seed(state, "plugin".to_string(), plugins(&input.plugin_infos));
+    server_gap::seed(state, "shell".to_string(), input.shells.clone());
+    server_gap::seed(state, "pty".to_string(), input.ptys.clone());
+    state.project_id = input.project_id.clone();
+    server_gap::seed(
+        state,
+        "worktree".to_string(),
+        git_worktrees(&input.directory),
+    );
+    server_gap::seed(
+        state,
+        "permission".to_string(),
+        input.permission_requests.clone(),
+    );
+    server_gap::seed(
+        state,
+        "permission_saved".to_string(),
+        permission_saved(&input.project_id, &input.permission_saved),
+    );
+    server_gap::seed(
+        state,
+        "integration".to_string(),
+        integrations(&input.integrations),
+    );
+    server_gap::set_policies(state, policies_evaluation(&input.entries));
+    // state.flags carries the whole registry for flag_enabled
+    // gates (artifacts/machines/...) plus top-level automations
+    // (enabled by default, config/normalize.ts); the flag.get
+    // endpoint filters to the UI subset.
+    let mut flags: Vec<(String, Json)> = resolve_flags(
+        &|name| std::env::var(name).ok(),
+        &input.channel,
+        &input.entries,
+    )
+    .iter()
+    .map(|(key, flag_state)| (key.clone(), Json::Bool(flag_state.enabled)))
+    .collect();
+    flags.push((
+        "automations".to_string(),
+        Json::Bool(input.config.automations.unwrap_or(true)),
+    ));
+    server_gap::set_flags(state, obj(flags));
+}
+
+pub fn seed(state: &mut server_gap::State, input: &Input) {
+    seed_with_mcp_prompts(&[], state, input, &[])
+}
+
+// config.get: Config.Entry array (schema/config.ts Document /
+// Directory), info carrying policies and experimental verbatim.
+pub fn entry_json(entry: &config_load::Entry) -> Json {
+    match entry {
+        config_load::Entry::Document { path, info } => {
+            let mut fields = vec![("type".to_string(), str_("document"))];
+            fields.extend(opt_string("path", path));
+            fields.push(("info".to_string(), config::info_to_json(info)));
+            obj(fields)
+        }
+        config_load::Entry::Directory(path) => obj(vec![
+            ("type".to_string(), str_("directory")),
+            ("path".to_string(), str_(path)),
+        ]),
+        config_load::Entry::Integration { info, .. } => {
+            // Wire Entry schema strips organization (schema/config.ts).
+            obj(vec![
+                ("type".to_string(), str_("document")),
+                ("info".to_string(), config::info_to_json(info)),
+            ])
+        }
+        config_load::Entry::Wellknown { info, .. } => obj(vec![
+            ("type".to_string(), str_("document")),
+            ("info".to_string(), config::info_to_json(info)),
+        ]),
+    }
+}
+
+pub fn entries_json(entries: &[config_load::Entry]) -> Vec<Json> {
+    entries.iter().map(entry_json).collect()
 }

@@ -1,722 +1,691 @@
 pub type RtAny = String; // RT-TODO: placeholder type
 use super::*; // RT-TODO: cross-part names (split module)
 #[derive(Drop)]
+pub struct ProgramInner {
+    pub status: ProgramStatus, pub interrupt_requested: bool,
+}
+#[derive(Drop)]
 pub struct Program {
-    pub entries: Vec<ToolEntry>,
-    pub handler: Handler,
-    pub api: Option<ApiFn>,
-    pub mode: crate::codemode::Mode,
-    pub session_id: String,
-    pub code: String,
-    pub bindings: Option<crate::message::Json>,
-    pub run_id: String,
-    pub limits: Limits,
-    pub seed: i64,
-    pub kinds: Option<RtAny>,
-    pub api_authorize: Option<RtAny>, // RT-TODO: (url:String -> method_:String -> path:String -> ((), String) result) option
-    pub file_authorize: Option<RtAny>,
-    pub repl_store: Option<RtAny>, // RT-TODO: (String, Vec<(String, crate::codemode_ocaml::Value)>) hashtbl option
-    pub repl_mutex: Option<RtAny>,
-    pub directory: String,
-    pub repl_db: Option<crate::sqlite_store::SqliteStore>,
-    pub resume_state: Option<SuspendedState>,
-    pub mutex: RtAny,
-    pub cond: RtAny, // RT-TODO: condition::t
-    pub status: ProgramStatus,
-    pub interrupt_requested: bool,
-
+    pub entries: Vec<ToolEntry>, pub handler: Handler, pub api: Option<ApiFn>, pub mode: crate::codemode::Mode,
+    pub session_id: String, pub code: String, pub bindings: Option<crate::message::Json>, pub run_id: String,
+    pub limits: Limits, pub seed: i64, pub kinds: std::sync::Mutex<std::collections::HashMap<String, CallKind>>,
+    pub hooks: Hooks, pub snapshot_hooks: std::collections::HashMap<String, SnapshotHook>,
+    pub agent_durable: Option<AgentDurable>, pub diffs: std::sync::Arc<std::sync::Mutex<DiffCollector>>,
+    /* Permission gates + repl store of the owning host, carried
+       into the program's spawned host (fetch/bun authorization and
+       repl persistence must not reset per program). */
+    pub fetch_authorize: Option<
+        std::sync::Arc<dyn Fn(String, Vec<String>) -> Result<(), String> + Send + Sync + Drop>, >,
+    pub fetch_assert_not_denied: Option<
+        std::sync::Arc<dyn Fn(String, String) -> Result<(), String> + Send + Sync + Drop>, >,
+    pub api_authorize: Option<
+        std::sync::Arc<dyn Fn(String, String, String) -> Result<(), String> + Send + Sync + Drop>, >,
+    pub file_authorize: Option<
+        std::sync::Arc<dyn Fn(String, String) -> Result<(), String> + Send + Sync + Drop>, >,
+    pub repl_store: Option<ReplBindings>, pub repl_mutex: Option<std::sync::Arc<crate::codemode_exec::RtMutex>>,
+    pub directory: String, pub repl_db: Option<crate::sqlite_store::SqliteStore>,
+    pub resume_state: Option<SuspendedState>, pub inner: std::sync::Mutex<ProgramInner>, pub cond: std::sync::Condvar,
 }
-pub fn make_program(entries: Vec<(String, crate::json::Json)>, handler: RtAny, api: Option<RtAny>, mode: Option<RtAny>, session_id: String, run_id: Option<String>, limits: Option<RtAny>, bindings: Option<RtAny>, hooks: Option<RtAny>, snapshot_hooks: Option<RtAny>, agent_durable: Option<RtAny>, fetch_authorize: Option<RtAny>, fetch_assert_not_denied: Option<RtAny>, api_authorize: Option<RtAny>, file_authorize: Option<RtAny>, repl_store: Option<RtAny>, repl_mutex: Option<RtAny>, directory: String, repl_db: Option<RtAny>, diffs: Option<RtAny>, code: String) -> RtAny /*RT-TODO: return type*/ {
-    // RT-TODO: signature spill: ?(mode = crate::codemode::PlainMode) ~session_id ?run_id ?(limits) ?bindings ?(hooks) ?(snapshot_hooks) ?agent_durable ?fetch_authorize ?fetch_assert_not_denied ?api_authorize ?file_authorize ?repl_store ?repl_mutex ~directory ?repl_db ?(diffs) code =
-  validate_limits limits;
-  let run_id = crate::codemode_exec::rt_option_value(run_id, (new_run_id());
-  { entries, handler, api, mode, session_id, code, bindings, run_id, limits, seed: seed_of_run_id(run_id), kinds: crate::codemode_exec::rt_hashtbl_create(8), hooks, snapshot_hooks:
-      (let mut table = crate::codemode_exec::rt_hashtbl_create(4,Vec)<In>::iter(|name, hook| crate::codemode_exec::rt_hashtbl_replace(&mut table,name,hook),snapshot_hooks);
-       table), agent_durable, diffs, fetch_authorize, fetch_assert_not_denied, api_authorize, file_authorize, repl_store, repl_mutex, directory, repl_db, resume_state: None, mutex: crate::codemode_exec::rt_mutex_create(), cond: crate::codemode_exec::rt_condition_create(), status: Not_started, interrupt_requested: false }
-
-
+#[derive(Drop)]
+pub struct MakeProgram {
+    pub entries: Vec<ToolEntry>, pub handler: Handler, pub api: Option<ApiFn>,
+    pub mode: Option<crate::codemode::Mode>, pub session_id: Option<String>, pub run_id: Option<String>,
+    pub limits: Option<Limits>, pub bindings: Option<crate::message::Json>, pub hooks: Option<Hooks>,
+    pub snapshot_hooks: Option<Vec<(String, SnapshotHook)>>, pub agent_durable: Option<AgentDurable>,
+    pub fetch_authorize: Option<
+        std::sync::Arc<dyn Fn(String, Vec<String>) -> Result<(), String> + Send + Sync + Drop>, >,
+    pub fetch_assert_not_denied: Option<
+        std::sync::Arc<dyn Fn(String, String) -> Result<(), String> + Send + Sync + Drop>, >,
+    pub api_authorize: Option<
+        std::sync::Arc<dyn Fn(String, String, String) -> Result<(), String> + Send + Sync + Drop>, >,
+    pub file_authorize: Option<
+        std::sync::Arc<dyn Fn(String, String) -> Result<(), String> + Send + Sync + Drop>, >,
+    pub repl_store: Option<ReplBindings>, pub repl_mutex: Option<std::sync::Arc<crate::codemode_exec::RtMutex>>,
+    pub directory: Option<String>, pub repl_db: Option<crate::sqlite_store::SqliteStore>,
+    pub diffs: Option<std::sync::Arc<std::sync::Mutex<DiffCollector>>>,
 }
-pub fn set_program_tool_kind(program: super::Program, path: String, kind: String) -> RtAny /*RT-TODO: return type*/ {
-  crate::codemode_exec::rt_hashtbl_replace(&mut program.kinds,path,kind)
-
-
+fn program_from( args: MakeProgram, code: String, session_id: String, run_id: String, limits: Limits,
+    bindings: Option<crate::message::Json>, mode: crate::codemode::Mode,
+    diffs: std::sync::Arc<std::sync::Mutex<DiffCollector>>, resume_state: Option<SuspendedState>, ) -> Program {
+    let mut snapshot_hooks = std::collections::HashMap::new();
+    for (name, hook) in args.snapshot_hooks.unwrap_or_default() {
+        snapshot_hooks.insert(name, hook);
+    }
+    Program {
+        entries: args.entries, handler: args.handler, api: args.api, mode, session_id, seed: seed_of_run_id(&run_id),
+        code, bindings, run_id, limits, kinds: std::sync::Mutex::new(std::collections::HashMap::new()),
+        hooks: args.hooks.unwrap_or_else(no_hooks), snapshot_hooks, agent_durable: args.agent_durable, diffs,
+        fetch_authorize: args.fetch_authorize, fetch_assert_not_denied: args.fetch_assert_not_denied,
+        api_authorize: args.api_authorize, file_authorize: args.file_authorize, repl_store: args.repl_store,
+        repl_mutex: args.repl_mutex, directory: args.directory.unwrap_or_default(), repl_db: args.repl_db,
+        resume_state, inner: std::sync::Mutex::new(ProgramInner {
+            status: ProgramStatus::Not_started, interrupt_requested: false,
+        }), cond: std::sync::Condvar::new(),
+    }
 }
-pub fn program_tool_kind(program: super::Program, path: String) -> RtAny /*RT-TODO: return type*/ {
-  match crate::codemode_exec::rt_hashtbl_find_opt(program.kinds,path) {
-  Some((kind)) => kind,
-  None => default_tool_kind(path)
-
-
-
-}}
-pub fn resume_program(entries: Vec<(String, crate::json::Json)>, handler: RtAny, api: Option<RtAny>, mode: Option<RtAny>, hooks: Option<RtAny>, snapshot_hooks: Option<RtAny>, agent_durable: Option<RtAny>, fetch_authorize: Option<RtAny>, fetch_assert_not_denied: Option<RtAny>, api_authorize: Option<RtAny>, file_authorize: Option<RtAny>, repl_store: Option<RtAny>, repl_mutex: Option<RtAny>, directory: String, repl_db: Option<RtAny>, state: SuspendedState) -> RtAny /*RT-TODO: return type*/ {
-    // RT-TODO: signature spill: ?(hooks = no_hooks) ?(snapshot_hooks) ?agent_durable ?fetch_authorize ?fetch_assert_not_denied ?api_authorize ?file_authorize ?repl_store ?repl_mutex ~directory ?repl_db (state : SuspendedState) =
-  { entries, handler, api, mode: crate::codemode_exec::rt_option_value(mode, state.mode, session_id: state.session_id, code: state.code, bindings: state.bindings, run_id: state.run_id, limits: state.limits, seed: state.seed, kinds: crate::codemode_exec::rt_hashtbl_create(8), hooks, snapshot_hooks:
-      (let mut table = crate::codemode_exec::rt_hashtbl_create(4,Vec)<In>::iter(|name, hook| crate::codemode_exec::rt_hashtbl_replace(&mut table,name,hook),snapshot_hooks);
-       table), agent_durable, diffs: restore_diff_collector(state.diffs), fetch_authorize, fetch_assert_not_denied, api_authorize, file_authorize, repl_store, repl_mutex, directory, repl_db, resume_state: Some((state)), mutex: crate::codemode_exec::rt_mutex_create(), cond: crate::codemode_exec::rt_condition_create(), status: Not_started, interrupt_requested: false }
-
-
+pub fn make_program(args: MakeProgram, code: String) -> Program {
+    let limits = args.limits.clone().unwrap_or_else(no_limits);
+    validate_limits(&limits);
+    let run_id = args.run_id.clone().unwrap_or_else(new_run_id);
+    let session_id = args.session_id.clone().unwrap_or_default();
+    let mode = args.mode.clone().unwrap_or_else(crate::codemode::plain_mode);
+    let bindings = args.bindings.clone();
+    let diffs = args.diffs.clone().unwrap_or_else(|| {
+        std::sync::Arc::new(std::sync::Mutex::new(make_diff_collector(None)))
+    });
+    program_from(args, code, session_id, run_id, limits, bindings, mode, diffs, None)
 }
-pub fn source_hash(code: String) -> RtAny /*RT-TODO: return type*/ {
-    crate::codemode_exec::rt_digest_to_hex((crate::codemode_exec::rt_digest_String(code)))
-
-
+pub fn set_program_tool_kind(program: &Program, path: String, kind: CallKind) {
+    program.kinds.lock().insert(path, kind);
 }
-pub fn validate_resume(program: super::Program, state: SuspendedState) -> RtAny /*RT-TODO: return type*/ {
-  if state.build != snapshot_build({
-    Error
-      SnapshotError{ message:
-          format!(
-            "The state was saved by another psychoscript build ({}).",state.build) }
-  }) else { crate::codemode_exec::rt_list_sort(crate::codemode_exec::rt_compare,crate::codemode::run_extensions(program.mode))
-    != crate::codemode_exec::rt_list_sort(crate::codemode_exec::rt_compare,state.extensions)
-  {
-    Error
-      SnapshotError{ message: "The state was saved by a runtime { // RT-TODO: with other host globals." }
-  } else { if state.source_hash != source_hash(state.code) {
-    Error(SnapshotError{ message: "Source main does not match its hash." } )
-  } else {
-    let mut durable_gone = 
-      crate::codemode_exec::rt_list_exists(|entry|
-          match entry.phase {
-          Durable_started _ => 
-              if entry.method_name = "agent" {
-                program.agent_durable = None
-              } else { (
-                match program_tool_kind(program,entry.name) {
-                Durable _ => 
-                    !
-                      (crate::codemode_exec::rt_list_exists(,e, e.path == entry.name,program.entries)),
-                Plain | Idempotent => true),
-          Running_blocking | Running_idempotent | Settled _ => false,state.journal)
-    if durable_gone {
-      Error
-        SnapshotError{ message:
-            "The state cannot resume because that |__arg| match __arg { is no longer a \
-             durable function." }
-    } else { crate::codemode_exec::rt_list_exists(|name| !(crate::codemode_exec::rt_hashtbl_mem(program.snapshot_hooks,name)),state.hooked_names)
-    {
-      Error{ message:
-            "This state was saved by a runtime {
-             resume(it) with the same ones." }
-    } else { Ok()
-
-
-
-}}}}}}}}}
-pub fn finish_program(program: super::Program, result: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  crate::codemode_exec::rt_mutex_lock(program.mutex),
-  (match program.status {
-  Ended _ => (),
-  Not_started | Running _ => 
-      program.status = Result<Ended, String>;
-      crate::codemode_exec::rt_condition_broadcast(program.cond)),
-  let mut final = 
-    match program.status { Result<Ended, String> => result, _ => result(crate::codemode_exec::rt_mutex_unlock,program.mutex),
-  final
-
-
-
-
-}}}
-pub fn run_program(program: super::Program) -> RtAny /*RT-TODO: return type*/ {
-  crate::codemode_exec::rt_mutex_lock(program.mutex),
-  let mut already = 
-    match program.status {
-    Not_started => None,
-    Running _ | Ended _ => Some(,crate::codemode_exec::rt_mutex_unlock,program.mutex),
-  if already != None {
-    return Err(String::from("A program runs once; make(another) {
-  match program.resume_state {
-  Some((state)) => (
-      match validate_resume(program,state) {
-      Error e => finish_program(program,Error e,Ok) () => run_program_started(program,Some(state)))
-  None => run_program_started(program,None)
-
-and run_program_started program state =
-  match crate::codemode::parse_input_blocks(program.code) {
-  Error e => 
-      finish_program(program,Ok
-           (Completed
-              (Failure
-                 {
-                   error ==
-                     diagnosticline: e.linecolumn: e.column e.kind e.message;
-                   logs == [];
-                   truncated == false;
-                   tool_calls == [];
-                 })),Ok(parsed)) if codemode_language(parsed.code) == Js => 
-      finish_program(program,Ok (Completed js_migration_failure))
-  Ok(parsed) => 
-      let mut limits = 
-        match state { Some((state)) => state.limits | None => program.limits
-      let mut host = 
-        spawn( program.entrieshandler: program.handler limitsapi: program.api ()
-      crate::codemode_exec::rt_hashtbl_iter (set_tool_kind(host)) program.kinds,
-      host.hooks == program.hooks;
-      crate::codemode_exec::rt_hashtbl_iter(set_snapshot_hook host,program.snapshot_hooks),
-      host.agent_durable == program.agent_durable;
-      host.fetch_authorize == program.fetch_authorize;
-      host.fetch_assert_not_denied == program.fetch_assert_not_denied;
-      host.api_authorize == program.api_authorize;
-      host.file_authorize == program.file_authorize;
-      match (match program.repl_store {
-      Some((store)) => host.repl_bindings == store
-      None => ());
-      match (match program.repl_mutex {
-      Some((mutex)) => host.repl_mutex == mutex
-      None => ());
-      host.directory == program.directory;
-      host.repl_db == program.repl_db;
-      host.repl_agents == program.mode.agents;
-      host.seed_bindings ==
-        match (match program.bindings {
-         Some((crate::message::Json::Object(fields))) => 
-             crate::codemode_exec::rt_list_map(|name, Json| (name, crate::codemode_ocaml::Value::Json(Json)),fields)
-         _ => []);
-      host.diffs == program.diffs;
-      program.diffs.diff_calls ==
-        Some((||
-            match host.current_run {
-            Some(run) => calls_of_run run
-            None => host.calls));
-      match (match state {
-      Some((state)) => 
-          crate::codemode_exec::rt_list_iter(|name, Seq, data|
-              match crate::codemode_exec::rt_hashtbl_find_opt program.snapshot_hooks name {
-              Some(hook) => (
-                  match hook.decode data {
-                  Ok(value) => 
-                      crate::codemode_exec::rt_list_iter
-                        (|entry|
-                          if entry.seq == seq {
-                            match entry.phase {
-                            Settled (Ok(_)) => 
-                                entry.phase == Settled (Ok(value))
-                            _ => ())
-                        state.journal
-                  Error _ => ())
-              None => (),state.host_values)
-      None => ());
-      let journal = |__arg0, __arg1, active_ms| {  };
-        match state {
-        Some((state)) => (state.journal, state.admitted, state.active_ms)
-        None => ([], 0, 0)
-      let mut run = make_run_state( program.run_id admitted journal ();
-      host.current_run == Some((run));
-      host.seed == program.seed;
-      crate::codemode_exec::rt_mutex_lock(program.mutex),
-      program.status == Running (host, Run, crate::codemode_exec::rt_unix_gettimeofday(()));
-      crate::codemode_exec::rt_condition_broadcast(program.cond),
-      let mut interrupted = program.interrupt_requested;
-      crate::codemode_exec::rt_mutex_unlock(program.mutex),
-      if interrupted { (
-        cancel_started(host,run);
-        host.current_run == None;
-        finish_program(program,Ok(Interrupted)))
-      } else {
-        let mut remaining_ms = 
-          match limits.timeout_ms {
-          Some((t)) => Some((crate::codemode_exec::rt_max 1 (t - active_ms)))
-          None => None
-        crate::codemode_exec::rt_ignore
-          (crate::codemode_exec::rt_thread_create(||
-               let mut outcome =
-                   execute_ocaml_journaled host runsession_id: program.session_idmode: program.modetimeout_ms: remaining_ms parsed
-                 {
-                   Failure
-                     {
-                       error ==
-                         diagnostic ",ExecutionFailure"
-                           (crate::codemode_exec::rt_printexc_to_string exn);
-                       logs == [];
-                       truncated == false;
-                       tool_calls == calls_of_run run;
-                     }
-               crate::codemode_exec::rt_mutex_lock program.mutex,
-               let mut ended = 
-                 match program.status { Ended _ => true | _ => false
-               crate::codemode_exec::rt_mutex_unlock program.mutex,
-               if *ended { (
-                 cancel_started host run;
-                 host.current_run == None;
-                 crate::codemode_exec::rt_ignore
-                   (finish_program program (Ok (Completed outcome)))),));
-        crate::codemode_exec::rt_mutex_lock(program.mutex),
-        while
-          (match program.status { Ended _ => false | _ => true)
+pub fn program_tool_kind(program: &Program, path: &str) -> CallKind {
+    match program.kinds.lock().get(path) {
+        Some(kind) => kind.clone(), None => default_tool_kind(path),
+    }
+}
+pub fn resume_program(args: MakeProgram, state: SuspendedState) -> Program {
+    let mode = args.mode.clone().unwrap_or_else(|| state.mode.clone());
+    let diffs = std::sync::Arc::new(std::sync::Mutex::new(restore_diff_collector( state.diffs.0.clone(),
+        state.diffs.1, )));
+    let code = state.code.clone();
+    let session_id = state.session_id.clone();
+    let run_id = state.run_id.clone();
+    let limits = state.limits.clone();
+    let bindings = state.bindings.clone();
+    program_from( args, code, session_id, run_id, limits, bindings, mode, diffs, Some(state), )
+}
+pub fn source_hash(code: &str) -> String {
+    crate::codemode_exec::rt_md5_hex(code.as_bytes())
+}
+pub fn validate_resume(program: &Program, state: &SuspendedState) -> Result<(), SnapshotError> {
+    if state.build != snapshot_build() {
+        Err(SnapshotError {
+            message: format!( "The state was saved by another psychoscript build ({}).", state.build
+            ),
+        })
+    } else if {
+        let mut a = crate::codemode::run_extensions(program.mode.clone());
+        let mut b = state.extensions.clone();
+        a.sort();
+        b.sort();
+        a != b
+    } {
+        Err(SnapshotError {
+            message: "The state was saved by a runtime with other host globals.".to_string(),
+        })
+    } else if state.source_hash != source_hash(&state.code) {
+        Err(SnapshotError { message: "Source main does not match its hash.".to_string() })
+    } else {
+        let durable_gone = state.journal.iter().any(|entry| match entry.phase {
+            CallPhase::Durable_started(_) => {
+                if entry.method_name == "agent" {
+                    program.agent_durable.is_none()
+                } else {
+                    match program_tool_kind(program, &entry.name) {
+                        CallKind::Durable(_) => {
+                            !program.entries.iter().any(|e| e.path == entry.name)
+                        }
+                        CallKind::Plain | CallKind::Idempotent => true,
+                    }
+                }
+            }
+            _ => false,
+        });
+        if durable_gone {
+            Err(SnapshotError {
+                message: "The state cannot resume because that function is no longer a durable function."
+                    .to_string(),
+            })
+        } else if state
+            .hooked_names
+            .iter()
+            .any(|name| !program.snapshot_hooks.contains_key(name))
         {
-          crate::codemode_exec::rt_condition_wait(program.cond,program.mutex)
-        };
-        let mut result = 
-          match program.status {
-          Result<Ended, String> => result(Not_started) | Running _ => assert(false,crate::codemode_exec::rt_mutex_unlock,program.mutex),
-        result
-
-
-
-
-}}}}}}}}}}}}}}}}}}}}}}} }}
-pub fn extension_global_of(entry: RtAny) {
-  match entry.method_name {
-  ",fetch_begin," => Some((",fetch,"))
-  ",agent," => Some((")agent"))
-  "llm" => Some(("llm"))
-  "agent_start" => Some(("agent.start"))
-  _ => None
-
+            Err(SnapshotError {
+                message: "This state was saved by a runtime with other host globals; resume it with the same ones."
+                    .to_string(),
+            })
+        } else {
+            Ok(())
+        }
+    }
+}
+pub fn finish_program( program: &Program, result: Result<ProgramOutcome, SnapshotError>,
+) -> Result<ProgramOutcome, SnapshotError> {
+    let mut inner = program.inner.lock();
+    match inner.status {
+        ProgramStatus::Ended(_) => {}
+        _ => {
+            inner.status = ProgramStatus::Ended(result.clone());
+            program.cond.notify_all();
+        }
+    }
+    match &inner.status {
+        ProgramStatus::Ended(result) => result.clone(), _ => result,
+    }
+}
+pub fn run_program( program: &std::sync::Arc<Program>, ) -> Result<ProgramOutcome, SnapshotError> {
+    let already = {
+        let inner = program.inner.lock();
+        !matches!(inner.status, ProgramStatus::Not_started)
+    };
+    if already {
+        panic!("A program runs once; make another with program or resume.");
+    }
+    match &program.resume_state {
+        Some(state) => match validate_resume(program, state) {
+            Err(e) => finish_program(program, Err(e)), Ok(()) => run_program_started(program, Some(state.clone())),
+        }, None => run_program_started(program, None),
+    }
+}
+pub fn run_program_started( program: &std::sync::Arc<Program>, state: Option<SuspendedState>,
+) -> Result<ProgramOutcome, SnapshotError> {
+    match crate::codemode::parse_input_blocks(program.code.clone()) {
+        Err(e) => finish_program( program, Ok(ProgramOutcome::Completed(Outcome::Failure {
+                error: diagnostic(Some(e.line), Some(e.column), None, e.kind, e.message), logs: Vec::new(),
+                truncated: false, tool_calls: Vec::new(),
+            })), ), Ok(parsed) if codemode_language(&parsed.code) == CodemodeLanguage::Js => {
+            finish_program(program, Ok(ProgramOutcome::Completed(js_migration_failure())))
+        }
+        Ok(parsed) => {
+            let limits = match &state {
+                Some(state) => state.limits.clone(), None => program.limits.clone(),
+            };
+            let mut host = spawn( program.entries.clone(), program.handler.clone(), Some(limits.clone()),
+                program.api.clone(), );
+            for (path, kind) in program.kinds.lock().iter() {
+                set_tool_kind(&mut host, path.clone(), kind.clone());
+            }
+            host.hooks = program.hooks.clone();
+            for (name, hook) in &program.snapshot_hooks {
+                set_snapshot_hook(&mut host, name.clone(), hook.clone());
+            }
+            host.agent_durable = program.agent_durable.clone();
+            host.fetch_authorize = program.fetch_authorize.clone();
+            host.fetch_assert_not_denied = program.fetch_assert_not_denied.clone();
+            host.api_authorize = program.api_authorize.clone();
+            host.file_authorize = program.file_authorize.clone();
+            if let Some(store) = &program.repl_store {
+                host.repl_bindings = store.clone();
+            }
+            if let Some(mutex) = &program.repl_mutex {
+                host.repl_mutex = mutex.clone();
+            }
+            host.directory = program.directory.clone();
+            host.repl_db = program.repl_db.clone();
+            host.repl_agents = program.mode.agents;
+            host.seed_bindings = match &program.bindings {
+                Some(crate::message::Json::Object(fields)) => fields
+                    .iter()
+                    .map(|(name, json)| {
+                        (name.clone(), crate::codemode_ocaml::Value::Json(json.clone()))
+                    })
+                    .collect(), _ => Vec::new(),
+            };
+            host.diffs = program.diffs.clone();
+            let current_run = host.current_run.clone();
+            let calls = host.calls.clone();
+            program.diffs.lock().diff_calls = Some(Box::new(move || {
+                match &*current_run.lock() {
+                    Some(run) => calls_of_run(run), None => calls.lock().clone(),
+                }
+            }));
+            /* Snapshot hooks decode each saved host value once, restoring
+               the journaled result the resumed program replays. */
+            let mut journal = match &state {
+                Some(state) => state.journal.clone(), None => Vec::new(),
+            };
+            if let Some(state) = &state {
+                for (name, seq, data) in &state.host_values {
+                    if let Some(hook) = program.snapshot_hooks.get(name) {
+                        if let Ok(value) = (hook.decode)(data.clone()) {
+                            for entry in journal.iter_mut() {
+                                if entry.seq == *seq {
+                                    if let CallPhase::Settled(Ok(_)) = entry.phase {
+                                        entry.phase = CallPhase::Settled(Ok(value.clone()));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let (admitted, active_ms) = match &state {
+                Some(state) => (state.admitted, state.active_ms), None => (0, 0),
+            };
+            let run = std::sync::Arc::new(std::sync::Mutex::new(make_run_state( program.run_id.clone(),
+                Some(admitted), Some(journal), )));
+            *host.current_run.lock() = Some(run.clone());
+            host.seed = program.seed;
+            let host = std::sync::Arc::new(std::sync::Mutex::new(host));
+            let interrupted = {
+                let mut inner = program.inner.lock();
+                inner.status = ProgramStatus::Running( host.clone(), run.clone(),
+                    crate::codemode_exec::rt_unix_gettimeofday(), );
+                program.cond.notify_all();
+                inner.interrupt_requested
+            };
+            if interrupted {
+                cancel_started(&host.lock(), &run);
+                *host.lock().current_run.lock() = None;
+                finish_program(program, Ok(ProgramOutcome::Interrupted))
+            } else {
+                let remaining_ms = match limits.timeout_ms {
+                    Some(t) => Some((t - active_ms).max(1)), None => None,
+                };
+                /* The OCaml evaluator runs on its own thread: suspend and
+                   interrupt finish the program (waking this waiter) without
+                   killing a thread, which OCaml cannot do. The detached
+                   execution thread then stops at its next host call
+                   (run.detached), and its late finish is discarded because
+                   the program already Ended. */
+                let thread_program = program.clone();
+                let thread_host = host.clone();
+                let thread_run = run.clone();
+                std::thread::spawn(move || {
+                    // RT-TODO: OCaml catches evaluator exceptions into a Failure.
+                    let outcome = execute_ocaml_journaled( thread_host.clone(), thread_run.clone(),
+                        &thread_program.session_id, &thread_program.mode, remaining_ms, &parsed, );
+                    let ended = {
+                        let inner = thread_program.inner.lock();
+                        matches!(inner.status, ProgramStatus::Ended(_))
+                    };
+                    if !ended {
+                        /* Unfinished work is interrupted when the program
+                           ends; started durable work is cancelled. */
+                        cancel_started(&thread_host.lock(), &thread_run);
+                        *thread_host.lock().current_run.lock() = None;
+                        let _ = finish_program( &thread_program, Ok(ProgramOutcome::Completed(outcome)), );
+                    }
+                });
+                let mut inner = program.inner.lock();
+                loop {
+                    match &inner.status {
+                        ProgramStatus::Ended(result) => return result.clone(), _ => {
+                            inner = program.cond.wait(inner);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+pub fn extension_global_of(entry: &JournalEntry) -> Option<String> {
+    match entry.method_name.as_str() {
+        "fetch_begin" => Some("fetch".to_string()), "agent" => Some("agent".to_string()),
+        "llm" => Some("llm".to_string()), "agent_start" => Some("agent.start".to_string()), _ => None,
+    }
+}
 /* Encode every settled extension result whose global has snapshot
    hooks, once per value. Encode failure fails the suspend and the
    run continues, with the original wording. */
-
-
-}}
-pub fn encode_host_values(host: Host, run: RunState) {
-  let go = |acc| { match __arg { // RT-TODO: function };
-    [] => Ok((crate::codemode_exec::rt_list_rev acc))
-    | entry /*RT-TODO: cons ::*/ , rest => (
-        match (extension_global_of(entry), entry.phase) {
-        Some((name)), Settled (Ok((value))) => (
-            match crate::codemode_exec::rt_hashtbl_find_opt(host.snapshot_hooks,name) {
-            None => go(acc,rest)
-            Some(hook) => (
-                match hook.encode value {
-                Ok((data)) => go((name, entry.seq, Data) /*RT-TODO: cons ::*/ , Acc,rest,Error) (Encode_threw message) => 
-                    Error
-                      (format(!)
-                         "The run's state couldn't be saved: The host \
-                          |__arg| match __arg { %s(couldn't,save,a,value,it, %s("
-                         name message)
-                Error (Encode_non_plain kind) => 
-                    Error
-                      (format!
-                         ",The run's,state,couldn't,be,saved): The host \
-                          |__arg| match __arg { %s(saved,a,value,it,returned) as data \
-                          holding %s}}; snapshot.encode must give plain data \
-                          (JSON values and Uint8Arrays)."
-                         name kind)))
-        _ => go acc rest)
-  go [] run.journal
-
-
-
-}}}}}}
-pub fn state_of_run(program: Program, host: Host, run: RunState, started: RtAny, host_values: RtAny) {
-  let mut active_ms = 
-    match (match program.resume_state {
-    Some(state) => state.active_ms
-    None => 0)
-    + int_of_float ((unix::gettimeofday () - started) * 1000.)
-  {
-    build = snapshot_build;
-    run_id = program.run_id;
-    session_id = program.session_id;
-    code = program.code;
-    source_hash = source_hash program.code;
-    bindings =
-      (if program.mode.repl {
-         Some
-           (crate::message::Object
-              (list_::map
-                 (|name, value| (name, binding_to_json value))
-                 (repl_get host /*~*/session_id: program.session_id)))
-       } else { program.bindings);
-    mode = program.mode;
-    extensions = crate::codemode::run_extensions program.mode;
-    limits = host.limits;
-    active_ms;
-    admitted = run.admitted;
-    seed = program.seed;
-    journal = run.journal;
-    host_values;
-    hooked_names =
-      list::sort_uniq compare (list_::map (|name, _, _| name) host_values),
-    diffs = diff_state program.diffs;
-  }
-
-
-
-}}}
-pub fn suspend_program(max_bytes: Option<RtAny>, program: RtAny) {
-  mutex::lock program.mutex,
-  match program.status {
-  Ended (Ok(outcome)) => 
-      mutex::unlock program.mutex,
-      Ok(outcome)
-  Ended (Error e) => 
-      mutex::unlock program.mutex,
-      Error { message = e.message; running = [] }
-  Not_started => 
-      /* Before run() starts, suspend waits for it to start. */
-      condition::wait program.cond program.mutex,
-      mutex::unlock program.mutex,
-      suspend_program ?max_bytes program
-  Running (host, Run, Started) => 
-      mutex::unlock program.mutex,
-      /* Detach under the run lock so no new call is admitted into
-         the saved state after the blocker check. */
-      let mut blocked_or_state = 
-        with_run_lock run (||
-            let mut blockers = 
-              list::filter_map
-                (|entry|
-                  match entry.phase {
-                  Running_blocking => Some (entry.key, entry.display)
-                  Running_idempotent | Durable_started _ | Settled _ => 
-                      None)
-                run.journal
-              /* fetch.ts: a live StreamingResponse body is host
-                 state a snapshot cannot keep; suspend is refused
-                 while it can still deliver data. A GET still in
-                 flight (no head yet, no handle) stays idempotent
-                 and is resent on resume. */
-              /*RT-TODO: list append @*/ + (if
-                   hashtbl::fold
-                     (fun _ handle acc ->
-                       acc
-                       || (handle.settle != None && *handle.done_))
-                     host.fetch_handles false
-                 { [ ("fetch", "fetch") ]
-                 } else { [])
-            if blockers != [] { Error blockers
-            } else {
-              match encode_host_values host run {
-              Error message => Error [ ("", Message) ]
-              Ok(host_values) => 
-                  run.detached <- true;
-                  Ok (state_of_run program host run started host_values))
-      match (match blocked_or_state {
-      Error [ ("", Message) ] => Error { message; running = [] }
-      Error running => 
-          Error
-            {
-              message =
-                format! "The run can't be suspended while %s(is,running)."
-                  (crate::codemode_exec::rt_string_concat ", " (list_::map snd running));
-              running;
-            },
-      Ok(state) => (
-          let Vec<u8> = state_to_bytes state;
-          match max_bytes {
-          Some(max) if crate::codemode_exec::rt_string_length Vec<u8> > max => 
-              /* Too large: the suspend fails and the run goes on. */
-              with_run_lock run (|| run.detached <- false);
-              Error
-                {
-                  message =
-                    format!
-                      "Code mode snapshot is %d(bytes), over(the) %d(byte,limit,"
-                      (crate::codemode_exec::rt_string_length Vec<u8>) max;
-                  running = [];
+pub fn encode_host_values( host: &Host, run: &std::sync::Arc<std::sync::Mutex<RunState>>,
+) -> Result<Vec<(String, i64, crate::message::Json)>, String> {
+    let journal = with_run_lock(run, |run| run.journal.clone());
+    encode_host_values_of(&host.snapshot_hooks, &journal)
+}
+pub fn encode_host_values_of( snapshot_hooks: &std::collections::HashMap<String, SnapshotHook>,
+    journal: &[JournalEntry], ) -> Result<Vec<(String, i64, crate::message::Json)>, String> {
+    let mut acc = Vec::new();
+    for entry in journal {
+        if let (Some(name), CallPhase::Settled(Ok(value))) =
+            (extension_global_of(entry), &entry.phase)
+        {
+            if let Some(hook) = snapshot_hooks.get(&name) {
+                match (hook.encode)(value.clone()) {
+                    Ok(data) => acc.push((name, entry.seq, data)),
+                    Err(SnapshotEncodeError::Encode_threw(message)) => {
+                        return Err(format!(
+                            "The run's state couldn't be saved: The host function {} couldn't save a value it returned: {}",
+                            name, message
+                        ));
+                    }
+                    Err(SnapshotEncodeError::Encode_non_plain(kind)) => {
+                        return Err(format!(
+                            "The run's state couldn't be saved: The host function {} saved a value it returned as data holding {}; snapshot.encode must give plain data (JSON values and Uint8Arrays).",
+                            name, kind
+                        ));
+                    }
                 }
-          _ => 
-              /* No host process to kill: the detached execution
-                 thread stops at its next host call. */
-              let mut result = 
-                finish_program program (Ok (Suspended state))
-              match (match result {
-              Ok(outcome) => Ok(outcome)
-              Error e => Error { message = e.message; running = [] })))
-
-and state_to_bytes state = crate::codemode::json_compact (state_to_json state)
-
-and state_to_json state =
-  let mut opt_int = match __arg { // RT-TODO: function
-    Some(n) => crate::message::Int n
-    None => crate::message::Null
-  let diagnostic_json = |d| {  };
-    crate::message::Object
-      [
-        (",kind,", crate::message::String d.kind);
-        (",message,", crate::message::String d.message);
-        ( ",suggestions)",
-          crate::message::Array (list_::map (|s| crate::message::String(s)) d.suggestions) ),
-      ]
-  let entry_json = |entry| {  };
-    let status = |__arg0, extra| {  };
-      match entry.phase {
-      Settled (Ok(value)) => ("completed", [ ("result", Value) ])
-      Settled (Error d) => ("completed", [ ("error", diagnostic_json d) ])
-      Running_idempotent => ("queued", [])
-      Durable_started data => ("started", [ ("data", Data) ])
-      Running_blocking => ("queued", [])
-    crate::message::Object
-      ([
-         ("seq", crate::message::Int entry.seq);
-         ("key", crate::message::String entry.key);
-         ("display", crate::message::String entry.display);
-         ("name", crate::message::String entry.name);
-         ("method", crate::message::String entry.method_name);
-         ("input", entry.input);
-         ("counted", crate::message::Bool entry.counted);
-         ("status", crate::message::String(status));
-         ("after", crate::message::Bool entry.after_done);
-       ]
-      /*RT-TODO: list append @*/ + extra)
-  crate::message::Object
-    [
-      ( "header",
-        crate::message::Object
-          [
-            ("build", crate::message::String state.build);
-            ("fingerprint", crate::message::String(run_state_format));
-            ("runId", crate::message::String state.run_id);
-            ("sessionID", crate::message::String state.session_id);
-            ( "limits",
-              crate::message::Object
-                [
-                  ("timeoutMs", opt_int state.limits.timeout_ms);
-                  ("maxOutputBytes", opt_int state.limits.max_output_bytes);
-                  ("maxValueDepth", crate::message::Int 256);
-                ] );
-            ( "metadata",
-              crate::message::Object
-                [
-                  ("maxToolCalls", opt_int state.limits.max_tool_calls);
-                  ( "calls",
-                    crate::message::Array
-                      (list_::filter_map
-                         (|entry|
-                           if entry.counted {
-                             Some
-                               (crate::message::Object
-                                  [ ("name", crate::message::String entry.name) ])
-                           } else { None)
-                         state.journal) );
-                  ( "before",
-                    crate::message::Array
-                      (list_::filter_map
-                         (|entry|
-                           if entry.before_done {
-                             Some (crate::message::String entry.key)
-                           } else { None)
-                         state.journal) );
-                ] );
-            ( "budget",
-              crate::message::Object [ ("activeMs", crate::message::Int state.active_ms) ] ),
-            ( "sources",
-              crate::message::Array
-                [
-                  crate::message::Object
-                    [
-                      ("name", crate::message::String "main");
-                      ("code", crate::message::String state.code);
-                      ("hash", crate::message::String state.source_hash);
-                    ];
-                ] );
-            ( "extensions",
-              crate::message::Array
-                (list_::map (|name| crate::message::String(name)) state.extensions) );
-            ( "snapshotHooks",
-              crate::message::Array
-                (list_::map (|name| crate::message::String(name)) state.hooked_names)
-            );
-          ] );
-      ( "hostValues",
-        crate::message::Array
-          (list_::map
-             (|name, Seq, data|
-               crate::message::Object
-                 [
-                   ("name", crate::message::String(name));
-                   ("seq", crate::message::Int(seq));
-                   ("data", Data);
-                 ])
-             state.host_values) );
-      ("bindings", option_::value state.bindings /*~*/default: crate::message::Null);
-      ( "mode",
-        crate::message::Object
-          [
-            ("full", crate::message::Bool state.mode.crate::codemode::Full);
-            ("agents", crate::message::Bool state.mode.crate::codemode::Agents);
-            ("repl", crate::message::Bool state.mode.crate::codemode::Repl);
-            ("subagent", crate::message::Bool state.mode.crate::codemode::Subagent);
-          ] );
-      ( "diffs",
-        crate::message::Object
-          [
-            ( "files",
-              crate::message::Array (list_::map diff_entry_json (fst state.diffs)) ),
-            ("budget", crate::message::Int (snd state.diffs));
-          ] );
-      ("admitted", crate::message::Int state.admitted);
-      ("seed", crate::message::Int state.seed);
-      ("journal", crate::message::Array (list_::map entry_json state.journal));
-    ]
-
-
-
-}}}}}}}}}}}}}
-pub fn state_of_json(Json: RtAny) {
-  let field = |name| { field_of Json name }
-  let mut header = option::value (field "header") /*~*/default: crate::message::Null;
-  let hfield = |name| { field_of header name }
-  let mut int_opt = function Some (crate::message::Int(n)) -> Some(n) | _ -> None;
-  let mut limits_json = option::value (hfield "limits") /*~*/default: crate::message::Null;
-  let mut metadata = option::value (hfield "metadata") /*~*/default: crate::message::Null;
-  let mut budget = option::value (hfield "budget") /*~*/default: crate::message::Null;
-  let mut source = 
-    match hfield "sources" {
-    | Some (crate::message::Array (first /*RT-TODO: cons ::*/ , _)) => first
-    _ => crate::message::Null
-  let mut mode_json = option::value (field "mode") /*~*/default: crate::message::Null;
-  let bool_field = |Json, name| {  };
-    match field_of Json name { Some (crate::message::Bool(b)) -> b | _ -> false
-  let mut before_keys = 
-    match field_of metadata "before" {
-    Some (crate::message::Array(items)) => 
-        list::filter_map (function crate::message::String k -> Some(k) | _ -> None) items
-    _ => []
-  let mut journal = 
-    match field "journal" {
-    Some (crate::message::Array(items)) => 
-        list::map
-          (|item|
-            let mut phase = 
-              match string_field item "status" {
-              "completed" => (
-                  match field_of item "error" {
-                  Some(error) => 
-                      Settled
-                        (Error
-                           {
-                             kind = string_field error "kind";
-                             message = string_field error "message";
-                             line = None;
-                             column = None;
-                             suggestions =
-                               match (match field_of error "suggestions" {
-                               Some (crate::message::Array(items)) => 
-                                   list::filter_map
-                                     (match __arg { // RT-TODO: function
-                                       crate::message::String(s) => Some(s)
-                                       _ => None)
-                                     items
-                               _ => []);
-                           })
-                  None => 
-                      Settled
-                        (Ok
-                           (option_::value (field_of item "result")
-                              /*~*/default: crate::message::Null)))
-              "started" => 
-                  Durable_started
-                    (option_::value (field_of item "data") /*~*/default: crate::message::Null)
-              _ => Running_idempotent
-            {
-              seq =
-                match (match field_of item "seq" {
-                Some (crate::message::Int(n)) => n
-                _ => 0);
-              key = string_field item "key";
-              display = string_field item "display";
-              name = string_field item "name";
-              method_name = string_field item "method";
-              input =
-                option::value (field_of item "input") /*~*/default: crate::message::Null,
-              counted = bool_field item "counted";
-              durable = string_field item "status" = "started";
-              phase;
-              cancel_done = false;
-              before_done = list::mem (string_field item "key") before_keys;
-              after_done = bool_field item "after";
+            }
+        }
+    }
+    Ok(acc)
+}
+pub fn state_of_run( program: &Program, host: &mut Host, run: &std::sync::Arc<std::sync::Mutex<RunState>>,
+    started: f64, host_values: Vec<(String, i64, crate::message::Json)>, ) -> SuspendedState {
+    let (journal, admitted) = with_run_lock(run, |run| (run.journal.clone(), run.admitted));
+    state_of_run_parts(program, host, journal, admitted, started, host_values)
+}
+pub fn state_of_run_parts( program: &Program, host: &mut Host, journal: Vec<JournalEntry>, admitted: i64,
+    started: f64, host_values: Vec<(String, i64, crate::message::Json)>, ) -> SuspendedState {
+    let active_ms = (match &program.resume_state {
+        Some(state) => state.active_ms, None => 0,
+    }) + ((crate::codemode_exec::rt_unix_gettimeofday() - started) * 1000.0) as i64;
+    let mut hooked_names: Vec<String> =
+        host_values.iter().map(|(name, _, _)| name.clone()).collect();
+    hooked_names.sort();
+    hooked_names.dedup();
+    SuspendedState {
+        build: snapshot_build(), run_id: program.run_id.clone(), session_id: program.session_id.clone(),
+        code: program.code.clone(), source_hash: source_hash(&program.code), bindings: if program.mode.repl {
+            Some(crate::message::Json::Object( repl_get(host, &program.session_id)
+                    .iter()
+                    .map(|(name, value)| (name.clone(), binding_to_json(value)))
+                    .collect(), ))
+        } else {
+            program.bindings.clone()
+        }, mode: program.mode.clone(), extensions: crate::codemode::run_extensions(program.mode.clone()),
+        limits: host.limits.clone(), active_ms, admitted, seed: program.seed, journal, host_values, hooked_names,
+        diffs: diff_state(&program.diffs.lock()),
+    }
+}
+pub fn suspend_program( program: &std::sync::Arc<Program>, max_bytes: Option<i64>,
+) -> Result<ProgramOutcome, SuspendError> {
+    let (host, run, started) = loop {
+        let mut inner = program.inner.lock();
+        match &inner.status {
+            ProgramStatus::Ended(Ok(outcome)) => return Ok(outcome.clone()), ProgramStatus::Ended(Err(e)) => {
+                return Err(SuspendError { message: e.message.clone(), running: Vec::new() });
+            }
+            ProgramStatus::Not_started => {
+                /* Before run() starts, suspend waits for it to start. */
+                let _guard = program.cond.wait(inner);
+            }
+            ProgramStatus::Running(host, run, started) => {
+                break (host.clone(), run.clone(), *started);
+            }
+        }
+    };
+    /* Detach under the run lock so no new call is admitted into
+       the saved state after the blocker check. */
+    let live_fetch = host
+        .lock()
+        .fetch_handles
+        .values()
+        .any(|handle| handle.settle.is_some() && !handle.done_);
+    let snapshot_hooks = host.lock().snapshot_hooks.clone();
+    #[derive(Drop)]
+    enum BlockedOrState {
+        Blocked(Vec<(String, String)>), EncodeError(String),
+        Ready(Vec<JournalEntry>, i64, Vec<(String, i64, crate::message::Json)>),
+    }
+    let blocked_or_state = with_run_lock(&run, |run| {
+        let mut blockers: Vec<(String, String)> = run
+            .journal
+            .iter()
+            .filter_map(|entry| match entry.phase {
+                CallPhase::Running_blocking => {
+                    Some((entry.key.clone(), entry.display.clone()))
+                }
+                _ => None,
             })
-          items
-    _ => []
-  {
-    build = string_field header "build";
-    run_id = string_field header "runId";
-    session_id = string_field header "sessionID";
-    code = string_field source "code";
-    source_hash = string_field source "hash";
-    bindings =
-      match (match field "bindings" {
-      Some(crate::message::Null) | None => None
-      Some(bindings) => Some(bindings));
-    mode =
-      {
-        crate::codemode::full = bool_field mode_json "full",
-        agents = bool_field mode_json "agents";
-        repl = bool_field mode_json "repl";
-        subagent = bool_field mode_json "subagent";
-      };
-    extensions =
-      match (match hfield "extensions" {
-      Some (crate::message::Array(items)) => 
-          list::filter_map
-            (function crate::message::String s -> Some(s) | _ -> None)
-            items
-      _ => []);
-    limits =
-      {
-        timeout_ms = int_opt (field_of limits_json "timeoutMs");
-        max_tool_calls = int_opt (field_of metadata "maxToolCalls");
-        max_output_bytes = int_opt (field_of limits_json "maxOutputBytes");
-      };
-    active_ms =
-      match (match field_of budget "activeMs" {
-      Some (crate::message::Int(n)) => n
-      _ => 0);
-    admitted =
-      (match field "admitted" { Some (crate::message::Int(n)) -> n | _ -> 0);
-    seed =
-      (match field "seed" { Some (crate::message::Int(n)) -> n | _ -> 1);
-    journal;
-    host_values =
-      match (match field "hostValues" {
-      Some (crate::message::Array(items)) => 
-          list::map
-            (|item|
-              ( string_field item "name",
-                match (match field_of item "seq" {
-                Some (crate::message::Int(n)) => n
-                _ => 0),
-                option_::value (field_of item "data") /*~*/default: crate::message::Null ))
-            items
-      _ => []);
-    diffs =
-      (let diffs_json = option::value (field "diffs") /*~*/default: crate::message::Null in
-       let mut entries = 
-         match field_of diffs_json "files" {
-         Some (crate::message::Array(items)) => 
-             list::filter_map
-               (|item|
-                 match field_of item "file" {
-                 Some (crate::message::String(file)) => 
-                     let int_field = |name| {  };
-                       match field_of item name {
-                       Some (crate::message::Int(n)) => Some(n)
-                       _ => None
-                     Some
-                       {
-                         file;
-                         status =
-                           match (match field_of item "status" {
-                            Some (crate::message::String(status)) => status
-                            _ => "modified");
-                         additions = int_field "additions";
-                         deletions = int_field "deletions";
-                         patch =
-                           match (match field_of item "patch" {
-                            Some (crate::message::String(patch)) => Some(patch)
-                            _ => None);
-                       }
-                 _ => None)
-               items
-         _ => []
-       let mut budget = 
-         match field_of diffs_json "budget" {
-         Some (crate::message::Int(n)) => n
-         _ => diff_max_patch_bytes
-       (entries, Budget));
-    hooked_names =
-      match (match hfield "snapshotHooks" {
-      Some((crate::message::Json::Array(items))) => 
-          crate::codemode_exec::rt_list_filter_map(|__arg| match __arg { crate::message::Json::String name => Some(name), _ => None},items)
-      _ => []);
-  }
-
-
-
-
-}}}
+            .collect();
+        /* fetch.ts: a live StreamingResponse body is host
+           state a snapshot cannot keep; suspend is refused
+           while it can still deliver data. A GET still in
+           flight (no head yet, no handle) stays idempotent
+           and is resent on resume. */
+        if live_fetch {
+            blockers.push(("fetch".to_string(), "fetch".to_string()));
+        }
+        if !blockers.is_empty() {
+            BlockedOrState::Blocked(blockers)
+        } else {
+            match encode_host_values_of(&snapshot_hooks, &run.journal) {
+                Err(message) => BlockedOrState::EncodeError(message), Ok(host_values) => {
+                    run.detached = true;
+                    BlockedOrState::Ready(run.journal.clone(), run.admitted, host_values)
+                }
+            }
+        }
+    });
+    match blocked_or_state {
+        BlockedOrState::EncodeError(message) => {
+            Err(SuspendError { message, running: Vec::new() })
+        }
+        BlockedOrState::Blocked(running) => Err(SuspendError {
+            message: format!( "The run can't be suspended while {} is running.",
+                running.iter().map(|(_, display)| display.clone()).collect::<Vec<String>>().join(", ")
+            ), running,
+        }), BlockedOrState::Ready(journal, admitted, host_values) => {
+            let state = state_of_run_parts( program, &mut host.lock(), journal, admitted, started, host_values, );
+            let bytes = state_to_bytes(&state);
+            match max_bytes {
+                Some(max) if bytes.len() as i64 > max => {
+                    /* Too large: the suspend fails and the run goes on. */
+                    with_run_lock(&run, |run| run.detached = false);
+                    Err(SuspendError {
+                        message: format!( "Code mode snapshot is {} bytes, over the {} byte limit", bytes.len(), max
+                        ), running: Vec::new(),
+                    })
+                }
+                _ => {
+                    /* No host process to kill: the detached execution
+                       thread stops at its next host call. */
+                    match finish_program(program, Ok(ProgramOutcome::Suspended(state))) {
+                        Ok(outcome) => Ok(outcome),
+                        Err(e) => Err(SuspendError { message: e.message, running: Vec::new() }),
+                    }
+                }
+            }
+        }
+    }
+}
+pub fn state_to_bytes(state: &SuspendedState) -> String {
+    crate::codemode::json_compact(state_to_json(state))
+}
+pub fn state_to_json(state: &SuspendedState) -> crate::message::Json {
+    let opt_int = |value: Option<i64>| match value {
+        Some(n) => crate::message::Json::Int(n), None => crate::message::Json::Null,
+    };
+    let diagnostic_json = |d: &Diagnostic| {
+        crate::message::Json::Object(vec![
+            ("kind".to_string(), crate::message::Json::String(d.kind.clone())),
+            ("message".to_string(), crate::message::Json::String(d.message.clone())), ( "suggestions".to_string(),
+                crate::message::Json::Array(
+                    d.suggestions.iter().map(|s| crate::message::Json::String(s.clone())).collect(), ), ), ])
+    };
+    let entry_json = |entry: &JournalEntry| {
+        let (status, extra): (&str, Vec<(String, crate::message::Json)>) = match &entry.phase {
+            CallPhase::Settled(Ok(value)) => ("completed", vec![("result".to_string(), value.clone())]),
+            CallPhase::Settled(Err(d)) => ("completed", vec![("error".to_string(), diagnostic_json(d))]),
+            CallPhase::Running_idempotent => ("queued", Vec::new()),
+            CallPhase::Durable_started(data) => ("started", vec![("data".to_string(), data.clone())]),
+            CallPhase::Running_blocking => ("queued", Vec::new()),
+        };
+        let mut fields = vec![
+            ("seq".to_string(), crate::message::Json::Int(entry.seq)),
+            ("key".to_string(), crate::message::Json::String(entry.key.clone())),
+            ("display".to_string(), crate::message::Json::String(entry.display.clone())),
+            ("name".to_string(), crate::message::Json::String(entry.name.clone())),
+            ("method".to_string(), crate::message::Json::String(entry.method_name.clone())),
+            ("input".to_string(), entry.input.clone()),
+            ("counted".to_string(), crate::message::Json::Bool(entry.counted)),
+            ("status".to_string(), crate::message::Json::String(status.to_string())),
+            ("after".to_string(), crate::message::Json::Bool(entry.after_done)), ];
+        fields.extend(extra);
+        crate::message::Json::Object(fields)
+    };
+    crate::message::Json::Object(vec![
+        ( "header".to_string(), crate::message::Json::Object(vec![
+                ("build".to_string(), crate::message::Json::String(state.build.clone())),
+                ("fingerprint".to_string(), crate::message::Json::String(run_state_format())),
+                ("runId".to_string(), crate::message::Json::String(state.run_id.clone())),
+                ("sessionID".to_string(), crate::message::Json::String(state.session_id.clone())), (
+                    "limits".to_string(), crate::message::Json::Object(vec![
+                        ("timeoutMs".to_string(), opt_int(state.limits.timeout_ms)),
+                        ("maxOutputBytes".to_string(), opt_int(state.limits.max_output_bytes)),
+                        ("maxValueDepth".to_string(), crate::message::Json::Int(256)), ]), ), (
+                    "metadata".to_string(), crate::message::Json::Object(vec![
+                        ("maxToolCalls".to_string(), opt_int(state.limits.max_tool_calls)), ( "calls".to_string(),
+                            crate::message::Json::Array(
+                                state.journal.iter().filter(|entry| entry.counted).map(|entry| {
+                                    crate::message::Json::Object(vec![( "name".to_string(),
+                                        crate::message::Json::String(entry.name.clone()), )])
+                                }).collect(), ), ), ( "before".to_string(), crate::message::Json::Array(
+                                state.journal.iter().filter(|entry| entry.before_done).map(|entry| {
+                                    crate::message::Json::String(entry.key.clone())
+                                }).collect(), ), ), ]), ), ( "budget".to_string(), crate::message::Json::Object(vec![(
+                        "activeMs".to_string(), crate::message::Json::Int(state.active_ms), )]), ), (
+                    "sources".to_string(), crate::message::Json::Array(vec![crate::message::Json::Object(vec![
+                        ("name".to_string(), crate::message::Json::String("main".to_string())),
+                        ("code".to_string(), crate::message::Json::String(state.code.clone())),
+                        ("hash".to_string(), crate::message::Json::String(state.source_hash.clone())), ])]), ), (
+                    "extensions".to_string(), crate::message::Json::Array(
+                        state.extensions.iter().map(|name| crate::message::Json::String(name.clone())).collect(), ),
+                ), ( "snapshotHooks".to_string(), crate::message::Json::Array(
+                        state.hooked_names.iter().map(|name| crate::message::Json::String(name.clone())).collect(), ),
+                ), ]), ), ( "hostValues".to_string(), crate::message::Json::Array(
+                state.host_values.iter().map(|(name, seq, data)| {
+                    crate::message::Json::Object(vec![
+                        ("name".to_string(), crate::message::Json::String(name.clone())),
+                        ("seq".to_string(), crate::message::Json::Int(*seq)), ("data".to_string(), data.clone()), ])
+                }).collect(), ), ), ( "bindings".to_string(),
+            state.bindings.clone().unwrap_or(crate::message::Json::Null), ), ( "mode".to_string(),
+            crate::message::Json::Object(vec![
+                ("full".to_string(), crate::message::Json::Bool(state.mode.full)),
+                ("agents".to_string(), crate::message::Json::Bool(state.mode.agents)),
+                ("repl".to_string(), crate::message::Json::Bool(state.mode.repl)),
+                ("subagent".to_string(), crate::message::Json::Bool(state.mode.subagent)), ]), ), (
+            "diffs".to_string(), crate::message::Json::Object(vec![
+                ( "files".to_string(),
+                    crate::message::Json::Array(state.diffs.0.iter().map(diff_entry_json).collect()), ),
+                ("budget".to_string(), crate::message::Json::Int(state.diffs.1)), ]), ),
+        ("admitted".to_string(), crate::message::Json::Int(state.admitted)),
+        ("seed".to_string(), crate::message::Json::Int(state.seed)), ( "journal".to_string(),
+            crate::message::Json::Array(state.journal.iter().map(entry_json).collect()), ), ])
+}
+pub fn state_of_json(json: &crate::message::Json) -> SuspendedState {
+    let field = |name: &str| field_of(json, name);
+    let header = field("header").unwrap_or(crate::message::Json::Null);
+    let hfield = |name: &str| field_of(&header, name);
+    let int_opt = |value: Option<crate::message::Json>| match value {
+        Some(crate::message::Json::Int(n)) => Some(n), _ => None,
+    };
+    let limits_json = hfield("limits").unwrap_or(crate::message::Json::Null);
+    let metadata = hfield("metadata").unwrap_or(crate::message::Json::Null);
+    let budget = hfield("budget").unwrap_or(crate::message::Json::Null);
+    let source = match hfield("sources") {
+        Some(crate::message::Json::Array(items)) if !items.is_empty() => items[0].clone(),
+        _ => crate::message::Json::Null,
+    };
+    let mode_json = field("mode").unwrap_or(crate::message::Json::Null);
+    let bool_field = |json: &crate::message::Json, name: &str| match field_of(json, name) {
+        Some(crate::message::Json::Bool(b)) => b, _ => false,
+    };
+    let before_keys: Vec<String> = match field_of(&metadata, "before") {
+        Some(crate::message::Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| match item {
+                crate::message::Json::String(k) => Some(k.clone()), _ => None,
+            })
+            .collect(), _ => Vec::new(),
+    };
+    let journal = match field("journal") {
+        Some(crate::message::Json::Array(items)) => items
+            .iter()
+            .map(|item| {
+                let phase = match string_field(item, "status").as_str() {
+                    "completed" => match field_of(item, "error") {
+                        Some(error) => CallPhase::Settled(Err(Diagnostic {
+                            kind: string_field(&error, "kind"), message: string_field(&error, "message"), line: None,
+                            column: None, suggestions: match field_of(&error, "suggestions") {
+                                Some(crate::message::Json::Array(items)) => items
+                                    .iter()
+                                    .filter_map(|item| match item {
+                                        crate::message::Json::String(s) => Some(s.clone()), _ => None,
+                                    })
+                                    .collect(), _ => Vec::new(),
+                            },
+                        })), None => CallPhase::Settled(Ok(
+                            field_of(item, "result").unwrap_or(crate::message::Json::Null), )),
+                    }, "started" => CallPhase::Durable_started(
+                        field_of(item, "data").unwrap_or(crate::message::Json::Null), ),
+                    _ => CallPhase::Running_idempotent,
+                };
+                JournalEntry {
+                    seq: match field_of(item, "seq") {
+                        Some(crate::message::Json::Int(n)) => n, _ => 0,
+                    }, key: string_field(item, "key"), display: string_field(item, "display"),
+                    name: string_field(item, "name"), method_name: string_field(item, "method"),
+                    input: field_of(item, "input").unwrap_or(crate::message::Json::Null),
+                    counted: bool_field(item, "counted"), durable: string_field(item, "status") == "started", phase,
+                    cancel_done: false, before_done: before_keys.contains(&string_field(item, "key")),
+                    after_done: bool_field(item, "after"),
+                }
+            })
+            .collect(), _ => Vec::new(),
+    };
+    let diffs = {
+        let diffs_json = field("diffs").unwrap_or(crate::message::Json::Null);
+        let entries = match field_of(&diffs_json, "files") {
+            Some(crate::message::Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| match field_of(item, "file") {
+                    Some(crate::message::Json::String(file)) => {
+                        let int_field = |name: &str| match field_of(item, name) {
+                            Some(crate::message::Json::Int(n)) => Some(n), _ => None,
+                        };
+                        Some(DiffEntry {
+                            file, status: match field_of(item, "status") {
+                                Some(crate::message::Json::String(status)) => status, _ => "modified".to_string(),
+                            }, additions: int_field("additions"), deletions: int_field("deletions"),
+                            patch: match field_of(item, "patch") {
+                                Some(crate::message::Json::String(patch)) => Some(patch), _ => None,
+                            },
+                        })
+                    }
+                    _ => None,
+                })
+                .collect(), _ => Vec::new(),
+        };
+        let budget = match field_of(&diffs_json, "budget") {
+            Some(crate::message::Json::Int(n)) => n, _ => diff_max_patch_bytes(),
+        };
+        (entries, budget)
+    };
+    SuspendedState {
+        build: string_field(&header, "build"), run_id: string_field(&header, "runId"),
+        session_id: string_field(&header, "sessionID"), code: string_field(&source, "code"),
+        source_hash: string_field(&source, "hash"), bindings: match field("bindings") {
+            Some(crate::message::Json::Null) | None => None, Some(bindings) => Some(bindings),
+        }, mode: crate::codemode::Mode {
+            full: bool_field(&mode_json, "full"), agents: bool_field(&mode_json, "agents"),
+            repl: bool_field(&mode_json, "repl"), subagent: bool_field(&mode_json, "subagent"),
+        }, extensions: match hfield("extensions") {
+            Some(crate::message::Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    crate::message::Json::String(s) => Some(s.clone()), _ => None,
+                })
+                .collect(), _ => Vec::new(),
+        }, limits: Limits {
+            timeout_ms: int_opt(field_of(&limits_json, "timeoutMs")),
+            max_tool_calls: int_opt(field_of(&metadata, "maxToolCalls")),
+            max_output_bytes: int_opt(field_of(&limits_json, "maxOutputBytes")),
+        }, active_ms: match field_of(&budget, "activeMs") {
+            Some(crate::message::Json::Int(n)) => n, _ => 0,
+        }, admitted: match field("admitted") {
+            Some(crate::message::Json::Int(n)) => n, _ => 0,
+        }, seed: match field("seed") {
+            Some(crate::message::Json::Int(n)) => n, _ => 1,
+        }, journal, host_values: match field("hostValues") {
+            Some(crate::message::Json::Array(items)) => items
+                .iter()
+                .map(|item| {
+                    ( string_field(item, "name"), match field_of(item, "seq") {
+                            Some(crate::message::Json::Int(n)) => n, _ => 0,
+                        }, field_of(item, "data").unwrap_or(crate::message::Json::Null), )
+                })
+                .collect(), _ => Vec::new(),
+        }, diffs, hooked_names: match hfield("snapshotHooks") {
+            Some(crate::message::Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    crate::message::Json::String(name) => Some(name.clone()), _ => None,
+                })
+                .collect(), _ => Vec::new(),
+        },
+    }
+}

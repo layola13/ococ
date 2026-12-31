@@ -2,94 +2,101 @@
 // part 02 of tui_sidebar
 use super::*;
 use super::{p01::*, p03::*, p04::*, p05::*};
-
-pub fn host_section(color: Option<bool>, width: i64, s: Sidebar) -> Vec<String> {
-  if s.host_rows == Vec::new() { Vec::new()
-  } else {
-    let mut segments = |row|
-      rt_list_map
-        (|(text, level)| (text, host_level_color(s, level, false)))
-        row
-    ;
-    let header =
-      vec![rt_append(((if s.host_open { "\u{25bc}".to_string() } else { "\u{25b6}")  +  " ",
-         s.theme.text_base, false),
-        (crate::i18n::tr(s.theme.text_base, true)) ], (if !s.host_open {rt_append((" (".to_string(), s.theme.text_muted, false)
-           /*RT-TODO cons*/ :: segments (rt_list_hd(s.host_rows)), vec![ (")".to_string(), s.theme.text_muted, false) ])} else { Vec::new())
-    ;
-    let rows =
-      if !s.host_open { Vec::new()
-      } else {
-        rt_list_map
-          (|row|
-            sidebar_header color , (width( - 5)) width s
-              (segments( row)))
-          s.host_rows
-    ;
-    sidebar_header(color, (width( - 5)) width s rt_cons(header, rows)
-
+pub fn host_section(color: Option<bool>, width: i64, s: &Sidebar) -> Vec<String> {
+    if s.host_rows.is_empty() {
+        Vec::new()
+    } else {
+        let segments = |row: &Vec<(String, HostLevel)>| -> Vec<(String, crate::tui_theme::Color, bool)> {
+            rt_list_map(
+                |(text, level): (String, HostLevel)| {
+                    (text, host_level_color(s, level), false)
+                }, row.clone(), )
+        };
+        let mut header = vec![
+            (
+                (if s.host_open { "▼" } else { "▶" }).to_string() + " ", s.theme.text_base.clone(), false, ), (crate::i18n::tr("Host"), s.theme.text_base.clone(), true),
+        ];
+        if !s.host_open {
+            header.push((" (".to_string(), s.theme.text_muted.clone(), false));
+            header = rt_append(header, segments(&s.host_rows[0]));
+            header.push((")".to_string(), s.theme.text_muted.clone(), false));
+        }
+        let mut rows: Vec<String> = Vec::new();
+        if s.host_open {
+            for row in s.host_rows.clone() {
+                rows.push(sidebar_header(
+                    color, Some(width - 5), width, s, segments(&row), ));
+            }
+        }
+        let mut out = vec![sidebar_header(color, Some(width - 5), width, s, header)];
+        out = rt_append(out, rows);
+        out
+    }
+}
 // sidebar_footer.rs card gate reads the terminal height
 // (info.size.1 >= 22), not the body rows under the tab strip
-)}
-
-
-})}}}
-pub fn onboarding_lines(color: Option<bool>, terminal_height: Option<RtTodo>, width: i64, height: i64, s: Sidebar) -> Vec<String> {
-  let terminal_height = rt_option_value(terminal_height, height);
-  if (!s.onboarding) || terminal_height < 22 { Vec::new()
-  } else {
-    // footer.tsx: card padding 1/1/2/2, icon column + gap 1,
-// inner box_ gap 1 between title/body/body/connect
-    let inner = max( 0, (width - 10)) ;
-    let bg = s.theme.background_raised_high ;
-    let base_bg = s.theme.background_raised_base ;
-    let blank =
-      styled(color, s, base_bg "  "
-       +  styled(color, s, bg, (rt_string_make((max(0, width - 4)), b' ')))
-       +  styled(color, s) , base_bg "  ");
-    let mut body_line = |fg, bold, visible|
-      let visible = truncate( inner, visible) ;
-      styled(color, s, base_bg "  "
-       +  styled(color, s, bg, "    ")
-       +  styled(color, s, fg, bg, bold, visible)
-       +  styled(color, s, bg, (rt_string_make((max(0, inner - text_width( visible))), b' ')))
-       +  styled(color, s, bg, "  ")
-       +  styled(color, s) , base_bg "  ");
-    let title_line =
-      let title = "Getting started".to_string() ;
-      let gap = max( 0, (inner - text_width( title) - 1)) ;
-      styled(color, s, base_bg "  "
-       +  styled(color, s, bg, "  ")
-       +  styled(color, s) , s.theme.text_base bg "\u{2b16} "
-       +  styled(color, s) , s.theme.text_base bg , true title
-       +  styled(color, s, bg, (rt_string_make(gap, b' ')))
-       +  styled(color, s) , s.theme.text_muted bg "\u{2715}"
-       +  styled(color, s, bg, "  ")
-       +  styled(color, s) , base_bg "  ");
-    let muted = s.theme.text_muted ;rt_append(rt_append(vec![ blank, title_line, blank ], rt_list_map((body_line( muted, false)))
-        (wrap( inner, "OpenCode includes free models so you can start immediately."))
-    /*RT-TODO append*/)+ [ blank ],rt_append(rt_list_map((body_line( muted, false)))
-        (wrap( inner)
-           "Connect from 75+ providers to use other models, including Claude, GPT, Gemini etc"), vec![
-        blank,
+pub fn onboarding_lines(
+    color: Option<bool>, terminal_height: Option<i64>, width: i64, height: i64, s: &Sidebar, ) -> Vec<String> {
+    let terminal_height = rt_option_value(terminal_height, height);
+    if !s.onboarding || terminal_height < 22 {
+        Vec::new()
+    } else {
+        // footer.tsx: card padding 1/1/2/2, icon column + gap 1,
+        // inner box gap 1 between title/body/body/connect
+        let inner = max(0, width - 10);
+        let bg = s.theme.background_raised_high.clone();
+        let base_bg = s.theme.background_raised_base.clone();
+        let blank = styled(color, s, None, Some(base_bg.clone()), false, false, false, "  ")
+            + &styled(color, s, None, Some(bg.clone()), false, false, false, &rt_string_make(max(0, width - 4), b' '))
+            + &styled(color, s, None, Some(base_bg.clone()), false, false, false, "  ");
+        let body_line = |fg: crate::tui_theme::Color, bold: bool, visible: String| -> String {
+            let visible = truncate(inner, visible);
+            styled(color, s, None, Some(base_bg.clone()), false, false, false, "  ")
+                + &styled(color, s, None, Some(bg.clone()), false, false, false, "    ")
+                + &styled(color, s, Some(fg), Some(bg.clone()), bold, false, false, &visible)
+                + &styled(color, s, None, Some(bg.clone()), false, false, false, &rt_string_make(max(0, inner - text_width(visible.clone())), b' '))
+                + &styled(color, s, None, Some(bg.clone()), false, false, false, "  ")
+                + &styled(color, s, None, Some(base_bg.clone()), false, false, false, "  ")
+        };
+        let title_line = {
+            let title = "Getting started";
+            let gap = max(0, inner - text_width(title) - 1);
+            styled(color, s, None, Some(base_bg.clone()), false, false, false, "  ")
+                + &styled(color, s, None, Some(bg.clone()), false, false, false, "  ")
+                + &styled(color, s, Some(s.theme.text_base.clone()), Some(bg.clone()), false, false, false, "⬖ ")
+                + &styled(color, s, Some(s.theme.text_base.clone()), Some(bg.clone()), true, false, false, title)
+                + &styled(color, s, None, Some(bg.clone()), false, false, false, &rt_string_make(gap, b' '))
+                + &styled(color, s, Some(s.theme.text_muted.clone()), Some(bg.clone()), false, false, false, "✕")
+                + &styled(color, s, None, Some(bg.clone()), false, false, false, "  ")
+                + &styled(color, s, None, Some(base_bg.clone()), false, false, false, "  ")
+        };
+        let muted = s.theme.text_muted.clone();
+        let mut rows = vec![blank.clone(), title_line, blank.clone()];
+        for row in wrap(inner, "OpenCode includes free models so you can start immediately.".to_string()) {
+            rows.push(body_line(muted.clone(), false, row));
+        }
+        rows.push(blank.clone());
+        for row in wrap(inner, "Connect from 75+ providers to use other models, including Claude, GPT, Gemini etc".to_string()) {
+            rows.push(body_line(muted.clone(), false, row));
+        }
+        rows.push(blank.clone());
         // sidebar_footer.rs card(): "Connect provider" in
-// text.base, "/connect" in text.muted, space between
-        (let label = truncate (max( 0, (inner - 8))) (crate::i18n::tr("Connect provider")) ,
-         styled(color, s, base_bg "  "
-          +  styled(color, s, bg, "    ")
-          +  styled(color, s) , s.theme.text_base bg
-             (pad (max( 0, (inner - 8))) label)
-          +  styled(color, s) , s.theme.text_muted bg "/connect"
-          +  styled(color, s, bg, "  ")
-          +  styled(color, s) , base_bg "  ")),
-        blank,
-      ]))}
-
-
+        // text.base, "/connect" in text.muted, space between
+        let connect_label: String = crate::i18n::tr("Connect provider"); let label = truncate(max(0, inner - 8), connect_label);
+        rows.push(
+            styled(color, s, None, Some(base_bg.clone()), false, false, false, "  ")
+                + &styled(color, s, None, Some(bg.clone()), false, false, false, "    ")
+                + &styled(color, s, Some(s.theme.text_base.clone()), Some(bg.clone()), false, false, false, &pad(max(0, inner - 8), label))
+                + &styled(color, s, Some(s.theme.text_muted.clone()), Some(bg.clone()), false, false, false, "/connect")
+                + &styled(color, s, None, Some(bg.clone()), false, false, false, "  ")
+                + &styled(color, s, None, Some(base_bg.clone()), false, false, false, "  "), );
+        rows.push(blank);
+        rows
+    }
 }
-pub fn section_enabled<T1: Clone + Drop>(s: Sidebar, id: T1) -> String {
- !(rt_list_mem(id, s.disabled_sections))
-
+pub fn section_enabled(s: &Sidebar, id: String) -> bool {
+    !rt_list_mem(id, s.disabled_sections.clone())
+}
 // The builtin sections in registration order, each present
 // only while its sidebar plugin is active. Host sits right
 // under Context, above Token usage (user 2026-12-31);
@@ -97,61 +104,61 @@ pub fn section_enabled<T1: Clone + Drop>(s: Sidebar, id: T1) -> String {
 // whole builtin block and sidebar.footer claims (Relay
 // etc.) stay pinned below it, so their relative order is
 // unchanged.
+pub fn builtin_sections(
+    color: Option<bool>, width: i64, s: &Sidebar, ) -> Vec<Vec<String>> {
+    let sections = vec![
+        if section_enabled(s, "opencode.sidebar.context".to_string()) {
+            context_section(color, width, s)
+        } else {
+            Vec::new()
+        }, host_section(color, width, s), usage_section(color, width, s), compaction_section(color, width, s),
+        if section_enabled(s, "opencode.sidebar.limit".to_string()) {
+            limit_section(color, width, s)
+        } else {
+            Vec::new()
+        }, if section_enabled(s, "opencode.sidebar.mcp".to_string()) {
+            mcp_section(color, width, s)
+        } else {
+            Vec::new()
+        }, if section_enabled(s, "opencode.sidebar.todo".to_string()) {
+            todo_section(color, width, s)
+        } else {
+            Vec::new()
+        }, ];
+    rt_list_filter(|section: &Vec<String>| !section.is_empty(), sections)
 }
-
-
-pub fn builtin_sections<T2: Clone + Drop>(color: Option<bool>, width: i64, s: Sidebar) -> String {
-  rt_list_filter((|section| section != Vec::new())), vec![
-      (if section_enabled( s, {
-         context_section( color, width, s)
-       }) else { Vec::new()),
-      host_section(color, width, s, usage_section(color, width, s, compaction_section(color, width, s, (if section_enabled( s, {
-         limit_section( color, width, s)
-       }) else { Vec::new()),
-      (if section_enabled( s, {
-         mcp_section( color, width, s)
-       }) else { Vec::new()),
-      (if section_enabled( s, {
-         todo_section( color, width, s)
-       }) else { Vec::new()),
-    ]
-
 // Content rows of the builtin sections (sidebar.content host
 // children), gap 1 between sections.
+pub fn content_rows(color: Option<bool>, width: i64, s: &Sidebar) -> Vec<String> {
+    let sections = builtin_sections(color, width, s);
+    let mut out: Vec<String> = Vec::new();
+    for (i, section) in sections.into_iter().enumerate() {
+        if i == 0 {
+            out = rt_append(out, section);
+        } else {
+            out.push(sidebar_blank(color, width, s));
+            out = rt_append(out, section);
+        }
+    }
+    out
 }
-
-
-})))}}}
-pub fn content_rows<T2: Clone + Drop>(color: Option<bool>, width: i64, s: Sidebar) -> Vec<String> {
-  let sections = builtin_sections(color, width, s) ;
-  rt_list_concat
-    (rt_list_mapi
-       (|i, section|
-         if i == 0 { section
-         } else { sidebar_blank(color, width, rt_cons(s, section)))
-       sections)
-
 // The content rows wrap at the painted width: a narrow
 // overlay (terminal under the 42 docked width) wraps todo
 // rows taller, so the scroll clamp must count rows at that
 // width, not always at sidebar_width.
+pub fn clamp_sidebar_scroll(width: i64, body_height: i64, s: &Sidebar) -> i64 {
+    let total = rt_list_length(&content_rows(None, width, s));
+    max(0, min(s.scroll, max(0, total - max(0, body_height))))
 }
-
-
+pub fn scroll_sidebar(
+    width: i64, body_height: i64, delta: i64, s: Sidebar, ) -> Sidebar {
+    let mut moved = s.clone();
+    moved.scroll = s.scroll + delta;
+    let scroll = clamp_sidebar_scroll(width, body_height, &moved);
+    let mut out = s;
+    out.scroll = scroll;
+    out
 }
-pub fn clamp_sidebar_scroll<T2: Clone + Drop>(width: i64, body_height: i64, s: Sidebar) -> i64 {
-  let total = rt_list_length(&(content_rows( width, s))) ;
-  max( 0, (min(s.scroll, max(0, total - max( 0, body_height)))))
-}
-
-
-pub fn scroll_sidebar<T2: Clone + Drop, T3: Clone + Drop>(width: i64, body_height: String, delta: T2, s: Sidebar) -> String {
-  {
-    s( /*RT-TODO with*/
-    scroll): 
-      clamp_sidebar_scroll(width, body_height, Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar Sidebar { scroll: s.scroll + delta, ..s });
-  }
-
 // sidebar.tsx panel geometry: paddingTop 1, the wrapped title,
 // the lock row (user 2026-12-30), paddingBottom 1, then the
 // scrollbox, then the footer pinned with paddingTop 1 /
@@ -165,486 +172,524 @@ pub fn scroll_sidebar<T2: Clone + Drop, T3: Clone + Drop>(width: i64, body_heigh
 // scrollbar row one down from the paint, so clicking a
 // section header (▼ included) landed on the row below it and
 // never folded (user 2026-12-31).
-}
-
-
-pub fn sidebar_scroll_area(terminal_height: String, width: i64, height: i64, s: Sidebar) -> i64 {
-  let onboarding =
-    if section_enabled( s, {
-      onboarding_lines( terminal_height, width, height, s)
-    }) else { Vec::new()
-  ;
-  let footer_rows =
-    if !(section_enabled( s, "opencode.sidebar.footer")) { 0
+pub fn sidebar_scroll_area(
+    terminal_height: Option<i64>, width: i64, height: i64, s: &Sidebar, ) -> (i64, i64) {
+    let onboarding = if section_enabled(s, "opencode.sidebar.footer".to_string()) {
+        onboarding_lines(None, terminal_height, width, height, s)
     } else {
-      rt_list_length(&onboarding)
-      + (match s.directory {
-         None => 0,
-         Some(_) => if onboarding == Vec::new() { 1 } else { 2),
-      }
-  ;
-  let tail = if footer_rows == 0 { 1 } else { footer_rows + 2 ;
-  let head = 3 + rt_list_length(&(wrap_chars (max( 1, (width - 7))) s.title)) ;
-  (head, max( 0, (height - head - tail)))
-
+        Vec::new()
+    };
+    let footer_rows = if !section_enabled(s, "opencode.sidebar.footer".to_string()) {
+        0
+    } else {
+        rt_list_length(&onboarding)
+            + match s.directory.clone() {
+                None => 0, Some(_) => {
+                    if onboarding.is_empty() {
+                        1
+                    } else {
+                        2
+                    }
+                }
+            }
+    };
+    let tail = if footer_rows == 0 {
+        1
+    } else {
+        footer_rows + 2
+    };
+    let head = 3 + rt_list_length(&wrap_chars(max(1, width - 7), s.title.clone()));
+    (head, max(0, height - head - tail))
+}
 // sidebar.tsx scrollbox scrollbar geometry for thumb drag /
 // track press (opentui ScrollBar), mirroring render_sidebar:
 // (body_top, body_height, total, offset, thumb_y, thumb_h),
 // present only while the content overflows
-}
-
-
-}}}}
-pub fn scrollbar_geometry(terminal_height: String, width: i64, height: i64, s: Sidebar) -> Option<RtTodo> {
-  if !s.visible { None
-  } else {
-    let (head, body_height) =
-      sidebar_scroll_area(terminal_height, width, height, s)
-    ;
-    let total = rt_list_length(&(content_rows( width, s))) ;
-    if total <= body_height || body_height <= 0 { None
+pub fn scrollbar_geometry(
+    terminal_height: Option<i64>, width: i64, height: i64, s: &Sidebar, ) -> Option<(i64, i64, i64, i64, i64, i64)> {
+    if !s.visible {
+        None
     } else {
-      let offset = max( 0, (min(s.scroll, total - body_height))) ;
-      let thumb_h = max( 1, (body_height * body_height / total)) ;
-      let thumb_y =
-        offset * (body_height( - thumb_h)) / (total( - body_height))
-      ;
-      Some((head, body_height, total, offset, thumb_y, thumb_h))
+        let (head, body_height) =
+            sidebar_scroll_area(terminal_height, width, height, s);
+        let total = rt_list_length(&content_rows(None, width, s));
+        if total <= body_height || body_height <= 0 {
+            None
+        } else {
+            let offset = max(0, min(s.scroll, total - body_height));
+            let thumb_h = max(1, body_height * body_height / total);
+            let thumb_y =
+                offset * (body_height - thumb_h) / (total - body_height);
+            Some((head, body_height, total, offset, thumb_y, thumb_h))
+        }
+    }
 }
-
-
-}}
-pub fn scroll_sidebar_to<T3: Clone + Drop>(total: i64, body_height: String, offset: i64, s: Sidebar) -> String {
-  { scroll: max( 0, (min(offset, max(0, total - body_height)))), ..s }
-
+pub fn scroll_sidebar_to(
+    total: i64, body_height: i64, offset: i64, s: Sidebar, ) -> Sidebar {
+    let mut out = s;
+    out.scroll = max(0, min(offset, max(0, total - body_height)));
+    out
+}
 // sidebar/mcp.tsx + todo.tsx header onMouseDown: only when more
 // than 2 rows; the fold persists through storage.store("view").
+pub fn toggle_mcp(s: Sidebar) -> Sidebar {
+    if rt_list_length(&s.mcp) <= 2 {
+        s
+    } else {
+        let mut out = s.clone();
+        out.mcp_open = !s.mcp_open;
+        out
+    }
 }
-
-
-pub fn toggle_mcp(s: Sidebar) -> String {
-  if rt_list_length(&s.mcp) <= 2 { s } else { { mcp_open: !( s.mcp_open), ..s }
+pub fn toggle_todo(s: Sidebar) -> Sidebar {
+    if rt_list_length(&s.todos) <= 2 {
+        s
+    } else {
+        let mut out = s.clone();
+        out.todo_open = !s.todo_open;
+        out
+    }
 }
-
-
+pub fn toggle_usage(s: Sidebar) -> Sidebar {
+    if s.usage_detail.is_none() {
+        s
+    } else {
+        let mut out = s.clone();
+        out.usage_open = !s.usage_open;
+        out
+    }
 }
-pub fn toggle_todo(s: Sidebar) -> String {
-  if rt_list_length(&s.todos) <= 2 { s
-  } else { { todo_open: !( s.todo_open), ..s }
+pub fn toggle_compaction(s: Sidebar) -> Sidebar {
+    match s.usage_detail.clone() {
+        Some(d) if !d.u_compactions.is_empty() => {
+            let mut out = s.clone();
+            out.compaction_open = !s.compaction_open;
+            out
+        }
+        _ => s, }
 }
-
-
+pub fn toggle_host(s: Sidebar) -> Sidebar {
+    if s.host_rows.is_empty() {
+        s
+    } else {
+        let mut out = s.clone();
+        out.host_open = !s.host_open;
+        out
+    }
 }
-pub fn toggle_usage(s: Sidebar) -> String {
-  if s.usage_detail == None { s
-  } else { { usage_open: !( s.usage_open), ..s }
-}
-
-
-}
-pub fn toggle_compaction(s: Sidebar) -> Option<RtTodo> {
-  match s.usage_detail {
-  Some( { u_compactions:  rt_cons(_, _), _ }) =>
-      { compaction_open: !( s.compaction_open), ..s },
-  _ => s,
-}}
-
-
-pub fn toggle_host(s: Sidebar) -> String {
-  if s.host_rows == Vec::new() { s } else { { host_open: !( s.host_open), ..s }
-}
-
-
-}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum SidebarHit {
-    Hit_location,
-    Hit_mcp_header,
-    Hit_todo_header,
-    Hit_host_header,
-    Hit_usage_fold,
-    Hit_usage_title,
-    Hit_usage_model(String),
-    Hit_compaction_fold,
-    Hit_compaction_copy(CompactionEntry),
-    Hit_compaction_jump(String),
-    Hit_mcp_row(String),
-    Hit_none,
+    Hit_location, Hit_mcp_header, Hit_todo_header, Hit_host_header,
+    // Token usage header: the ▼/▶ glyph folds (243), the
+    // title text opens the token price settings panel, and a
+    // model name row opens that model's prices (user
+    // 2026-12-31)
+    Hit_usage_fold, Hit_usage_title, Hit_usage_model(String),
+    // Compaction history: header folds, the copy glyph (x<4)
+    // copies title+time+summary, the rest of an entry jumps
+    // to its divider in the transcript
+    Hit_compaction_fold, Hit_compaction_copy(CompactionEntry), Hit_compaction_jump(String), Hit_mcp_row(String), Hit_none, }
+// Row hit-testing against the rendered sidebar (head 3 rows,
+// content windowed by scroll, footer pinned). [x]/[y] are
+// sidebar-local cells.
+pub fn sidebar_hit(
+    terminal_height: Option<i64>, width: i64, height: i64, s: &Sidebar, x: i64, y: i64, ) -> SidebarHit {
+    if !s.visible || x < 0 || x >= width || y < 0 || y >= height {
+        SidebarHit::Hit_none
+    } else {
+        let (head, body_height) =
+            sidebar_scroll_area(terminal_height, width, height, s);
+        let row = y - head;
+        // footer location row: pinned above the bottom padding;
+        // render_sidebar mounts it only while the sidebar.footer
+        // plugin is enabled, so a disabled footer hits nothing
+        if section_enabled(s, "opencode.sidebar.footer".to_string())
+            && s.directory != None
+            && y == height - 2
+        {
+            SidebarHit::Hit_location
+        } else if row < 0 || row >= body_height {
+            SidebarHit::Hit_none
+        } else {
+            let offset = clamp_sidebar_scroll(width, body_height, s);
+            let target = offset + row;
+            // walk sections in render order with their row spans:
+            // context, host, usage, limit, mcp, todo
+            let mut spans: Vec<(String, i64, i64)> = Vec::new();
+            let mut cursor = 0;
+            let mut add = |name: &str, rows: i64, spans: &mut Vec<(String, i64, i64)>, cursor: &mut i64| {
+                if rows != 0 {
+                    let start = *cursor;
+                    *cursor += rows + 1;
+                    spans.push((name.to_string(), start, rows));
+                }
+            };
+            let rows_of = |id: &str, section: Vec<String>| -> i64 {
+                if section_enabled(s, id.to_string()) {
+                    rt_list_length(&section)
+                } else {
+                    0
+                }
+            };
+            // sequential lets, not an @ chain: argument evaluation
+            // order is unspecified and the compiler ran the adds
+            // right-to-left, assigning span starts in reverse
+            // section order -- another reason header clicks never
+            // landed on their header (user 2026-12-31)
+            add("context", rows_of("opencode.sidebar.context", context_section(None, width, s)), &mut spans, &mut cursor);
+            add("host", rt_list_length(&host_section(None, width, s)), &mut spans, &mut cursor);
+            add("usage", rt_list_length(&usage_section(None, width, s)), &mut spans, &mut cursor);
+            add("compaction", rt_list_length(&compaction_section(None, width, s)), &mut spans, &mut cursor);
+            add("limit", rows_of("opencode.sidebar.limit", limit_section(None, width, s)), &mut spans, &mut cursor);
+            add("mcp", rows_of("opencode.sidebar.mcp", mcp_section(None, width, s)), &mut spans, &mut cursor);
+            add("todo", rows_of("opencode.sidebar.todo", todo_section(None, width, s)), &mut spans, &mut cursor);
+            let found = rt_list_find_opt(
+                |(_, start, rows): &(String, i64, i64)| {
+                    target >= *start && target < start + rows
+                }, spans, );
+            match found {
+                Some((name, start, _)) if name == "compaction" => {
+                    if target == start {
+                        SidebarHit::Hit_compaction_fold
+                    } else if !s.compaction_open {
+                        SidebarHit::Hit_none
+                    } else {
+                        match s.usage_detail.clone() {
+                            Some(d) => {
+                                let index = (target - start - 1) / 2;
+                                match rt_list_nth_opt(d.u_compactions, index) {
+                                    Some(entry) => {
+                                        if x < 4 {
+                                            SidebarHit::Hit_compaction_copy(entry)
+                                        } else {
+                                            SidebarHit::Hit_compaction_jump(entry.comp_id)
+                                        }
+                                    }
+                                    None => SidebarHit::Hit_none, }
+                            }
+                            None => SidebarHit::Hit_none, }
+                    }
+                }
+                Some((name, start, _)) if name == "mcp" => {
+                    if target == start {
+                        SidebarHit::Hit_mcp_header
+                    } else {
+                        let index = target - start - 1;
+                        match rt_list_nth_opt(s.mcp.clone(), index) {
+                            Some(server) => SidebarHit::Hit_mcp_row(server.name), None => SidebarHit::Hit_none, }
+                    }
+                }
+                Some((name, start, _)) if name == "todo" => {
+                    if target == start {
+                        SidebarHit::Hit_todo_header
+                    } else {
+                        SidebarHit::Hit_none
+                    }
+                }
+                Some((name, start, _)) if name == "host" => {
+                    if target == start {
+                        SidebarHit::Hit_host_header
+                    } else {
+                        SidebarHit::Hit_none
+                    }
+                }
+                Some((name, start, _)) if name == "usage" => {
+                    if target == start {
+                        // painted header: 2-cell padding, ▼, space, then
+                        // the title from x=4
+                        if x < 4 {
+                            SidebarHit::Hit_usage_fold
+                        } else {
+                            SidebarHit::Hit_usage_title
+                        }
+                    } else if !s.usage_open {
+                        SidebarHit::Hit_none
+                    } else {
+                        // model name rows inside the open section: header,
+                        // Input/Output/Reasoning/Cache read/Cache write,
+                        // optional Cache rate, Cost, Models, then each
+                        // model block (name, Steps, In/Out, Reason/Cache,
+                        // optional Cache rate) -- mirrors usage_section
+                        match s.usage_detail.clone() {
+                            None => SidebarHit::Hit_none, Some(d) => {
+                                let rate_rows = |input: f64, cache_read: f64, cache_write: f64| -> i64 {
+                                    if cache_rate_percent(input, cache_read, cache_write) == None {
+                                        0
+                                    } else {
+                                        1
+                                    }
+                                };
+                                let first_model = start + 6
+                                    + rate_rows(d.u_input, d.u_cache_read, d.u_cache_write)
+                                    + 2;
+                                if d.u_models.is_empty() {
+                                    SidebarHit::Hit_none
+                                } else {
+                                    let mut row = first_model;
+                                    let mut hit = SidebarHit::Hit_none;
+                                    for m in d.u_models.clone() {
+                                        if target == row {
+                                            hit = SidebarHit::Hit_usage_model(m.model_name.clone());
+                                            break;
+                                        }
+                                        row += 4 + rate_rows(m.m_input, m.m_cache_read, m.m_cache_write);
+                                    }
+                                    hit
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => SidebarHit::Hit_none, }
+        }
+    }
 }
-
-
-pub fn sidebar_hit(terminal_height: String, width: i64, height: i64, s: Sidebar, x: i64, y: i64) -> SidebarHit {
-  if (!s.visible) || x < 0 || x >= width || y < 0 || y >= height {
-    Hit_none
-  } else {
-    let (head, body_height) =
-      sidebar_scroll_area(terminal_height, width, height, s)
-    ;
-    let row = y - head ;
-    // footer location row: pinned above the bottom padding;
-// render_sidebar mounts it only while the sidebar.footer
-// plugin is enabled, so a disabled footer hits nothing
-    if
-      section_enabled( s, "opencode.sidebar.footer")
-      && s.directory != None && y == height - 2
-    { SidebarHit::Hit_location
-    } else { if row < 0 || row >= body_height( { SidebarHit::Hit_none
-    }) else {
-      let offset = clamp_sidebar_scroll( width, body_height, s) ;
-      let target = offset + row ;
-      // walk sections in render order with their row spans:
-// context, host, usage, limit, mcp, todo
-      let spans =
-        let cursor = 0 ;
-        let mut add = |name, rows|
-          if rows == 0 { Vec::new()
-          } else { {
-            let start = cursor ;
-            cursor:  cursor + rows + 1;
-            vec![ (name, start, rows) ]
-          }
-        ;
-        let mut rows = |id, section|
-          if section_enabled( s, id, {
-            rt_list_length(&(section /*RT-TODO opt-label*/ color: None width s))
-          }) else { 0
-        ;
-        // sequential lets, not an @ chain: argument evaluation
-// order is unspecified and the compiler ran the adds
-// right-to-left, assigning span starts in reverse
-// section order -- another reason header clicks never
-// landed on their header (user 2026-12-31)
-        let context =
-          add "context" (rows( "opencode.sidebar.context" context_section))
-        ;
-        let host = add "host" (rt_list_length(&(host_section( width, s)))) ;
-        let usage = add "usage" (rt_list_length(&(usage_section( width, s)))) ;
-        let compaction =
-          add "compaction" (rt_list_length(&(compaction_section( width, s))))
-        ;
-        let limit =
-          add "limit" (rows( "opencode.sidebar.limit" limit_section))
-        ;
-        let mcp = add "mcp" (rows( "opencode.sidebar.mcp" mcp_section)) ;
-        let todo = add "todo" (rows( "opencode.sidebar.todo" todo_section)) ;rt_append(rt_append(rt_append(context, host /*RT-TODO append*/)+ usage, compaction /*RT-TODO append*/)+ limit,rt_append(mcp, todo));
-      match
-        rt_list_find_opt
-          (|(_, start, rows)| target >= start && target < start + rows)
-          spans
-      /*RT-TODO with*/
-      Some("compaction".to_string(), start, _) =>
-          if target == start( { SidebarHit::Hit_compaction_fold
-          }) else { if !s.compaction_open { SidebarHit::Hit_none
-          } else {
-            (match s.usage_detail {
-             Some( { u_compactions:  entries, _ }) => { let index_ = (target( - start, - 1)) / 2 ;
-                 (match rt_list_nth_opt(entries, index_) {
-                  Some(entry) =>
-                      if x < 4 { SidebarHit::Hit_compaction_copy( entry)
-                      } else { SidebarHit::Hit_compaction_jump( entry.comp_id),
-                  None => SidebarHit::Hit_none),
-                 },
-             None => SidebarHit::Hit_none) },
-            }
-      Some("mcp".to_string(), start, _) =>
-          if target == start( { SidebarHit::Hit_mcp_header
-          }) else {
-            let index_ = target( - start, - 1) ;
-            (match rt_list_nth_opt(s.mcp, index_) {
-             Some(server) => SidebarHit::Hit_mcp_row( server.name),
-             None => SidebarHit::Hit_none),
-            }
-      Some("todo".to_string(), start, _) =>
-          if target == start( { SidebarHit::Hit_todo_header }) else { SidebarHit::Hit_none(
-      Some(("host".to_string(), start, _)) =>
-          if target == start( { SidebarHit::Hit_host_header }) else { SidebarHit::Hit_none(
-      Some(("usage".to_string(), start, _)) =>
-          if target == start( {
-            // painted header: 2-cell padding, ▼, space, then
-// the title from x=4
-            if x < 4 { SidebarHit::Hit_usage_fold } else { SidebarHit::Hit_usage_title
-          } else { if !s.usage_open { SidebarHit::Hit_none
-          } else {
-            // model name rows inside the open section: header,
-// Input/Output/Reasoning/Cache read/Cache write,
-// optional Cache rate, Cost, Models, then each
-// model block (name, Steps, In/Out, Reason/Cache,
-// optional Cache rate) -- mirrors usage_section
-            (match s.usage_detail {
-             None => SidebarHit::Hit_none,
-             Some(d) => { let mut rate_rows = |input, cache_read, cache_write|
-                   if
-                     cache_rate_percent( input, cache_read, cache_write):  None
-                   { 0
-                   } else { 1
-                 ;
-                 let first_model =
-                   start + 6
-                   + rate_rows( d.u_input, d.u_cache_read, d.u_cache_write)
-                   + 2
-                 ;
-                 let mut find = |row, arg0|  match arg0 {
-                   [] => SidebarHit::Hit_none,
-                   (m : usage_model) /*RT-TODO cons*/ :: rest =>
-                       if target == row { SidebarHit::Hit_usage_model( m.model_name)
-                       } else {
-                         find
-                           (row + 4
-                           + rate_rows( m.m_input, m.m_cache_read, m.m_cache_write))
-                           rest,
-                 }
-                 ;
-                 if d.u_models == Vec::new() { SidebarHit::Hit_none
-                 } else { find( first_model, d.u_models)),
-            }
-      _ => SidebarHit::Hit_none
-
-
 // Drop the last visible cell of a painted line, so the
 // scrollbar thumb replaces it instead of widening the row:
 // ANSI escapes are zero-width and stay, the final grapheme
-// codepoint goes. The old scan mistook the b'[' of a CSI for
+// codepoint goes. The old scan mistook the '[' of a CSI for
 // its final byte, counted the SGR parameters as visible and
-// dropped only the closing b'm', leaving a colored thumb row
+// dropped only the closing 'm', leaving a colored thumb row
 // one cell wider than the sidebar.
+pub fn drop_last_cell(line: String) -> String {
+    let n = rt_string_length(line.clone());
+    let mut last: Option<i64> = None;
+    let mut i = 0;
+    while i < n {
+        let escape_end: Option<i64> = crate::tui_util::ansi_escape_end(&line, i);
+        match escape_end {
+            Some(after) => i = after, None => {
+                let (_, step): (i64, i64) = crate::tui_util::decode(&line, i);
+                last = Some(i);
+                i += step;
+            }
+        }
+    }
+    match last {
+        None => line, Some(at) => rt_string_sub(line, 0, at), }
 }
-
-
- }}}}}})}}}}}}}}}}}}
-pub fn drop_last_cell(line: String) -> Option<RtTodo> {
-  let n = rt_string_length(line) ;
-  let mut scan = |i, last|
-    if i >= n( { last
-    }) else {
-      match crate::tui_util::ansi_escape_end(line, i) {
-      Some(after) => scan( after, last),
-      None => { let (_, step) = crate::tui_util::decode(line, i) ;
-          scan (i + step) (Some(i)) },
-      }
-  ;
-  match scan( 0, None, {
-  None => line,
-  Some(at) => rt_string_sub(line, 0, at),
-})}
-
-
+pub fn lock_label(s: &Sidebar) -> String {
+    if s.locked {
+        "🔒 Sidebar locked · click to unlock".to_string()
+    } else {
+        "🔓 Lock sidebar".to_string()
+    }
 }
-pub fn lock_label(s: Sidebar) -> String {
-  if s.locked { "\u{1f512} Sidebar locked \u{00b7} click to unlock".to_string()
-  } else { "\u{1f513} Lock sidebar"
-
 // row index of the lock line inside render_sidebar output:
 // blank, title rows, lock row
+pub fn lock_row(width: i64, s: &Sidebar) -> i64 {
+    1 + rt_list_length(&wrap_chars(max(1, width - 7), s.title.clone()))
 }
-
-
+pub fn render_sidebar(
+    color: Option<bool>, terminal_height: Option<i64>, width: i64, height: i64, s: &Sidebar, ) -> Vec<String> {
+    let width = max(1, width);
+    let height = max(1, height);
+    if !s.visible {
+        rt_list_init(height, |_| pad(width, ""))
+    } else {
+        let sections = builtin_sections(color, width, s);
+        let mut content: Vec<String> = Vec::new();
+        for (i, section) in sections.into_iter().enumerate() {
+            if i == 0 {
+                content = rt_append(content, section);
+            } else {
+                content.push(sidebar_blank(color, width, s));
+                content = rt_append(content, section);
+            }
+        }
+        let onboarding =
+            onboarding_lines(color, terminal_height, width, height, s);
+        let footer = if !section_enabled(s, "opencode.sidebar.footer".to_string()) {
+            Vec::new()
+        } else {
+            let mut footer = onboarding.clone();
+            if let Some(directory) = s.directory.clone() {
+                if !onboarding.is_empty() {
+                    footer.push(sidebar_blank(color, width, s));
+                }
+                let truncated: String =
+                    crate::tui_util::truncate_file_path(&directory, 38);
+                footer.push(sidebar_line(
+                    color, false, -1, None, width, s, if s.directory_hovered {
+                        s.theme.text_base.clone()
+                    } else {
+                        s.theme.text_muted.clone()
+                    }, false, truncated, ));
+            }
+            footer
+        };
+        // sidebar.tsx title box paddingRight 2 inside padding 2/2,
+        // scrollbox reserves a cell: wrap at width - 7
+        // sidebar.tsx: bold title; while the title is pending and
+        // animations are off it is DIM instead (with animations on
+        // the shimmer keeps the bold base)
+        let title_dim = s.title_pending && !s.animations;
+        let title = rt_list_map(
+            |row: String| {
+                sidebar_line(
+                    color, title_dim, -1, None, width, s, s.theme.text_base.clone(), !title_dim, row, )
+            }, wrap_chars(max(1, width - 7), s.title.clone()), );
+        // paddingTop 1, title, paddingBottom 1, content, footer pinned
+        // to the bottom with paddingTop 1 and paddingBottom 1
+        let lock_line = sidebar_line(
+            color, false, -1, None, width, s, if s.locked {
+                s.theme.text_feedback_success.base.clone()
+            } else {
+                s.theme.text_muted.clone()
+            }, s.locked, lock_label(s), );
+        let mut head = vec![sidebar_blank(color, width, s)];
+        head = rt_append(head, title);
+        head.push(lock_line);
+        head.push(sidebar_blank(color, width, s));
+        let tail = if footer.is_empty() {
+            vec![sidebar_blank(color, width, s)]
+        } else {
+            let mut tail = vec![sidebar_blank(color, width, s)];
+            tail = rt_append(tail, footer);
+            tail.push(sidebar_blank(color, width, s));
+            tail
+        };
+        let body_height =
+            max(0, height - rt_list_length(&head) - rt_list_length(&tail));
+        let total = rt_list_length(&content);
+        let offset = clamp_sidebar_scroll(width, body_height, s);
+        let mut window: Vec<String> = Vec::new();
+        for (i, line) in content.into_iter().enumerate() {
+            if i as i64 >= offset && (i as i64) < offset + body_height {
+                window.push(line);
+            }
+        }
+        let mut body = window.clone();
+        for _ in 0..max(0, body_height - rt_list_length(&window)) {
+            body.push(sidebar_blank(color, width, s));
+        }
+        // sidebar.tsx scrollbox: vertical bar absolute right 0 over
+        // the content's reserved right padding; only while content
+        // overflows. The track is a thin muted line down the whole
+        // body with the thumb block over it (user 2026-12-31: with
+        // more content below, a visible scrollbar must show; the
+        // old thumb-only bar in scrollbar.base read as no bar at
+        // all on the dark raised background). Thumb position and
+        // length reflect the visible fraction, matching
+        // scrollbar_geometry for drag/track press.
+        let body = if total <= body_height || body_height <= 0 || width < 2 {
+            body
+        } else {
+            let thumb_h = max(1, body_height * body_height / max(1, total));
+            let thumb_y = if total - body_height <= 0 {
+                0
+            } else {
+                offset * (body_height - thumb_h) / (total - body_height)
+            };
+            let mut out: Vec<String> = Vec::new();
+            for (i, line) in body.into_iter().enumerate() {
+                let i = i as i64;
+                // replace the last cell with track or thumb
+                out.push(
+                    drop_last_cell(line)
+                        + &styled(
+                            color, s, Some(if i >= thumb_y && i < thumb_y + thumb_h {
+                                s.theme.scrollbar_base.clone()
+                            } else {
+                                s.theme.text_faint.clone()
+                            }), Some(s.theme.background_raised_base.clone()), false, false, false, if i >= thumb_y && i < thumb_y + thumb_h {
+                                "█"
+                            } else {
+                                "│"
+                            }, ), );
+            }
+            out
+        };
+        let mut out = head;
+        out = rt_append(out, body);
+        out = rt_append(out, tail);
+        out
+    }
 }
-pub fn lock_row<T1: Clone + Drop>(width: i64, s: Sidebar) -> String {
-  1 + rt_list_length(&(wrap_chars (max( 1, (width - 7))) s.title))
-}
-
-
-pub fn render_sidebar(color: Option<bool>, terminal_height: String, width: i64, height: i64, s: Sidebar) -> String {
-  let width = max( 1, width); let height = max( 1, height) ;
-  if !s.visible { rt_list_init(height, (|_| pad width ""))
-  } else {
-    let sections = builtin_sections(color, width, s) ;
-    let content =
-      rt_list_concat
-        (rt_list_mapi
-           (|i, section|
-             if i == 0 { section
-             } else { sidebar_blank(color, width, rt_cons(s, section)))
-           sections)
-    ;
-    let footer =
-      if !(section_enabled( s, "opencode.sidebar.footer")) { Vec::new()
-      } else {rt_append(onboarding_lines(color, terminal_height, width, height, s), (match s.directory {
-         None => Vec::new(),
-         Some(directory) =>
-             (if onboarding_lines(color, terminal_height, width, height, s)
-                 ==rt_append(Vec::new()
-              { Vec::new()
-              } else { vec![ sidebar_blank(color, width, s) ]), vec![
-                 sidebar_line(color, width, s, (if s.directory_hovered { s.theme.text_base
-                    } else { s.theme.text_muted), false, (crate::tui_util::truncate_file_path(directory, 38))),
-               ])),
-      }
-    ;
-    // sidebar.tsx title box_ paddingRight 2 inside padding 2/2,
-// scrollbox reserves a cell: wrap at width - 7
-    // sidebar.tsx: bold title; while the title is pending and
-// animations are off it is DIM instead (with animations on
-// the shimmer keeps the bold base)
-    let title_dim = s.title_pending && !s.animations ;
-    let title =rt_list_map(sidebar_line(color, title_dim( width, s, s.theme.text_base, (!title_dim)), wrap_chars (max( 1, (width - 7))) s.title))
-    ;
-    // paddingTop 1, title, paddingBottom 1, content, footer pinned
-// to the bottom with paddingTop 1 and paddingBottom 1
-    let lock_line =
-      sidebar_line(color, width, s, (if s.locked { s.theme.text_feedback_success.base
-         } else { s.theme.text_muted), s.locked, (lock_label( s)))
-    ;
-    let head =rt_append(sidebar_blank(color, width, rt_cons(s, title)),rt_append(vec![ lock_line ], vec![ sidebar_blank(color, width, s) ]));
-    let tail =
-      if footer == Vec::new() { vec![ sidebar_blank(color, width, s) ]
-      } else {rt_append(sidebar_blank(color, width, rt_cons(s, footer)), vec![ sidebar_blank(color, width, s) ]);
-    let body_height = max( 0, (height - rt_list_length(&head) - rt_list_length(&tail))) ;
-    let total = rt_list_length(&content) ;
-    let offset = clamp_sidebar_scroll( width, body_height, s) ;
-    let window =rt_list_filteri((|i, _| i >= offset && i < offset + body_height), content)
-    ;
-    let body =rt_append(window, rt_list_init((max( 0, (body_height - rt_list_length(&window)))), |_| {
-            sidebar_blank(color, width, s)}));
-    // sidebar.tsx scrollbox: vertical bar absolute right 0 over
-// the content's reserved right padding; only while content
-// overflows. The track is a thin muted line down the whole
-// body with the thumb block over it (user 2026-12-31: with
-// more content below, a visible scrollbar must show; the
-// old thumb-only bar in scrollbar.base read as no bar at
-// all on the dark raised background). Thumb position and
-// length reflect the visible fraction, matching
-// scrollbar_geometry for drag/track press.
-    let body =
-      if total <= body_height || body_height <= 0 || width < 2 { body
-      } else {
-        let thumb_h =
-          max( 1, (body_height * body_height / max( 1, total)))
-        ;
-        let thumb_y =
-          if total( - body_height) <= 0 { 0
-          } else {
-            offset * (body_height( - thumb_h)) / (total( - body_height))
-        ;
-        rt_list_mapi
-          (|i, line|
-            // replace the last cell with track or thumb
-            drop_last_cell line
-             +  styled(color, s)
-                , 
-                  (if i >= thumb_y && i < thumb_y + thumb_h( {
-                     s.theme.scrollbar_base
-                   }) else { s.theme.text_faint)
-                , s.theme.background_raised_base
-                (if i >= thumb_y && i < thumb_y + thumb_h( { "█".to_string()
-                 }) else { "│"))
-          body
-    ;rt_append(head,rt_append(body, tail
-
 // --- session tabs (context/session-tabs-model.ts) ---
-)})}}}}}}})}}}}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Unread {
-    Activity,
-    Error_unread,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    Activity, Error_unread, }
+// context/session-tabs.tsx status.attention: a pending
+// permission ("!") outranks a pending question/form ("?"),
+// both outrank the busy spinner (component/session-tabs.tsx
+// TabStatusIcon).
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Attention {
-    Attention_permission,
-    Attention_question,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    Attention_permission, Attention_question, }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Tab {
-    pub session_id: String,
-    pub title: Option<String>,
-    pub detail: String,
-    pub unread: Option<Unread>,
-    pub busy: bool,
-    pub attention: Option<Attention>,
-    pub draft: bool,
+    pub session_id: String, pub title: Option<String>,
+    pub detail: String, // project [⎇ branch], sessionTabDetail
+    pub unread: Option<Unread>, pub busy: bool, pub attention: Option<Attention>,
+    pub draft: bool, // home new-session tab, label "+"
 }
-
-
+// component/session-tabs.tsx TAB_SPINNERS: dots is
+// spinner-frames.ts SPINNER_FRAMES at 80ms, the rest 120ms.
 pub fn tab_spinner_frames() -> Vec<String> {
-  vec![ "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" ]
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn tab_spinners() -> Vec<String> {
-  vec![
-    ("dots".to_string(), tab_spinner_frames(80)),
-    ("arcs".to_string(), vec![ "◜", "◝", "◞", "◟" ], 120),
-    ("quadrants".to_string(), vec![ "◴", "◷", "◶", "◵" ], 120),
-    ("line".to_string(), vec![ "|", "/", "-", "\\" ], 120),
-  ]
-
+    vec![
+        "⠋".to_string(), "⠙".to_string(), "⠹".to_string(), "⠸".to_string(), "⠼".to_string(), "⠴".to_string(), "⠦".to_string(), "⠧".to_string(),
+        "⠇".to_string(), "⠏".to_string(), ]
+}
+pub fn tab_spinners() -> Vec<(String, Vec<String>, i64)> {
+    vec![
+        ("dots".to_string(), tab_spinner_frames(), 80), (
+            "arcs".to_string(), vec!["◜".to_string(), "◝".to_string(), "◞".to_string(), "◟".to_string()], 120, ), (
+            "quadrants".to_string(), vec!["◴".to_string(), "◷".to_string(), "◶".to_string(), "◵".to_string()], 120, ), (
+            "line".to_string(), vec!["|".to_string(), "/".to_string(), "-".to_string(), "\\".to_string()], 120, ), ]
+}
 // component/session-tabs.tsx TAB_UNREAD_MARKERS; the component
 // default is "small-dot" for both unread kinds (error differs
 // by color, not glyph).
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn tab_unread_markers() -> Vec<String> {
-  vec![
-    ("small-dot".to_string(), "•"),
-    ("dot".to_string(), "●"),
-    ("square".to_string(), "▪"),
-    ("large-square".to_string(), "■"),
-  ]
-
+pub fn tab_unread_markers() -> Vec<(String, String)> {
+    vec![
+        ("small-dot".to_string(), "•".to_string()), ("dot".to_string(), "●".to_string()), ("square".to_string(), "▪".to_string()),
+        ("large-square".to_string(), "■".to_string()), ]
+}
 // session-tabs-model.ts sessionTabComplete
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn tab_complete(tab: Tab) -> Option<RtTodo> {
- tab.unread = Some( Unread::Activity) && !tab.busy
-
+pub fn tab_complete(tab: Tab) -> bool {
+    tab.unread == Some(Unread::Activity) && !tab.busy
+}
 // session-tabs.tsx TabIndicator label(): attention first, then
 // the running spinner (busy without attention; animations off
 // holds the first frame), then the new-session "+", then the
 // unread marker, else blank. Numbers mode replaces the whole
 // label with the ordinal (renderers handle it).
+pub fn tab_marker(
+    frame: i64, animations: bool, spinner: String, unread_marker: String, tab: Tab, ) -> String {
+    match tab.attention.clone() {
+        Some(Attention::Attention_permission) => "!".to_string(), Some(Attention::Attention_question) => "?".to_string(), None => {
+            if tab.busy {
+                let frames = match rt_list_find_opt(
+                    |(name, _, _): &(String, Vec<String>, i64)| *name == spinner, tab_spinners(), ) {
+                    Some((_, frames, _)) => frames, None => tab_spinner_frames(), };
+                if animations {
+                    let len = rt_list_length(&frames);
+                    frames[(((frame % len) + len) % len) as usize].clone()
+                } else {
+                    frames[0].clone()
+                }
+            } else if tab.draft {
+                "+".to_string()
+            } else {
+                match tab.unread.clone() {
+                    Some(_) => rt_option_value(
+                        rt_list_assoc_opt(unread_marker, tab_unread_markers()), "•".to_string(), ), None => "".to_string(), }
+            }
+        }
+    }
 }
-
-
-pub fn tab_marker<T2: Clone + Drop>(frame: i64, animations: bool, spinner: T2, unread_marker: String, tab: Tab) -> String {
-  match tab.attention {
-  Some( Attention::Attention_permission) => "!".to_string(),
-  Some( Attention::Attention_question) => "?".to_string(),
-  None =>
-      if tab.busy {
-        let frames =
-          match
-            rt_list_find_opt((|(name, _, _)| name == spinner), tab_spinners)
-          /*RT-TODO with*/
-          Some((_, frames, _)) => frames(
-          None) => tab_spinner_frames
-        ;
-        if animations {
-          rt_list_nth(frames)
-            (((frame % rt_list_length(&frames)) + rt_list_length(&frames))
-             % rt_list_length(&frames))
-        } else { rt_list_hd(frames)
-      } else { if tab.draft { "+".to_string()
-      } else {
-        match tab.unread {
-        Some(_) =>
-            rt_option_value
-              (rt_list_assoc_opt(unread_marker, tab_unread_markers))
-              , "•",
-        None => "".to_string(),
-        },
-}}
-
-
-}}}
 pub fn new_session_tab_title() -> String {
- "New session".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn make_tab<T2: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop>(title: String, detail: String, unread: T2, busy: bool, attention: T4, draft: T5, session_id: String) -> Tab {
-  Tab { session_id, title, detail, unread, busy, attention, draft }
+    "New session".to_string()
 }
-
-
-pub fn tab_title(tab: Option<RtTodo>) -> String {
- rt_option_value(tab.title, crate::i18n::tr("Untitled session"))
-
+pub fn make_tab(
+    title: Option<String>, detail: String, unread: Option<Unread>, busy: bool, attention: Option<Attention>, draft: bool, session_id: String, ) -> Tab {
+    Tab {
+        session_id, title, detail, unread, busy, attention, draft, }
+}
+pub fn tab_title(tab: Tab) -> String {
+    rt_option_value(tab.title, crate::i18n::tr("Untitled session"))
+}
 // context/session-tabs.tsx storage: state/<channel>/tui/tabs.json
 // {global:{tabs,unread}, cwd:{<directory>:{tabs,unread}}}; tabs
 // scope defaults to cwd. Draft tabs are never stored. Per-server
@@ -652,257 +697,243 @@ pub fn tab_title(tab: Option<RtTodo>) -> String {
 // the file with the explicit --server storage key, so server-owned
 // session IDs never mix across endpoints; the registered service
 // keeps the unsuffixed file.
+pub static SERVER_STORAGE_KEY: std::sync::Mutex<Option<String>> =
+    std::sync::Mutex::new(None);
+pub fn server_storage_key() -> Option<String> {
+    SERVER_STORAGE_KEY.lock().clone()
 }
-
-
-pub fn server_storage_key<T0: Clone + Drop, T1: Clone + Drop, T3: Clone + Drop>(arg0: T0, string_: T1, option_: String, ref_: T3) -> Option<RtTodo> {
- None
+pub fn set_server_storage_key(key: Option<String>) {
+    *SERVER_STORAGE_KEY.lock() = key;
 }
-
-
-pub fn set_server_storage_key(key: String) -> String {
- server_storage_key = key
-}
-
-
 pub fn tabs_file_path() -> String {
-  let state = (crate::platform::paths::of_envrt_sys_getenv_opt).paths.state ;
-  let name =
-    match server_storage_key( {
-    Some(key) => "tabs-"  +  key  +  ".json",
-    None => "tabs.json".to_string(),
-    })
-  ;
-  rt_filename_concat(state, ("latest/tui/"  +  name))
+    let paths = crate::platform::paths::of_env(&|name: &str| {
+        rt_sys_getenv_opt(name.to_string())
+    });
+    let name = match server_storage_key() {
+        Some(key) => "tabs-".to_string() + &key + ".json", None => "tabs.json".to_string(), };
+    rt_filename_concat(paths.state, "latest/tui/".to_string() + &name)
 }
-
-
-pub fn read_tabs_file(path: String) -> Option<RtTodo> {
-  /*RT-TODO try*/
-    let channel = open_in_bin( path) ;
-    let text = really_input_string( channel, (in_channel_length channel)) ;
-    close_in( channel);
-    (match crate::json::parse(text) { Ok(json) => Some(json), Err(_) => None })
-  /*RT-TODO with*/ _ => None
-
+pub fn read_tabs_file(path: String) -> Option<crate::json::Json> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            let parsed: Result<crate::json::Json, crate::json::Error> =
+                crate::json::parse(&text);
+            match parsed {
+                Ok(json) => Some(json), Err(_) => None, }
+        }
+        Err(_) => None, }
+}
 // One tab per session, first occurrence wins. Stored files
 // written by older builds can carry duplicates; pinning the
 // active tab then surfaced the same tab twice at the front.
+pub fn dedupe_tabs(tabs: Vec<Tab>) -> Vec<Tab> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut has_dup = false;
+    for tab in tabs.clone() {
+        if rt_list_mem(tab.session_id.clone(), seen.clone()) {
+            has_dup = true;
+            break;
+        }
+        seen.push(tab.session_id);
+    }
+    if !has_dup {
+        tabs
+    } else {
+        let mut seen: Vec<String> = Vec::new();
+        let mut out: Vec<Tab> = Vec::new();
+        for tab in tabs {
+            if rt_list_mem(tab.session_id.clone(), seen.clone()) {
+                continue;
+            }
+            seen.push(tab.session_id.clone());
+            out.push(tab);
+        }
+        out
+    }
 }
-
-
-pub fn dedupe_tabs(tabs: i64) -> Vec<String> {
-  let seen = rt_hashtbl_create(16) ;
-  let has_dup =
-    rt_list_exists
-      (|tab|
-        if rt_hashtbl_mem(&seen, tab.session_id) { true
-        } else { {
-          rt_hashtbl_add(&mut seen, tab.session_id, ());
-          false
-        })
-      tabs
-  ;
-  if !has_dup( { tabs }) else {
-    let seen = rt_hashtbl_create(16) ;
-    rt_list_filter
-    (|tab|
-      if rt_hashtbl_mem(&seen, tab.session_id) { false
-      } else { {
-        rt_hashtbl_add(&mut seen, tab.session_id, ());
-        true
-      })
-    tabs
+pub fn tabs_of_json(json: Option<crate::json::Json>) -> Vec<Tab> {
+    match json {
+        Some(crate::json::Json::Array(items)) => {
+            let mut out: Vec<Tab> = Vec::new();
+            for item in items {
+                let session_id = match rt_json_find("sessionID", &item) {
+                    Some(value) => {
+                        let text: Option<String> =
+                            crate::json::as_string(&value);
+                        text
+                    }
+                    None => None, };
+                if let Some(session_id) = session_id {
+                    if session_id != "" {
+                        let title = match rt_json_find("title", &item) {
+                            Some(value) => {
+                                let text: Option<String> =
+                                    crate::json::as_string(&value);
+                                text
+                            }
+                            None => None, };
+                        out.push(make_tab(
+                            title, "".to_string(), None, false, None, false, session_id, ));
+                    }
+                }
+            }
+            dedupe_tabs(out)
+        }
+        _ => Vec::new(), }
 }
-
-
-}}}
-pub fn tabs_of_json<T0: Clone + Drop>(json: T0) -> String {
-  match json( {
-  Some(crate::json::Json::Array(items)) =>
-      rt_list_filter_map
-        (|item|
-          match rt_option_bind((rt_json_find("sessionID".to_string(), item)),dedupe_tabs(crate::json::as_string( {
-          Some(session_id) if session_id != "" =>
-              Some
-                (make_tab(
-                   /*RT-TODO opt-label*/ title): 
-                     (rt_option_bind((rt_json_find("title".to_string(), item)), crate::json::as_string)
-                   session_id),
-          _ => None),
-          }, items)),
-  _ => Vec::new()
-
 // Tabs this process last loaded/saved per file+scope+directory:
 // save merges against the on-disk draft (original storage
 // mutations apply under a file lock), so a second terminal's
 // tabs are not erased by this terminal's save, while tabs this
 // process closed stay closed.
-})}
-
-
-pub fn tabs_last_known<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(arg0: T0, arg1: T1, arg2: T2) -> String {
- rt_hashtbl_create(8)
+pub static TABS_LAST_KNOWN: std::sync::Mutex<Vec<(String, Vec<String>)>> =
+    std::sync::Mutex::new(Vec::new());
+pub fn tabs_last_known() -> Vec<(String, Vec<String>)> {
+    TABS_LAST_KNOWN.lock().clone()
 }
-
-
-pub fn tabs_known_key<T1: Clone + Drop>(path: String, scope: T1, directory: String) -> String {
-  path  +  "\x00"  +  scope  +  "\x00"  +  directory
+pub fn tabs_known_key(path: String, scope: String, directory: String) -> String {
+    path + "\0" + &scope + "\0" + &directory
 }
-
-
-pub fn load_stored_tabs_raw(path: Option<RtTodo>, scope: String, directory: String) -> Option<RtTodo> {
-  let path = rt_option_value(path, (tabs_file_path ()));
-  match read_tabs_file( path, {
-  None => Vec::new(),
-  Some(json) => (
-      // Legacy shapes from older builds (flat array, TabsState { tabs:[...] },
-// {global:[...]}): migrate on load instead of landing on an
-// empty tab list_ after upgrade (2.6.1 #72087 class).
-      let legacy =
-        match json {
-        crate::json::Json::Array(_) => tabs_of_json (Some(json)),
-        _ => (
-            match rt_json_find("tabs".to_string(), json) {
-            Some(crate::json::Json::Array(_) as tabs) => tabs_of_json (Some(tabs)),
-            _ => Vec::new()),
-            },
+pub fn load_stored_tabs_raw(
+    path: Option<String>, scope: String, directory: String, ) -> Vec<Tab> {
+    let path = rt_option_value(path, tabs_file_path());
+    match read_tabs_file(path) {
+        None => Vec::new(), Some(json) => {
+            // Legacy shapes from older builds (flat array, {tabs:[...]},
+            // {global:[...]}): migrate on load instead of landing on an
+            // empty tab list after upgrade (2.6.1 #72087 class).
+            let legacy = match json.clone() {
+                crate::json::Json::Array(_) => tabs_of_json(Some(json.clone())), _ => match rt_json_find("tabs", &json) {
+                    Some(tabs @ crate::json::Json::Array(_)) => {
+                        tabs_of_json(Some(tabs))
+                    }
+                    _ => Vec::new(), }, };
+            if !legacy.is_empty() {
+                legacy
+            } else if scope == "global" {
+                match rt_json_find("global", &json) {
+                    Some(tabs @ crate::json::Json::Array(_)) => {
+                        tabs_of_json(Some(tabs))
+                    }
+                    Some(entry) => tabs_of_json(rt_json_find("tabs", &entry)), None => Vec::new(), }
+            } else {
+                match rt_json_find("cwd", &json) {
+                    Some(cwd) => match rt_json_find(directory.as_str(), &cwd) {
+                        Some(entry) => {
+                            tabs_of_json(rt_json_find("tabs", &entry))
+                        }
+                        None => Vec::new(), }, None => Vec::new(), }
+            }
         }
-      ;
-      if legacy != Vec::new() { legacy
-      } else { if scope == "global" {
-        match rt_json_find("global".to_string(), json) {
-        Some(crate::json::Json::Array(_) as tabs) => tabs_of_json (Some(tabs)),
-        Some(entry) => tabs_of_json (rt_json_find("tabs".to_string(), entry)),
-        None => Vec::new(),
-        }
-      } else {
-        match rt_json_find("cwd".to_string(), json) {
-        Some(cwd) => (
-            match rt_json_find(directory, cwd) {
-            Some(entry) => tabs_of_json (rt_json_find("tabs".to_string(), entry)),
-            None => Vec::new()),
-            },
-        None => Vec::new()),
-        },
-}}
-
-
-})}
-pub fn load_stored_tabs<T1: Clone + Drop>(path: Option<RtTodo>, scope: T1, directory: String) -> Vec<String> {
-  let tabs = load_stored_tabs_raw( path)( scope, directory, ()) ;
-  let path = rt_option_value(path, (tabs_file_path ()));
-  rt_hashtbl_replace(tabs_last_known)
-    (tabs_known_key( path, scope, directory))
-    (rt_list_map((|tab| tab.session_id), tabs));
-  tabs
-}
-
-
-pub fn save_stored_tabs(path: Option<RtTodo>, scope: String, directory: String, tabs: i64) -> Vec<String> {
-  let path = rt_option_value(path, (tabs_file_path ()));
-  let stored = dedupe_tabs (rt_list_filter((|tab| !tab.draft), tabs)) ;
-  let mut encode_tabs = |tabs|
-    crate::json::Json::Array
-      (rt_list_map
-         (|tab|
-           crate::json::Json::Object
-             (("sessionID".to_string(), crate::json::Json::String(tab.session_id))
-              /*RT-TODO cons*/ ::               (match tab.title {
-               Some(title) => vec![ ("title".to_string(), crate::json::Json::String(title)) ],
-               None => Vec::new()))),
-              }
-         tabs)
-  ;
-  let existing =
-    match read_tabs_file( path, {
-    Some(crate::json::Json::Object(fields)) => fields,
-    _ => Vec::new(),
-    })
-  ;
-  // Merge against the on-disk draft: tabs another terminal
-// added since our last load/save survive; tabs we knew and
-// dropped (closed here) stay dropped.
-  let stored =
-    let key = tabs_known_key( path, scope, directory) ;
-    let known = rt_hashtbl_find_opt(&tabs_last_known, key) ;
-    let on_disk = load_stored_tabs_raw( path, scope, directory, ()) ;
-    let ours = rt_list_map((|tab| tab.session_id), stored) ;
-    let foreign =
-      rt_list_filter
-        (|tab|
-          (!(rt_list_mem(tab.session_id, ours)))
-          &&
-          match known( {
-          Some(known) => !(rt_list_mem(tab.session_id, known)),
-          None => true),
-          }, on_disk)
-    ;
-    let merged = dedupe_tabs (rt_append(stored, foreign)) ;
-    rt_hashtbl_replace(&mut tabs_last_known, key)
-      (rt_list_map((|tab| tab.session_id), merged));
-    merged
-  ;
-  let entry =
-    crate::json::Json::Object(
-      vec![ ("tabs".to_string(), encode_tabs( stored)), ("unread".to_string(), crate::json::Json::Object Vec::new()) ])
-  ;
-  let global =
-    if scope == "global" { entry
-    } else {
-      rt_option_value((rt_list_assoc_opt("global".to_string(), existing)))
-        , 
-          (crate::json::Json::Object( vec![ ("tabs".to_string(), crate::json::Json::Array Vec::new()), ("unread".to_string(), crate::json::Json::Object Vec::new()) ]))
-  ;
-  let cwd_fields =
-    match rt_list_assoc_opt("cwd".to_string(), existing) {
-    Some(crate::json::Json::Object(fields)) => fields,
-    _ => Vec::new(),
     }
-  ;
-  let cwd_fields =
-    if scope == "global" { cwd_fields
+}
+pub fn load_stored_tabs(
+    path: Option<String>, scope: String, directory: String, ) -> Vec<Tab> {
+    let tabs = load_stored_tabs_raw(path.clone(), scope.clone(), directory.clone());
+    let path = rt_option_value(path, tabs_file_path());
+    let key = tabs_known_key(path, scope, directory);
+    let ids = rt_list_map(|tab: Tab| tab.session_id, tabs.clone());
+    let mut known = TABS_LAST_KNOWN.lock();
+    known.retain(|(name, _)| *name != key);
+    known.push((key, ids));
+    tabs
+}
+pub fn save_stored_tabs(
+    path: Option<String>, scope: String, directory: String, tabs: Vec<Tab>, ) {
+    let path = rt_option_value(path, tabs_file_path());
+    let stored = dedupe_tabs(rt_list_filter(
+        |tab: &Tab| !tab.draft, tabs, ));
+    let encode_tabs = |tabs: Vec<Tab>| -> crate::json::Json {
+        crate::json::Json::Array(rt_list_map(
+            |tab: Tab| {
+                let mut fields = vec![(
+                    "sessionID".to_string(), crate::json::Json::String(tab.session_id.clone()), )];
+                if let Some(title) = tab.title.clone() {
+                    fields.push((
+                        "title".to_string(), crate::json::Json::String(title), ));
+                }
+                crate::json::Json::Object(fields)
+            }, tabs, ))
+    };
+    let existing = match read_tabs_file(path.clone()) {
+        Some(crate::json::Json::Object(fields)) => fields, _ => Vec::new(), };
+    // Merge against the on-disk draft: tabs another terminal
+    // added since our last load/save survive; tabs we knew and
+    // dropped (closed here) stay dropped.
+    let stored = {
+        let key = tabs_known_key(path.clone(), scope.clone(), directory.clone());
+        let known = rt_list_assoc_opt(key.clone(), tabs_last_known());
+        let on_disk = load_stored_tabs_raw(
+            Some(path.clone()), scope.clone(), directory.clone(), );
+        let ours = rt_list_map(|tab: Tab| tab.session_id, stored.clone());
+        let foreign = rt_list_filter(
+            |tab: &Tab| {
+                !rt_list_mem(tab.session_id.clone(), ours.clone())
+                    && match known.clone() {
+                        Some(known) => {
+                            !rt_list_mem(tab.session_id.clone(), known)
+                        }
+                        None => true, }
+            }, on_disk, );
+        let merged = dedupe_tabs(rt_append(stored, foreign));
+        let ids = rt_list_map(|tab: Tab| tab.session_id, merged.clone());
+        let mut known_map = TABS_LAST_KNOWN.lock();
+        known_map.retain(|(name, _)| *name != key);
+        known_map.push((key, ids));
+        merged
+    };
+    let entry = crate::json::Json::Object(vec![
+        ("tabs".to_string(), encode_tabs(stored)), ("unread".to_string(), crate::json::Json::Object(Vec::new())), ]);
+    let global = if scope == "global" {
+        entry.clone()
     } else {
-      (directory, entry)
-      /*RT-TODO cons*/ :: rt_list_filter((|(name, _)| name != directory), cwd_fields)
-  ;
-  let json =
-    crate::json::Json::Object(
-      vec![ ("global".to_string(), global), ("cwd".to_string(), crate::json::Json::Object(cwd_fields)) ])
-  ;
-  /*RT-TODO try*/
-    let dir = rt_filename_dirname(path) ;
-    let mut mkdir_p = |dir|
-      if dir != "" && dir != "." && !(rt_sys_file_exists(dir)) { {
-        mkdir_p (rt_filename_dirname(dir));
-        /*RT-TODO try*/ rt_unix_mkdir(dir, 0o755 /*RT-TODO with*/ rt_unix_unix_error(_) => ()
-      }
-    ;
-    mkdir_p( dir);
+        rt_option_value(
+            rt_list_assoc_opt("global".to_string(), existing.clone()), crate::json::Json::Object(vec![
+                ("tabs".to_string(), crate::json::Json::Array(Vec::new())), ("unread".to_string(), crate::json::Json::Object(Vec::new())), ]), )
+    };
+    let cwd_fields = match rt_list_assoc_opt("cwd".to_string(), existing) {
+        Some(crate::json::Json::Object(fields)) => fields, _ => Vec::new(), };
+    let cwd_fields = if scope == "global" {
+        cwd_fields
+    } else {
+        let mut fields = vec![(directory.clone(), entry)];
+        fields = rt_append(
+            fields, rt_list_filter(
+                |(name, _): &(String, crate::json::Json)| *name != directory, cwd_fields, ), );
+        fields
+    };
+    let json = crate::json::Json::Object(vec![
+        ("global".to_string(), global), ("cwd".to_string(), crate::json::Json::Object(cwd_fields)), ]);
+    let dir = rt_filename_dirname(path.clone());
+    let mut mkdir_p = |dir: String| {
+        let mut parts: Vec<String> = Vec::new();
+        let mut current = dir;
+        while current != "" && current != "." && !rt_sys_file_exists(current.clone()) {
+            parts.push(current.clone());
+            current = rt_filename_dirname(current);
+        }
+        for part in rt_list_rev(parts) {
+            let _ = std::fs::create_dir(part);
+        }
+    };
+    mkdir_p(dir);
     // Atomic replace: a crash mid-write must not corrupt the
-// stored tabs into an empty landing on next start.
-    let tmp = path  +  ".tmp."  +  string_of_int (rt_unix_getpid(())) ;
-    let channel = open_out_bin( tmp) ;
-    output_string( channel, (crate::json::to_string(json)));
-    close_out( channel);
-    rt_unix_rename(tmp, path)
-  /*RT-TODO with*/ _ => ()
-
+    // stored tabs into an empty landing on next start.
+    let tmp = path.clone() + ".tmp." + &rt_unix_getpid().to_string();
+    let text: String = crate::json::to_string(&json);
+    if std::fs::write(tmp.clone(), text).is_ok() {
+        let _ = std::fs::rename(tmp, path);
+    }
+}
 // plugins/host.rs storage_merge: the fold/dismiss commands merge
 // their one field into the stored object, so other keys already
 // in the file survive; a non-object stored value is replaced.
+pub fn merge_stored_field(
+    path: String, key: String, value: crate::json::Json, ) -> crate::json::Json {
+    let fields = match read_tabs_file(path) {
+        Some(crate::json::Json::Object(fields)) => rt_list_filter(
+            |(name, _): &(String, crate::json::Json)| *name != key, fields, ), _ => Vec::new(), };
+    let mut fields = fields;
+    fields.push((key, value));
+    crate::json::Json::Object(fields)
 }
-
-
-}}}
-pub fn merge_stored_field<T2: Clone + Drop>(path: String, key: String, value: T2) -> (i64, Vec<String>) {
-  let fields =
-    match read_tabs_file( path, {
-    Some(crate::json::Json::Object(fields)) =>
-        rt_list_filter((|(name, _)| name != key), fields),
-    _ => Vec::new(),
-    })
-  ;
-  crate::json::Json::Object((rt_append(fields, vec![ (key, value) ])))
-}
-

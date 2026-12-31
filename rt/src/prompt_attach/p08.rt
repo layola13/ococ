@@ -59,8 +59,8 @@ pub fn parse_frecency(text_: &str) -> Vec<FrecencyEntry> {
         }
         let entry = FrecencyEntry {
             frecency_path: key,
-            frequency: js_number_of_json(json.find("frequency")),
-            last_open: js_number_of_json(json.find("lastOpen")),
+            frequency: js_number_of_json(crate::json::find("frequency", &json).as_ref()),
+            last_open: js_number_of_json(crate::json::find("lastOpen", &json).as_ref()),
             frecency_raw: Some(json.clone()),
         };
         // latest per path wins; first-seen order is kept,
@@ -195,7 +195,7 @@ pub fn record_frecency(
             match entry
                 .frecency_raw
                 .as_ref()
-                .and_then(|raw| raw.find("frequency"))
+                .and_then(|raw| crate::json::find("frequency", &raw))
             {
                 Some(Json::String(text_)) if !text_.is_empty() => {
                     let joined = format!("{}1", text_);
@@ -322,7 +322,7 @@ pub fn append_history(
     }
     let mut entries = entries.to_vec();
     entries.push(entry);
-    let excess = entries.len() as i64 - tui_input::max_history_entries();
+    let excess = entries.len() as i64 - tui_input::max_history_entries;
     if excess > 0 {
         let trimmed: Vec<HistoryEntry> =
             entries.into_iter().skip(excess as usize).collect();

@@ -12,8 +12,8 @@ use crate::session_runner::ProviderError;
 
 struct FinishArgs {
     base_url: String, url: String, auth: TransportAuth, auth_source: rp::AuthSource, credential_id: Option<String>,
-    bedrock_auth: Option<crate::provider_bedrock::AuthPlan>,
-    vertex_auth: Option<crate::provider_bedrock::vertex::AuthPlan>, wire_model_id: Option<String>,
+    bedrock_auth: Option<crate::provider_bedrock::Auth_plan>,
+    vertex_auth: Option<crate::provider_bedrock::vertex::Auth_plan>, wire_model_id: Option<String>,
     route_headers: Vec<(String, String)>, require_assistant_content: bool, }
 
 impl FinishArgs {
@@ -80,7 +80,7 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
                        url: String|
      -> Result<Resolved, ProviderError> {
         match &identity {
-            Ok((_, Some(_))) => finish(FinishArgs::new( base_url, url, TransportAuth::NoAuth, rp::AuthSource::Keyless,
+            Ok((_, Some(_))) => finish(FinishArgs::new( base_url, url, TransportAuth::No_auth, rp::AuthSource::Keyless,
                 None, )), _ => {
                 let (secret, auth_source, credential_id) = resolve_secret( config, &snapshot, &model, &settings,
                     &env_names, )?;
@@ -89,7 +89,7 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
         }
     };
     let openai_auth = |secret: Secret| match secret {
-        Some((secret, _)) => crate::provider_transport::openai_auth(&secret), None => TransportAuth::NoAuth, };
+        Some((secret, _)) => crate::provider_transport::openai_auth(&secret), None => TransportAuth::No_auth, };
     match route {
         Route::OpenaiResponses => {
             let default_base = if package
@@ -159,7 +159,7 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
                     Some((secret, SecretKind::ApiKey)) => {
                         crate::provider_transport::api_key( Some("x-goog-api-key".to_string()), None, &secret, )
                     }
-                    None => TransportAuth::NoAuth, }, base_url, url, )
+                    None => TransportAuth::No_auth, }, base_url, url, )
         }
         Route::BedrockConverse
         | Route::BedrockMantleResponses
@@ -175,8 +175,8 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
             let api_key = rp::first_some(vec![
                 setting_string(&settings, &["apiKey"]), stored_key.clone(), ]);
             let mode = match setting_string(&settings, &["auth"]).as_deref() {
-                Some("bearer") => Some(crate::provider_bedrock::AuthMode::Bearer),
-                Some("sigv4") => Some(crate::provider_bedrock::AuthMode::Sigv4), _ => None, };
+                Some("bearer") => Some(crate::provider_bedrock::Auth_mode::Bearer),
+                Some("sigv4") => Some(crate::provider_bedrock::Auth_mode::Sigv4), _ => None, };
             let profile = rp::first_some(vec![
                 setting_string(&settings, &["profile"]), (config.getenv)("AWS_PROFILE"), ]);
             let credentials = bedrock_credentials(config, &settings);
@@ -184,30 +184,30 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
                     "Amazon Bedrock"
                 } else {
                     "Amazon Bedrock Mantle"
-                }, api_key.as_deref(), credentials, profile.as_deref(),
+                }, api_key.as_deref(), credentials.as_ref(), profile.as_deref(),
                 setting_string(&settings, &["region"]).as_deref(), mode, &env, )
             .map_err(|e| error_of_provider(&e))?;
             let plan = match plan {
-                crate::provider_bedrock::AuthPlan::DefaultChain {
+                crate::provider_bedrock::Auth_plan::Default_chain {
                     region, profile, } => match shared_credentials( config, profile.as_deref().unwrap_or("default"),
                 ) {
                     Some(mut credentials) => {
                         credentials.region = region;
-                        crate::provider_bedrock::AuthPlan::Sigv4Auth(credentials)
+                        crate::provider_bedrock::Auth_plan::Sigv4_auth(credentials)
                     }
                     None => {
-                        crate::provider_bedrock::AuthPlan::DefaultChain {
+                        crate::provider_bedrock::Auth_plan::Default_chain {
                             region, profile, }
                     }
                 }, plan => plan, };
             let region = match &plan {
-                crate::provider_bedrock::AuthPlan::Sigv4Auth(credentials) => {
+                crate::provider_bedrock::Auth_plan::Sigv4_auth(credentials) => {
                     credentials.region.clone()
                 }
-                crate::provider_bedrock::AuthPlan::DefaultChain {
+                crate::provider_bedrock::Auth_plan::Default_chain {
                     region, ..
-                } => region.clone(), crate::provider_bedrock::AuthPlan::BearerAuth(_) => {
-                    crate::provider_bedrock::resolve_region( setting_string(&settings, &["region"]).as_deref(), &env,
+                } => region.clone(), crate::provider_bedrock::Auth_plan::Bearer_auth(_) => {
+                    crate::provider_bedrock::resolve_region( setting_string(&settings, &["region"]).as_deref(), None, &env,
                     )
                 }
             };
@@ -228,7 +228,7 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
                         crate::provider_anthropic::path()
                     }
                     _ => crate::provider_responses::path(), }, );
-            let mut args = FinishArgs::new( base_url, url, TransportAuth::NoAuth, if stored_key.is_some() {
+            let mut args = FinishArgs::new( base_url, url, TransportAuth::No_auth, if stored_key.is_some() {
                     rp::AuthSource::ConfiguredSettings
                 } else {
                     rp::AuthSource::Keyless
@@ -291,7 +291,7 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
                             crate::provider_transport::api_key( Some("x-goog-api-key".to_string()), None, &secret, )
                         }
                     }
-                    None => TransportAuth::NoAuth, }, base_url, url, )
+                    None => TransportAuth::No_auth, }, base_url, url, )
         }
         Route::VeniceChat | Route::VeniceResponses => {
             let base = configured_base
@@ -450,7 +450,7 @@ fn resolve_cloudflare( config: &Config, _request: &Request, snapshot: &crate::mo
             "CLOUDFLARE_API_TOKEN".to_string(), ]
     };
     let make_auth = |secret: Option<String>| match secret {
-        None => TransportAuth::NoAuth, Some(secret) => {
+        None => TransportAuth::No_auth, Some(secret) => {
             if native
                 && (route == Route::CloudflareGatewayResponses
                     || route == Route::CloudflareGatewayMessages)
@@ -561,7 +561,7 @@ fn resolve_vertex( config: &Config, snapshot: &crate::models_catalog::Snapshot,
         && stored.is_none()
         && access_token.is_none()
     {
-        vertex::AuthPlan::NoAuth
+        vertex::Auth_plan::No_auth
     } else {
         vertex::resolve_auth( access_token.as_deref(), api_key.as_deref(), project.as_deref(),
             setting_string(settings, &["location"]).as_deref(), &env, )
@@ -569,7 +569,7 @@ fn resolve_vertex( config: &Config, snapshot: &crate::models_catalog::Snapshot,
     };
     let oauth_only = |label: &str| -> Result<(), ProviderError> {
         match &plan {
-            vertex::AuthPlan::ExpressApiKey(_) => Err(error_of_provider( &vertex::oauth_only_error(label), )),
+            vertex::Auth_plan::Express_api_key(_) => Err(error_of_provider( &vertex::oauth_only_error(label), )),
             _ => Ok(()), }
     };
     let located: Result<(String, String), ProviderError> = match route {
@@ -611,7 +611,7 @@ fn resolve_vertex( config: &Config, snapshot: &crate::models_catalog::Snapshot,
         }
         Route::VertexInteractions => {
             let express_key = match &plan {
-                vertex::AuthPlan::ExpressApiKey(key) => Some(key.clone()), _ => None, };
+                vertex::Auth_plan::Express_api_key(key) => Some(key.clone()), _ => None, };
             let base = vertex::interactions_base_url( configured_base.as_deref(), express_key.as_deref(),
                 project.as_deref(), &location, )
             .map_err(|e| error_of_provider(&e))?;
@@ -622,7 +622,7 @@ fn resolve_vertex( config: &Config, snapshot: &crate::models_catalog::Snapshot,
         _ => panic!("assert false: resolve_vertex on non-Vertex route"), };
     let (base, url) = located?;
     let base_url = substitute(&base)?;
-    let mut args = FinishArgs::new( base_url, url, TransportAuth::NoAuth, rp::AuthSource::ConfiguredSettings,
+    let mut args = FinishArgs::new( base_url, url, TransportAuth::No_auth, rp::AuthSource::ConfiguredSettings,
         stored.map(|entry| entry.id.clone()), );
     args.vertex_auth = Some(plan);
     args.route_headers = match route {

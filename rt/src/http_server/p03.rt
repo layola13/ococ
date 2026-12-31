@@ -2,950 +2,873 @@
 // part 03 of http_server
 
 use super::*;
+
+// Endpoints declaring a payload in protocol/groups/*.ts; payload
+// decode (and its 415) only happens for these.
 pub fn payload_operations() -> Vec<String> {
-  vec![
-    "artifacts.create".to_string(),
-    "artifacts.update".to_string(),
-    "automation.create".to_string(),
-    "automation.update".to_string(),
-    "blob.create".to_string(),
-    "blob.update".to_string(),
-    "config.update".to_string(),
-    "credential.create".to_string(),
-    "credential.update".to_string(),
-    "fs.unwatch".to_string(),
-    "fs.watch".to_string(),
-    "fs.write".to_string(),
-    "generate.decisions".to_string(),
-    "generate.image".to_string(),
-    "generate.speech".to_string(),
-    "generate.text".to_string(),
-    "generate.textLegacy".to_string(),
-    "generate.transcription".to_string(),
-    "generate.video.create".to_string(),
-    "integration.command.connect".to_string(),
-    "integration.connect.external".to_string(),
-    "integration.connect.key".to_string(),
-    "integration.oauth.complete".to_string(),
-    "integration.oauth.connect".to_string(),
-    "integration.wellknown.add".to_string(),
-    "machine.add".to_string(),
-    "machine.file.ticket".to_string(),
-    "machine.update".to_string(),
-    "mcp.add".to_string(),
-    "mcp.app.call".to_string(),
-    "mcp.app.resource".to_string(),
-    "permission.saved.update".to_string(),
-    "persistentPty.create".to_string(),
-    "persistentPty.update".to_string(),
-    "plugin.check".to_string(),
-    "plugin.update".to_string(),
-    "project.update".to_string(),
-    "pty.create".to_string(),
-    "pty.update".to_string(),
-    "push.device.register".to_string(),
-    "push.device.session.set".to_string(),
-    "push.device.update".to_string(),
-    "push.session.set".to_string(),
-    "push.settings.set".to_string(),
-    "rpc.call".to_string(),
-    "secret.set".to_string(),
-    "session.command".to_string(),
-    "session.compact".to_string(),
-    "session.create".to_string(),
-    "session.environment".to_string(),
-    "session.fork".to_string(),
-    "session.form.create".to_string(),
-    "session.form.reply".to_string(),
-    "session.generate".to_string(),
-    "session.import".to_string(),
-    "session.inbox.update".to_string(),
-    "session.move".to_string(),
-    "session.permission.create".to_string(),
-    "session.permission.reply".to_string(),
-    "session.prompt".to_string(),
-    "session.revert.stage".to_string(),
-    "session.shell".to_string(),
-    "session.skill".to_string(),
-    "session.switchAgent".to_string(),
-    "session.switchModel".to_string(),
-    "session.synthetic".to_string(),
-    "session.terminal".to_string(),
-    "session.update".to_string(),
-    "session.view".to_string(),
-    "shell.create".to_string(),
-    "space.subscribe".to_string(),
-    "space.sync".to_string(),
-    "space.unsubscribe".to_string(),
-    "space.write".to_string(),
-    "voice.session".to_string(),
-    "worktree.create".to_string(),
-    "worktree.refresh".to_string(),
-    "worktree.remove".to_string(),
-    "websearch.query".to_string(),
-  ]
-} // RT-TODO: value binding, call-site shape
+    vec![
+        "artifacts.create".to_string(),
+        "artifacts.update".to_string(),
+        "automation.create".to_string(),
+        "automation.update".to_string(),
+        "blob.create".to_string(),
+        "blob.update".to_string(),
+        "config.update".to_string(),
+        "credential.create".to_string(),
+        "credential.update".to_string(),
+        "fs.unwatch".to_string(),
+        "fs.watch".to_string(),
+        "fs.write".to_string(),
+        "generate.decisions".to_string(),
+        "generate.image".to_string(),
+        "generate.speech".to_string(),
+        "generate.text".to_string(),
+        "generate.textLegacy".to_string(),
+        "generate.transcription".to_string(),
+        "generate.video.create".to_string(),
+        "integration.command.connect".to_string(),
+        "integration.connect.external".to_string(),
+        "integration.connect.key".to_string(),
+        "integration.oauth.complete".to_string(),
+        "integration.oauth.connect".to_string(),
+        "integration.wellknown.add".to_string(),
+        "machine.add".to_string(),
+        "machine.file.ticket".to_string(),
+        "machine.update".to_string(),
+        "mcp.add".to_string(),
+        "mcp.app.call".to_string(),
+        "mcp.app.resource".to_string(),
+        "permission.saved.update".to_string(),
+        "persistentPty.create".to_string(),
+        "persistentPty.update".to_string(),
+        "plugin.check".to_string(),
+        "plugin.update".to_string(),
+        "project.update".to_string(),
+        "pty.create".to_string(),
+        "pty.update".to_string(),
+        "push.device.register".to_string(),
+        "push.device.session.set".to_string(),
+        "push.device.update".to_string(),
+        "push.session.set".to_string(),
+        "push.settings.set".to_string(),
+        "rpc.call".to_string(),
+        "secret.set".to_string(),
+        "session.command".to_string(),
+        "session.compact".to_string(),
+        "session.create".to_string(),
+        "session.environment".to_string(),
+        "session.fork".to_string(),
+        "session.form.create".to_string(),
+        "session.form.reply".to_string(),
+        "session.generate".to_string(),
+        "session.import".to_string(),
+        "session.inbox.update".to_string(),
+        "session.move".to_string(),
+        "session.permission.create".to_string(),
+        "session.permission.reply".to_string(),
+        "session.prompt".to_string(),
+        "session.revert.stage".to_string(),
+        "session.shell".to_string(),
+        "session.skill".to_string(),
+        "session.switchAgent".to_string(),
+        "session.switchModel".to_string(),
+        "session.synthetic".to_string(),
+        "session.terminal".to_string(),
+        "session.update".to_string(),
+        "session.view".to_string(),
+        "shell.create".to_string(),
+        "space.subscribe".to_string(),
+        "space.sync".to_string(),
+        "space.unsubscribe".to_string(),
+        "space.write".to_string(),
+        "voice.session".to_string(),
+        "worktree.create".to_string(),
+        "worktree.refresh".to_string(),
+        "worktree.remove".to_string(),
+        "websearch.query".to_string(),
+    ]
+}
 
-
-pub fn route_has_payload(operation: String) -> bool {
-  let bare =
-    if
-      rt_string_length(operation) > 13
-      && rt_string_sub(operation, 0, 13) == "experimental."
-    { rt_string_sub(operation, 13, (rt_string_length(operation) - 13))
-    } else { operation
-  ;
-  rt_list_mem(bare, payload_operations())
+pub fn route_has_payload(operation: &str) -> bool {
+    let bare = if operation.len() > 13
+        && &operation[..13] == "experimental." {
+        &operation[13..]
+    } else {
+        operation
+    };
+    payload_operations().iter().any(|op| op == bare)
+}
 
 // request-site.ts: cross-site/same-site browser requests to /api
 // are rejected (navigate, or a non-allowed Origin), except the
 // artifact view surface. Runs before authorization.
-}
-
-
-}
-pub fn request_site_rejected(request: Request) -> Option<RtTodo> {
-  match header( request, "sec-fetch-site".to_string()) {
-  Some("cross-site" | "same-site") =>
-      let pathname = rt_string_lowercase_ascii(request.path) ;
-      let mut starts = |prefix|
-        rt_string_length(pathname) >= rt_string_length(prefix)
-        && rt_string_sub(pathname, 0, (rt_string_length(prefix))) == prefix
-      ;
-      if pathname != "/api" && !(starts( "/api/")) { false
-      } else { if
-        let prefix = "/api/experimental/artifacts/" ;
-        starts( prefix)
-        &&
-        let rest =
-          rt_string_sub(pathname, (rt_string_length(prefix)))
-            (rt_string_length(pathname) - rt_string_length(prefix))
-        ;
-        match rt_string_index_opt(rest, b'/') {
-        Some(i) if i > 0 =>
-            let tail = rt_string_sub(rest, i, (rt_string_length(rest) - i)) ;
-            tail:  "/view"
-            || (rt_string_length(tail) >= 6
-                && rt_string_sub(tail, 0, 6) == "/view/"),
+pub fn request_site_rejected(request: &Request) -> bool {
+    match header(request, "sec-fetch-site").as_deref() {
+        Some("cross-site") | Some("same-site") => {
+            let pathname = request.path.to_ascii_lowercase();
+            if pathname != "/api" && !pathname.starts_with("/api/") {
+                return false;
+            }
+            let prefix = "/api/experimental/artifacts/";
+            if pathname.starts_with(prefix) {
+                let rest = &pathname[prefix.len()..];
+                if let Some(i) = rest.find('/') {
+                    if i > 0 {
+                        let tail = &rest[i..];
+                        if tail == "/view" || tail.starts_with("/view/") {
+                            return false;
+                        }
+                    }
+                }
+            }
+            if header(request, "sec-fetch-mode").as_deref()
+                == Some("navigate") {
+                return true;
+            }
+            match header(request, "origin") {
+                None => false,
+                Some(origin) => {
+                    let same_host = match header(request, "host") {
+                        Some(host) => {
+                            let authority = match origin.find(':') {
+                                Some(i) if origin.len() >= i + 3
+                                    && &origin[i..i + 3] == "://" => {
+                                    let rest = &origin[i + 3..];
+                                    match rest.find('/') {
+                                        Some(j) => rest[..j].to_string(),
+                                        None => rest.to_string(),
+                                    }
+                                }
+                                _ => String::new(),
+                            };
+                            authority == host
+                        }
+                        None => false,
+                    };
+                    !(same_host || cors_origin_allowed(&origin))
+                }
+            }
+        }
         _ => false,
-        }
-      { false
-      } else { if header( request, "sec-fetch-mode".to_string()) == Some("navigate".to_string()) {
-        true
-      } else {
-        (match header( request, "origin".to_string()) {
-         None => false,
-         Some(origin) =>
-             let same_host =
-               match header( request, "host".to_string()) {
-               Some(host) =>
-                   let authority =
-                     match rt_string_index_opt(origin, b':') {
-                     | Some(i)
-                       if /*RT-TODO guard*/ rt_string_length(origin) >= i + 3
-                            && rt_string_sub(origin, i, 3) == "://" =>
-                         let rest =
-                           rt_string_sub(origin, (i + 3))
-                             (rt_string_length(origin) - i( - 3))
-                         ;
-                         (match rt_string_index_opt(rest, b'/') {
-                          Some(j) => rt_string_sub(rest, 0, j),
-                          None => rest),
-                         }
-                     _ => "",
-                     }
-                   ;
-                   authority:  host,
-               None => false,
-               }
-             ;
-             !(same_host || cors_origin_allowed( origin))),
-        },
-  _ => false
+    }
+}
 
-// Effect HttpApi payload decode: a body whose content-type_ is
+// Effect HttpApi payload decode: a body whose content-type is
 // not application/json is a plain-text 415. Raw-body routes
-// (blob upload) accept any content-type_; bodyless routes
+// (blob upload) accept any content-type; bodyless routes
 // ignore the header entirely (location.reload probe).
-}}
-
-
-}}}
-pub fn unsupported_content_type(request: Request, route: String) -> Option<RtTodo> {
-  match header( request, "content-type_".to_string()) {
-  None => None,
-  Some(content_type) =>
-      let media =
-        match rt_string_index_opt(content_type, b';') {
-        Some(i) => trim (rt_string_sub(content_type, 0, i)),
-        None => trim( content_type),
-        }
-      ;
-      if
-        rt_string_lowercase_ascii(media) == "application/json"
+pub fn unsupported_content_type(request: &Request,
+                                route: &crate::protocol::Route)
+    -> Option<Response> {
+    let content_type = header(request, "content-type")?;
+    let media = match content_type.find(';') {
+        Some(i) => trim(&content_type[..i]),
+        None => trim(&content_type),
+    };
+    if media.to_ascii_lowercase() == "application/json"
         || route.operation == "experimental.blob.create"
         || route.operation == "experimental.fs.write"
-        || !(route_has_payload( route.operation))
-      { None
-      } else {
-        Some(
-          Response { status:  415, headers:  vec![ ("content-type_".to_string(), "text/plain".to_string()) ], body:  rt_str_concat("Unsupported content-type: ".to_string(), media) })
+        || !route_has_payload(&route.operation) {
+        None
+    } else {
+        Some(Response {
+            status: 415,
+            headers: vec![("content-type".to_string(),
+                           "text/plain".to_string())],
+            body: format!("Unsupported content-type: {}", media),
+        })
+    }
+}
 
 // Adapter dispatch: invoke an ococ protocol operation
 // in-process (auth already settled by the caller) and
 // hand back (status, parsed JSON body).
-}}
-
-
-}
-pub fn cxu_dispatch(handler: crate::http_server::Handler, method_: String, path: String, query: Vec<(String, String)>, body: String) -> Result<RtTodo, RtTodo> {
-  match crate::protocol::match_route(method_, path) {
-  None => None,
-  Some((route, params)) => {
-      let request =
-        Request { method_, path, query, headers:  Vec::new(), body }
-      ;
-      match handler request route params {
-      Some(response) =>
-          let json =
-            match crate::json::parse(response.body) {
+pub fn cxu_dispatch(handler: &Handler)
+    -> Box<dyn Fn(&str, &str, &[(String, String)], &str)
+           -> Option<(i64, crate::json::Json)> + Drop> {
+    let handler = handler.clone();
+    Box::new(move |method_: &str, path: &str,
+                   query: &[(String, String)], body: &str| {
+        let (route, params) =
+            crate::protocol::match_route(method_, path)?;
+        let request = Request {
+            method_: method_.to_string(),
+            path: path.to_string(),
+            query: query.to_vec(),
+            headers: Vec::new(),
+            body: body.to_string(),
+        };
+        let response = handler(request, route, params)?;
+        let json = match crate::json::parse(&response.body) {
             Ok(json) => json,
             Err(_) => crate::json::Json::Null,
-            }
-          ;
-          Some((response.status, json)),
-      None => None},
-      },
-}}
+        };
+        Some((response.status, json))
+    })
+}
 
-
-pub fn handle_inner(password: RtTodo, handler: Handler, request: Request) -> (RtTodo, RtTodo) {
-  // protocol/groups/server.ts isPairingConnectURL:
-// ^/auth/connect/[^/]+$ exactly for the auth exemption.
-// A trailing slash is not exempt (401 unauthenticated, code
-// not consumed) but still routes when authorized; an extra
-// segment is not a pairing URL. Other methods on the exact
-// URL skip auth and 404.
-  let connect_prefix = "/auth/connect/" ;
-  // The auth mount is exact but the connect segment matches
-// case-insensitively, like the api router (par164).
-  let is_connect_path =
-    rt_string_length(request.path) > rt_string_length(connect_prefix)
-    && rt_string_sub(request.path, 0, 6) == "/auth/"
-    && rt_string_lowercase_ascii
-         (rt_string_sub(request.path, 6, (rt_string_length(connect_prefix) - 6)))
-       == "connect/"
-  ;
-  if is_connect_path {
-    let code =
-      rt_string_sub(request.path, (rt_string_length(connect_prefix)))
-        (rt_string_length(request.path) - rt_string_length(connect_prefix))
-    ;
-    if rt_string_contains(code, b'/') {
-      // Trailing slashes only: the router still matches
-// server.connect (empty segments collapse) and an
-// authorized request redeems the code, but the pairing
-// auth exemption does not apply (par195 dual-serve).
-// An extra segment is a bare 404 when authorized.
-      let trimmed =
-        let mut strip_end = |i|
-          if i > 0 && code.as_bytes()[(i( - 1)) as usize] == b'/' { strip_end (i( - 1)) } else { i
-        ;
-        rt_string_sub(code, 0, (strip_end (rt_string_length(code))))
-      ;
-      if trimmed != "" && !(rt_string_contains(trimmed, b'/')) {
-        if authorized password request {
-          if request.method_ != "GET" && request.method_ != "HEAD" {
-            Response { status:  404, headers:  Vec::new(), body:  "".to_string() }
-          } else { handle_inner_dispatch password handler request
-        } else { unauthorized( request)
-      } else { if authorized password request {
-        Response { status:  404, headers:  Vec::new(), body:  "".to_string() }
-      } else { unauthorized( request)
-    } else { if request.method_ != "GET" && request.method_ != "HEAD" {
-      Response { status:  404, headers:  Vec::new(), body:  "".to_string() }
-    } else { handle_inner_dispatch password handler request
-  } else { handle_inner_dispatch password handler request
-
-and handle_inner_dispatch ?password ~(handler : handler) request ==
-  // cxu front-end adapter (stage 2): root paths the copied
-// cxu web UI owns (/api/session boot shape, /api/providers,
-// preferences, thread-runtime, panel stubs). Taken over
-// ONLY while cxu-web is enabled AND the request carries
-// the cxu credential (x-codex-ui-token header, cxu cookie,
-// or token query); otherwise native opencode routing --
-// including GET /api/session as the session list_ -- is
-// byte-for-byte unchanged. The adapter reaches ococ
-// handlers through cxu_dispatch, never self-HTTP.
-  if
-    crate::cxu_web::enabled(())
-    && crate::cxu_web_api::is_cxu_http_path , request.method_
-         , request.path
-    && (remote_loopback( request)
-       || crate::cxu_web_api::credential_ok , request.headers
-            , request.query)
-    && !(request_site_rejected( request))
-  {
-    match
-      crate::cxu_web_api::handle_http((cxu_dispatch( handler)))
-        , request.method_ , request.path
-        , request.query , request.body
-    /*RT-TODO with*/
-    Some((status, json)) => json_response( status, json, None) => Response { status:  404, headers:  Vec::new(), body:  "".to_string() }
-  } else {
-  // Web UI before authentication, but API routes win: a path
-// the protocol knows is never the shell. Leading duplicate
-// slashes collapse in segment matching, as in the original
-// router (//api/info and //openapi.json route, par162
-// dual-serve).
-  let collapsed_path =
-    let mut strip = |i|
-      if i < rt_string_length(request.path) && request.path.as_bytes()[(i) as usize] == b'/' {
-        strip (i + 1)
-      } else { i
-    ;
-    rt_str_concat("/".to_string(), rt_string_sub(request.path, (strip( 0))))
-            (rt_string_length(request.path) - strip( 0))
-  ;
-  match
-    ( crate::protocol::match_route , request.method_ , request.path,
-      allowed_methods( request.path) )
-  /*RT-TODO with*/
-  None, Vec::new() => (
-      match web_ui_response password request {
-      Some(response) => response,
-      None =>
-          if !(authorized password request) {
-            unauthorized( request)
-          } else { if
-            request.method_ == "GET" && collapsed_path == "/openapi.json"
-          { openapi_response ()
-          } else { Response { status:  404, headers:  Vec::new(), body:  "".to_string() }),
-      }
-  _ =>
-      // authorization.ts: pairing connect skips credential checks;
-// its handler validates the code.
-      let pairing =
-        match
-          crate::protocol::match_route , request.method_ , request.path
-        /*RT-TODO with*/
-        Some((route, _)) => route.operation == "server.connect"
-        None => false
-      ;
-      if (!pairing) && !(authorized password request) {
-        unauthorized( request)
-      } else { if
-        (!(bad_path_segment( request)))
-        &&
-        (match
-           crate::protocol::match_route , request.method_ , request.path
-         /*RT-TODO with*/
-        Some((route, _)) =>
-            // Session permission routes and saved update/remove do
-// not activate the named location: a missing/file/NUL
-// directory is ignored there (dual-serve par169),
-// unlike the global permission/form lists.
-            (!(rt_list_mem(route.operation
-                  [
-                    "session.permission.create",
-                    "session.permission.list",
-                    "session.permission.get",
-                    "session.permission.reply",
-                    "permission.saved.update",
-                    "permission.saved.remove",
-                  ]))
-            && rt_list_mem(route.group
-                 [
-                   "server.agent", "server.command", "server.config",
-                   "server.flag", "server.form", "server.fs",
-                   "server.integration", "server.mcp", "server.model",
-                   "server.permission", "server.plugin",
-                   "server.provider", "server.pty", "server.reference",
-                   "server.shell", "server.skill", "server.vcs",
-                   "server.websearch",
-                 ]
-        None => false)
-        &&
-        // The named location is normalized lexically before
-// activation (Node path.normalize): "proj/.." is ".",
-// "a/../missing" reports as "missing" (par182
-// dual-serve).
-        let directory =
-          match query_param( request, "location[directory]".to_string()) {
-          Some(directory) if directory != "" =>
-              Some(crate::config_discovery::node_normalize(directory)),
-          _ => (
-              match header( request, "x-opencode-directory".to_string()) {
-              Some(directory) if directory != "" =>
-                  Some
-                    (crate::config_discovery::node_normalize
-                       (percent_decode( directory))),
-              _ => None,
-              },
-          }
-        ;
-        match directory {
-        Some(directory) =>
-            !match rt_try(|| { rt_sys_is_directory(directory) }) { Ok(__v) => __v, Err(_) => { false } },
-        None => false,
-        }
-      {
-        let directory =
-          crate::config_discovery::node_normalize
-            (match query_param( request, "location[directory]".to_string()) {
-             Some(directory) if directory != "" => directory,
-             _ =>
-                 percent_decode
-                   (rt_option_value(header( request, "x-opencode-directory".to_string()), "".to_string()))),
-            }
-        ;
-        // Location activation: a missing directory is
-// LocationNotFoundError, but an existing non-directory
-// throws during activation and surfaces as UnknownError
-// (par141 dual-serve skill/command/model list_). A NUL in
-// the directory also throws (fs stat rejects it) instead
-// of reporting not-found (par165).
-        crate::debug_log::logf("location check dir=%S is_dir={} exists={}".to_string(), directory)
-          match rt_try(|| { rt_sys_is_directory(directory) }) { Ok(__v) => __v, Err(_) => { false } }
-          (rt_sys_file_exists(directory));
-        if
-          rt_string_contains(directory) '\x00'
-          || rt_sys_file_exists(directory)
-          // A symlink loop stats as ELOOP, not ENOENT: the
-// original's realpath throws and surfaces UnknownError,
-// while a dangling symlink is LocationNotFoundError
-// (dual-serve par187).
-          ||
-          match rt_try(|| { let _ = (rt_unix_stat(directory));
-             false }) { Ok(__v) => __v, Err(_) => { true | _ => false } }
-        {
-          json_response(500
-            (crate::json::Json::Object(vec![
-                 ("_tag".to_string(), crate::json::Json::String("UnknownError".to_string())),
-                 ("message".to_string(),
-                   crate::json::Json::String
-                     "Server failed to handle the request. Check server logs for details." ),
-                 ("ref_".to_string(),
-                   crate::json::Json::String
-                     (format!("err_{{}}", (rt_random_int(0)x10000000))) ),
-               ]))
-        } else {
-          json_response(404
-            (crate::json::Json::Object(vec![
-                 ("_tag".to_string(), crate::json::Json::String("LocationNotFoundError".to_string())),
-                 ("location".to_string(),
-                   crate::json::Json::Object(vec![ ("directory".to_string(), crate::json::Json::String(directory)) ]) ),
-                 ("message".to_string(),
-                   crate::json::Json::String((rt_str_concat("Location not found: ".to_string(), directory))) ),
-               ]))
-      } else {
-        match
-          crate::protocol::match_route , request.method_ , request.path
-        /*RT-TODO with*/
-        Some((route, params)) => {
-            let params =
-              // Path params decode as decodeURIComponent: %XX
-// only, b'+' stays literal (query decoding turns
-// b'+' into a space; the router does not).
-              rt_list_map
-                (|(k, v)|
-                  ( k,
-                    let mut buf = rt_buffer_create((rt_string_length(v))) ;
-                    let mut hex = |c|
-                      match c {
-                      b'0' .. b'9' => rt_char_code(c) - rt_char_code(b'0'),
-                      b'a' .. b'f' => rt_char_code(c) - rt_char_code(b'a') + 10,
-                      b'A' .. b'F' => rt_char_code(c) - rt_char_code(b'A') + 10,
-                      _ => -1,
-                      }
-                    ;
-                    let mut go = |i|
-                      if i < rt_string_length(v) {
-                        if
-                          v.as_bytes()[(i) as usize] == b'%' && i + 2 < rt_string_length(v)
-                          && hex( v.as_bytes()[(i + 1) as usize]) >= 0 && hex( v.as_bytes()[(i + 2) as usize]) >= 0
-                        { {
-                          rt_buffer_add_char(buf)
-                            (rt_char_chr
-                               ((hex( v.as_bytes()[(i + 1) as usize]) * 16) + hex( v.as_bytes()[(i + 2) as usize])));
-                          go (i + 3)
-                        }
-                        } else { {
-                          rt_buffer_add_char(&mut buf, v.as_bytes()[(i) as usize]);
-                          go (i + 1)
-                        }
-                    ;
-                    go( 0);
-                    rt_buffer_contents(&buf) ))
-                params
-            ;
-            match unsupported_content_type( request, route) {
-            Some(response) => response,
-            None => (,
-            }
-            match
-              match rt_try(|| { handler request route params }) { Ok(__v) => __v, Err(_) => { Some(defect_response( request, exn)) } }
-            /*RT-TODO with*/
-            Some(response) => response
-            None =>
-                if route.operation == "event.subscribe" {
-                  event_response( request)
+pub fn handle_inner(password: Option<&str>, handler: &Handler,
+                    request: &Request) -> Response {
+    // protocol/groups/server.ts isPairingConnectURL:
+    // ^/auth/connect/[^/]+$ exactly for the auth exemption.
+    // A trailing slash is not exempt (401 unauthenticated, code
+    // not consumed) but still routes when authorized; an extra
+    // segment is not a pairing URL. Other methods on the exact
+    // URL skip auth and 404.
+    let connect_prefix = "/auth/connect/";
+    // The auth mount is exact but the connect segment matches
+    // case-insensitively, like the api router (par164).
+    let is_connect_path = request.path.len() > connect_prefix.len()
+        && &request.path[..6] == "/auth/"
+        && request.path[6..connect_prefix.len()]
+            .to_ascii_lowercase() == "connect/";
+    if !is_connect_path {
+        return handle_inner_dispatch(password, handler, request);
+    }
+    let code = &request.path[connect_prefix.len()..];
+    if code.contains('/') {
+        // Trailing slashes only: the router still matches
+        // server.connect (empty segments collapse) and an
+        // authorized request redeems the code, but the pairing
+        // auth exemption does not apply (par195 dual-serve).
+        // An extra segment is a bare 404 when authorized.
+        let trimmed = code.trim_end_matches('/');
+        if !trimmed.is_empty() && !trimmed.contains('/') {
+            if authorized(password, request) {
+                if request.method_ != "GET" && request.method_ != "HEAD" {
+                    Response { status: 404, headers: Vec::new(),
+                               body: String::new() }
                 } else {
-                  defect_response( request
-                    (Failure (rt_str_concat("No handler for ".to_string(), route.operation)))))}
-        | None
-          if /*RT-TODO guard*/ request.method_ == "GET"
-               && collapsed_path == "/openapi.json" =>
-            openapi_response ()
-        None => (
-            match allowed_methods( request.path) {
-            Vec::new() => Response { status:  404, headers:  Vec::new(), body:  "".to_string() },
+                    handle_inner_dispatch(password, handler, request)
+                }
+            } else {
+                unauthorized(request)
             }
-            | _
-              if /*RT-TODO guard*/ rt_string_length(collapsed_path) >= 5
-                   && rt_string_sub(collapsed_path, 0, 5) == "/api/" =>
+        } else if authorized(password, request) {
+            Response { status: 404, headers: Vec::new(),
+                       body: String::new() }
+        } else {
+            unauthorized(request)
+        }
+    } else if request.method_ != "GET" && request.method_ != "HEAD" {
+        Response { status: 404, headers: Vec::new(), body: String::new() }
+    } else {
+        handle_inner_dispatch(password, handler, request)
+    }
+}
+
+pub fn handle_inner_dispatch(password: Option<&str>, handler: &Handler,
+                             request: &Request) -> Response {
+    // cxu front-end adapter (stage 2): root paths the copied
+    // cxu web UI owns (/api/session boot shape, /api/providers,
+    // preferences, thread-runtime, panel stubs). Taken over
+    // ONLY while cxu-web is enabled AND the request carries
+    // the cxu credential (x-codex-ui-token header, cxu cookie,
+    // or token query); otherwise native opencode routing --
+    // including GET /api/session as the session list -- is
+    // byte-for-byte unchanged. The adapter reaches ococ
+    // handlers through cxu_dispatch, never self-HTTP.
+    if crate::cxu_web::enabled(())
+        && crate::cxu_web_api::is_cxu_http_path(
+            &request.method_, &request.path)
+        && (remote_loopback(request)
+            || crate::cxu_web_api::credential_ok(
+                &request.headers, &request.query))
+        && !request_site_rejected(request) {
+        let dispatch = cxu_dispatch(handler);
+        return match crate::cxu_web_api::handle_http(
+            &*dispatch, &request.method_, &request.path,
+            &request.query, &request.body) {
+            Some((status, json)) => json_response(Some(status), &json),
+            None => Response { status: 404, headers: Vec::new(),
+                               body: String::new() },
+        };
+    }
+    // Web UI before authentication, but API routes win: a path
+    // the protocol knows is never the shell. Leading duplicate
+    // slashes collapse in segment matching, as in the original
+    // router (//api/info and //openapi.json route, par162
+    // dual-serve).
+    let collapsed_path = format!("/{}",
+        request.path.trim_start_matches('/'));
+    let matched = crate::protocol::match_route(
+        &request.method_, &request.path);
+    let methods = allowed_methods(&request.path);
+    if matched.is_none() && methods.is_empty() {
+        return match web_ui_response(password, request) {
+            Some(response) => response,
+            None => {
+                if !authorized(password, request) {
+                    unauthorized(request)
+                } else if request.method_ == "GET"
+                    && collapsed_path == "/openapi.json" {
+                    openapi_response()
+                } else {
+                    Response { status: 404, headers: Vec::new(),
+                               body: String::new() }
+                }
+            }
+        };
+    }
+    // authorization.ts: pairing connect skips credential checks;
+    // its handler validates the code.
+    let pairing = match &matched {
+        Some((route, _)) => route.operation == "server.connect",
+        None => false,
+    };
+    if !pairing && !authorized(password, request) {
+        return unauthorized(request);
+    }
+    // Session permission routes and saved update/remove do not
+    // activate the named location: a missing/file/NUL directory
+    // is ignored there (dual-serve par169), unlike the global
+    // permission/form lists.
+    let location_route = match &matched {
+        Some((route, _)) => {
+            ![
+                "session.permission.create", "session.permission.list",
+                "session.permission.get", "session.permission.reply",
+                "permission.saved.update", "permission.saved.remove",
+            ].contains(&route.operation.as_str())
+            && [
+                "server.agent", "server.command", "server.config",
+                "server.flag", "server.form", "server.fs",
+                "server.integration", "server.mcp", "server.model",
+                "server.permission", "server.plugin", "server.provider",
+                "server.pty", "server.reference", "server.shell",
+                "server.skill", "server.vcs", "server.websearch",
+            ].contains(&route.group.as_str())
+        }
+        None => false,
+    };
+    // The named location is normalized lexically before
+    // activation (Node path.normalize): "proj/.." is ".",
+    // "a/../missing" reports as "missing" (par182 dual-serve).
+    let directory = match query_param(request, "location[directory]") {
+        Some(directory) if !directory.is_empty() =>
+            Some(crate::config_discovery::node_normalize(&directory)),
+        _ => match header(request, "x-opencode-directory") {
+            Some(directory) if !directory.is_empty() => Some(
+                crate::config_discovery::node_normalize(
+                    &percent_decode(&directory))),
+            _ => None,
+        },
+    };
+    let bad_directory = !bad_path_segment(request) && location_route
+        && match &directory {
+            Some(directory) => !rt_sys_is_directory(directory),
+            None => false,
+        };
+    if bad_directory {
+        let directory = crate::config_discovery::node_normalize(
+            &match query_param(request, "location[directory]") {
+                Some(directory) if !directory.is_empty() => directory,
+                _ => percent_decode(
+                    &header(request, "x-opencode-directory")
+                        .unwrap_or_default()),
+            });
+        // Location activation: a missing directory is
+        // LocationNotFoundError, but an existing non-directory
+        // throws during activation and surfaces as UnknownError
+        // (par141 dual-serve skill/command/model list). A NUL in
+        // the directory also throws (fs stat rejects it) instead
+        // of reporting not-found (par165).
+        crate::debug_log::log(&format!(
+            "location check dir={:?} is_dir={} exists={}",
+            directory, rt_sys_is_directory(&directory),
+            rt_sys_file_exists(&directory)));
+        // A symlink loop stats as ELOOP, not ENOENT: the
+        // original's realpath throws and surfaces UnknownError,
+        // while a dangling symlink is LocationNotFoundError
+        // (dual-serve par187).
+        let eloop = match std::fs::metadata(&directory) {
+            Ok(_) => false,
+            Err(e) => e.raw_os_error() == Some(40),
+        };
+        if directory.contains('\0') || rt_sys_file_exists(&directory)
+            || eloop {
+            return json_response(Some(500),
+                &crate::json::Json::Object(vec![
+                    ("_tag".to_string(), crate::json::Json::String(
+                        "UnknownError".to_string())),
+                    ("message".to_string(), crate::json::Json::String(
+                        "Server failed to handle the request. Check server logs for details."
+                            .to_string())),
+                    ("ref".to_string(), crate::json::Json::String(
+                        format!("err_{:08x}",
+                                rt_random_int(0x10000000)))),
+                ]));
+        }
+        return json_response(Some(404),
+            &crate::json::Json::Object(vec![
+                ("_tag".to_string(), crate::json::Json::String(
+                    "LocationNotFoundError".to_string())),
+                ("location".to_string(),
+                 crate::json::Json::Object(vec![
+                     ("directory".to_string(),
+                      crate::json::Json::String(directory.clone()))])),
+                ("message".to_string(), crate::json::Json::String(
+                    format!("Location not found: {}", directory))),
+            ]));
+    }
+    match matched {
+        Some((route, params)) => {
+            // Path params decode as decodeURIComponent: %XX only,
+            // '+' stays literal (query decoding turns '+' into a
+            // space; the router does not).
+            let params: Vec<(String, String)> = params.into_iter()
+                .map(|(k, v)| {
+                    let bytes = v.as_bytes();
+                    let mut buf = String::new();
+                    let mut i = 0usize;
+                    while i < bytes.len() {
+                        if bytes[i] == b'%' && i + 2 < bytes.len() {
+                            let hi = match bytes[i + 1] {
+                                b'0'..=b'9' => (bytes[i + 1] - b'0') as i64,
+                                b'a'..=b'f' =>
+                                    (bytes[i + 1] - b'a') as i64 + 10,
+                                b'A'..=b'F' =>
+                                    (bytes[i + 1] - b'A') as i64 + 10,
+                                _ => -1,
+                            };
+                            let lo = match bytes[i + 2] {
+                                b'0'..=b'9' => (bytes[i + 2] - b'0') as i64,
+                                b'a'..=b'f' =>
+                                    (bytes[i + 2] - b'a') as i64 + 10,
+                                b'A'..=b'F' =>
+                                    (bytes[i + 2] - b'A') as i64 + 10,
+                                _ => -1,
+                            };
+                            if hi >= 0 && lo >= 0 {
+                                buf.push(((hi * 16 + lo) as u8) as char);
+                                i += 3;
+                                continue;
+                            }
+                        }
+                        buf.push(bytes[i] as char);
+                        i += 1;
+                    }
+                    (k, buf)
+                }).collect();
+            if let Some(response) =
+                unsupported_content_type(request, &route) {
+                return response;
+            }
+            let operation = route.operation.clone();
+            let request_clone = request.clone();
+            let handler_clone = handler.clone();
+            let result = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(move || {
+                    handler_clone(request_clone, route, params)
+                }));
+            match result {
+                Ok(Some(response)) => response,
+                Ok(None) => {
+                    if operation == "event.subscribe" {
+                        event_response(request)
+                    } else {
+                        defect_response(request,
+                            &format!("Failure(\"No handler for {}\")",
+                                     operation))
+                    }
+                }
+                Err(payload) => {
+                    let cause = if let Some(s) =
+                        payload.downcast_ref::<&str>() {
+                        s.to_string()
+                    } else if let Some(s) =
+                        payload.downcast_ref::<String>() {
+                        s.clone()
+                    } else {
+                        "OCaml exception".to_string()
+                    };
+                    defect_response(request, &cause)
+                }
+            }
+        }
+        None if request.method_ == "GET"
+            && collapsed_path == "/openapi.json" => openapi_response(),
+        None => {
+            let methods = allowed_methods(&request.path);
+            if methods.is_empty() {
+                Response { status: 404, headers: Vec::new(),
+                           body: String::new() }
+            } else if collapsed_path.len() >= 5
+                && &collapsed_path[..5] == "/api/" {
                 // HttpApi router: unmatched method is a plain 404
-                Response { status:  404, headers:  Vec::new(), body:  "".to_string() }
-            methods: >
-                let base =
-                  error_response("UnknownError".to_string(), "Method Not Allowed".to_string())
-                ;
-                {
-                  base /*RT-TODO with*/
-                  status:  405;
-                  rt_cons(headers: 
-                    ("allow".to_string(), rt_string_concat(", ".to_string(), methods)), base.headers);
-                })
+                Response { status: 404, headers: Vec::new(),
+                           body: String::new() }
+            } else {
+                let mut base = error_response("UnknownError",
+                                              "Method Not Allowed");
+                base.status = 405;
+                base.headers.insert(0,
+                    ("allow".to_string(), methods.join(", ")));
+                base
+            }
+        }
+    }
+}
 
 // HttpMiddleware.compression: gzip when the client accepts it
 // (brotli has no compressor here; identity stays valid), never
 // for no-transform / already-encoded / tiny / empty responses.
+pub fn gzip_body(body: &str) -> Option<String> {
+    let bin = crate::platform::paths::current().bin;
+    let _gzip = crate::platform::which::which(None, Some(&bin), "gzip")?;
+    // RT-STUB: Unix.pipe + create_process subprocess route is
+    // C-shim territory (rt/C-SHIM.md); until it lands there is
+    // no gzip body and callers keep identity encoding, exactly
+    // the OCaml exception -> None shape. Never fake success.
+    let _ = body;
+    crate::debug_log::log(
+        "RT-STUB: gzip_body subprocess (pipe/create_process), C shim not landed");
+    None
 }
 
-
-}}}}}}}}}}}}}}
-}}}} // RT-TODO: close unclosed brace(s) before next item
-pub fn gzip_body(body: String) -> Option<RtTodo> {
-  match crate::platform::which::which , (crate::platform::paths::current(())).bin "gzip" {
-  None => None,
-  Some(gzip) => (
-      
-        let (stdin_read, stdin_write) = rt_unix_pipe(true () ;
-        let (stdout_read, stdout_write) = rt_unix_pipe(true () ;
-        // /dev/null, not the terminal: gzip errors must not leak
-// into the TUI (the original compresses in-process).
-        let devnull =
-          rt_unix_openfile(crate::platform::process::devnull_path [ rt_unix_o__w_r_o_n_l_y, rt_unix_o__c_l_o_e_x_e_c ] 0o600
-        ;
-        let pid =
-          crate::platform::process::create_process(gzip, vec)!vec![ gzip, "-cn" ] stdin_read stdout_write
-            devnull
-        ;
-        rt_unix_close(devnull);
-        rt_unix_close(stdin_read);
-        rt_unix_close(stdout_write);
-    let writer =
-      rt_thread_create
-        (|| match rt_try(|| { let bytes = rt_bytes_of_string(body) ;
-             let mut go = |offset|
-               if offset < rt_bytes_length(&bytes) {
-                 let n =
-                   rt_unix_write(stdin_write, bytes, offset)
-                     (rt_bytes_length(&bytes) - offset)
-                 ;
-                 go (offset + n)
-             ;
-             go( 0) }) { Ok(__v) => __v, Err(_) => { () } };
-          match rt_try(|| { rt_unix_close(stdin_write) }) { Ok(__v) => __v, Err(_) => { () } })
-        ()
-    ;
-    let mut buf = rt_buffer_create((rt_string_length(body) / 2)) ;
-    let chunk = rt_bytes_create(16384) ;
-    let mut read_all = ||
-      let n = rt_unix_read(stdout_read, chunk, 0, (rt_bytes_length(&chunk))) ;
-      if n > 0 { {
-        rt_buffer_add_subbytes(&mut buf, chunk, 0, n);
-        read_all ()
-      }
-    ;
-    read_all ();
-    rt_unix_close(stdout_read);
-    rt_thread_join(writer);
-        (match rt_unix_waitpid( Vec::new(), pid) {
-         _, rt_unix_w_e_x_i_t_e_d(0) => Some(rt_buffer_contents(&buf)),
-         _ => None,
+pub fn accepts_encoding(request: &Request, name: &str) -> bool {
+    // Strict qvalue: only "name" or "name;q=<qvalue>" with
+    // qvalue 0[.ddd] / 1[.000] and q > 0 counts; anything else
+    // (unknown parameters, q=abc, q=2, extra parameters) is not
+    // accepted (dual-serve v2.5.1, par168).
+    let valid_qvalue = |q: &str| -> Option<bool> {
+        let digits = |s: &str| {
+            !s.is_empty() && s.len() <= 3
+                && s.bytes().all(|c| c.is_ascii_digit())
+        };
+        let parts: Vec<&str> = q.split('.').collect();
+        match parts.as_slice() {
+            ["0"] => Some(false),
+            ["1"] => Some(true),
+            ["0", frac] if digits(frac) =>
+                Some(frac.bytes().any(|c| c != b'0')),
+            ["1", frac] if digits(frac)
+                && frac.bytes().all(|c| c == b'0') => Some(true),
+            _ => None,
         }
-      /*RT-TODO with*/ _ => None,
-}}
-
-
-}}
-pub fn accepts_encoding(request: Request, name: String) -> Option<RtTodo> {
-  // Strict qvalue: only "name" or "name;q=<qvalue>" with qvalue
-// 0[.ddd] / 1[.000] and q > 0 counts; anything else (unknown
-// parameters, q=abc, q=2, extra parameters) is not accepted
-// (dual-serve v2.5.1, par168).
-  let mut valid_qvalue = |q|
-    let mut digits = |str|
-      str != ""
-      && rt_string_length(str) <= 3
-      && rt_string_for_all((|c| c >= b'0' && c <= b'9'), str)
-    ;
-    match rt_string_split_on_char(b'.', q) {
-    [ "0" ] => Some(false),
-    [ "1" ] => Some(true),
-    [ "0", frac ] if digits( frac) =>
-        Some(rt_string_exists((|c| c != b'0'), frac)),
-    [ "1", frac ] if digits( frac) && rt_string_for_all((|c| c == b'0'), frac) =>
-        Some(true),
-    _ => None,
+    };
+    match header(request, "accept-encoding") {
+        None => false,
+        Some(value) => value.split(',').any(|part| {
+            let pieces: Vec<String> = part.to_ascii_lowercase()
+                .split(';').map(|p| trim(p)).collect();
+            match pieces.as_slice() {
+                [token] => token == name,
+                [token, param] if token == name => {
+                    param.len() > 2 && &param[..2] == "q="
+                        && valid_qvalue(&param[2..]) == Some(true)
+                }
+                _ => false,
+            }
+        }),
     }
-  ;
-  match header( request, "accept-encoding".to_string()) {
-  None => false,
-  Some(value) =>
-      rt_list_exists(|part|
-             match
-               rt_list_map(trim(rt_string_split_on_char(b';', (rt_string_lowercase_ascii(part))))
-             /*RT-TODO with*/
-             [ token ] => token == name
-             [ token, param ] if /*RT-TODO guard*/ token == name =>
-                 rt_string_length(param) > 2
-                 && rt_string_sub(param, 0, 2) == "q="
-                 && valid_qvalue
-                      (rt_string_sub(param, 2, (rt_string_length(param) - 2)))
-                    == Some(true)
-             _ => false, rt_string_split_on_char(b',', value)),
-}}
+}
 
-
-pub fn accepts_gzip(request: Request) -> bool {
- accepts_encoding( request, "gzip".to_string())
+pub fn accepts_gzip(request: &Request) -> bool {
+    accepts_encoding(request, "gzip")
+}
 
 // zlib-wrapped deflate from the gzip stream: strip the 10-byte
 // gzip header (no name/extra from gzip -cn) and 8-byte trailer,
 // prepend the zlib header, append Adler-32 of the body. The
-// original prefers br, then gzip, then deflate (par168); with no
-// brotli compressor here deflate covers the gzip-refused case.
+// original prefers br, then gzip, then deflate (par168); with
+// no brotli compressor here deflate covers the gzip-refused
+// case.
+pub fn deflate_body(body: &str) -> Option<String> {
+    let gz = gzip_body(body)?;
+    if gz.len() <= 18 {
+        return None;
+    }
+    let mut a: i64 = 1;
+    let mut b: i64 = 0;
+    for c in body.bytes() {
+        a = (a + c as i64) % 65521;
+        b = (b + a) % 65521;
+    }
+    let adler = (b << 16) | a;
+    let raw = &gz[10..gz.len() - 8];
+    let mut out = String::new();
+    out.push(0x78u8 as char);
+    out.push(0x9cu8 as char);
+    out.push_str(raw);
+    for i in 0..4i64 {
+        out.push(((adler >> (24 - 8 * i)) & 0xff) as u8 as char);
+    }
+    Some(out)
 }
-
-
-pub fn deflate_body(body: String) -> Option<RtTodo> {
-  match gzip_body( body) {
-  Some(gz) if rt_string_length(gz) > 18 =>
-      let mut a = 1; let b = 0 ;
-      rt_string_iter
-        (|c|
-          a = (a + rt_char_code(c)) % 65521;
-          b:  (b + a) % 65521)
-        body;
-      let adler = (b << 16) | a ;
-      let raw =
-        rt_string_sub(gz, 10, (rt_string_length(gz) - 18))
-      ;
-      Some
-        (rt_str_concat(rt_str_concat("\x78\x9c".to_string(), raw), rt_string_init(4, |i|
-              rt_char_chr(((adler >> (24 - (8 * i))) & 0xff))))),
-  _ => None
-
 
 // --- 2.6.6 server HTTP batch (par208) ---
 
-// middleware/etag.ts: weak ETag + If-None-Match 304 for buffered
-// JSON catalog GET/HEAD (<= 2 MiB), before compression so the
-// validator hashes uncompressed bytes and 304 skips gzip.
-}}
-
-
+// middleware/etag.ts: weak ETag + If-None-Match 304 for
+// buffered JSON catalog GET/HEAD (<= 2 MiB), before compression
+// so the validator hashes uncompressed bytes and 304 skips gzip.
 pub fn etag_cacheable_paths() -> Vec<String> {
-  vec![
-    "/api/config".to_string(),
-    "/api/config/shell".to_string(),
-    "/api/model".to_string(),
-    "/api/provider".to_string(),
-    "/api/agent".to_string(),
-    "/api/skill".to_string(),
-    "/api/project".to_string(),
-    "/api/location".to_string(),
-  ]
-} // RT-TODO: value binding, call-site shape
-
+    vec![
+        "/api/config".to_string(), "/api/config/shell".to_string(),
+        "/api/model".to_string(), "/api/provider".to_string(),
+        "/api/agent".to_string(), "/api/skill".to_string(),
+        "/api/project".to_string(), "/api/location".to_string(),
+    ]
+}
 
 pub fn etag_vary_headers() -> Vec<String> {
- vec![ "Accept-Encoding".to_string(), "Authorization".to_string(), "X-OpenCode-Directory" ]
-} // RT-TODO: value binding, call-site shape
+    vec!["Accept-Encoding".to_string(), "Authorization".to_string(),
+         "X-OpenCode-Directory".to_string()]
+}
 
-
-pub fn base64url_nopad(raw: String) -> bool {
-  let alphabet =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-  ;
-  let mut buf = rt_buffer_create(44) ;
-  let n = rt_string_length(raw) ;
-  let mut go = |i|
-    if i + 3 <= n { {
-      let mut a = rt_char_code(raw.as_bytes()[(i) as usize]); let b = rt_char_code(raw.as_bytes()[(i + 1) as usize]); let c = rt_char_code(raw.as_bytes()[(i + 2) as usize]) ;
-      rt_buffer_add_char(&mut buf, alphabet.as_bytes()[(a >> 2) as usize]);
-      rt_buffer_add_char(&mut buf, alphabet.as_bytes()[(((a & 3) << 4) | (b >> 4)) as usize]);
-      rt_buffer_add_char(&mut buf, alphabet.as_bytes()[(((b & 15) << 2) | (c >> 6)) as usize]);
-      rt_buffer_add_char(&mut buf, alphabet.as_bytes()[(c & 63) as usize]);
-      go (i + 3)
+pub fn base64url_nopad(raw: &str) -> String {
+    let alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let bytes = raw.as_bytes();
+    let n = bytes.len();
+    let mut buf = String::new();
+    let mut i = 0usize;
+    while i + 3 <= n {
+        let a = bytes[i] as usize;
+        let b = bytes[i + 1] as usize;
+        let c = bytes[i + 2] as usize;
+        buf.push(alphabet.as_bytes()[a >> 2] as char);
+        buf.push(alphabet.as_bytes()[((a & 3) << 4) | (b >> 4)] as char);
+        buf.push(alphabet.as_bytes()[((b & 15) << 2) | (c >> 6)] as char);
+        buf.push(alphabet.as_bytes()[c & 63] as char);
+        i += 3;
     }
-    } else { if i + 2 == n { {
-      let mut a = rt_char_code(raw.as_bytes()[(i) as usize]); let b = rt_char_code(raw.as_bytes()[(i + 1) as usize]) ;
-      rt_buffer_add_char(&mut buf, alphabet.as_bytes()[(a >> 2) as usize]);
-      rt_buffer_add_char(&mut buf, alphabet.as_bytes()[(((a & 3) << 4) | (b >> 4)) as usize]);
-      rt_buffer_add_char(&mut buf, alphabet.as_bytes()[((b & 15) << 2) as usize])
+    if i + 2 == n {
+        let a = bytes[i] as usize;
+        let b = bytes[i + 1] as usize;
+        buf.push(alphabet.as_bytes()[a >> 2] as char);
+        buf.push(alphabet.as_bytes()[((a & 3) << 4) | (b >> 4)] as char);
+        buf.push(alphabet.as_bytes()[(b & 15) << 2] as char);
+    } else if i + 1 == n {
+        let a = bytes[i] as usize;
+        buf.push(alphabet.as_bytes()[a >> 2] as char);
+        buf.push(alphabet.as_bytes()[(a & 3) << 4] as char);
     }
-    } else { if i + 1 == n { {
-      let mut a = rt_char_code(raw.as_bytes()[(i) as usize]) ;
-      rt_buffer_add_char(&mut buf, alphabet.as_bytes()[(a >> 2) as usize]);
-      rt_buffer_add_char(&mut buf, alphabet.as_bytes()[((a & 3) << 4) as usize])
-    }
-  ;
-  go( 0);
-  rt_buffer_contents(&buf)
+    buf
+}
 
 // Strict RFC 9110 weak comparison (etag.ts matchesIfNoneMatch):
 // malformed lists never match, even with a matching member.
+pub fn etag_matches_if_none_match(header_value: Option<&str>, etag: &str)
+    -> bool {
+    let header_value = match header_value {
+        None => return false,
+        Some(v) => v,
+    };
+    let trimmed = trim(header_value);
+    if trimmed == "*" {
+        return true;
+    }
+    let strip_weak = |tag: &str| -> String {
+        if tag.len() >= 2 && (&tag[..2] == "W/" || &tag[..2] == "w/") {
+            tag[2..].to_string()
+        } else {
+            tag.to_string()
+        }
+    };
+    let target = strip_weak(etag);
+    let bytes = trimmed.as_bytes();
+    let n = bytes.len();
+    let mut i = 0usize;
+    let mut matched = false;
+    loop {
+        while i < n && (bytes[i] == b' ' || bytes[i] == b'\t'
+            || bytes[i] == b',') {
+            i += 1;
+        }
+        if i >= n {
+            return matched;
+        }
+        if i + 1 < n && (bytes[i] == b'W' || bytes[i] == b'w')
+            && bytes[i + 1] == b'/' {
+            i += 2;
+        }
+        if i >= n || bytes[i] != b'"' {
+            return false;
+        }
+        let close = match trimmed[i + 1..].find('"') {
+            None => return false,
+            Some(rel) => i + 1 + rel,
+        };
+        matched = matched || &trimmed[i..close + 1] == target.as_str();
+        i = close + 1;
+        while i < n && (bytes[i] == b' ' || bytes[i] == b'\t') {
+            i += 1;
+        }
+        if i < n && bytes[i] != b',' {
+            return false;
+        }
+    }
 }
 
-
-}}}
-pub fn etag_matches_if_none_match(header: bool, etag: RtTodo) -> Option<RtTodo> {
-  match header {
-  None => false,
-  Some(header) =>
-      let trimmed = trim( header) ;
-      if trimmed == "*" { true
-      } else {
-        let mut strip_weak = |tag|
-          if
-            rt_string_length(tag) >= 2
-            && (rt_string_sub(tag, 0, 2) == "W/" || rt_string_sub(tag, 0, 2) == "w/")
-          { rt_string_sub(tag, 2, (rt_string_length(tag) - 2))
-          } else { tag
-        ;
-        let target = strip_weak( etag) ;
-        let n = rt_string_length(trimmed) ;
-        let mut loop = |i, matched|
-          let mut skip_ws_comma = |i|
-            if i < n && (trimmed.as_bytes()[(i) as usize] == b' ' || trimmed.as_bytes()[(i) as usize] == b'\t' || trimmed.as_bytes()[(i) as usize] == b',')
-            { skip_ws_comma (i + 1)
-            } else { i
-          ;
-          let i = skip_ws_comma( i) ;
-          if i >= n { matched
-          } else {
-            let i =
-              if
-                i + 1 < n
-                && (trimmed.as_bytes()[(i) as usize] == b'W' || trimmed.as_bytes()[(i) as usize] == b'w')
-                && trimmed.as_bytes()[(i + 1) as usize] == b'/'
-              { i + 2
-              } else { i
-            ;
-            if i >= n || trimmed.as_bytes()[(i) as usize] != b'"' { false
+pub fn etag_merge_vary(existing: Option<&str>) -> String {
+    match existing {
+        None => etag_vary_headers().join(", "),
+        Some(value) if trim(value).is_empty() =>
+            etag_vary_headers().join(", "),
+        Some(value) => {
+            let tokens: Vec<String> = value.split(',')
+                .map(|t| trim(t)).filter(|t| !t.is_empty()).collect();
+            if tokens.iter().any(|t| t == "*") {
+                "*".to_string()
             } else {
-              match rt_string_index_from_opt(trimmed, (i + 1), b'"') {
-              None => false,
-              Some(close) =>
-                  let matched =
-                    matched || rt_string_sub(trimmed, i, (close - i + 1)) == target
-                  ;
-                  let mut skip_ws = |i|
-                    if i < n && (trimmed.as_bytes()[(i) as usize] == b' ' || trimmed.as_bytes()[(i) as usize] == b'\t')
-                    { skip_ws (i + 1)
-                    } else { i
-                  ;
-                  let i = skip_ws (close + 1) ;
-                  if i < n && trimmed.as_bytes()[(i) as usize] != b',' { false
-                  } else { loop( i, matched),
-              }
-        ;
-        loop_ 0 false,
-}}
-
-
-}}}}}}}
-} // RT-TODO: close unclosed brace(s) before next item
-pub fn etag_merge_vary(existing: RtTodo) -> Option<RtTodo> {
-  match existing {
-  None => rt_string_concat(", ".to_string(), etag_vary_headers()),
-  Some(value) if trim( value) == "" => rt_string_concat(", ".to_string(), etag_vary_headers()),
-  Some(value) =>
-      let tokens =
-        rt_list_filter((|t| t != ""), rt_list_map(trim(rt_string_split_on_char(b',', value)))
-      ;
-      if rt_list_mem("*".to_string(), tokens) { "*"
-      } else {
-        let seen = rt_list_map(crate::string::lowercase_ascii tokens ;
-        let extra =
-          rt_list_filter
-            (|h| !(rt_list_mem((rt_string_lowercase_ascii(h)), seen)))
-            etag_vary_headers()
-        ;
-        rt_string_concat(", ".to_string(), (rt_append(tokens, extra))),
-}}
-
-
-}
-pub fn etag_no_store(cache_control: String) -> String {
-  // /(?:^|[\s,])no-store(?:$|vec![\s,=, ])/i
-  let lower = rt_string_lowercase_ascii(cache_control) ;
-  let n = rt_string_length(lower) ;
-  let mut find = |i|
-    if i + 8 > n { false
-    } else { if rt_string_sub(lower, i, 8) == "no-store" {
-      let before_ok =
-        i:  0
-        (match lower.as_bytes()[(i( - 1)) as usize] /*RT-TODO with*/ b' ' | b'\t' | b'\n' | b'\r' | b',' => true | _ => false)
-      ;
-      let after_ok =
-        i + 8 == n
-        || (match lower.as_bytes()[(i + 8) as usize] {
-            b' ' | b'\t' | b'\n' | b'\r' | b',' | b'=' | b';' => true,
-            _ => false,
+                let seen: Vec<String> = tokens.iter()
+                    .map(|t| t.to_ascii_lowercase()).collect();
+                let mut all = tokens;
+                for h in etag_vary_headers() {
+                    if !seen.contains(&h.to_ascii_lowercase()) {
+                        all.push(h);
+                    }
+                }
+                all.join(", ")
+            }
         }
-      ;
-      (before_ok && after_ok) || find (i + 1)
-    } else { find (i + 1)
-  ;
-  find( 0)
+    }
 }
 
+pub fn etag_no_store(cache_control: &str) -> bool {
+    // /(?:^|[\s,])no-store(?:$|[\s,=;])/i
+    let lower = cache_control.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let n = bytes.len();
+    let mut i = 0usize;
+    while i + 8 <= n {
+        if &lower[i..i + 8] == "no-store" {
+            let before_ok = i == 0 || matches!(
+                bytes[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b',');
+            let after_ok = i + 8 == n || matches!(
+                bytes[i + 8],
+                b' ' | b'\t' | b'\n' | b'\r' | b',' | b'=' | b';');
+            if before_ok && after_ok {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
 
-}}
-pub fn etag_is_json(content_type: RtTodo) -> bool {
-  match content_type {
-  None => false,
-  Some(value) =>
-      let media =
-        match rt_string_index_opt(value, b';') {
-        Some(i) => rt_string_sub(value(0, i),
+pub fn etag_is_json(content_type: Option<&str>) -> bool {
+    let value = match content_type {
+        None => return false,
+        Some(v) => v,
+    };
+    let media = match value.find(';') {
+        Some(i) => &value[..i],
         None => value,
-        }
-      ;
-      let media = rt_string_lowercase_ascii((trim( media))) ;
-      media:  "application/json"
-      || (rt_string_length(media) > 5
-          && rt_string_sub(media, (rt_string_length(media) - 5), 5) == "+json")
+    };
+    let media = trim(media).to_ascii_lowercase();
+    media == "application/json"
+        || (media.len() > 5 && &media[media.len() - 5..] == "+json")
+}
 
 // Returns (response, applied). HEAD arrives here already routed
 // as GET with x-original-method, like the original middleware
 // seeing HEAD.
-}}
-
-
-pub fn etag_middleware(request: Request, response: Response) -> Option<RtTodo> {
-  let max_bytes = 2 * 1024 * 1024 ;
-  if
-    request.method_ != "GET"
-    || !(rt_list_mem(request.path, etag_cacheable_paths()))
-    || response.status != 200
-    || rt_list_mem_assoc("etag".to_string(), response.headers)
-    || rt_list_mem_assoc("content-encoding".to_string(), response.headers)
-    || rt_string_length(response.body) > max_bytes
-    || !(etag_is_json (rt_list_assoc_opt("content-type_".to_string(), response.headers)))
-  { (response, false)
-  } else {
-    let cache_control = rt_list_assoc_opt("cache-control".to_string(), response.headers) ;
-    if
-      match cache_control {
-      Some(value) => etag_no_store( value),
-      None => false,
-      }
-    { (response, false)
+pub fn etag_middleware(request: &Request, response: Response)
+    -> (Response, bool) {
+    let max_bytes = 2 * 1024 * 1024usize;
+    let assoc = |name: &str| response.headers.iter()
+        .find(|(n, _)| n == name).map(|(_, v)| v.clone());
+    if request.method_ != "GET"
+        || !etag_cacheable_paths().contains(&request.path)
+        || response.status != 200
+        || assoc("etag").is_some()
+        || assoc("content-encoding").is_some()
+        || response.body.len() > max_bytes
+        || !etag_is_json(assoc("content-type").as_deref()) {
+        return (response, false);
+    }
+    let cache_control = assoc("cache-control");
+    if let Some(value) = &cache_control {
+        if etag_no_store(value) {
+            return (response, false);
+        }
+    }
+    let etag = format!("W/\"{}\"",
+        base64url_nopad(&crate::provider_bedrock::sha256_raw(
+            &response.body)));
+    let headers = vec![
+        ("etag".to_string(), etag.clone()),
+        ("cache-control".to_string(),
+         cache_control.unwrap_or_else(|| "no-cache".to_string())),
+        ("vary".to_string(),
+         etag_merge_vary(assoc("vary").as_deref())),
+    ];
+    if etag_matches_if_none_match(
+        header(request, "if-none-match").as_deref(), &etag) {
+        (Response { status: 304, headers, body: String::new() }, true)
     } else {
-      let etag =
-        rt_str_concat("W/\"".to_string(), base64url_nopad) rt_str_concat((crate::provider_bedrock::sha256_raw(response.body)), "\"".to_string())
-      ;
-      let headers =
-        vec![
-          ("etag".to_string(), etag),
-          ("cache-control".to_string(),
-            rt_option_value(cache_control) , "no-cache".to_string()),
-          ("vary".to_string(), etag_merge_vary (rt_list_assoc_opt("vary".to_string(), response.headers))),
-        ]
-      ;
-      if etag_matches_if_none_match (header( request, "if-none-match".to_string())) etag
-      { (Response { status:  304, headers, body:  "".to_string() }, true)
-      } else {
-        ( {
-            response /*RT-TODO with*/
-            headers: 
-              rt_list_filter
-                (|(name, _)|
-                  !(rt_list_mem(name, vec![ "etag".to_string(), "cache-control".to_string(), "vary" ])))
-                rt_append(response.headers, headers);
-          },
-          true )
+        let mut kept: Vec<(String, String)> = response.headers.iter()
+            .filter(|(name, _)| !["etag", "cache-control", "vary"]
+                .contains(&name.as_str()))
+            .cloned().collect();
+        kept.extend(headers);
+        (Response { status: response.status, headers: kept,
+                    body: response.body }, true)
+    }
+}
 
 // process.ts acceptsExplicitGzip: only an explicit gzip member
 // with q > 0 counts (never * or br alone); any malformed member
 // rejects the whole header; the last gzip member wins.
-}
-
-
-}}}
-pub fn accepts_explicit_gzip(request: Request) -> bool {
-  match header( request, "accept-encoding".to_string()) {
-  None => false,
-  Some(value) =>
-      let mut token_char = |c|
-        (c >= b'a' && c <= b'z')
-        || (c >= b'0' && c <= b'9')
-        || rt_string_contains("!#$%&'*+.^_`|~-".to_string(), c)
-      ;
-      let mut valid_q = |q|
+pub fn accepts_explicit_gzip(request: &Request) -> bool {
+    let value = match header(request, "accept-encoding") {
+        None => return false,
+        Some(v) => v,
+    };
+    let token_char = |c: u8| {
+        c.is_ascii_lowercase() || c.is_ascii_digit()
+            || b"!#$%&'*+.^_`|~-".contains(&c)
+    };
+    let valid_q = |q: &str| -> Option<f64> {
         // 0(\.[0-9]{0,3})? | 1(\.0{0,3})?
-        let mut digits = |s|
-          rt_string_length(s) <= 3
-          && rt_string_for_all((|c| c >= b'0' && c <= b'9'), s)
-        ;
-        match rt_string_split_on_char(b'.', q) {
-        [ "0" ] => Some( 0.0),
-        [ "1" ] => Some( 1.0),
-        [ "0", frac ] if digits( frac) =>
-            Some(float_of_string (rt_str_concat("0.".to_string(), if) frac == "" { "0" } else { frac)),
-        }
-        | [ "1", frac ]
-          if /*RT-TODO guard*/ digits( frac) && rt_string_for_all((|c| c == b'0'), frac) =>
-            Some( 1.0, _) => None
-      ;
-      let quality = None ;
-      let malformed = false ;
-      rt_list_iter
-        (|part|
-          let member =
-            rt_string_concat(";".to_string(), rt_list_map(trim(rt_string_split_on_char(b';', rt_string_lowercase_ascii(trim(part)))))
-          ;
-          if member != "" {
-            match rt_string_split_on_char(b';', member) {
-            | [ token ]
-              if token != "" && rt_string_for_all(token_char, token) =>
-                if token == "gzip" { quality = Some( 1.0),
+        let digits = |s: &str| s.len() <= 3
+            && s.bytes().all(|c| c.is_ascii_digit());
+        let parts: Vec<&str> = q.split('.').collect();
+        match parts.as_slice() {
+            ["0"] => Some(0.0),
+            ["1"] => Some(1.0),
+            ["0", frac] if digits(frac) => {
+                let frac = if frac.is_empty() { "0" } else { frac };
+                format!("0.{}", frac).parse::<f64>().ok()
             }
-            | [ token, param ]
-              if /*RT-TODO guard*/ token != "" && rt_string_for_all(token_char, token)
-                   && rt_string_length(param) > 2
-                   && rt_string_sub(param, 0, 2) == "q=" -> (
-                match
-                  valid_q (rt_string_sub(param, 2, (rt_string_length(param) - 2)))
-                /*RT-TODO with*/
-                Some(q) => if token == "gzip" { quality = Some(q)
-                None => malformed == true)
-            _ => malformed == true)
-        (rt_string_split_on_char(b',', value));
-      (!malformed)
-      && (match quality { Some(q) => q > 0.0, None => false })
-
-// Incremental gzip stream for /api/event (process.ts
-// compressEventStream, gzip level 6 + Z_SYNC_FLUSH per frame).
-// No zlib binding here, so frames ride stored deflate blocks
-// with an empty stored sync-flush block after each: a valid
-// gzip stream any decoder emits incrementally, at identity
-// size.
-}}
-
-}}}}
+            ["1", frac] if digits(frac)
+                && frac.bytes().all(|c| c == b'0') => Some(1.0),
+            _ => None,
+        }
+    };
+    let mut quality: Option<f64> = None;
+    let mut malformed = false;
+    for part in value.split(',') {
+        let member = trim(part).to_ascii_lowercase()
+            .split(';').map(|p| trim(p))
+            .collect::<Vec<String>>().join(";");
+        if member.is_empty() {
+            continue;
+        }
+        let pieces: Vec<&str> = member.split(';').collect();
+        match pieces.as_slice() {
+            [token] if !token.is_empty()
+                && token.bytes().all(token_char) => {
+                if *token == "gzip" {
+                    quality = Some(1.0);
+                }
+            }
+            [token, param] if !token.is_empty()
+                && token.bytes().all(token_char)
+                && param.len() > 2 && &param[..2] == "q=" => {
+                match valid_q(&param[2..]) {
+                    Some(q) => {
+                        if *token == "gzip" {
+                            quality = Some(q);
+                        }
+                    }
+                    None => malformed = true,
+                }
+            }
+            _ => malformed = true,
+        }
+    }
+    !malformed && matches!(quality, Some(q) if q > 0.0)
+}

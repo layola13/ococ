@@ -2,311 +2,361 @@
 // part 04 of tui_sidebar
 use super::*;
 use super::{p01::*, p02::*, p03::*, p05::*};
-
-pub fn render_tabs<T2: Clone + Drop>(color: Option<RtTodo>, hovered: bool, dragging: T2, frame: i64, animations: Vec<RtTodo>, numbers: i64, marquee_offset: i64, marquee_leading: Option<RtTodo>, add_hovered: bool, search_hovered: bool, width: i64, height: i64, state: TabsState) -> String {
-  let width = max( 1, width); let height = max( 1, height) ;
-  let theme = state.theme ;
-  let bg = theme.background_raised_base ;
-  let enabled = rt_option_value(color, state.color_enabled);
-  let compact = width < TABS_COMPACT_BREAKPOINT ;
-  // VerticalSessionTabs numberWidth counts the stored tabs
-// only; the promoted new-session slot is not an item
-  let number_width =
-    max( 2, (rt_string_length
-         (string_of_int
-            (rt_list_length(&(rt_list_filter((|tab| !tab.draft), state.tabs)))))))
-  ;
-  let mut highlighted = |tab|
-    tab.session_id == state.active
-    || hovered == Some(tab.session_id)
-    || dragging == Some(tab.session_id)
-  ;
-  let mut indicator_color = |tab, selected|
-    if tab.attention != None {
-      crate::tui_theme::hue_get(theme.hue.accent, 200)
-    } else { if tab.busy { crate::tui_theme::hue_get(theme.hue.interactive, 200)
-    } else {
-      match tab.unread {
-      Some( Unread::Error_unread) => theme.text_feedback_error.base,
-      Some( Unread::Activity) => crate::tui_theme::hue_get(theme.hue.accent, 200),
-      None => if selected { theme.text_base } else { theme.text_muted,
-      }
-  ;
-  let mut line = |row_bg, segments|
-    let visible =
-      rt_list_fold_left((|(acc, text, _, _)| acc + text_width( text)), 0)
-        segments
-    ;
-    rt_string_concat("")
-      (rt_list_map
-         (|(text, fg, bold)|
-           crate::tui_theme::style(enabled, fg) , row_bg( bold, text))
-         segments)
-     +  crate::tui_theme::style(enabled) , row_bg
-        (rt_string_make((max( 0, (width - visible))), b' '))
-  ;
-  let blank = line( bg, vec![ ("".to_string(), theme.text_base, false) ]) ;
-  // session-tabs.tsx highlightColor / rail.rs highlight: the
-// raised.high hover fill blended over the rail background by
-// its own alpha; the compact half rows paint in it, not in
-// the raw raised.high (whose alpha the SGR style drops)
-  let highlight =
-    crate::tui_theme::tint(bg, theme.background_raised_high)
-      (float_of_int( theme.background_raised_high.a) / 255.0)
-  ;
-  let half_row ?(row_bg == bg) glyph =
-    line( row_bg, vec![
-        ( rt_string_concat("".to_string(), (rt_list_init(width, (|_| glyph)))),
-          highlight,
-          false ),
-      ])
-  ;
-  let mut item_lines = |index_, tab|
-    let selected = tab.session_id == state.active ;
-    let is_hovered = hovered == Some(tab.session_id) ;
-    let tab_bg =
-      if compact {
-        if highlighted( tab) { theme.background_raised_high } else { bg
-      } else { if selected { theme.background_action_primary.selected
-      } else { if is_hovered || dragging == Some( tab.session_id) {
-        theme.background_raised_high
-      } else { bg
-    ;
-    let fg =
-      if selected || is_hovered { theme.text_base } else { theme.text_muted
-    ;
-    if compact {
-      let label =
-        if numbers && !tab.draft { string_of_int (index_ + 1)
+pub fn render_tabs(
+    color: Option<bool>, hovered: Option<String>, dragging: Option<String>, frame: i64, animations: bool, numbers: bool,
+    marquee_offset: i64, marquee_leading: Option<f64>, add_hovered: bool, search_hovered: bool, width: i64, height: i64, state: TabsState, ) -> Vec<String> {
+    let width = max(1, width);
+    let height = max(1, height);
+    let theme = state.theme.clone();
+    let bg = theme.background_raised_base.clone();
+    let enabled = rt_option_value(color, state.color_enabled);
+    let compact = width < TABS_COMPACT_BREAKPOINT;
+    // VerticalSessionTabs numberWidth counts the stored tabs
+    // only; the promoted new-session slot is not an item
+    let number_width = max(
+        2, rt_string_length(
+            rt_list_length(&rt_list_filter(
+                |tab: &Tab| !tab.draft, state.tabs.clone(), ))
+            .to_string(), ), );
+    let highlighted = |tab: &Tab| -> bool {
+        tab.session_id == state.active
+            || hovered == Some(tab.session_id.clone())
+            || dragging == Some(tab.session_id.clone())
+    };
+    let indicator_color = |tab: &Tab, selected: bool| -> crate::tui_theme::Color {
+        if tab.attention != None {
+            let color: crate::tui_theme::Color =
+                crate::tui_theme::hue_get(&theme.hue.accent, 200);
+            color
+        } else if tab.busy {
+            let color: crate::tui_theme::Color =
+                crate::tui_theme::hue_get(&theme.hue.interactive, 200);
+            color
         } else {
-          match tab_marker( frame, animations, tab) {
-          "" => { let title = crate::tui_util::trim_js((tab_title( tab))) ;
-              if title == "" { "U".to_string()
-              } else {
-                (match crate::tui_util::graphemes(title) {
-                 [first, ..] => first,
-                 [] => "U"),
-                },
-          }
-          marker => marker
-      ;
-      let left = max(0, (width - text_width( label)) / 2) ;
-      // TabIndicator color: the selected compact tab reads
-// text.base even while busy/unread
-      let label_fg =
-        if selected { theme.text_base
-        } else { indicator_color( tab, selected)
-      ;
-      vec![
-        line( tab_bg)
-          [
-            (rt_string_make(left, b' '), fg, selected),
-            (label, label_fg, selected),
-          ],
-      ]
-    } else {
-      let label =
-        if numbers && !tab.draft { string_of_int (index_ + 1)
-        } else { tab_marker( frame, animations, tab)
-      ;
-      // the promoted new-session slot is paddingLeft 1 + a
-// width-2 "+", never the number column, however many
-// tabs widen that column
-      let (prefix, prefix_width) =
-        if tab.draft { (" + ".to_string(), 3)
-        } else {
-          ( rt_string_make((max(0, number_width - text_width( label))), b' ')
-             +  label  +  " ",
-            number_width + 1 )
-      ;
-      let resting_title_width = max(1, width - prefix_width - 1) ;
-      let title_width =
-        if is_hovered { max(1, resting_title_width - 1)
-        } else { resting_title_width
-      ;
-      let title = tab_title( tab) ;
-      // createMarquee: the scroll itself is not gated by
-// config.animations -- only the leading fade's tween is
-// (enabled: animations on the animatable).
-      let scrolling = is_hovered ;
-      let leading =
-        if is_hovered {
-          rt_option_value(marquee_leading, (if marquee_offset > 0 { 1.0 } else { 0.0)
-        } else { 0.0
-      ;
-      let title_parts =
-        tab_title_parts(scrolling, marquee_offset title title_width);
-      let visible_title =
-        rt_string_concat("")
-          (rt_list_map((|part, :, crate::tui_util::marquee_part| part.value))
-             title_parts)
-      ;
-      // pulseBackground: the tab background over the rail
-// background; title/detail fade toward it, and the detail
-// base is text.muted tinted 0.35 toward it
-// (detailColor), not plain muted
-      let pulse_background =
-        crate::tui_theme::tint(bg, tab_bg, (float_of_int( tab_bg.a) / 255.0))
-      ;
-      let title_segments =
-        if tab.draft { vec![ (visible_title, fg, selected) ]
-        } else {
-          faded_tab_segments(fg, pulse_background
-            , selected
-            , 
-              (marquee_overflows( title, title_width)
-              && title_width > TAB_FADE_WIDTH)
-            leading title_parts);
-      let close_glyph = if tab.draft { "\u{00d7}".to_string() } else { "\u{2715}" ;
-      let title_row =
-        let segments =
-          (prefix, indicator_color( tab, selected), selected)
-          /*RT-TODO cons*/ :: title_segments
-        ;
-        if is_hovered && width >= 4 {
-          let used = prefix_width + text_width( visible_title) ;
-          line( tab_bg)
-            (rt_append(segments, vec![
-                ( rt_string_make((max(0, width - 2 - used)), b' '),
-                  fg,
-                  selected ),
-                (close_glyph, theme.text_muted, false),
-              ]))
-        } else { line( tab_bg, segments)
-      ;
-      if tab.draft { vec![ title_row ]
-      } else {
-        let detail_color =
-          crate::tui_theme::tint(theme.text_muted, pulse_background, 0.35)
-        ;
-        let detail_parts =
-          rt_list_map
-            (|value| { crate::tui_util::value(separator:  false)})
-            (crate::tui_util::graphemes((truncate( title_width, tab.detail))))
-        ;
-        vec![
-          title_row,
-          line( tab_bg)
-            ((rt_string_make(prefix_width, b' '), detail_color, false)
-             /*RT-TODO cons*/ :: faded_tab_segments , detail_color
-                  , pulse_background , false
-                  , 
-                    (marquee_overflows( tab.detail, title_width)
-                    && title_width > TAB_FADE_WIDTH)
-                  , 0.0 detail_parts),
-        ]
-  ;
-  let add_lines =
-    // add slot hover: raised.high background, text.base glyph
-// and title (session-tabs.tsx addHovered)
-    let add_bg = if add_hovered { theme.background_raised_high } else { bg ;
-    let add_fg = if add_hovered { theme.text_base } else { theme.text_muted ;
-    if rt_list_exists((|tab| tab.draft), state.tabs) { Vec::new()
-    } else { if compact {
-      vec![
-        line( add_bg)
-          [
-            (rt_string_make((max(0, (width - 1) / 2)), b' '), add_fg, false),
-            ("+".to_string(), add_fg, false),
-          ],
-      ]
-    } else {
-      vec![
-        line( add_bg)
-          [
-            (" + ".to_string(), add_fg, false),
-            (new_session_tab_title(add_fg, false)),
-          ],
-      ]
-  ;
-  let groups =rt_append(rt_list_mapi(item_lines, state.tabs), (if add_lines == Vec::new() { Vec::new() } else { vec![ add_lines ])
-  ;
-  let content =
-    rt_list_concat
-      (rt_list_mapi
-         (|i, group|
-           if i == 0 { group
-           } else {
-             let separator =
-               if compact {
-                 let below =
-                   match rt_list_nth_opt(state.tabs, i) {
-                   Some(tab) => highlighted( tab),
-                   None => add_hovered,
-                   }
-                 ;
-                 let above =
-                   match rt_list_nth_opt(state.tabs, (i - 1)) {
-                   Some(tab) => highlighted( tab),
-                   None => false,
-                   }
-                 ;
-                 // rail.rs compact paint: a highlighted item
-// paints ▄ above and ▀ below itself, each
-// over a highlight background when the
-// neighbour on that side is highlighted too,
-// so the separator between two highlighted
-// neighbours is solid highlight (the lower
-// item's ▄, painted last), not a half row
-                 if below && above {
-                   half_row , highlight "\u{2584}"
-                 } else { if below { half_row "\u{2584}"
-                 } else { if above { half_row "\u{2580}"
-                 } else { blank
-               } else { blank
-             ;
-             rt_cons(separator, group))
-         groups)
-  ;
-  let scroll = vertical_scroll_top( width, height, state) ;
-  let head =
-    if compact {
-      // session-tabs.tsx belowHighlighted: the tab at
-// floor(scrollTop / stride), or the add slot past the
-// last tab; the compact stride is 2 content rows
-      let below_highlighted =
-        match rt_list_nth_opt(state.tabs, (scroll / 2)) {
-        Some(tab) => highlighted( tab),
-        None => add_hovered,
+            match tab.unread.clone() {
+                Some(Unread::Error_unread) => {
+                    theme.text_feedback_error.base.clone()
+                }
+                Some(Unread::Activity) => {
+                    let color: crate::tui_theme::Color =
+                        crate::tui_theme::hue_get(&theme.hue.accent, 200);
+                    color
+                }
+                None => {
+                    if selected {
+                        theme.text_base.clone()
+                    } else {
+                        theme.text_muted.clone()
+                    }
+                }
+            }
         }
-      ;
-      // session-tabs-rail.tsx SessionTabsRailControls: the
-// half row above the search control paints in the
-// hover tint only while hovered (raised.base on
-// raised.base, invisible, otherwise); the row below
-// is ▀ while hovered, ▄ over a highlighted tab below,
-// solid highlight when both hold
-      let search_bg =
-        if search_hovered { theme.background_raised_high } else { bg
-      ;
-      vec![
-        (if search_hovered { half_row "\u{2584}" } else { blank),
-        line( search_bg)
-          [
-            ( rt_string_make((max(0, (width - 1) / 2)), b' '),
-              theme.text_action_secondary.base,
-              false ),
-            ("\u{2315}".to_string(), theme.text_action_secondary.base, false),
-          ],
-        (if search_hovered && below_highlighted {
-           half_row , highlight "\u{2580}"
-         } else { if search_hovered { half_row "\u{2580}"
-         } else { if below_highlighted { half_row "\u{2584}"
-         } else { blank),
-      ]
-    } else { vec![ blank ]
-  ;
-  let view = max(1, height - rt_list_length(&head)) ;
-  let content =rt_list_filteri((|i, _| i >= scroll && i < scroll + view), content)
-  ;
-  let all =rt_append(head, content);
-  if rt_list_length(&all) > height {
-    rt_list_filteri((|i, _| i < height), all)
-  } else {rt_append(all, rt_list_init((height - rt_list_length(&all)), (|_| blank))
-
+    };
+    let style_segment = |fg: Option<crate::tui_theme::Color>, row_bg: crate::tui_theme::Color, bold: bool, text: &str|
+     -> String {
+        let styled_text: String = crate::tui_theme::style(
+            Some(enabled), fg, Some(row_bg), Some(bold), None, None, None, None, text, );
+        styled_text
+    };
+    let line = |row_bg: crate::tui_theme::Color, segments: Vec<(String, crate::tui_theme::Color, bool)>|
+     -> String {
+        let mut visible = 0;
+        let mut out = String::new();
+        for (text, fg, bold) in segments {
+            visible += text_width(text.clone());
+            out = out + &style_segment(Some(fg), row_bg.clone(), bold, &text);
+        }
+        out + &style_segment(
+            None, row_bg, false, &rt_string_make(max(0, width - visible), b' '), )
+    };
+    let blank = line(bg.clone(), vec![("".to_string(), theme.text_base.clone(), false)]);
+    // session-tabs.tsx highlightColor / rail.rs highlight: the
+    // raised.high hover fill blended over the rail background by
+    // its own alpha; the compact half rows paint in it, not in
+    // the raw raised.high (whose alpha the SGR style drops)
+    let highlight: crate::tui_theme::Color = crate::tui_theme::tint(
+        &bg, &theme.background_raised_high, theme.background_raised_high.a as f64 / 255.0, );
+    let half_row = |row_bg: crate::tui_theme::Color, glyph: &str| -> String {
+        let mut text = String::new();
+        for _ in 0..width {
+            text = text + glyph;
+        }
+        line(row_bg, vec![(text, highlight.clone(), false)])
+    };
+    let item_lines = |index: i64, tab: Tab| -> Vec<String> {
+        let selected = tab.session_id == state.active;
+        let is_hovered = hovered == Some(tab.session_id.clone());
+        let tab_bg = if compact {
+            if highlighted(&tab) {
+                theme.background_raised_high.clone()
+            } else {
+                bg.clone()
+            }
+        } else if selected {
+            theme.background_action_primary.selected.clone()
+        } else if is_hovered || dragging == Some(tab.session_id.clone()) {
+            theme.background_raised_high.clone()
+        } else {
+            bg.clone()
+        };
+        let fg = if selected || is_hovered {
+            theme.text_base.clone()
+        } else {
+            theme.text_muted.clone()
+        };
+        if compact {
+            let label = if numbers && !tab.draft {
+                (index + 1).to_string()
+            } else {
+                match tab_marker(
+                    frame, animations, "dots".to_string(), "small-dot".to_string(), tab.clone(), ) {
+                    marker if marker == "" => {
+                        // idleLabel: first grapheme of title.trimStart(),
+                        // "U" when nothing remains; a wide grapheme keeps
+                        // its full glyph (truncate 1 would drop it)
+                        // title().trimStart() is JS whitespace (NBSP, U+3000,
+                        // U+FEFF, ...), not just ASCII blanks
+                        let title: String =
+                            crate::tui_util::trim_js(&tab_title(tab.clone()));
+                        if title == "" {
+                            "U".to_string()
+                        } else {
+                            let graphemes: Vec<String> =
+                                crate::tui_util::graphemes(&title);
+                            match graphemes.split_first() {
+                                Some((first, _)) => first.clone(), None => "U".to_string(), }
+                        }
+                    }
+                    marker => marker, }
+            };
+            let left = max(0, (width - text_width(label.clone())) / 2);
+            // TabIndicator color: the selected compact tab reads
+            // text.base even while busy/unread
+            let label_fg = if selected {
+                theme.text_base.clone()
+            } else {
+                indicator_color(&tab, selected)
+            };
+            vec![line(
+                tab_bg, vec![
+                    (rt_string_make(left, b' '), fg, selected), (label, label_fg, selected), ], )]
+        } else {
+            let label = if numbers && !tab.draft {
+                (index + 1).to_string()
+            } else {
+                tab_marker(
+                    frame, animations, "dots".to_string(), "small-dot".to_string(), tab.clone(), )
+            };
+            // the promoted new-session slot is paddingLeft 1 + a
+            // width-2 "+", never the number column, however many
+            // tabs widen that column
+            let (prefix, prefix_width) = if tab.draft {
+                (" + ".to_string(), 3)
+            } else {
+                (
+                    rt_string_make(
+                        max(0, number_width - text_width(label.clone())), b' ', ) + &label
+                        + " ", number_width + 1, )
+            };
+            let resting_title_width = max(1, width - prefix_width - 1);
+            let title_width = if is_hovered {
+                max(1, resting_title_width - 1)
+            } else {
+                resting_title_width
+            };
+            let title = tab_title(tab.clone());
+            // createMarquee: the scroll itself is not gated by
+            // config.animations -- only the leading fade's tween is
+            // (enabled: animations on the animatable).
+            let scrolling = is_hovered;
+            let leading = if is_hovered {
+                rt_option_value(
+                    marquee_leading, if marquee_offset > 0 { 1.0 } else { 0.0 }, )
+            } else {
+                0.0
+            };
+            let title_parts = tab_title_parts(
+                scrolling, marquee_offset, title.clone(), title_width, );
+            let visible_title = rt_string_concat(
+                "".to_string(), rt_list_map(
+                    |part: crate::tui_util::MarqueePart| part.value, title_parts.clone(), ), );
+            // pulseBackground: the tab background over the rail
+            // background; title/detail fade toward it, and the detail
+            // base is text.muted tinted 0.35 toward it
+            // (detailColor), not plain muted
+            let pulse_background: crate::tui_theme::Color =
+                crate::tui_theme::tint(&bg, &tab_bg, tab_bg.a as f64 / 255.0);
+            let title_segments = if tab.draft {
+                vec![(visible_title.clone(), fg.clone(), selected)]
+            } else {
+                faded_tab_segments(
+                    fg.clone(), pulse_background.clone(), selected, marquee_overflows(title.clone(), title_width)
+                        && title_width > TAB_FADE_WIDTH, leading, title_parts, )
+            };
+            let close_glyph = if tab.draft { "×" } else { "✕" };
+            let title_row = {
+                let mut segments = vec![(
+                    prefix.clone(), indicator_color(&tab, selected), selected, )];
+                segments = rt_append(segments, title_segments);
+                if is_hovered && width >= 4 {
+                    let used = prefix_width + text_width(visible_title.clone());
+                    segments.push((
+                        rt_string_make(max(0, width - 2 - used), b' '), fg.clone(), selected, ));
+                    segments.push((
+                        close_glyph.to_string(), theme.text_muted.clone(), false, ));
+                    line(tab_bg.clone(), segments)
+                } else {
+                    line(tab_bg.clone(), segments)
+                }
+            };
+            if tab.draft {
+                vec![title_row]
+            } else {
+                let detail_color: crate::tui_theme::Color =
+                    crate::tui_theme::tint(
+                        &theme.text_muted, &pulse_background, 0.35, );
+                let graphemes: Vec<String> = crate::tui_util::graphemes(
+                    &truncate(title_width, tab.detail.clone()), );
+                let detail_parts = rt_list_map(
+                    |value: String| crate::tui_util::MarqueePart {
+                        value, separator: false, }, graphemes, );
+                let mut detail_segments = vec![(
+                    rt_string_make(prefix_width, b' '), detail_color.clone(), false, )];
+                detail_segments = rt_append(
+                    detail_segments, faded_tab_segments(
+                        detail_color, pulse_background, false, marquee_overflows(tab.detail.clone(), title_width)
+                            && title_width > TAB_FADE_WIDTH, 0.0, detail_parts, ), );
+                vec![title_row, line(tab_bg, detail_segments)]
+            }
+        }
+    };
+    let add_lines = {
+        // add slot hover: raised.high background, text.base glyph
+        // and title (session-tabs.tsx addHovered)
+        let add_bg = if add_hovered {
+            theme.background_raised_high.clone()
+        } else {
+            bg.clone()
+        };
+        let add_fg = if add_hovered {
+            theme.text_base.clone()
+        } else {
+            theme.text_muted.clone()
+        };
+        if rt_list_exists(|tab: &Tab| tab.draft, state.tabs.clone()) {
+            Vec::new()
+        } else if compact {
+            vec![line(
+                add_bg, vec![
+                    (
+                        rt_string_make(max(0, (width - 1) / 2), b' '), add_fg.clone(), false, ), ("+".to_string(), add_fg, false), ], )]
+        } else {
+            vec![line(
+                add_bg, vec![
+                    (" + ".to_string(), add_fg.clone(), false), (new_session_tab_title(), add_fg, false), ], )]
+        }
+    };
+    let mut groups: Vec<Vec<String>> = Vec::new();
+    for (index, tab) in state.tabs.clone().into_iter().enumerate() {
+        groups.push(item_lines(index as i64, tab));
+    }
+    if !add_lines.is_empty() {
+        groups.push(add_lines);
+    }
+    let mut content: Vec<String> = Vec::new();
+    for (i, group) in groups.into_iter().enumerate() {
+        if i == 0 {
+            content = rt_append(content, group);
+        } else {
+            let separator = if compact {
+                let below = match rt_list_nth_opt(state.tabs.clone(), i as i64) {
+                    Some(tab) => highlighted(&tab), None => add_hovered, };
+                let above =
+                    match rt_list_nth_opt(state.tabs.clone(), i as i64 - 1) {
+                        Some(tab) => highlighted(&tab), None => false, };
+                // rail.rs compact paint: a highlighted item
+                // paints ▄ above and ▀ below itself, each
+                // over a highlight background when the
+                // neighbour on that side is highlighted too,
+                // so the separator between two highlighted
+                // neighbours is solid highlight (the lower
+                // item's ▄, painted last), not a half row
+                if below && above {
+                    half_row(highlight.clone(), "▄")
+                } else if below {
+                    half_row(bg.clone(), "▄")
+                } else if above {
+                    half_row(bg.clone(), "▀")
+                } else {
+                    blank.clone()
+                }
+            } else {
+                blank.clone()
+            };
+            content.push(separator);
+            content = rt_append(content, group);
+        }
+    }
+    let scroll = vertical_scroll_top(width, height, state.clone());
+    let head = if compact {
+        // session-tabs.tsx belowHighlighted: the tab at
+        // floor(scrollTop / stride), or the add slot past the
+        // last tab; the compact stride is 2 content rows
+        let below_highlighted =
+            match rt_list_nth_opt(state.tabs.clone(), scroll / 2) {
+                Some(tab) => highlighted(&tab), None => add_hovered, };
+        // session-tabs-rail.tsx SessionTabsRailControls: the
+        // half row above the search control paints in the
+        // hover tint only while hovered (raised.base on
+        // raised.base, invisible, otherwise); the row below
+        // is ▀ while hovered, ▄ over a highlighted tab below,
+        // solid highlight when both hold
+        let search_bg = if search_hovered {
+            theme.background_raised_high.clone()
+        } else {
+            bg.clone()
+        };
+        vec![
+            if search_hovered {
+                half_row(bg.clone(), "▄")
+            } else {
+                blank.clone()
+            }, line(
+                search_bg, vec![
+                    (
+                        rt_string_make(max(0, (width - 1) / 2), b' '), theme.text_action_secondary.base.clone(), false, ),
+                    ("⌕".to_string(), theme.text_action_secondary.base.clone(), false), ], ), if search_hovered && below_highlighted {
+                half_row(highlight.clone(), "▀")
+            } else if search_hovered {
+                half_row(bg.clone(), "▀")
+            } else if below_highlighted {
+                half_row(bg.clone(), "▄")
+            } else {
+                blank.clone()
+            }, ]
+    } else {
+        vec![blank.clone()]
+    };
+    let view = max(1, height - rt_list_length(&head));
+    let mut window: Vec<String> = Vec::new();
+    for (i, row) in content.into_iter().enumerate() {
+        if i as i64 >= scroll && (i as i64) < scroll + view {
+            window.push(row);
+        }
+    }
+    let mut all = rt_append(head, window);
+    if rt_list_length(&all) > height {
+        rt_list_filteri(|i, _| i < height, all)
+    } else {
+        while rt_list_length(&all) < height {
+            all.push(blank.clone());
+        }
+        all
+    }
+}
 // session-tabs-model.ts adaptiveSessionTabLayout, verbatim:
 // min width 8, active 22, max 32; overflow markers
-// "\u{2039}N " / " N\u{203a}" reserve digits+2; the visible
+// "‹N " / " N›" reserve digits+2; the visible
 // window is sticky (previousStart) and only moves when the
 // active tab crosses its edge; roomy widths share equally
 // (remainder to the first tabs, capped at 32 each), under
@@ -314,460 +364,460 @@ pub fn render_tabs<T2: Clone + Drop>(color: Option<RtTodo>, hovered: bool, dragg
 // for the " + " add button unless the promoted new-session
 // (draft) tab is present (component/session-tabs.tsx
 // showPlus). One geometry for rendering and mouse hit-testing.
-)}
-
-
-}}}}}}}}}}}})}}}}}}}}})}}}}} }}}}}}}}}}}}}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct HorizontalLayout {
-    pub hl_start: i64,
-    pub hl_count: i64,
-    pub hl_widths: Vec<i64>,
-    pub hl_total: i64,
-    pub hl_before_width: i64,
-    pub hl_after: i64,
-    pub hl_markers: i64,
+    pub hl_start: i64,        // first visible tab index
+    pub hl_count: i64,        // visible tab count
+    pub hl_widths: Vec<i64>,  // per visible tab
+    pub hl_total: i64,        // sum of hl_widths
+    pub hl_before_width: i64, // left overflow marker columns
+    pub hl_after: i64,        // tabs hidden right
+    pub hl_markers: i64,      // both markers' columns
 }
-
-
-pub const SESSION_TAB_WIDTH: i64 = 22; // RT-TODO: value session_tab_width
-
-
-pub const SESSION_TAB_MAX_WIDTH: i64 = 32; // RT-TODO: value session_tab_max_width
-
-
-pub const SESSION_TAB_MIN_WIDTH: i64 = 8; // RT-TODO: value session_tab_min_width
-
-
+pub const SESSION_TAB_WIDTH: i64 = 22;
+pub const SESSION_TAB_MAX_WIDTH: i64 = 32;
+pub const SESSION_TAB_MIN_WIDTH: i64 = 8;
 pub fn session_tab_overflow_width(count: i64) -> i64 {
-  rt_string_length((string_of_int( count))) + 2
+    rt_string_length(count.to_string()) + 2
 }
-
-
-pub fn horizontal_layout(previous_start: i64, width: i64, state: TabsState) -> i64 {
-  let tabs = state.tabs ;
-  let total_tabs = rt_list_length(&tabs) ;
-  let has_draft = rt_list_exists((|tab| tab.draft), tabs) ;
-  let available = width - if, has_draft, { 0 } else { 3 ;
-  if total_tabs == 0 {
-    HorizontalLayout { hl_start:  0, hl_count:  0, hl_widths:  Vec::new(), hl_total:  0, hl_before_width:  0, hl_after:  0, hl_markers:  0 }
-  } else {
-    let active_index =
-      find_index (|t| t.session_id == state.active) tabs
-    ;
-    let mut fit = |avail|
-      min total_tabs
-        (max( 1, (match active_index {
-            None => max( 0, avail) / SESSION_TAB_MIN_WIDTH,
-            Some(_) =>
-                1
-                + int_of_float
-                    (floor
-                       (float_of_int (max( 0, avail) - SESSION_TAB_WIDTH)
-                        / float_of_int( SESSION_TAB_MIN_WIDTH)))))),
-           }
-    ;
-    let mut solve = |count, start, attempts|
-      let bounded_start =
-        min (max( 0, start)) (total_tabs - count)
-      ;
-      let next_start =
-        min
-          (max( 0, (match active_index {
-              None => bounded_start,
-              Some(active) =>
-                  if active < bounded_start { active } else { if active >= bounded_start + count {
-                    active - count + 1
-                  } else { bounded_start))),
-             }
-          (total_tabs - count)
-      ;
-      let markers =
-        (if next_start > 0 {
-           session_tab_overflow_width( next_start)
-         } else { 0)
-        + if next_start + count < total_tabs( {
-            session_tab_overflow_width
-              (total_tabs - next_start - count)
-          }) else { 0
-      ;
-      let next_count = fit (available - markers) ;
-      if next_count == count || attempts == 0 { (count, next_start)
-      } else { solve( next_count, next_start, (attempts - 1))
-    ;
-    let (count, start) = solve (fit( available)) previous_start 3 ;
-    let visible =
-      rt_list_filteri((|i, _| i >= start && i < start + count), tabs)
-    ;
-    let before = start ;
-    let after = total_tabs - start, - count ;
-    let before_width =
-      if before > 0 { session_tab_overflow_width( before) } else { 0
-    ;
-    let markers =
-      before_width
-      + if after > 0 { session_tab_overflow_width( after) } else { 0
-    ;
-    let content_width = max( 1, (available - markers)) ;
-    let roomy = content_width >= SESSION_TAB_WIDTH * count ;
-    let total =
-      if roomy {
-        min(content_width, SESSION_TAB_MAX_WIDTH * count)
-      } else { content_width
-    ;
-    let widths =
-      if roomy || active_index == None {
-        let cell = total / count ;
-        let remainder = total - (, cell) * count ;
-        rt_list_mapi
-          (|index_, _| cell + if index_ < remainder( { 1 }) else { 0)
-          visible
-      } else {
-        let inactive_width =
-          if count == 1 { 0
-          } else {
-            min( SESSION_TAB_WIDTH, (max( SESSION_TAB_MIN_WIDTH)
-                 ((total - min( SESSION_TAB_WIDTH, total)) / (count - 1))))
-        ;
-        let active_width =
-          if count == 1 { total
-          } else { total - (, inactive_width) * (count - 1)
-        ;
-        rt_list_map
-          (|tab|
-            if tab.session_id == state.active { active_width
-            } else { inactive_width)
-          visible
-    ;
-    HorizontalLayout { hl_start:  start, hl_count:  count, hl_widths:  widths, hl_total:  total, hl_before_width:  before_width, hl_after:  after, hl_markers:  markers }
-
+pub fn horizontal_layout(
+    previous_start: i64, width: i64, state: TabsState, ) -> HorizontalLayout {
+    let tabs = state.tabs.clone();
+    let total_tabs = rt_list_length(&tabs);
+    let has_draft = rt_list_exists(|tab: &Tab| tab.draft, tabs.clone());
+    let available = width - if has_draft { 0 } else { 3 };
+    if total_tabs == 0 {
+        HorizontalLayout {
+            hl_start: 0, hl_count: 0, hl_widths: Vec::new(), hl_total: 0, hl_before_width: 0, hl_after: 0, hl_markers: 0, }
+    } else {
+        let active_index =
+            find_index(|t: &Tab| t.session_id == state.active, tabs.clone());
+        let fit = |avail: i64| -> i64 {
+            min(
+                total_tabs, max(
+                    1, match active_index {
+                        None => max(0, avail) / SESSION_TAB_MIN_WIDTH, Some(_) => {
+                            1 + rt_float_floor(
+                                (max(0, avail) - SESSION_TAB_WIDTH) as f64
+                                    / SESSION_TAB_MIN_WIDTH as f64, ) as i64
+                        }
+                    }, ), )
+        };
+        let mut count = fit(available);
+        let mut start = previous_start;
+        let mut attempts = 3;
+        loop {
+            let bounded_start = min(max(0, start), total_tabs - count);
+            let next_start = min(
+                max(
+                    0, match active_index {
+                        None => bounded_start, Some(active) => {
+                            if active < bounded_start {
+                                active
+                            } else if active >= bounded_start + count {
+                                active - count + 1
+                            } else {
+                                bounded_start
+                            }
+                        }
+                    }, ), total_tabs - count, );
+            let markers = (if next_start > 0 {
+                session_tab_overflow_width(next_start)
+            } else {
+                0
+            }) + if next_start + count < total_tabs {
+                session_tab_overflow_width(total_tabs - next_start - count)
+            } else {
+                0
+            };
+            let next_count = fit(available - markers);
+            start = next_start;
+            if next_count == count || attempts == 0 {
+                break;
+            }
+            count = next_count;
+            attempts -= 1;
+        }
+        let visible = rt_list_filteri(
+            |i, _| i >= start && i < start + count, tabs.clone(), );
+        let before = start;
+        let after = total_tabs - start - count;
+        let before_width = if before > 0 {
+            session_tab_overflow_width(before)
+        } else {
+            0
+        };
+        let markers = before_width
+            + if after > 0 {
+                session_tab_overflow_width(after)
+            } else {
+                0
+            };
+        let content_width = max(1, available - markers);
+        let roomy = content_width >= SESSION_TAB_WIDTH * count;
+        let total = if roomy {
+            min(content_width, SESSION_TAB_MAX_WIDTH * count)
+        } else {
+            content_width
+        };
+        let widths = if roomy || active_index == None {
+            let cell = total / count;
+            let remainder = total - cell * count;
+            let mut widths: Vec<i64> = Vec::new();
+            for index in 0..rt_list_length(&visible) {
+                widths.push(cell + if index < remainder { 1 } else { 0 });
+            }
+            widths
+        } else {
+            let inactive_width = if count == 1 {
+                0
+            } else {
+                min(
+                    SESSION_TAB_WIDTH, max(
+                        SESSION_TAB_MIN_WIDTH, (total - min(SESSION_TAB_WIDTH, total)) / (count - 1), ), )
+            };
+            let active_width = if count == 1 {
+                total
+            } else {
+                total - inactive_width * (count - 1)
+            };
+            rt_list_map(
+                |tab: Tab| {
+                    if tab.session_id == state.active {
+                        active_width
+                    } else {
+                        inactive_width
+                    }
+                }, visible, )
+        };
+        HorizontalLayout {
+            hl_start: start, hl_count: count, hl_widths: widths, hl_total: total, hl_before_width: before_width, hl_after: after, hl_markers: markers, }
+    }
+}
 // component/session-tabs.tsx MouseCloseHold / holdCloseCell /
 // heldSessionTabLayout: closing a horizontal tab from its close
 // glyph holds the strip layout for MOUSE_CLOSE_HOLD_MS (5s, the
 // caller's timer) so the neighbour that slides under the pointer
 // keeps its close glyph at the same column and repeated clicks
 // close successive tabs without chasing the strip. The held
-// layout only survives while the item list_ is unchanged or is
-// exactly the held list_ minus the closed tab; the target (next
+// layout only survives while the item list is unchanged or is
+// exactly the held list minus the closed tab; the target (next
 // tab, else previous) joins the visible window when it was
 // hidden, widened/narrowed so its close glyph lands on the
 // clicked column. Any other membership change, a press on a
 // tab/add slot, leaving the strip, a terminal resize or the
 // timer releases it (the caller owns those).
-}
-
-
-}}}}}}}}}}}}}}}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct MouseCloseHold {
-    pub hold_items: Vec<String>,
-    pub hold_ids: Vec<String>,
-    pub hold_widths: Vec<i64>,
-    pub hold_closed: String,
-    pub hold_target: String,
-    pub hold_x: i64,
+    pub hold_items: Vec<String>, // every tab id at close time
+    pub hold_ids: Vec<String>,   // visible tab ids at close time
+    pub hold_widths: Vec<i64>,   // their cell widths, parallel
+    pub hold_closed: String, pub hold_target: String,
+    pub hold_x: i64, // clicked column, strip-relative
 }
-
-
-pub fn held_tab_layout(hold: MouseCloseHold, tabs: Vec<RtTodo>) -> Option<RtTodo> {
-  let ids = rt_list_map((|tab| tab.session_id), tabs) ;
-  let expected =
-    rt_list_filter((|id| id != hold.hold_closed), hold.hold_items)
-  ;
-  let unchanged = ids == hold.hold_items ;
-  let removed = ids == expected ;
-  if !(unchanged || removed) { None
-  } else {
-    let visible_ids =
-      rt_list_filter((|id| rt_list_mem(id, ids)), hold.hold_ids)
-    ;
-    let visible_ids =
-      if removed && !(rt_list_mem(hold.hold_target, visible_ids)) {
-        rt_list_sort
-          (|a, b|
-            compare
-              (rt_option_value((find_index (|id| id == a) ids), max_int))
-              (rt_option_value((find_index (|id| id == b) ids), max_int)))
-          (rt_cons(hold.hold_target, visible_ids))
-      } else { visible_ids
-    ;
-    let positions =
-      rt_list_map((|id| find_index (|other| other == id) ids))
-        visible_ids
-    ;
-    match positions {
-    [] => None,
-    Some( vec![start, ..]) =>
-        if
-          rt_list_exists
-            (|(index_, position)| position != Some(start + index_))
-            (rt_list_mapi((|index_, position| (index_, position)), positions))
-        { None
-        } else {
-          let widths =
-            rt_list_map
-              (|id|
-                match find_index (|other| other == id) hold.hold_ids {
-                Some(index_) =>
-                    rt_option_value((rt_list_nth_opt(hold.hold_widths, index_)), 1, None => 1)),
+pub fn held_tab_layout(
+    hold: MouseCloseHold, tabs: Vec<Tab>, ) -> Option<HorizontalLayout> {
+    let ids = rt_list_map(|tab: Tab| tab.session_id, tabs.clone());
+    let expected = rt_list_filter(
+        |id: &String| *id != hold.hold_closed, hold.hold_items.clone(), );
+    let unchanged = ids == hold.hold_items;
+    let removed = ids == expected;
+    if !(unchanged || removed) {
+        None
+    } else {
+        let mut visible_ids = rt_list_filter(
+            |id: &String| rt_list_mem(id.clone(), ids.clone()), hold.hold_ids.clone(), );
+        if removed && !rt_list_mem(hold.hold_target.clone(), visible_ids.clone()) {
+            visible_ids.push(hold.hold_target.clone());
+            visible_ids = rt_list_sort(
+                |a: &String, b: &String| {
+                    let a_index = rt_option_value(
+                        find_index(|id: &String| id == a, ids.clone()), i64::MAX, );
+                    let b_index = rt_option_value(
+                        find_index(|id: &String| id == b, ids.clone()), i64::MAX, );
+                    if a_index < b_index {
+                        -1
+                    } else if a_index > b_index {
+                        1
+                    } else {
+                        0
+                    }
+                }, visible_ids, );
+        }
+        let positions = rt_list_map(
+            |id: String| find_index(|other: &String| *other == id, ids.clone()), visible_ids.clone(), );
+        match positions.split_first() {
+            None => None, Some((Some(start), _)) => {
+                let start = *start;
+                let mut contiguous = true;
+                for (index, position) in positions.clone().into_iter().enumerate() {
+                    if position != Some(start + index as i64) {
+                        contiguous = false;
+                    }
                 }
-              visible_ids
-          ;
-          let widths =
-            if !removed { Some(widths)
-            } else {
-              match
-                find_index (|id| id == hold.hold_target) visible_ids
-              /*RT-TODO with*/
-              None => None
-              Some(index_) => { let leading =
-                    if start > 0 { session_tab_overflow_width( start)
-                    } else { 0
-                  ;
-                  let preceding =
-                    rt_list_fold_left(( + ), 0)
-                      (rt_list_filteri((|i, _| i < index_), widths))
-                  ;
-                  // the close glyph sits one cell in from the
-// right edge: x = tab start + width - 2
-                  let width = hold.hold_x - leading - preceding + 2 ;
-                  if width < 1 { None
-                  } else {
-                    Some
-                      (rt_list_mapi
-                         (|i, old| if i == index_ { width } else { old)
-                         widths)
-          ;
-          (match widths {
-           None => None,
-           Some(widths) => { let count = rt_list_length(&visible_ids) ;
-               let after = rt_list_length(&tabs) - start - count ;
-               let before_width =
-                 if start > 0 { session_tab_overflow_width( start) } else { 0
-               ;
-               Some(
-                 {
-                   hl_start:  start,
-                   hl_count:  count,
-                   hl_widths:  widths,
-                   hl_total:  rt_list_fold_left(( + ), 0, widths),
-                   hl_before_width:  before_width,
-                   hl_after:  after,
-                   hl_markers: 
-                     before_width
-                     + if after > 0 { session_tab_overflow_width( after)
-                       } else { 0;
-                 }),
-          }) },
-    [None, ..] => None
-
+                if !contiguous {
+                    None
+                } else {
+                    let widths = rt_list_map(
+                        |id: String| {
+                            match find_index(
+                                |other: &String| *other == id, hold.hold_ids.clone(), ) {
+                                Some(index) => rt_option_value(
+                                    rt_list_nth_opt(hold.hold_widths.clone(), index), 1, ), None => 1, }
+                        }, visible_ids.clone(), );
+                    let widths = if !removed {
+                        Some(widths)
+                    } else {
+                        match find_index(
+                            |id: &String| *id == hold.hold_target, visible_ids.clone(), ) {
+                            None => None, Some(index) => {
+                                let leading = if start > 0 {
+                                    session_tab_overflow_width(start)
+                                } else {
+                                    0
+                                };
+                                let preceding = rt_list_fold_left(
+                                    |acc: i64, width: i64| acc + width, 0, rt_list_filteri(
+                                        |i, _| i < index, widths.clone(), ), );
+                                // the close glyph sits one cell in from the
+                                // right edge: x = tab start + width - 2
+                                let width =
+                                    hold.hold_x - leading - preceding + 2;
+                                if width < 1 {
+                                    None
+                                } else {
+                                    let mut adjusted: Vec<i64> = Vec::new();
+                                    for (i, old) in widths.into_iter().enumerate() {
+                                        adjusted.push(if i as i64 == index {
+                                            width
+                                        } else {
+                                            old
+                                        });
+                                    }
+                                    Some(adjusted)
+                                }
+                            }
+                        }
+                    };
+                    match widths {
+                        None => None, Some(widths) => {
+                            let count = rt_list_length(&visible_ids);
+                            let after = rt_list_length(&tabs) - start - count;
+                            let before_width = if start > 0 {
+                                session_tab_overflow_width(start)
+                            } else {
+                                0
+                            };
+                            Some(HorizontalLayout {
+                                hl_start: start, hl_count: count, hl_total: rt_list_fold_left(
+                                    |acc: i64, width: i64| acc + width, 0, widths.clone(), ), hl_widths: widths, hl_before_width: before_width, hl_after: after,
+                                hl_markers: before_width
+                                    + if after > 0 {
+                                        session_tab_overflow_width(after)
+                                    } else {
+                                        0
+                                    }, })
+                        }
+                    }
+                }
+            }
+            Some((None, _)) => None, }
+    }
+}
 // The layout the strip paints and hit-tests against: the held
 // layout while it still describes the tabs, else adaptive.
-}}
-
-
-}}} }}}}}}}
-pub fn horizontal_layout_held(hold: Option<RtTodo>, previous_start: i64, width: i64, state: TabsState) -> Option<RtTodo> {
-  match hold {
-  Some(hold) => (
-      match held_tab_layout( hold, state.tabs, {
-      Some(layout) => layout,
-      None => horizontal_layout( previous_start, width, state)),
-      }),
-  None => horizontal_layout( previous_start, width, state)
-
+pub fn horizontal_layout_held(
+    hold: Option<MouseCloseHold>, previous_start: i64, width: i64, state: TabsState, ) -> HorizontalLayout {
+    match hold {
+        Some(hold) => match held_tab_layout(hold, state.tabs.clone()) {
+            Some(layout) => layout, None => horizontal_layout(previous_start, width, state), }, None => horizontal_layout(previous_start, width, state), }
+}
 // holdCloseCell: snapshot the visible window before [session_id]
 // closes; no neighbour (a lone tab) or a tab outside the visible
 // window holds nothing. A second close snapshots the held layout
 // it is closing from, so the hold chains.
-}}
-
-
-pub fn make_mouse_close_hold<T0: Clone + Drop, T5: Clone + Drop>(hold: T0, previous_start: i64, width: i64, state: TabsState, session_id: String, x: T5) -> Option<RtTodo> {
-  let layout = horizontal_layout_held( hold, previous_start, width, state) ;
-  let visible =
-    rt_list_filteri
-      (|i, _| i >= layout.hl_start && i < layout.hl_start + layout.hl_count)
-      state.tabs
-  ;
-  match
-    ( find_index (|tab| tab.session_id == session_id) visible,
-      find_index (|tab| tab.session_id == session_id) state.tabs )
-  /*RT-TODO with*/
-  (Some(_), Some(item_index)) => (
-      let target =
-        match rt_list_nth_opt(state.tabs, (item_index + 1)) {
-        next @ Some( _) => next,
-        None =>
-            if item_index == 0 { None
-            } else { rt_list_nth_opt(state.tabs, (item_index - 1)),
+pub fn make_mouse_close_hold(
+    hold: Option<MouseCloseHold>, previous_start: i64, width: i64, state: TabsState, session_id: String, x: i64, ) -> Option<MouseCloseHold> {
+    let layout =
+        horizontal_layout_held(hold, previous_start, width, state.clone());
+    let visible = rt_list_filteri(
+        |i, _| i >= layout.hl_start && i < layout.hl_start + layout.hl_count, state.tabs.clone(), );
+    match (
+        find_index(|tab: &Tab| tab.session_id == session_id, visible.clone()), find_index(|tab: &Tab| tab.session_id == session_id, state.tabs.clone()), ) {
+        (Some(_), Some(item_index)) => {
+            let target = match rt_list_nth_opt(state.tabs.clone(), item_index + 1) {
+                Some(next) => Some(next), None => {
+                    if item_index == 0 {
+                        None
+                    } else {
+                        rt_list_nth_opt(state.tabs.clone(), item_index - 1)
+                    }
+                }
+            };
+            match target {
+                None => None, Some(target) => Some(MouseCloseHold {
+                    hold_items: rt_list_map(
+                        |tab: Tab| tab.session_id, state.tabs.clone(), ), hold_ids: rt_list_map(|tab: Tab| tab.session_id, visible),
+                    hold_widths: layout.hl_widths.clone(), hold_closed: session_id, hold_target: target.session_id, hold_x: x, }), }
         }
-      ;
-      match target {
-      None => None,
-      Some(target) =>
-          Some(
-            MouseCloseHold) { hold_items: 
-                rt_list_map((|tab| tab.session_id), state.tabs), hold_ids:  rt_list_map((|tab| tab.session_id), visible), hold_widths:  layout.hl_widths, hold_closed:  session_id, hold_target:  target.session_id, hold_x:  x },
-      }, _) => None
-
+        _ => None, }
+}
 // Tab under strip column [x]: (absolute index, tab, close-x
 // column). The close glyph renders at cell end - 2 on hover.
+pub fn tab_at_horizontal(
+    hold: Option<MouseCloseHold>, previous_start: i64, width: i64, state: TabsState, x: i64, ) -> Option<(i64, Tab, i64)> {
+    let layout =
+        horizontal_layout_held(hold, previous_start, width, state.clone());
+    if x < layout.hl_before_width {
+        None
+    } else {
+        let mut edge = layout.hl_before_width;
+        let mut found = None;
+        for (slot, cell_width) in layout.hl_widths.clone().into_iter().enumerate() {
+            if x < edge + cell_width {
+                let index = layout.hl_start + slot as i64;
+                found = match rt_list_nth_opt(state.tabs.clone(), index) {
+                    None => None, Some(tab) => Some((index, tab, edge + cell_width - 2)), };
+                break;
+            }
+            edge += cell_width;
+        }
+        found
+    }
 }
-
-
-}
-pub fn tab_at_horizontal<T0: Clone + Drop, T4: Clone + Drop>(hold: T0, previous_start: i64, width: i64, state: TabsState, x: T4) -> Option<RtTodo> {
-  let layout = horizontal_layout_held( hold, previous_start, width, state) ;
-  let mut go = |slot, edge, arg0|  match arg0 {
-    [] => None,
-    [cell_width, rest @ ..] =>
-        if x < edge + cell_width( {
-          let index_ = layout.hl_start + slot ;
-          match rt_list_nth_opt(state.tabs, index_) {
-          None => None,
-          Some(tab) => Some((index_, tab, edge + cell_width - 2)),
-          }
-        }) else { go (slot + 1) (edge + cell_width) rest,
-  }
-  ;
-  if x < layout.hl_before_width { None
-  } else { go( 0, layout.hl_before_width, layout.hl_widths)
-
 // component/session-tabs.tsx slotAt: drag target index for a
 // pointer column; columns past the last visible cell (overflow
 // marker, add button) still target the last visible slot.
-}
-
-
-}}
-pub fn drag_target_horizontal<T0: Clone + Drop, T4: Clone + Drop>(hold: T0, previous_start: i64, width: i64, state: TabsState, x: T4) -> Option<RtTodo> {
-  let layout = horizontal_layout_held( hold, previous_start, width, state) ;
-  // session-tabs.tsx drag(): the target clamps to the last
-// stored tab, never the promoted new-session slot
-  let last_real =
-    let mut go = |index_, arg0|  match arg0 {
-      [] => None,
-      [tab, rest @ ..] =>
-          if tab.draft { go (index_ + 1) rest
-          } else {
-            (match go (index_ + 1) rest {
-             later @ Some( _) => later,
-             None => Some(index_)),
-            },
-    }
-    ;
-    go( 0, state.tabs)
-  ;
-  match last_real {
-  None => None,
-  Some(last_real) =>
-      if layout.hl_count == 0 { None
-      } else {
-        let mut go = |slot, edge, arg0|  match arg0 {
-          [] => layout.hl_start + layout.hl_count - 1,
-          [cell_width, rest @ ..] =>
-              if x < edge + cell_width { layout.hl_start + slot
-              } else { go (slot + 1) (edge + cell_width) rest,
+pub fn drag_target_horizontal(
+    hold: Option<MouseCloseHold>, previous_start: i64, width: i64, state: TabsState, x: i64, ) -> Option<i64> {
+    let layout =
+        horizontal_layout_held(hold, previous_start, width, state.clone());
+    // session-tabs.tsx drag(): the target clamps to the last
+    // stored tab, never the promoted new-session slot
+    let mut last_real: Option<i64> = None;
+    for (index, tab) in state.tabs.clone().into_iter().enumerate() {
+        if !tab.draft {
+            last_real = Some(index as i64);
         }
-        ;
-        Some(min(last_real, go( 0, layout.hl_before_width, layout.hl_widths)))
-
+    }
+    match last_real {
+        None => None, Some(last_real) => {
+            if layout.hl_count == 0 {
+                None
+            } else {
+                let mut edge = layout.hl_before_width;
+                let mut target = layout.hl_start + layout.hl_count - 1;
+                for (slot, cell_width) in
+                    layout.hl_widths.clone().into_iter().enumerate()
+                {
+                    if x < edge + cell_width {
+                        target = layout.hl_start + slot as i64;
+                        break;
+                    }
+                    edge += cell_width;
+                }
+                Some(min(last_real, target))
+            }
+        }
+    }
+}
 // Tab under vertical-rail row [y], sharing render_tabs
 // geometry: head rows (compact 3, else 1), then per tab
 // 1 compact/draft / 2 rows with a blank separator between
 // items, scrolled to reveal the active tab. The add slot row
 // and separators hit nothing.
-}}
-
-
-}}}
-pub fn tab_at_vertical<T3: Clone + Drop>(height: i64, width: i64, state: TabsState, y: T3) -> Option<RtTodo> {
-  let head = vertical_head_rows( width) ;
-  let scroll =
-    if height == max_int { 0
-    } else { vertical_scroll_top( width, height, state)
-  ;
-  let rel = y - head + scroll ;
-  if y < head || rel < 0 { None
-  } else {
-    let mut go = |index_, row, arg0|  match arg0 {
-      [] => None,
-      [tab, rest @ ..] => { let rows = vertical_item_rows( width, tab) ;
-          if rel >= row && rel < row + rows( { Some((index_, tab))
-          }) else { go (index_ + 1) (row + rows + 1) rest,
+pub fn tab_at_vertical(
+    height: i64, width: i64, state: TabsState, y: i64, ) -> Option<(i64, Tab)> {
+    let head = vertical_head_rows(width);
+    let scroll = if height == i64::MAX {
+        0
+    } else {
+        vertical_scroll_top(width, height, state.clone())
+    };
+    let rel = y - head + scroll;
+    if y < head || rel < 0 {
+        None
+    } else {
+        let mut row = 0;
+        let mut found = None;
+        for (index, tab) in state.tabs.clone().into_iter().enumerate() {
+            let rows = vertical_item_rows(width, tab.clone());
+            if rel >= row && rel < row + rows {
+                found = Some((index as i64, tab));
+                break;
+            }
+            row += rows + 1;
+        }
+        found
     }
-    ;
-    go( 0, 0, state.tabs)
-
+}
 // Vertical drag target: floor((y - head + scroll) / stride)
 // clamped to the tab range (component/session-tabs.tsx drag),
 // so separator rows target their own tab group instead of
 // jumping to the last tab.
- }}
-
-
-}}}
-pub fn drag_target_vertical<T3: Clone + Drop>(height: i64, width: i64, state: TabsState, y: T3) -> Option<RtTodo> {
-  // session-tabs.tsx drag(): clamped to the last stored tab;
-// the promoted new-session slot below them is not a target
-  let last_real =
-    rt_list_fold_left
-      (|(acc, index_, tab)| if tab.draft { acc } else { Some(index_))
-      None
-      (rt_list_mapi((|index_, tab| (index_, tab)), state.tabs))
-  ;
-  match last_real {
-  None => None,
-  Some(last_real) => { let head = vertical_head_rows( width) ;
-      let scroll =
-        if height == max_int { 0
-        } else { vertical_scroll_top( width, height, state)
-      ;
-      let stride = if width < TABS_COMPACT_BREAKPOINT { 2 } else { 3 ;
-      let target = (y - head + scroll) / stride ;
-      Some(max(0, min( last_real, target)))
-
+pub fn drag_target_vertical(
+    height: i64, width: i64, state: TabsState, y: i64, ) -> Option<i64> {
+    // session-tabs.tsx drag(): clamped to the last stored tab;
+    // the promoted new-session slot below them is not a target
+    let mut last_real: Option<i64> = None;
+    for (index, tab) in state.tabs.clone().into_iter().enumerate() {
+        if !tab.draft {
+            last_real = Some(index as i64);
+        }
+    }
+    match last_real {
+        None => None, Some(last_real) => {
+            let head = vertical_head_rows(width);
+            let scroll = if height == i64::MAX {
+                0
+            } else {
+                vertical_scroll_top(width, height, state.clone())
+            };
+            let stride = if width < TABS_COMPACT_BREAKPOINT {
+                2
+            } else {
+                3
+            };
+            let target = (y - head + scroll) / stride;
+            Some(max(0, min(last_real, target)))
+        }
+    }
+}
 // The add slot row in the vertical rail, if any: row index of
 // "+ New session" (compact: centered "+").
-}}
-
-
- }}}}
-pub fn add_at_vertical<T3: Clone + Drop>(height: i64, width: i64, state: TabsState, y: T3) -> String {
-  if rt_list_exists((|tab| tab.draft), state.tabs) { false
-  } else {
-    let head = vertical_head_rows( width) ;
-    let scroll =
-      if height == max_int { 0
-      } else { vertical_scroll_top( width, height, state)
-    ;
-    let content = vertical_content_rows( width, state) ;
-    y - head + scroll == content - 1 && y >= head
-
-// The compact rail search control row (session-tabs-rail.tsx
-// \u{2315}: session.list).
+pub fn add_at_vertical(
+    height: i64, width: i64, state: TabsState, y: i64, ) -> bool {
+    if rt_list_exists(|tab: &Tab| tab.draft, state.tabs.clone()) {
+        false
+    } else {
+        let head = vertical_head_rows(width);
+        let scroll = if height == i64::MAX {
+            0
+        } else {
+            vertical_scroll_top(width, height, state.clone())
+        };
+        let content = vertical_content_rows(width, state.clone());
+        y - head + scroll == content - 1 && y >= head
+    }
 }
-
-
-}}
-pub fn search_at_vertical(width: i64, y: i64) -> String {
-  width < TABS_COMPACT_BREAKPOINT && y == 1
-
+// The compact rail search control row (session-tabs-rail.tsx
+// ⌕: session.list).
+pub fn search_at_vertical(width: i64, y: i64) -> bool {
+    width < TABS_COMPACT_BREAKPOINT && y == 1
+}
 // The " + " add button after the last visible cell (and after
 // the right overflow marker): session-tabs.tsx showPlus renders
 // it only when no promoted new-session (draft) tab is present,
 // onMouseUp calls tabs.add (navigate home / new session).
-}
-
-
-pub fn add_at_horizontal<T0: Clone + Drop, T4: Clone + Drop>(hold: T0, previous_start: i64, width: i64, state: TabsState, x: T4) -> String {
-  let layout = horizontal_layout_held( hold, previous_start, width, state) ;
-  let has_draft = rt_list_exists((|tab| tab.draft), state.tabs) ;
-  if has_draft { false
-  } else {
-    let start = layout.hl_markers + layout.hl_total ;
-    x >= start && x < start + 3
-}
-
+pub fn add_at_horizontal(
+    hold: Option<MouseCloseHold>, previous_start: i64, width: i64, state: TabsState, x: i64, ) -> bool {
+    let layout =
+        horizontal_layout_held(hold, previous_start, width, state.clone());
+    let has_draft = rt_list_exists(|tab: &Tab| tab.draft, state.tabs.clone());
+    if has_draft {
+        false
+    } else {
+        let start = layout.hl_markers + layout.hl_total;
+        x >= start && x < start + 3
+    }
 }

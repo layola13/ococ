@@ -248,7 +248,7 @@ pub fn composer_prepared(mut state: State) -> crate::tui_sidebar::Composer {
 pub fn composer_rows(width: i64, state: State) -> i64 {
     if composer_visible(state.clone()) {
         list_length(crate::tui_sidebar::render_composer(
-            tui(state.clone()).color_enabled,
+            Some(tui(state.clone()).color_enabled),
             width,
             composer_prepared(state),
         ))
@@ -294,7 +294,7 @@ pub fn composer_route_reset(mut state: State) -> State {
 pub fn composer_save_selection(
     mut composer: crate::tui_sidebar::Composer,
 ) -> crate::tui_sidebar::Composer {
-    let active = composer.active_tab;
+    let active = composer.active_tab.clone();
     composer.saved_selected = list_cons(
         (active.clone(), (composer.selected, composer.scroll)),
         list_filter(
@@ -451,7 +451,7 @@ pub fn find_matches_of(state: State) -> Vec<crate::tui_find::Match> {
                 |message: crate::message::Message| {
                     !list_mem(crate::message::id(&message), queued_ids.clone())
                 },
-                crate::tui_live::visible_history(tui_state.clone()).0,
+                crate::tui_live::visible_history(&tui_state).0,
             );
             let needle = crate::tui_find::pattern(&state.find_query);
             let label = session_link_label_of(state.clone());
@@ -562,20 +562,20 @@ pub fn transcript_geometry(state: State) -> (i64, i64, i64, i64) {
     let total = 1
         + state.navigation_slack
         + crate::tui_live::transcript_total(
-            tui(state.clone()).color_enabled,
-            diff_view_of_setting(state.clone()),
-            diff_wrap_of_setting(state.clone()),
+            Some(tui(state.clone()).color_enabled),
+            Some(diff_view_of_setting(state.clone())),
+            Some(diff_wrap_of_setting(state.clone())),
             state.transcript_hovered.clone(),
             find_view_of(state.clone()),
-            subagent_costs_of(state.clone()),
-            model_names_of(state.clone()),
-            subagent_running_of(state.clone()),
-            tui(state.clone()).directory,
-            state.live.app.width,
-            session_link_label_of(state.clone()),
+            Some(subagent_costs_of(state.clone())),
+            Some(model_names_of(state.clone())),
+            Some(subagent_running_of(state.clone())),
+            Some(tui(state.clone()).directory),
+            Some(state.live.app.width),
+            Some(session_link_label_of(state.clone())),
             width,
             height(state.clone()),
-            state.live.clone(),
+            &state.live,
         );
     let strip = if layout(state.clone()).tabs_horizontal { 1 } else { 0 };
     let view = std::cmp::max(1, height(state.clone()) - strip - transcript_bottom_of(state.clone()));
@@ -642,7 +642,7 @@ pub fn align_message(mut state: State, message_id: String, top: i64) -> State {
 pub fn ctx_params_of(state: &State, copy_icons: bool, hovered: bool) -> crate::tui_message::CtxParams {
     let tui_state = tui(state.clone());
     crate::tui_message::CtxParams {
-        color: tui_tui(state.clone()).color_enabled,
+        color: tui_state.color_enabled,
         theme: Some(tui_state.theme.clone()),
         thinking: if tui_state.thinking_show {
             crate::tui_message::ThinkingMode::Show
@@ -686,7 +686,7 @@ pub fn ctx_params_of(state: &State, copy_icons: bool, hovered: bool) -> crate::t
         subagent_costs: subagent_costs_of(state.clone()),
         model_names: model_names_of(state.clone()),
         subagent_running: subagent_running_of(state.clone()),
-        pending_tools: crate::tui_live::pending_permission_tools(state.live.clone()),
+        pending_tools: crate::tui_live::pending_permission_tools(&state.live),
         directory: Some(tui_state.directory.clone()),
         terminal_width: Some(width(state.clone())),
         session_label: Some(session_link_label_of(state.clone())),
@@ -706,14 +706,14 @@ pub fn message_row_starts_for(
 
 
 pub fn message_row_starts_of(state: State) -> Vec<(String, i64, i64)> {
-    let messages = crate::tui_live::visible_history(tui(state.clone())).0;
+    let messages = crate::tui_live::visible_history(&tui(state.clone())).0;
     message_row_starts_for(state, messages)
 }
 
 
 pub fn revert_row_range_of(state: State) -> Option<(i64, i64)> {
     let tui_state = tui(state.clone());
-    match crate::tui_live::visible_history(tui_state.clone()).1 {
+    match crate::tui_live::visible_history(&tui_state).1 {
         None => None,
         Some(revert) => {
             let hist_rows = list_fold_left(
@@ -722,11 +722,11 @@ pub fn revert_row_range_of(state: State) -> Option<(i64, i64)> {
                 message_row_starts_of(state.clone()),
             );
             let len = list_length(crate::tui_live::revert_lines(
-                tui(state.clone()).color_enabled,
-                false,
+                state.transcript_hovered.clone(),
+                tui_state.color_enabled,
                 transcript_width_of(state.clone()),
-                tui_state,
-                Some(revert),
+                &tui_state,
+                &Some(revert),
             ));
             if len <= 1 { None } else { Some((hist_rows + 1, len - 1)) }
         }
@@ -735,13 +735,13 @@ pub fn revert_row_range_of(state: State) -> Option<(i64, i64)> {
 
 
 pub fn group_summary_rows_of(state: State) -> Vec<(String, i64)> {
-    let messages = crate::tui_live::visible_history(tui(state.clone())).0;
+    let messages = crate::tui_live::visible_history(&tui(state.clone())).0;
     crate::tui_message::group_summary_rows(ctx_params_of(&state, false, false), &messages)
 }
 
 
 pub fn group_summary_spans_of(state: State) -> Vec<crate::tui_message::SummarySpan> {
-    let messages = crate::tui_live::visible_history(tui(state.clone())).0;
+    let messages = crate::tui_live::visible_history(&tui(state.clone())).0;
     crate::tui_message::group_summary_spans(ctx_params_of(&state, false, false), &messages)
 }
 
@@ -769,7 +769,7 @@ pub fn stuck_header_of(state: State) -> Option<crate::tui_message::SummarySpan> 
 
 
 pub fn timeline_anchors_of(state: State) -> Vec<crate::tui_message::TimelineAnchor> {
-    let messages = crate::tui_live::visible_history(tui(state.clone())).0;
+    let messages = crate::tui_live::visible_history(&tui(state.clone())).0;
     crate::tui_message::timeline_anchors(ctx_params_of(&state, false, false), &messages)
 }
 

@@ -1,42 +1,23 @@
-// Ported from lib/agent.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
-fn list_concat_map<T: Drop, U: Drop, F: FnMut(T) -> Vec<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().flat_map(|x| f(x)).collect() }
-fn list_exists<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.into_iter().any(|x| f(&x)) }
-fn list_filter<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
-fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
-fn list_fold_left<A: Drop, T: Drop, F: FnMut(A, T) -> A + Drop>(mut f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, |a, x| f(a, x)) }
-fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-fn option_bind<T: Drop, U: Drop, F: FnOnce(T) -> Option<U> + Drop>(x: Option<T>, f: F) -> Option<U> { x.and_then(f) }
-fn array_to_list<T: Drop>(xs: Vec<T>) -> Vec<T> { xs.into_iter().collect() }
-fn filename_check_suffix<S: AsRef<str> + Drop, T: AsRef<str> + Drop>(s: S, suffix: T) -> bool { s.as_ref().ends_with(suffix.as_ref()) }
-fn filename_concat<S: AsRef<str> + Drop, T: AsRef<str> + Drop>(a: S, b: T) -> String { std::path::Path::new(a.as_ref()).join(b.as_ref()).to_string_lossy().into_owned() }
-fn hashtbl_create<K: std::hash::Hash + Eq + Drop, V: Drop>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
-fn hashtbl_mem<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &std::collections::HashMap<K, V>, k: &K) -> bool { t.contains_key(k) }
-fn list_assoc_opt<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(key, _)| *key == k).map(|(_, v)| v) }
-fn list_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool { xs.into_iter().any(|y| y == x) }
-fn list_remove_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> { xs.into_iter().filter(|(key, _)| *key != k).collect() }
-fn list_rev<T: Drop>(xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.reverse(); v }
-fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
-fn string_concat<S: AsRef<str> + Drop>(sep: &str, parts: Vec<S>) -> String { parts.iter().map(|p| p.as_ref()).collect::<Vec<_>>().join(sep) }
-fn unix_stat<T0: Drop, R: Drop>(_a0: T0) -> R { panic!("RT-STUB: unix_stat, C shim not landed (rt/C-SHIM.md)") }
+// Ported from lib/agent.ml (ococ 0.1.249).
+// Agent system aligned with opencode (schema agent.ts Info,
+// plugin/agent.ts + plugin/plan.ts built-ins, core/src/agent.ts
+// registry/selection, config/plugin/agent.ts overlay,
+// session/model-request.ts baseTranscript + context.ts order).
+use crate::config;
+use crate::config_load;
+use crate::instructions::{self, YamlValue};
+use crate::json::Json;
+use crate::model_ref::ModelRef;
+use crate::permission;
+use std::collections::HashSet;
 
-
-/* Agent system aligned with opencode:
-   - schema: packages/schema/src/agent.ts (Info, Info.default)
-   - built-ins: packages/core/src/plugin/agent.ts (build, general,
-     explore, compaction, title, summary) and plugin/plan.ts (plan)
-   - registry/selection: packages/core/src/agent.ts
-   - config overlay: packages/core/src/config/plugin/agent.ts
-   - system prompt assembly: session/model-request.ts baseTranscript
-     and session/context.ts instruction source order, with
-     instructions/agent.ts selected/unselected rendering. */
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Mode {
     Subagent,
     Primary,
     All,
 }
+
 pub fn mode_to_string(mode: Mode) -> &'static str {
     match mode {
         Mode::Subagent => "subagent",
@@ -44,8 +25,9 @@ pub fn mode_to_string(mode: Mode) -> &'static str {
         Mode::All => "all",
     }
 }
-pub fn mode_of_string(s: &str) -> Option<Mode> {
-    match s {
+
+pub fn mode_of_string(value: &str) -> Option<Mode> {
+    match value {
         "subagent" => Some(Mode::Subagent),
         "primary" => Some(Mode::Primary),
         "all" => Some(Mode::All),
@@ -53,35 +35,36 @@ pub fn mode_of_string(s: &str) -> Option<Mode> {
     }
 }
 
-/* Agent.Info.instructions: a plain string is introduced under the
-   agent's name; {selected, unselected} is sent exactly as written. */
+// Agent.Info.instructions: a plain string is introduced under the
+// agent's name; {selected, unselected} is sent exactly as written.
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Instructions {
     Text(String),
     Selected_unselected { selected: String, unselected: String },
 }
 
-/* Provider.Request: settings/headers/body. Sampling fields such as
-   temperature live in settings/body as provider options; there is no
-   top-level temperature field on Agent.Info. */
+// Provider.Request: settings/headers/body. Sampling fields such as
+// temperature live in settings/body as provider options.
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Request {
-    pub settings: crate::json::Json,
-    pub headers: Vec<(String , String)>,
-    pub body: crate::json::Json,
+    pub settings: Json,
+    pub headers: Vec<(String, String)>,
+    pub body: Json,
 }
+
 pub fn empty_request() -> Request {
     Request {
-        settings: crate::json::Json::Object(Vec::new()),
+        settings: Json::Object(Vec::new()),
         headers: Vec::new(),
-        body: crate::json::Json::Object(Vec::new()),
+        body: Json::Object(Vec::new()),
     }
 }
-#[derive(Drop)]
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Info {
     pub id: String,
     pub name: String,
-    pub model: Option<crate::model_ref::ModelRef>,
+    pub model: Option<ModelRef>,
     pub request: Request,
     pub system: Option<String>,
     pub instructions: Option<Instructions>,
@@ -90,28 +73,31 @@ pub struct Info {
     pub hidden: bool,
     pub color: Option<String>,
     pub steps: Option<i64>,
-    pub permissions: crate::permission::Ruleset,
+    pub permissions: permission::Ruleset,
 }
+
 pub fn default_id() -> &'static str {
     "build"
 }
-pub fn rule(action: &str, resource: &str, effect: crate::permission::Effect) -> crate::permission::Rule {
-    crate::permission::Rule {
+
+pub fn rule(action: &str, resource: &str, effect: permission::Effect) -> permission::Rule {
+    permission::Rule {
         action: action.to_string(),
         resource: resource.to_string(),
         effect,
     }
 }
 
-/* Info.default permissions, before any plugin/config rules. */
-pub fn default_permissions() -> crate::permission::Ruleset {
+// Info.default permissions, before any plugin/config rules.
+pub fn default_permissions() -> permission::Ruleset {
     vec![
-        rule("*", "*", crate::permission::Effect::Allow),
-        rule("read", "*.env", crate::permission::Effect::Ask),
-        rule("read", "*.env.*", crate::permission::Effect::Ask),
-        rule("read", "*.env.example", crate::permission::Effect::Allow),
+        rule("*", "*", permission::Effect::Allow),
+        rule("read", "*.env", permission::Effect::Ask),
+        rule("read", "*.env.*", permission::Effect::Ask),
+        rule("read", "*.env.example", permission::Effect::Allow),
     ]
 }
+
 pub fn default_info(id: &str) -> Info {
     Info {
         id: id.to_string(),
@@ -128,19 +114,19 @@ pub fn default_info(id: &str) -> Info {
         permissions: default_permissions(),
     }
 }
+
 pub fn temperature(agent: &Info) -> Option<f64> {
-    let from = |json: &crate::json::Json| {
-        crate::json::find("temperature", json).and_then(|v| crate::json::as_float(&v))
-    };
+    let from = |json: &Json| crate::json::find("temperature", json).and_then(|v| crate::json::as_float(&v));
     match from(&agent.request.body) {
-        value @ Some(_) => value,
+        Some(value) => Some(value),
         None => from(&agent.request.settings),
     }
 }
 
-/* ---------- built-in prompts (plugin/agent.ts, verbatim) ---------- */
+// ---------- built-in prompts (plugin/agent.ts, verbatim) ----------
+
 pub fn prompt_explore() -> &'static str {
-r#"You are a file search specialist. You excel at thoroughly navigating and exploring codebases.
+    r#"You are a file search specialist. You excel at thoroughly navigating and exploring codebases.
 
 Guidelines:
 - Your role is EXCLUSIVELY to search and analyze
@@ -152,8 +138,9 @@ Guidelines:
 
 Complete the user's search request efficiently and report your findings clearly."#
 }
+
 pub fn prompt_title() -> &'static str {
-r#"You name conversations so the user can find them later in a list of past sessions.
+    r#"You name conversations so the user can find them later in a list of past sessions.
 
 You will receive the first message of a conversation, or for an ongoing conversation its original request and recent messages. Reply with a title for it and nothing else: one line, no quotes, no trailing period, no label such as "Title:".
 
@@ -174,8 +161,9 @@ Examples:
 "Investigate https://github.com/acme/app/issues/412, don't make edits" -> Issue #412
 "hey" -> Greeting"#
 }
+
 pub fn prompt_summary() -> &'static str {
-r#"Summarize what was done in this conversation. Write like a pull request description.
+    r#"Summarize what was done in this conversation. Write like a pull request description.
 
 Rules:
 - 2-3 sentences max
@@ -186,34 +174,28 @@ Rules:
 - Never ask questions or add new questions
 - If the conversation ends with an unanswered question to the user, preserve that exact question
 - If the conversation ends with an imperative statement or request to the user (e.g. "Now please run the command and paste the console output"), always include that exact request in the summary"#
+}
 
-/* plugin/plan.ts: plan files live under <home>/.opencode/plan. */
-}
+// plugin/plan.ts: plan files live under <home>/.opencode/plan.
 pub fn plan_directory(home: &str) -> String {
-    format!("{}/.opencode/plan", home)
+    format!("{home}/.opencode/plan")
 }
+
 pub fn plan_selected(home: &str) -> String {
     format!(
-        "You are in Plan mode. Discuss the plan with the user directly in \
-   the conversation. Do not create or update \
-   plan files unless the user explicitly asks you to; when they do, \
-   write them only in:\n{}\n\nDo not modify any other files or ask a subagent to do so.\n\n\
-     You remain in Plan mode until the user switches agents. If the user \
-     asks you to implement changes, do not do so. Tell them they need to \
-     switch agents.",
+        "You are in Plan mode. Discuss the plan with the user directly in the conversation. Do not create or update plan files unless the user explicitly asks you to; when they do, write them only in:\n{}\n\nDo not modify any other files or ask a subagent to do so.\n\nYou remain in Plan mode until the user switches agents. If the user asks you to implement changes, do not do so. Tell them they need to switch agents.",
         plan_directory(home)
     )
 }
-pub fn plan_unselected() -> &'static str {
-"You are no longer the Plan agent, so you are NO LONGER in Plan mode. \
-   The previous Plan restrictions no longer apply. Any Plan mode \
-   instructions from earlier in this conversation are no longer active."
 
-/* Built-ins in plugin registration order (agent plugin, then plan).
-   Each starts from Info.default and pushes its rules after the
-   default permissions. Explore gains execute allow only under full
-   Code Mode. */
+pub fn plan_unselected() -> &'static str {
+    "You are no longer the Plan agent, so you are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. Any Plan mode instructions from earlier in this conversation are no longer active."
 }
+
+// Built-ins in plugin registration order (agent plugin, then plan).
+// Each starts from Info.default and pushes its rules after the
+// default permissions. Explore gains execute allow only under full
+// Code Mode.
 pub fn builtins(home: &str, full_codemode: bool) -> Vec<Info> {
     let mut build = default_info("build");
     build.name = "Build".to_string();
@@ -222,17 +204,17 @@ pub fn builtins(home: &str, full_codemode: bool) -> Vec<Info> {
     );
     build.mode = Mode::Primary;
     build.permissions = default_permissions();
-    build.permissions.push(rule("question", "*", crate::permission::Effect::Allow));
+    build.permissions.push(rule("question", "*", permission::Effect::Allow));
     let mut general = default_info("general");
     general.name = "General".to_string();
     general.description = Some(
         "General-purpose agent for researching complex questions and executing multi-step tasks. Use this agent to execute multiple units of work in parallel.".to_string(),
     );
     general.mode = Mode::Subagent;
-    /* 2.6.6: general no longer denies subagent, so a general
-       subagent can spawn its own (depth limit still applies). */
     general.permissions = default_permissions();
-    general.permissions.push(rule("question", "*", crate::permission::Effect::Deny));
+    // 2.6.6: general no longer denies subagent, so a general
+    // subagent can spawn its own (depth limit still applies).
+    general.permissions.push(rule("question", "*", permission::Effect::Deny));
     let mut explore = default_info("explore");
     explore.name = "Explore".to_string();
     explore.description = Some(
@@ -241,9 +223,9 @@ pub fn builtins(home: &str, full_codemode: bool) -> Vec<Info> {
     explore.system = Some(prompt_explore().to_string());
     explore.mode = Mode::Subagent;
     explore.permissions = default_permissions();
-    explore.permissions.extend(crate::permission::explore_permissions());
+    explore.permissions.extend(permission::explore_permissions());
     if full_codemode {
-        explore.permissions.push(rule("execute", "*", crate::permission::Effect::Allow));
+        explore.permissions.push(rule("execute", "*", permission::Effect::Allow));
     }
     let mut compaction = default_info("compaction");
     compaction.name = "Compaction".to_string();
@@ -255,14 +237,14 @@ pub fn builtins(home: &str, full_codemode: bool) -> Vec<Info> {
     title.hidden = true;
     title.system = Some(prompt_title().to_string());
     title.permissions = default_permissions();
-    title.permissions.push(rule("*", "*", crate::permission::Effect::Deny));
+    title.permissions.push(rule("*", "*", permission::Effect::Deny));
     let mut summary = default_info("summary");
     summary.name = "Summary".to_string();
     summary.mode = Mode::Primary;
     summary.hidden = true;
     summary.system = Some(prompt_summary().to_string());
     summary.permissions = default_permissions();
-    summary.permissions.push(rule("*", "*", crate::permission::Effect::Deny));
+    summary.permissions.push(rule("*", "*", permission::Effect::Deny));
     let mut plan = default_info("plan");
     plan.name = "Plan".to_string();
     plan.description = Some(
@@ -274,606 +256,643 @@ pub fn builtins(home: &str, full_codemode: bool) -> Vec<Info> {
         unselected: plan_unselected().to_string(),
     });
     plan.permissions = default_permissions();
-    plan.permissions.push(rule("question", "*", crate::permission::Effect::Allow));
-    plan.permissions.push(rule("edit", "*", crate::permission::Effect::Deny));
+    plan.permissions.push(rule("question", "*", permission::Effect::Allow));
+    plan.permissions.push(rule("edit", "*", permission::Effect::Deny));
     plan.permissions.push(rule(
         "edit",
         &format!("{}/*", plan_directory(home)),
-        crate::permission::Effect::Allow,
+        permission::Effect::Allow,
     ));
     vec![build, general, explore, compaction, title, summary, plan]
 }
 
-/* ---------- registry / selection (core/src/agent.ts) ---------- */
-#[derive(Drop)]
+// ---------- registry / selection (core/src/agent.ts) ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Registry {
     pub agents: Vec<Info>,
     pub default: Option<String>,
 }
-/* permission::Rule/Effect have no Clone derive in their shard yet;
-   clone by hand so Info stays movable. */
-pub fn clone_effect(effect: &crate::permission::Effect) -> crate::permission::Effect {
-    match effect {
-        crate::permission::Effect::Allow => crate::permission::Effect::Allow,
-        crate::permission::Effect::Deny => crate::permission::Effect::Deny,
-        crate::permission::Effect::Ask => crate::permission::Effect::Ask,
-    }
-}
-pub fn clone_ruleset(rules: &crate::permission::Ruleset) -> crate::permission::Ruleset {
-    rules
-        .iter()
-        .map(|r| crate::permission::Rule {
-            action: r.action.clone(),
-            resource: r.resource.clone(),
-            effect: clone_effect(&r.effect),
-        })
-        .collect()
-}
-pub fn clone_info(info: &Info) -> Info {
-    Info {
-        id: info.id.clone(),
-        name: info.name.clone(),
-        model: info.model.clone(),
-        request: info.request.clone(),
-        system: info.system.clone(),
-        instructions: info.instructions.clone(),
-        description: info.description.clone(),
-        mode: info.mode,
-        hidden: info.hidden,
-        color: info.color.clone(),
-        steps: info.steps,
-        permissions: clone_ruleset(&info.permissions),
-    }
-}
+
 pub fn registry_of(agents: Vec<Info>) -> Registry {
     Registry { agents, default: None }
 }
-pub fn get<'a>(registry: &'a Registry, id: &str) -> Option<&'a Info> {
-    registry.agents.iter().find(|agent| agent.id == id)
+
+pub fn get(registry: &Registry, id: &str) -> Option<Info> {
+    registry.agents.iter().find(|agent| agent.id == id).cloned()
 }
-pub fn selectable(agent: Option<&Info>) -> Option<&Info> {
+
+pub fn selectable(agent: Option<Info>) -> Option<Info> {
     match agent {
         Some(agent) if agent.mode != Mode::Subagent && !agent.hidden => Some(agent),
         _ => None,
     }
 }
-pub fn selected_default(registry: &Registry) -> Option<&Info> {
+
+pub fn selected_default(registry: &Registry) -> Option<Info> {
     let configured = registry
         .default
-        .as_deref()
+        .as_ref()
         .and_then(|id| selectable(get(registry, id)));
     match configured {
-        found @ Some(_) => found,
+        Some(found) => Some(found),
         None => match selectable(get(registry, default_id())) {
-            found @ Some(_) => found,
+            Some(found) => Some(found),
             None => registry
                 .agents
                 .iter()
-                .find_map(|agent| selectable(Some(agent))),
+                .find_map(|agent| selectable(Some(agent.clone()))),
         },
     }
 }
 
-/* list puts the selected default first, the rest in insertion order. */
+// list puts the selected default first, the rest in insertion order.
 pub fn list(registry: &Registry) -> Vec<Info> {
     match selected_default(registry) {
-        None => registry.agents.iter().map(clone_info).collect(),
+        None => registry.agents.clone(),
         Some(selected) => {
-            let mut out = vec![clone_info(selected)];
+            let mut out = vec![selected.clone()];
             out.extend(
                 registry
                     .agents
                     .iter()
                     .filter(|agent| agent.id != selected.id)
-                    .map(clone_info),
+                    .cloned(),
             );
             out
         }
     }
 }
-pub fn resolve<'a>(registry: &'a Registry, id: Option<&str>) -> Option<&'a Info> {
+
+pub fn resolve(registry: &Registry, id: Option<&str>) -> Option<Info> {
     match id {
         Some(id) => get(registry, id),
         None => selected_default(registry),
     }
 }
-#[derive(Drop)]
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Selection {
     pub id: String,
     pub info: Option<Info>,
 }
+
 pub fn select(registry: &Registry, id: Option<&str>) -> Selection {
     match id {
         Some(id) => Selection {
             id: id.to_string(),
-            info: get(registry, id).map(clone_info),
+            info: get(registry, id),
         },
         None => {
             let info = selected_default(registry);
             Selection {
-                id: match info {
+                id: match &info {
                     Some(agent) => agent.id.clone(),
                     None => default_id().to_string(),
                 },
-                info: info.map(clone_info),
+                info,
             }
         }
     }
 }
 
-/* Editor.update: unknown ids start from Info.default; the id is
-   forced back after the update. Editor.remove deletes. */
-pub fn update<F: FnOnce(Info) -> Info + Drop>(registry: &Registry, id: &str, f: F) -> Registry {
+// Editor.update: unknown ids start from Info.default; the id is
+// forced back after the update. Editor.remove deletes.
+pub fn update(registry: &Registry, id: &str, f: &dyn Fn(Info) -> Info) -> Registry {
     let current = match get(registry, id) {
-        Some(agent) => clone_info(agent),
+        Some(agent) => agent,
         None => default_info(id),
     };
     let mut updated = f(current);
     updated.id = id.to_string();
-    let mut agents: Vec<Info> = registry.agents.iter().map(clone_info).collect();
-    if agents.iter().any(|agent| agent.id == id) {
-        for agent in agents.iter_mut() {
-            if agent.id == id {
-                *agent = clone_info(&updated);
-            }
-        }
+    let agents = if registry.agents.iter().any(|agent| agent.id == id) {
+        registry
+            .agents
+            .iter()
+            .map(|agent| {
+                if agent.id == id {
+                    updated.clone()
+                } else {
+                    agent.clone()
+                }
+            })
+            .collect()
     } else {
+        let mut agents = registry.agents.clone();
         agents.push(updated);
-    }
+        agents
+    };
     Registry {
         agents,
         default: registry.default.clone(),
     }
 }
+
 pub fn remove(registry: &Registry, id: &str) -> Registry {
     Registry {
         agents: registry
             .agents
             .iter()
             .filter(|agent| agent.id != id)
-            .map(clone_info)
+            .cloned()
             .collect(),
         default: registry.default.clone(),
     }
 }
+
 pub fn set_default(registry: &Registry, default: Option<String>) -> Registry {
     Registry {
-        agents: registry.agents.iter().map(clone_info).collect(),
+        agents: registry.agents.clone(),
         default,
     }
 }
 
-/* ---------- config overlay (config/plugin/agent.ts) ---------- */
-pub fn permission_of_config<T0: Drop, T1: Drop, T2: Drop>(rule: T0, onfig: T1, permission_rule: T2) {
-{
-    action = rule.action;
-    resource = rule.resource;
-    effect =
-      (match rule.effect { /* RT-TODO: match arms/close */
-       crate::config::Allow => crate::permission::Allow,
-       crate::config::Deny => crate::permission::Deny,
-       crate::config::Ask => crate::permission::Ask);
-}}}
-pub fn merge_json_object<T0: Drop, T1: Drop>(base: T0, overlay: T1) {
-match (base, overlay) { /* RT-TODO: match arms/close */
-  crate::json::Json::Object(fields), crate::json::Json::Object(extra) =>       crate::json::Object
-        (list_fold_left
-           (|acc (key, value)| { let mut __v = vec![(key, value)]; __v.extend(list_remove_assoc(key, acc)); __v })
-           fields extra
-        list_rev)
-  _, crate::json::Json::Object(_) => overlay,
-  _ => base
+// ---------- config overlay (config/plugin/agent.ts) ----------
 
-/* Config request overlays headers and body key-wise; settings in a
-   config agent request are not applied by the original plugin. */
-}}
-pub fn apply_request<T0: Drop, T1: Drop>(agent: T0, raw: T1) {
-let headers =
-    match crate::json::find("headers", raw, { /* RT-TODO: match arms/close */
-    Some (crate::json::Json::Object(fields)) =>         list_fold_left
-          (|acc (key, value)|             match value { /* RT-TODO: match arms/close */
-            crate::json::Json::String(value) => { let mut __v = vec![(key, value)]; __v.extend(list_remove_assoc(key, acc)); __v },
-            _ => acc)
-          agent.request.headers fields
-        list_rev(_) => agent.request.headers;
-  let body =
-    match crate::json::find("body", raw, { /* RT-TODO: match arms/close */
-    Some(overlay) => merge_json_object agent.request.body overlay,
-    None => agent.request.body;
-  { let mut __r = agent; __r.request = { agent.request with headers; body }; __r }
+pub fn permission_of_config(rule: &config::PermissionRule) -> permission::Rule {
+    permission::Rule {
+        action: rule.action.clone(),
+        resource: rule.resource.clone(),
+        effect: match rule.effect {
+            config::PermissionEffect::Allow => permission::Effect::Allow,
+            config::PermissionEffect::Deny => permission::Effect::Deny,
+            config::PermissionEffect::Ask => permission::Effect::Ask,
+        },
+    }
+}
 
-/* Global config permissions are appended to every existing agent,
-   and to agents first created by config; default_agent selects the
-   configured default; disabled removes the agent. Per-agent fields
-   override when defined, permissions append (home-expanded). */
-/* Documents apply in entry order (config/plugin/agent.ts): global
-   permissions from every document are appended once to existing
-   agents (and to agents first created by config), then each
-   document's agents apply in order; disabled removes, and a later
-   document redefining the id rebuilds from Info.default. */
-})}})}
-pub fn apply_documents<T0: Drop, T1: Drop, T2: Drop>(home: T0, registry: T1, documents: T2) /* RT-TODO: labelled/optional params */ {
-let global_permissions =
-    crate::permission::expand_permissions(Home)
-      (list_concat_map
-         (|(config : crate::config::Config)|            list_map permission_of_config
-             (option_value(config.permissions, Vec::new())))
-         documents);
-  let registry =
-    list_fold_left
-      (|registry (config : crate::config::Config)|         match config.default_agent { /* RT-TODO: match arms/close */
-        Some(id) => set_default(registry, (Some(id))),
-        None => registry)
-      registry documents;
-  let registry =
-    {
-      registry with
-      agents =
-        list_map
-          (|(agent : info)|             { let mut __r = agent; __r.permissions = agent.permissions + global_permissions; __r })
-          registry.agents;
+fn remove_assoc<T: Clone + Drop>(key: &str, fields: &[(String, T)]) -> Vec<(String, T)> {
+    fields
+        .iter()
+        .filter(|(k, _)| k != key)
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
+pub fn merge_json_object(base: &Json, overlay: &Json) -> Json {
+    match (base, overlay) {
+        (Json::Object(fields), Json::Object(extra)) => {
+            let mut acc = fields.clone();
+            for (key, value) in extra {
+                let mut next = vec![(key.clone(), value.clone())];
+                next.extend(remove_assoc(key, &acc));
+                acc = next;
+            }
+            acc.reverse();
+            Json::Object(acc)
+        }
+        (_, Json::Object(_)) => overlay.clone(),
+        _ => base.clone(),
+    }
+}
+
+// Config request overlays headers and body key-wise; settings in a
+// config agent request are not applied by the original plugin.
+pub fn apply_request(agent: &Info, raw: &Json) -> Info {
+    let headers = match crate::json::find("headers", raw) {
+        Some(Json::Object(fields)) => {
+            let mut acc = agent.request.headers.clone();
+            for (key, value) in &fields {
+                if let Json::String(value) = value {
+                    let mut next = vec![(key.clone(), value.clone())];
+                    next.extend(remove_assoc(key, &acc));
+                    acc = next;
+                }
+            }
+            acc.reverse();
+            acc
+        }
+        _ => agent.request.headers.clone(),
     };
-  let registry =
-    list_fold_left
-      (|registry (config : crate::config::Config)|         list_fold_left
-          (|registry (id, (item : crate::config::agent))|       if item.disabled = Some(true) { remove(registry, id)
-      } else {
-        let exists = get(registry, id) != None;
-        update registry id (|(agent : info)|             let agent =
-              if exists { agent
-              } else {
-                {
-                  agent with
-                  permissions = agent.permissions + global_permissions;
-                };
-            let agent =
-              match item.model { /* RT-TODO: match arms/close */
-              Some(model) => { let mut __r = agent; __r.model = Some(model); __r },
-              None => agent;
-            let agent =
-              match item.request { /* RT-TODO: match arms/close */
-              Some(raw) => apply_request(agent, raw),
-              None => agent;
-            let agent =
-              match item.system { /* RT-TODO: match arms/close */
-              Some(system) => { let mut __r = agent; __r.system = Some(system); __r },
-              None => agent;
-            let agent =
-              match item.description { /* RT-TODO: match arms/close */
-              Some(description) => { let mut __r = agent; __r.description = Some(description); __r },
-              None => agent;
-            let agent =
-              match option_bind(item.mode, mode_of_string) { /* RT-TODO: match arms/close */
-              Some(mode) => { let mut __r = agent; __r.mode = mode; __r },
-              None => agent;
-            let agent =
-              match item.hidden { /* RT-TODO: match arms/close */
-              Some(hidden) => { let mut __r = agent; __r.hidden = hidden; __r },
-              None => agent;
-            let agent =
-              match item.color { /* RT-TODO: match arms/close */
-              Some(color) => { let mut __r = agent; __r.color = Some(color); __r },
-              None => agent;
-            let agent =
-              match item.steps { /* RT-TODO: match arms/close */
-              Some(steps) => { let mut __r = agent; __r.steps = Some(steps); __r },
-              None => agent;
-            match item.permissions { /* RT-TODO: match arms/close */
-            Some(rules) =>                 {
-                  agent with
-                  permissions =
-                    agent.permissions
-                    + crate::permission::expand_permissions(home)
-                        (list_map(permission_of_config, rules));
+    let body = match crate::json::find("body", raw) {
+        Some(overlay) => merge_json_object(&agent.request.body, &overlay),
+        None => agent.request.body.clone(),
+    };
+    let mut out = agent.clone();
+    out.request.headers = headers;
+    out.request.body = body;
+    out
 }
-            None => agent))
-          registry
-          (option_value(config.agents, Vec::new())))
-      registry documents;
-  /* Browser plugin registers after ConfigAgent: appended to every
-     agent (builtin and config-defined), so config cannot reopen
-     it; only an attachment session grant can. */
-  {
-    registry with
-    agents =
-      list_map
-        (|(agent : info)|           {
-            agent with
-            permissions =
-              agent.permissions
-              + [
-                  rule("browser", "*", crate::permission::Deny),
-                  rule("skill", "browser", crate::permission::Deny),
-                ];
-          })
-        registry.agents;
-}}}}}}}}}}}}}}
-pub fn apply_config<T0: Drop, T1: Drop, T2: Drop>(home: T0, registry: T1, config: T2) /* RT-TODO: labelled/optional params */ {
-apply_documents(home, registry, [ config ])
 
-/* ---------- system prompt assembly ---------- */
-
-/* Instruction sources in session/context.ts order, most shared first;
-   the agent's own instructions come last so switching agents does not
-   invalidate the cached prefix. */
+// Documents apply in entry order (config/plugin/agent.ts): global
+// permissions from every document are appended once to existing
+// agents (and to agents first created by config), then each
+// document's agents apply in order; disabled removes, and a later
+// document redefining the id rebuilds from Info.default.
+pub fn apply_documents(home: &str, registry: &Registry, documents: &[config::Config]) -> Registry {
+    let global_rules: Vec<permission::Rule> = documents
+        .iter()
+        .flat_map(|config| {
+            config
+                .permissions
+                .clone()
+                .unwrap_or_default()
+                .iter()
+                .map(permission_of_config)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let global_permissions = permission::expand_permissions(home, &global_rules);
+    let mut registry = registry.clone();
+    for config in documents {
+        if let Some(id) = &config.default_agent {
+            registry = set_default(&registry, Some(id.clone()));
+        }
+    }
+    for agent in registry.agents.iter_mut() {
+        agent.permissions.extend(global_permissions.iter().cloned());
+    }
+    for config in documents {
+        for (id, item) in config.agents.clone().unwrap_or_default() {
+            if item.disabled == Some(true) {
+                registry = remove(&registry, &id);
+            } else {
+                let exists = get(&registry, &id).is_some();
+                let global_permissions = global_permissions.clone();
+                registry = update(&registry, &id, &|mut agent: Info| {
+                    if !exists {
+                        agent.permissions.extend(global_permissions.iter().cloned());
+                    }
+                    if let Some(model) = &item.model {
+                        agent.model = Some(model.clone());
+                    }
+                    if let Some(raw) = &item.request {
+                        agent = apply_request(&agent, raw);
+                    }
+                    if let Some(system) = &item.system {
+                        agent.system = Some(system.clone());
+                    }
+                    if let Some(description) = &item.description {
+                        agent.description = Some(description.clone());
+                    }
+                    if let Some(mode) = item.mode.as_ref().and_then(|m| mode_of_string(m)) {
+                        agent.mode = mode;
+                    }
+                    if let Some(hidden) = item.hidden {
+                        agent.hidden = hidden;
+                    }
+                    if let Some(color) = &item.color {
+                        agent.color = Some(color.clone());
+                    }
+                    if let Some(steps) = item.steps {
+                        agent.steps = Some(steps);
+                    }
+                    if let Some(rules) = &item.permissions {
+                        let mapped: Vec<permission::Rule> =
+                            rules.iter().map(permission_of_config).collect();
+                        agent
+                            .permissions
+                            .extend(permission::expand_permissions(home, &mapped));
+                    }
+                    agent
+                });
+            }
+        }
+    }
+    // Browser plugin registers after ConfigAgent: appended to every
+    // agent (builtin and config-defined), so config cannot reopen
+    // it; only an attachment session grant can.
+    for agent in registry.agents.iter_mut() {
+        agent.permissions.push(rule("browser", "*", permission::Effect::Deny));
+        agent.permissions.push(rule("skill", "browser", permission::Effect::Deny));
+    }
+    registry
 }
-pub fn instruction_section_order() {
-[
-    "codemode-catalog",
-    "codemode-agents",
-    "mcp",
-    "references",
-    "skills",
-    "machines",
-    "discovery",
-    "builtins",
-    "cwd",
-    "secrets",
-    "entries",
-    "agent",
-  ]
 
-/* baseTranscript: agent.system replaces the default system prompt;
-   rendered initial instructions form the second part, joined by a
-   blank line; empty parts are dropped. */
+pub fn apply_config(home: &str, registry: &Registry, config: &config::Config) -> Registry {
+    apply_documents(home, registry, std::slice::from_ref(config))
 }
-pub fn system_parts<T0: Drop, T1: Drop, T2: Drop>(default_prompt: T0, agent: T1, initial_instructions: T2) /* RT-TODO: labelled/optional params */ {
-[
-    (match agent.system { /* RT-TODO: match arms/close */ Some(system) => system, None => default_prompt),
-    string_concat("\n\n", initial_instructions),
-  ]
-  list_filter (|part| part != "")
 
-/* instructions/agent.ts selected texts. */
-}}
-#[derive(Drop)]
+// ---------- system prompt assembly ----------
+
+// Instruction sources in session/context.ts order, most shared first;
+// the agent's own instructions come last so switching agents does not
+// invalidate the cached prefix.
+pub fn instruction_section_order() -> Vec<&'static str> {
+    vec![
+        "codemode-catalog", "codemode-agents", "mcp", "references",
+        "skills", "machines", "discovery", "builtins", "cwd",
+        "secrets", "entries", "agent",
+    ]
+}
+
+// baseTranscript: agent.system replaces the default system prompt;
+// rendered initial instructions form the second part, joined by a
+// blank line; empty parts are dropped.
+pub fn system_parts(default_prompt: &str, agent: &Info, initial_instructions: &[String]) -> Vec<String> {
+    vec![
+        match &agent.system {
+            Some(system) => system.clone(),
+            None => default_prompt.to_string(),
+        },
+        initial_instructions.join("\n\n"),
+    ]
+    .into_iter()
+    .filter(|part| !part.is_empty())
+    .collect()
+}
+
+// instructions/agent.ts selected texts.
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct InstructionTexts {
     pub agent_id: String,
     pub active: String,
     pub inactive: String,
     pub changed: String,
 }
-pub fn instruction_texts<T0: Drop>(agent: T0) {
-match agent.instructions { /* RT-TODO: match arms/close */
-  None => None,
-  Some((Selected_unselected { selected; unselected })) =>       Some
-        {
-          agent_id = agent.id;
-          active = selected;
-          inactive = unselected;
-          changed = selected;
-}
-  Some (Text(text)) =>       Some
-        {
-          agent_id = agent.id;
-          active =
-            format!("You are the {} agent. Follow these instructions while you \
-               are the {} agent:\n\n{}")
-              agent.name agent.name text;
-          changed =
-            format!("Your instructions as the {} agent changed. These replace \
-               the previous ones:\n\n{}")
-              agent.name text;
-          inactive =
-            format!("You are no longer the {} agent. Stop following the \
-               instructions you were given as the {} agent. Keep \
-               following anything the user asked for.")
-              agent.name agent.name;
+
+pub fn instruction_texts(agent: &Info) -> Option<InstructionTexts> {
+    match &agent.instructions {
+        None => None,
+        Some(Instructions::Selected_unselected { selected, unselected }) => {
+            Some(InstructionTexts {
+                agent_id: agent.id.clone(),
+                active: selected.clone(),
+                inactive: unselected.clone(),
+                changed: selected.clone(),
+            })
+        }
+        Some(Instructions::Text(text)) => Some(InstructionTexts {
+            agent_id: agent.id.clone(),
+            active: format!(
+                "You are the {} agent. Follow these instructions while you are the {} agent:\n\n{}",
+                agent.name, agent.name, text
+            ),
+            changed: format!(
+                "Your instructions as the {} agent changed. These replace the previous ones:\n\n{}",
+                agent.name, text
+            ),
+            inactive: format!(
+                "You are no longer the {} agent. Stop following the instructions you were given as the {} agent. Keep following anything the user asked for.",
+                agent.name, agent.name
+            ),
+        }),
+    }
 }
 
-/* Rendered update when the selected agent's instructions change:
-   switching agents sends previous inactive then current active;
-   same agent with same text sends nothing; removal while the same
-   agent stays selected sends nothing. */
-}}
-pub fn render_instruction_change<T0: Drop, T1: Drop>(previous: T0, current: T1) /* RT-TODO: labelled/optional params */ {
-match (previous, current) { /* RT-TODO: match arms/close */
-  None, None => None,
-  None, Some(current) => Some(current).active,
-  Some(previous), None => Some(previous).inactive,
-  Some(previous), Some(current) =>       if previous.agent_id != current.agent_id {
-        Some((previous.inactive + "\n\n" + current.active))
-      } else { if previous.active = current.active { None
-      } else { Some(current).changed
-}}}}
-pub fn render_instruction_removed<T0: Drop, T1: Drop>(selected_id: T0, previous: T1) /* RT-TODO: labelled/optional params */ {
-if previous.agent_id == selected_id { None } else { Some(previous).inactive
-
-/* ---------- Markdown agent files (config/plugin/agent.ts) ----------
-   Files under {agent,agents}/ ** / *.md and {mode,modes}/ *.md (primary).
-   A file using any native-only key (permissions/request/system/
-   disabled) reads as V2; a file with only legacy keys migrates.
-   Returns the agent name and its config entry, or [None] when the
-   frontmatter is unparseable. */
-}}
-pub fn agent_native_keys() {
-vec![ "permissions", "request", "system", "disabled" ]
+// Rendered update when the selected agent's instructions change:
+// switching agents sends previous inactive then current active;
+// same agent with same text sends nothing; removal while the same
+// agent stays selected sends nothing.
+pub fn render_instruction_change(
+    previous: &Option<InstructionTexts>,
+    current: &Option<InstructionTexts>,
+) -> Option<String> {
+    match (previous, current) {
+        (None, None) => None,
+        (None, Some(current)) => Some(current.active.clone()),
+        (Some(previous), None) => Some(previous.inactive.clone()),
+        (Some(previous), Some(current)) => {
+            if previous.agent_id != current.agent_id {
+                Some(format!("{}\n\n{}", previous.inactive, current.active))
+            } else if previous.active == current.active {
+                None
+            } else {
+                Some(current.changed.clone())
+            }
+        }
+    }
 }
-pub fn agent_known_keys() {
-vec![
-    "name", "variant", "model", "request", "system", "description",
-    "mode", "hidden", "color", "steps", "disabled", "permissions",
-  ]
-}
-pub fn parse_agent_markdown<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(directory: T0, filepath: T1, primary: T2, content: T3) /* RT-TODO: labelled/optional params */ {
-if content = "" { None
-  } else {
-  match crate::instructions::parse_markdown(content, { /* RT-TODO: match arms/close */
-  None => None
-  Some((frontmatter, body)) =>       let fields = frontmatter.crate::instructions::fields;
-      let name =
-        match list_assoc_opt("name", fields) { /* RT-TODO: match arms/close */
-        Some((crate::instructions::YString name)) => name
-        _ =>             let relative =
-              if
-                string_length(filepath) > string_length(directory)
-                && string_sub(filepath, 0, (string_length directory)) = directory
-              then
-                let rest =
-                  string_sub filepath (string_length(directory))
-                    (string_length(filepath) - string_length(directory));
-                if rest != "" && rest.[0] = '/' {
-                  string_sub(rest, 1, (string_length rest - 1))
-                } else { rest
-              } else { filepath;
-            let relative =
-              list_fold_left
-                (|acc prefix|                   if
-                    string_length(acc) > string_length(prefix)
-                    && string_sub(acc, 0, (string_length prefix)) = prefix
-                  then
-                    string_sub acc (string_length(prefix))
-                      (string_length(acc) - string_length(prefix))
-                  } else { acc }
-                relative
-                [ "agent/"; "agents/"; "mode/"; "modes/" ];
-            if filename_check_suffix(relative, ".md") {
-              filename_chop_suffix(relative, ".md")
-            } else { relative;
-      let keys = list_map(fst, fields);
-      let unsupported =
-        list_filter((|key| !(list_mem key agent_known_keys)), keys);
-      let legacy =
-        unsupported != Vec::new()
-        && !(list_exists((|key| list_mem key agent_native_keys), keys));
-      let document =
-        let entries =
-          list_map
-            (|(key, value)| (key, crate::instructions::yaml_to_json(value)))
-            fields;
-        /* Markdown frontmatter color is caught: an invalid color
-           drops the color, not the agent (config agents drop). */
-        let entries =
-          match list_assoc_opt("color", entries) { /* RT-TODO: match arms/close */
-          Some (crate::json::Json::String(color))
-            when crate::config::valid_color(color)
-                 || list_mem color
-                      [ "primary"; "secondary"; "accent"; "success";
-                        "warning"; "error"; "info" ] =>               entries
-          Some(_) => list_remove_assoc("color", entries)
-          None => entries;
-        /* markdown.ts joinLegacyVariant: model + variant join
-           with # when model has no variant yet. */
-        let entries =
-          match (list_assoc_opt("model", entries), list_assoc_opt("variant", entries)) { /* RT-TODO: match arms/close */
-          Some (crate::json::Json::String(model)), Some (crate::json::Json::String(variant))
-            when (!(string_contains model '#'))
-                 && variant != "" && !(string_contains variant '#') =>               ("model", crate::json::Json::String((model + "#" + variant)))
-               /* cons */ +  list_remove_assoc("model", entries)
-          _ => entries;
-        if legacy {
-          crate::json::Object
-            [
-              ( "agent",
-                crate::json::Object
-                  [
-                    ( name,
-                      crate::json::Object
-                        (("prompt", crate::json::Json::String((string_trim(body))))
-                         /* cons */ +  list_remove_assoc("prompt", entries)) );
-                  ] );
-            ]
-        } else {
-          crate::json::Object
-            [
-              ( "agents",
-                crate::json::Object
-                  [
-                    ( name,
-                      crate::json::Object
-                        (("system", crate::json::Json::String((string_trim(body))))
-                         /* cons */ +  list_remove_assoc("system", entries)) );
-                  ] );
-            ];
-      let normalized, _diagnostics = crate::config_load::normalize_legacy(document);
-      (match crate::config::decode(normalized, { /* RT-TODO: match arms/close */
-       Ok((config, _)) => (
-           match option_bind config.crate::config::agents (list_assoc_opt name) { /* RT-TODO: match arms/close */
-           Some(agent) =>                Some(( name,
-                   if primary { { let mut __r = agent; __r.mode = Some("primary"); __r }
-                   } else { agent  }
-           None => None))
-       Err(_) => None)
 
-/* Legacy agent options: schema fields and name stay out; unknown keys
-   and explicit options merge into request body options
-   (v1/config/agent.ts normalize). */
-}})}}}}}}}}
-pub fn legacy_agent_options<T0: Drop>(entries: T0) {
-let known =
+pub fn render_instruction_removed(selected_id: &str, previous: &InstructionTexts) -> Option<String> {
+    if previous.agent_id == selected_id {
+        None
+    } else {
+        Some(previous.inactive.clone())
+    }
+}
+
+// ---------- Markdown agent files (config/plugin/agent.ts) ----------
+// Files under {agent,agents}/**/*.md and {mode,modes}/*.md (primary).
+// A file using any native-only key (permissions/request/system/
+// disabled) reads as V2; a file with only legacy keys migrates.
+// Returns the agent name and its config entry, or None when the
+// frontmatter is unparseable.
+
+pub fn agent_native_keys() -> Vec<&'static str> {
+    vec!["permissions", "request", "system", "disabled"]
+}
+
+pub fn agent_known_keys() -> Vec<&'static str> {
     vec![
-      "name", "model", "variant", "temperature", "top_p", "prompt",
-      "tools", "disable", "description", "mode", "hidden", "options",
-      "color", "steps", "maxSteps", "permission",
-    ];
-  let options =
-    match list_assoc_opt("options", entries) { /* RT-TODO: match arms/close */
-    Some (crate::json::Json::Object(fields)) => fields
-    _ => Vec::new();
-  list_fold_left
-    (|acc (key, value)|       if list_mem(key, known) { acc
-      } else { { let mut __v = vec![(key, value)]; __v.extend(list_remove_assoc(key, acc)); __v } }
-    options entries
-  > list_rev(/* config/plugin/agent.ts discover: {agent,agents}/ ** / *.md then
-   {mode,modes}/ *.md (primary), sorted, per config directory.
-   Each file is one document in entry order. */)
-}}
-pub fn documents_of_directory<T0: Drop>(directory: T0) {
-let read = |path|
-    /* RT-TODO: try/exception => Result match */ {
-      let channel = open_in_bin path;
-      let text = really_input_string channel (in_channel_length channel);
-      close_in channel;
-      Some(text)
-    with Sys_error _ => None;
-  let visited = hashtbl_create(64);
-  let /* RT-TODO: local rec fn */ walk dir acc =
-    let real = /* RT-TODO: try/exception => Result match */ { unix_realpath dir { /* RT-TODO: match arms/close */ _ => dir;
-    if hashtbl_mem(visited, real) { acc
-    } else { {
-      hashtbl_add(visited, real, ());
-      let entries =
-        /* RT-TODO: try/exception => Result match */ { array_to_list((sys_readdir(dir))) { /* RT-TODO: match arms/close */ Sys_error _ => Vec::new();
-      list_fold_left
-        (|acc entry|           if list_mem(entry, [ "node_modules"; ".git" ]) { acc
-          } else {
-            let path = filename_concat(dir, entry);
-            let is_dir =
-              /* RT-TODO: try/exception => Result match */ { (unix_stat(path)).unix_st_kind = unix_S_DIR { /* RT-TODO: match arms/close */ _ => false;
-            if is_dir { walk path acc
-            } else { if filename_check_suffix(entry, ".md") { { let mut __v = vec![path]; __v.extend(acc); __v }
-            } else { acc }
-        acc entries
-    };
-  let shallow = |dir|
-    let entries =
-      /* RT-TODO: try/exception => Result match */ { array_to_list((sys_readdir(dir))) { /* RT-TODO: match arms/close */ Sys_error _ => Vec::new();
-    list_filter_map
-      (|entry|         if filename_check_suffix(entry, ".md") {
-          Some((filename_concat(dir, entry)))
-        } else { None }
-      entries;
-  let collect = |primary, files|
-    files
-    > list_sort string_compare
-    > list_filter_map (|filepath|            option_bind((read filepath), (|content|                match parse_agent_markdown(directory, filepath, primary, content) { /* RT-TODO: match arms/close */
-               Some((name, agent)) =>                    Some
-                     {
-                       crate::config::empty(With)
-                       crate::config::agents = Some [ (name, agent) ];
-                     }
-               None => None)));
-  collect false
-    (list_concat_map
-       (|source| walk (filename_concat(directory, source)) Vec::new())
-       [ "agent"; "agents" ])
-  + collect true
-      (list_concat_map
-         (|source| shallow (filename_concat(directory, source)))
-         [ "mode"; "modes" ])
+        "name", "variant", "model", "request", "system", "description",
+        "mode", "hidden", "color", "steps", "disabled", "permissions",
+    ]
 }
 
-}}}}}}
-}}
-}}}}
+fn assoc<'a, T>(key: &str, fields: &'a [(String, T)]) -> Option<&'a T> {
+    fields.iter().find(|(k, _)| k == key).map(|(_, v)| v)
 }
+
+pub fn parse_agent_markdown(
+    directory: &str,
+    filepath: &str,
+    primary: bool,
+    content: &str,
+) -> Option<(String, config::Agent)> {
+    if content.is_empty() {
+        return None;
+    }
+    let (frontmatter, body) = instructions::parse_markdown(content)?;
+    let fields = &frontmatter.fields;
+    let name = match assoc("name", fields) {
+        Some(YamlValue::YString(name)) => name.clone(),
+        _ => {
+            let relative = if filepath.len() > directory.len()
+                && filepath.starts_with(directory)
+            {
+                let rest = &filepath[directory.len()..];
+                rest.strip_prefix('/').unwrap_or(rest).to_string()
+            } else {
+                filepath.to_string()
+            };
+            let mut relative = relative;
+            for prefix in ["agent/", "agents/", "mode/", "modes/"] {
+                if relative.len() > prefix.len() && relative.starts_with(prefix) {
+                    relative = relative[prefix.len()..].to_string();
+                }
+            }
+            match relative.strip_suffix(".md") {
+                Some(stripped) => stripped.to_string(),
+                None => relative,
+            }
+        }
+    };
+    let keys: Vec<String> = fields.iter().map(|(key, _)| key.clone()).collect();
+    let unsupported: Vec<&String> = keys
+        .iter()
+        .filter(|key| !agent_known_keys().contains(&key.as_str()))
+        .collect();
+    let legacy = !unsupported.is_empty()
+        && !keys
+            .iter()
+            .any(|key| agent_native_keys().contains(&key.as_str()));
+    let mut entries: Vec<(String, Json)> = fields
+        .iter()
+        .map(|(key, value)| (key.clone(), instructions::yaml_to_json(value)))
+        .collect();
+    // Markdown frontmatter color is caught: an invalid color drops
+    // the color, not the agent (config agents drop).
+    entries = match assoc("color", &entries) {
+        Some(Json::String(color))
+            if config::valid_color(color)
+                || ["primary", "secondary", "accent", "success", "warning", "error", "info"]
+                    .contains(&color.as_str()) =>
+        {
+            entries
+        }
+        Some(_) => remove_assoc("color", &entries),
+        None => entries,
+    };
+    // markdown.ts joinLegacyVariant: model + variant join with #
+    // when model has no variant yet.
+    entries = match (assoc("model", &entries).cloned(), assoc("variant", &entries).cloned()) {
+        (Some(Json::String(model)), Some(Json::String(variant)))
+            if !model.contains('#') && !variant.is_empty() && !variant.contains('#') =>
+        {
+            let mut next = vec![("model".to_string(), Json::String(format!("{model}#{variant}")))];
+            next.extend(remove_assoc("model", &entries));
+            next
+        }
+        _ => entries,
+    };
+    let document = if legacy {
+        let mut inner = vec![("prompt".to_string(), Json::String(body.trim().to_string()))];
+        inner.extend(remove_assoc("prompt", &entries));
+        Json::Object(vec![(
+            "agent".to_string(),
+            Json::Object(vec![(name.clone(), Json::Object(inner))]),
+        )])
+    } else {
+        let mut inner = vec![("system".to_string(), Json::String(body.trim().to_string()))];
+        inner.extend(remove_assoc("system", &entries));
+        Json::Object(vec![(
+            "agents".to_string(),
+            Json::Object(vec![(name.clone(), Json::Object(inner))]),
+        )])
+    };
+    let (normalized, _diagnostics) = config_load::normalize_legacy(&document);
+    match config::decode(&normalized) {
+        Ok((config, _)) => {
+            let agent = config
+                .agents
+                .as_ref()
+                .and_then(|agents| assoc(&name, agents).cloned())?;
+            Some((
+                name,
+                if primary {
+                    let mut agent = agent;
+                    agent.mode = Some("primary".to_string());
+                    agent
+                } else {
+                    agent
+                },
+            ))
+        }
+        Err(_) => None,
+    }
+}
+
+// Legacy agent options: schema fields and name stay out; unknown keys
+// and explicit options merge into request body options
+// (v1/config/agent.ts normalize).
+pub fn legacy_agent_options(entries: &[(String, Json)]) -> Vec<(String, Json)> {
+    let known = [
+        "name", "model", "variant", "temperature", "top_p", "prompt",
+        "tools", "disable", "description", "mode", "hidden", "options",
+        "color", "steps", "maxSteps", "permission",
+    ];
+    let options = match assoc("options", entries) {
+        Some(Json::Object(fields)) => fields.clone(),
+        _ => Vec::new(),
+    };
+    let mut acc = options;
+    for (key, value) in entries {
+        if !known.contains(&key.as_str()) {
+            let mut next = vec![(key.clone(), value.clone())];
+            next.extend(remove_assoc(key, &acc));
+            acc = next;
+        }
+    }
+    acc.reverse();
+    acc
+}
+
+// config/plugin/agent.ts discover: {agent,agents}/**/*.md then
+// {mode,modes}/*.md (primary), sorted, per config directory.
+// Each file is one document in entry order.
+pub fn documents_of_directory(directory: &str) -> Vec<config::Config> {
+    fn read(path: &str) -> Option<String> {
+        std::fs::read_to_string(path).ok()
+    }
+    fn walk(dir: &str, visited: &mut HashSet<String>, acc: &mut Vec<String>) {
+        let real = std::fs::canonicalize(dir)
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|_| dir.to_string());
+        if visited.contains(&real) {
+            return;
+        }
+        visited.insert(real);
+        let entries: Vec<String> = match std::fs::read_dir(dir) {
+            Ok(read_dir) => read_dir
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.file_name().to_string_lossy().to_string())
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        for entry in entries {
+            if entry == "node_modules" || entry == ".git" {
+                continue;
+            }
+            let path = format!("{dir}/{entry}");
+            let is_dir = std::fs::metadata(&path).map(|m| m.is_dir()).unwrap_or(false);
+            if is_dir {
+                walk(&path, visited, acc);
+            } else if entry.ends_with(".md") {
+                acc.push(path);
+            }
+        }
+    }
+    fn shallow(dir: &str) -> Vec<String> {
+        match std::fs::read_dir(dir) {
+            Ok(read_dir) => read_dir
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.file_name().to_string_lossy().to_string())
+                .filter(|entry| entry.ends_with(".md"))
+                .map(|entry| format!("{dir}/{entry}"))
+                .collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+    fn collect(directory: &str, primary: bool, mut files: Vec<String>) -> Vec<config::Config> {
+        files.sort();
+        files
+            .iter()
+            .filter_map(|filepath| {
+                let content = read(filepath)?;
+                let (name, agent) =
+                    parse_agent_markdown(directory, filepath, primary, &content)?;
+                let mut config = config::empty();
+                config.agents = Some(vec![(name, agent)]);
+                Some(config)
+            })
+            .collect()
+    }
+    let mut visited: HashSet<String> = HashSet::new();
+    let mut deep: Vec<String> = Vec::new();
+    for source in ["agent", "agents"] {
+        walk(&format!("{directory}/{source}"), &mut visited, &mut deep);
+    }
+    let mut out = collect(directory, false, deep);
+    let mut flat: Vec<String> = Vec::new();
+    for source in ["mode", "modes"] {
+        flat.extend(shallow(&format!("{directory}/{source}")));
+    }
+    out.extend(collect(directory, true, flat));
+    out
+}
+
+// Compatibility re-exports for copy-phase callers.
+pub use Mode::{All, Primary, Subagent};
+pub use Instructions::{Selected_unselected, Text};
+pub use Mode as Agent;

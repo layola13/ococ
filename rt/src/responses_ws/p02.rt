@@ -162,7 +162,7 @@ pub fn wait_ready(host: &mut Host, timeout_ms: i64) -> bool {
     loop {
         match read_line(host, timeout_ms) {
             None => return false,
-            Some(line) => match crate::json::parse(line.clone()) {
+            Some(line) => match crate::json::parse(&line) {
                 Ok(json) if field("ready", &json).is_some() => return true,
                 Ok(json) if field("error", &json).is_some() => return false,
                 Ok(json) if field("closed", &json).is_some() => return false,
@@ -415,12 +415,12 @@ pub fn execute_locked(
         };
         if mode == Mode::Full { host.lock().checkpoint = None; }
         let mut observer = make_observer(name.clone(), channel.clone(), mode);
-        let frame = crate::json::to_string(message);
+        let frame = crate::json::to_string(&message);
         let frame = match &on_send { Some(hook) => hook(frame), None => frame };
         // write_line is a loud RT-STUB until the C shim lands; the
         // OCaml original treats a write failure as not-sent.
         write_line(host.lock().to_host, &crate::json::to_string(
-            crate::json::Json::Object(vec![
+            &crate::json::Json::Object(vec![
                 ("message".to_string(), crate::json::Json::String(frame))])));
         emit(&session, "send", Vec::new());
         'read: loop {
@@ -435,7 +435,7 @@ pub fn execute_locked(
                 }
                 Some(line) => line,
             };
-            let json = match crate::json::parse(line) {
+            let json = match crate::json::parse(&line) {
                 Ok(json) => json,
                 Err(_) => continue 'read,
             };

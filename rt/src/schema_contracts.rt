@@ -825,7 +825,7 @@ pub fn parse_iso_ms(text: &str) -> Option<f64> {
 
 pub fn go_refusal_decode(body: Option<&str>) -> Option<GoRefusal> {
     let body = body?;
-    let json = crate::json::parse(body.to_string()).ok()?;
+    let json = crate::json::parse(body).ok()?;
     let metadata = match field("metadata", &json) {
         Some(metadata @ Json::Object(_)) => metadata.clone(),
         _ => return None,

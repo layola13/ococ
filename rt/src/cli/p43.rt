@@ -7,38 +7,44 @@ pub type RtAny = String;
    persisted under the XDG data directory once the certificate is
    ready, so this is None until then. */
 // RT-TODO: compile-loop fix: match arms/application
-pub fn tunnel_hostname(paths: RtAny, route: RtAny) -> RtAny {
-      let file =
-        rt_filename_concat((rt_filename_concat((rt_filename_concat((rt_filename_dirname(paths).paths::data), "opentunnel")), "default")), "tunnel.json")
-      ;
-      match read_file_opt(file) with
-      | None -> None
-      | Some(contents) -> (
-          match crate::json::parse(contents) with
-          | Ok(json) -> (
-              match crate::json::find("hostname", json) {
-               Some(crate::json::String(hostname)) => ( Some(rt_cat(route, "."), + hostname)
-              ),  _ => ( None) } )
-          | Err(_) -> None)
+pub fn tunnel_hostname(
+    paths: &crate::platform::paths::Paths,
+    route: &str,
+) -> Option<String> {
+    let file = format!(
+        "{}/opentunnel/default/tunnel.json",
+        std::path::Path::new(&paths.data)
+            .parent()
+            .map(|parent| parent.to_string_lossy().to_string())
+            .unwrap_or_default()
+    );
+    let contents = read_file_opt(&file)?;
+    let json = crate::json::parse(&contents).ok()?;
+    match crate::json::find("hostname", &json) {
+        Some(crate::json::Json::String(hostname)) => {
+            Some(format!("{}.{}", route, hostname))
+        }
+        _ => None,
+    }
 }
 
-pub fn api_methods() -> RtAny {
-      vec![ "delete", "get", "head", "options", "patch", "post", "put" ]
+pub fn api_methods() -> Vec<&'static str> {
+    vec!["delete", "get", "head", "options", "patch", "post", "put"]
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn percent_encode(value: RtAny) -> RtAny {
-      let buf = rt_buffer_create((rt_string_length(value))) ;
-      rt_string_iter((|c|
-          match c {
-           b'A' .. b'Z' | b'a' .. b'z' | b'0' .. b'9' | b'-' | b'_' | b'.' | b'~' => (
-              rt_buffer_add_char(buf, c)
-          ),  c => ( crate::printf::bprintf(buf, "%%%02X", (rt_char_code(c)))) } ), value);
-      rt_buffer_contents(buf)
+pub fn percent_encode(value: &str) -> String {
+    let mut encoded = String::new();
+    for c in value.bytes() {
+        match c {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.'
+            | b'~' => encoded.push(c as char),
+            _ => encoded.push_str(&format!("%{:02X}", c)),
+        }
+    }
+    encoded
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn api_command(args: Vec<String>) -> RtAny {
+pub fn api_command(_args: Vec<String>) -> i64 {
       panic!("RT-STUB: api_command body stitch (match/if nesting) - original below")
 // RT-STUB-BODY:       match
 // RT-STUB-BODY:         parse_command help: api_help command: "opencode api"
@@ -328,560 +334,585 @@ pub fn api_command(args: Vec<String>) -> RtAny {
 
 // RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 }
-pub fn reload_command(args: Vec<String>) -> RtAny {
-      panic!("RT-STUB: reload_command body stitch (match/if nesting) - original below")
+pub fn reload_command(_args: Vec<String>) -> i64 {
+    panic!("RT-STUB: reload_command body stitch")
+}
+// RT-STUB-BODY: pub fn reload_command(args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       panic!("RT-STUB: reload_command body stitch (match/if nesting) - original below")
+// RT-STUB-BODY: // RT-STUB-BODY:       match
+// RT-STUB-BODY: // RT-STUB-BODY:         parse_command help: reload_help command: "opencode reload"
+// RT-STUB-BODY: // RT-STUB-BODY:           value_flags: [] bool_flags: [] args
+// RT-STUB-BODY: // RT-STUB-BODY:       with
+// RT-STUB-BODY: // RT-STUB-BODY:       | Error code -> code
+// RT-STUB-BODY: // RT-STUB-BODY:       | Ok parsed -> (
+// RT-STUB-BODY: // RT-STUB-BODY:           require_positionals help: reload_help max: 0 parsed;
+// RT-STUB-BODY: // RT-STUB-BODY:           match resolve_endpoint parsed with
+// RT-STUB-BODY: // RT-STUB-BODY:           | Error message ->
+// RT-STUB-BODY: // RT-STUB-BODY:               raise
+// RT-STUB-BODY: // RT-STUB-BODY:                 (server_connection_error handler: "reload"
+// RT-STUB-BODY: // RT-STUB-BODY:                    chunk: "chunk-zx5wawdv.js" resolve_at: "2:999"
+// RT-STUB-BODY: // RT-STUB-BODY:                    definition_at: "2:958" message)
+// RT-STUB-BODY: // RT-STUB-BODY:           | Ok endpoint -> (
+// RT-STUB-BODY: // RT-STUB-BODY:               match
+// RT-STUB-BODY: // RT-STUB-BODY:                 http_request method_: "POST"
+// RT-STUB-BODY: // RT-STUB-BODY:                   url: (endpoint.url + "/api/location/reload")
+// RT-STUB-BODY: // RT-STUB-BODY:                   headers: (endpoint_headers endpoint) body: None
+// RT-STUB-BODY: // RT-STUB-BODY:               with
+// RT-STUB-BODY: // RT-STUB-BODY:               | Some (204, _, _) ->
+// RT-STUB-BODY: // RT-STUB-BODY:                   print_endline "Configuration reloaded";
+// RT-STUB-BODY: // RT-STUB-BODY:                   0
+// RT-STUB-BODY: // RT-STUB-BODY:               | Some (status, _, _) ->
+// RT-STUB-BODY: // RT-STUB-BODY:                   /* client.location.reload: non-204 is ClientError
+// RT-STUB-BODY: // RT-STUB-BODY:                      UnexpectedStatus with {status} cause. */
+// RT-STUB-BODY: // RT-STUB-BODY:                   raise
+// RT-STUB-BODY: // RT-STUB-BODY:                     (Handler_pretty
+// RT-STUB-BODY: // RT-STUB-BODY:                        ( Fail,
+// RT-STUB-BODY: // RT-STUB-BODY:                          format!
+// RT-STUB-BODY: // RT-STUB-BODY:                            "ClientError: UnexpectedStatus: %d\n    at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1215)\n    at cli.reload (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.reload (definition) (/$bunfs/root/chunk-zx5wawdv.js:2:958) {\n  [cause]: Error: {\"status\":%d}\n}"
+// RT-STUB-BODY: // RT-STUB-BODY:                            status status ))))
+// RT-STUB-BODY: // RT-STUB-BODY:               | None ->
+// RT-STUB-BODY: // RT-STUB-BODY:                   raise((Handler_pretty
+// RT-STUB-BODY: // RT-STUB-BODY:                        ( Fail,
+// RT-STUB-BODY: // RT-STUB-BODY:                          "ClientError: Transport: ECONNREFUSED: Unable to connect. Is the computer able to access the url?\n    at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n    at cli.reload (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.reload (definition) (/$bunfs/root/chunk-zx5wawdv.js:2:958) {\n  [cause]: TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?\n      at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1031)\n}" ))))) } )
+// RT-STUB-BODY: // RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, match arms/application
+// RT-STUB-BODY: }
+
+pub fn pair_command(_args: Vec<String>) -> i64 {
+    panic!("RT-STUB: pair_command body stitch")
+}
+// RT-STUB-BODY: pub fn pair_command(args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       panic!("RT-STUB: pair_command body stitch (match/if nesting) - original below")
+// RT-STUB-BODY: // RT-STUB-BODY:       match
+// RT-STUB-BODY: // RT-STUB-BODY:         parse_command help: pair_help command: "opencode pair"
+// RT-STUB-BODY: // RT-STUB-BODY:           server_flags: false value_flags: [ ("--url", "--url") ]
+// RT-STUB-BODY: // RT-STUB-BODY:           bool_flags: vec![ "--remote", "--yes", "-y" ] args
+// RT-STUB-BODY: // RT-STUB-BODY:       with
+// RT-STUB-BODY: // RT-STUB-BODY:       | Err(code) -> code
+// RT-STUB-BODY: // RT-STUB-BODY:       | Ok(parsed) ->
+// RT-STUB-BODY: // RT-STUB-BODY:           (match value_of parsed "--url" {
+// RT-STUB-BODY: // RT-STUB-BODY:             Some("") => (
+// RT-STUB-BODY: // RT-STUB-BODY:                raise((Cli_exit
+// RT-STUB-BODY: // RT-STUB-BODY:                     (error_exit pair_help
+// RT-STUB-BODY: // RT-STUB-BODY:                        "Missing value for flag --url. Expected an HTTP(S) \
+// RT-STUB-BODY: // RT-STUB-BODY:                         server URL without credentials, query parameters, or \
+// RT-STUB-BODY: // RT-STUB-BODY:                         a fragment"))
+// RT-STUB-BODY: // RT-STUB-BODY:            | Some url -> (
+// RT-STUB-BODY: // RT-STUB-BODY:                match Service.parse_server_url url with
+// RT-STUB-BODY: // RT-STUB-BODY:                | Ok _ -> ()
+// RT-STUB-BODY: // RT-STUB-BODY:                | Error _ ->
+// RT-STUB-BODY: // RT-STUB-BODY:                    raise
+// RT-STUB-BODY: // RT-STUB-BODY:                      (Cli_exit
+// RT-STUB-BODY: // RT-STUB-BODY:                         (error_exit pair_help
+// RT-STUB-BODY: // RT-STUB-BODY:                            (format!
+// RT-STUB-BODY: // RT-STUB-BODY:                               "Invalid value for flag --url: %S. Expected an \
+// RT-STUB-BODY: // RT-STUB-BODY:                                HTTP(S) server URL without credentials, query \
+// RT-STUB-BODY: // RT-STUB-BODY:                                parameters, or a fragment"
+// RT-STUB-BODY: // RT-STUB-BODY:                               url))))
+// RT-STUB-BODY: // RT-STUB-BODY:            | None -> ());
+// RT-STUB-BODY: // RT-STUB-BODY:           require_positionals ~help:pair_help ~max:0 parsed;
+// RT-STUB-BODY: // RT-STUB-BODY:           let paths = crate::platform::Paths.current() in
+// RT-STUB-BODY: // RT-STUB-BODY:           let config =
+// RT-STUB-BODY: // RT-STUB-BODY:             match Service.read_config paths() with
+// RT-STUB-BODY: // RT-STUB-BODY:             | Ok config -> config
+// RT-STUB-BODY: // RT-STUB-BODY:             | Error _ -> Service.empty_config
+// RT-STUB-BODY: // RT-STUB-BODY:           in
+// RT-STUB-BODY: // RT-STUB-BODY:           let remote = has_bool parsed "--remote" in
+// RT-STUB-BODY: // RT-STUB-BODY:           let url = value_of parsed "--url" in
+// RT-STUB-BODY: // RT-STUB-BODY:           if config.Service.disabled = Some true then
+// RT-STUB-BODY: // RT-STUB-BODY:             raise
+// RT-STUB-BODY: // RT-STUB-BODY:               (handler_fail
+// RT-STUB-BODY: // RT-STUB-BODY:                  "Pairing requires the background service; run `opencode \
+// RT-STUB-BODY: // RT-STUB-BODY:                   service unset disabled` first"
+// RT-STUB-BODY: // RT-STUB-BODY:                  [ "at <anonymous> (/$bunfs/root/chunk-92shg3re.js:2:1070)";
+// RT-STUB-BODY: // RT-STUB-BODY:                    "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+// RT-STUB-BODY: // RT-STUB-BODY:                    "at cli.pair (definition) \
+// RT-STUB-BODY: // RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
+// RT-STUB-BODY: // RT-STUB-BODY:           else if remote && url != None then
+// RT-STUB-BODY: // RT-STUB-BODY:             raise
+// RT-STUB-BODY: // RT-STUB-BODY:               (handler_fail "--remote cannot be combined with --url"
+// RT-STUB-BODY: // RT-STUB-BODY:                  [ "at <anonymous> (/$bunfs/root/chunk-92shg3re.js:2:1203)";
+// RT-STUB-BODY: // RT-STUB-BODY:                    "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+// RT-STUB-BODY: // RT-STUB-BODY:                    "at cli.pair (definition) \
+// RT-STUB-BODY: // RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
+// RT-STUB-BODY: // RT-STUB-BODY:           else
+// RT-STUB-BODY: // RT-STUB-BODY:             let consent =
+// RT-STUB-BODY: // RT-STUB-BODY:               if (not remote) || config.Service.remote_route != None then Ok true
+// RT-STUB-BODY: // RT-STUB-BODY:               else if config.Service.remote_accepted then Ok true
+// RT-STUB-BODY: // RT-STUB-BODY:               else
+// RT-STUB-BODY: // RT-STUB-BODY:                 let yes = has_bool parsed "--yes" || has_bool parsed "-y" in
+// RT-STUB-BODY: // RT-STUB-BODY:                 if (not yes) && not (rt_unix_isatty rt_unix_stdin && rt_unix_isatty rt_unix_stdout)
+// RT-STUB-BODY: // RT-STUB-BODY:                 then begin
+// RT-STUB-BODY: // RT-STUB-BODY:                   eprint!
+// RT-STUB-BODY: // RT-STUB-BODY:                     "This will expose your OpenCode server to the internet.\nTraffic is }-to-} encrypted, and access requires your server password.\nTo pair locally instead, run `opencode pair` without the --remote flag.\nRun interactively or pass --yes to continue.\n%!";
+// RT-STUB-BODY: // RT-STUB-BODY:                   Error 1
+// RT-STUB-BODY: // RT-STUB-BODY:                 end
+// RT-STUB-BODY: // RT-STUB-BODY:                 else begin
+// RT-STUB-BODY: // RT-STUB-BODY:                   clack_warn
+// RT-STUB-BODY: // RT-STUB-BODY:                     "This will expose your OpenCode server to the internet.\nTraffic is }-to-) } } encrypted, and access requires your server password.\nTo pair locally instead, run `opencode pair` without the --remote flag.";
+// RT-STUB-BODY: // RT-STUB-BODY:                   if yes then Ok true
+// RT-STUB-BODY: // RT-STUB-BODY:                   else begin
+// RT-STUB-BODY: // RT-STUB-BODY:                     print!("◆  Expose your server to the internet? (Y/n) ", );
+// RT-STUB-BODY: // RT-STUB-BODY:                     match read_line() with
+// RT-STUB-BODY: // RT-STUB-BODY:                     | answer ->
+// RT-STUB-BODY: // RT-STUB-BODY:                         let answer =
+// RT-STUB-BODY: // RT-STUB-BODY:                           rt_string_lowercase_ascii (rt_string_trim answer)
+// RT-STUB-BODY: // RT-STUB-BODY:                         in
+// RT-STUB-BODY: // RT-STUB-BODY:                         if rt_list_mem answer [ ""; "y"; "yes" ] then Ok true
+// RT-STUB-BODY: // RT-STUB-BODY:                         else begin
+// RT-STUB-BODY: // RT-STUB-BODY:                           clack_info
+// RT-STUB-BODY: // RT-STUB-BODY:                             "Remote access was not enabled. To pair locally, run `opencode pair`.";
+// RT-STUB-BODY: // RT-STUB-BODY:                           Ok false
+// RT-STUB-BODY: // RT-STUB-BODY:                         end
+// RT-STUB-BODY: // RT-STUB-BODY:                     | exception End_of_file -> Ok false
+// RT-STUB-BODY: // RT-STUB-BODY:                   end
+// RT-STUB-BODY: // RT-STUB-BODY:                 end
+// RT-STUB-BODY: // RT-STUB-BODY:             in
+// RT-STUB-BODY: // RT-STUB-BODY:             (match consent with
+// RT-STUB-BODY: // RT-STUB-BODY:              | Error code -> code
+// RT-STUB-BODY: // RT-STUB-BODY:              | Ok false -> 0
+// RT-STUB-BODY: // RT-STUB-BODY:              | Ok true ->
+// RT-STUB-BODY: // RT-STUB-BODY:                  if remote && config.Service.remote_route = None then
+// RT-STUB-BODY: // RT-STUB-BODY:                    ignore
+// RT-STUB-BODY: // RT-STUB-BODY:                      (Service.service_set paths ~key:"remote" ~value:"true" ());
+// RT-STUB-BODY: // RT-STUB-BODY:                  (match
+// RT-STUB-BODY: // RT-STUB-BODY:                     Service.ensure ~version
+// RT-STUB-BODY: // RT-STUB-BODY:                       ~command:[ self_executable(); "serve"; "--service" ]
+// RT-STUB-BODY: // RT-STUB-BODY:                       ()
+// RT-STUB-BODY: // RT-STUB-BODY:                   with
+// RT-STUB-BODY: // RT-STUB-BODY:                   | Error message ->
+// RT-STUB-BODY: // RT-STUB-BODY:                       raise (handler_fail message [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+// RT-STUB-BODY: // RT-STUB-BODY:                    "at cli.pair (definition) \
+// RT-STUB-BODY: // RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
+// RT-STUB-BODY: // RT-STUB-BODY:                   | Ok endpoint -> (
+// RT-STUB-BODY: // RT-STUB-BODY:                       /* pairingURLs / remoteURL (handlers/pair.ts): remote
+// RT-STUB-BODY: // RT-STUB-BODY:                          waits up to 3 minutes, retrying every second, for
+// RT-STUB-BODY: // RT-STUB-BODY:                          the tunnel URL whose hostname matches the route. */
+// RT-STUB-BODY: // RT-STUB-BODY:                       let server_info_urls() =
+// RT-STUB-BODY: // RT-STUB-BODY:                         match
+// RT-STUB-BODY: // RT-STUB-BODY:                           http_request method_: "GET"
+// RT-STUB-BODY: // RT-STUB-BODY:                             url: (endpoint.url + "/api/info")
+// RT-STUB-BODY: // RT-STUB-BODY:                             headers: (endpoint_headers endpoint) body: None
+// RT-STUB-BODY: // RT-STUB-BODY:                         with
+// RT-STUB-BODY: // RT-STUB-BODY:                         | Some (status, _, body)
+// RT-STUB-BODY: // RT-STUB-BODY:                           when status >= 200 && status < 300 -> (
+// RT-STUB-BODY: // RT-STUB-BODY:                             match crate::json::parse body with
+// RT-STUB-BODY: // RT-STUB-BODY:                             | Ok json -> (
+// RT-STUB-BODY: // RT-STUB-BODY:                                 match crate::json::find "urls" json with
+// RT-STUB-BODY: // RT-STUB-BODY:                                 | Some(crate::json::Array items) ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                     rt_list_filter_map
+// RT-STUB-BODY: // RT-STUB-BODY:                                       (function
+// RT-STUB-BODY: // RT-STUB-BODY:                                         | crate::json::String url -> Some url | _ -> None)
+// RT-STUB-BODY: // RT-STUB-BODY:                                       items
+// RT-STUB-BODY: // RT-STUB-BODY:                                 | _ -> [])
+// RT-STUB-BODY: // RT-STUB-BODY:                             | Error _ -> [])
+// RT-STUB-BODY: // RT-STUB-BODY:                         | _ -> []
+// RT-STUB-BODY: // RT-STUB-BODY:                       in
+// RT-STUB-BODY: // RT-STUB-BODY:                       let urls =
+// RT-STUB-BODY: // RT-STUB-BODY:                         if remote then
+// RT-STUB-BODY: // RT-STUB-BODY:                           let deadline = rt_unix_gettimeofday() + 180.0 in
+// RT-STUB-BODY: // RT-STUB-BODY:                           let rec wait() =
+// RT-STUB-BODY: // RT-STUB-BODY:                             let route =
+// RT-STUB-BODY: // RT-STUB-BODY:                               match crate::service::read_config paths() with
+// RT-STUB-BODY: // RT-STUB-BODY:                               | Ok config -> config.remote_route
+// RT-STUB-BODY: // RT-STUB-BODY:                               | Error _ -> None
+// RT-STUB-BODY: // RT-STUB-BODY:                             in
+// RT-STUB-BODY: // RT-STUB-BODY:                             let hostname =
+// RT-STUB-BODY: // RT-STUB-BODY:                               match route with
+// RT-STUB-BODY: // RT-STUB-BODY:                               | Some route -> tunnel_hostname paths route
+// RT-STUB-BODY: // RT-STUB-BODY:                               | None -> None
+// RT-STUB-BODY: // RT-STUB-BODY:                             in
+// RT-STUB-BODY: // RT-STUB-BODY:                             let found =
+// RT-STUB-BODY: // RT-STUB-BODY:                               rt_list_find_opt
+// RT-STUB-BODY: // RT-STUB-BODY:                                 (fun candidate ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                   hostname != None
+// RT-STUB-BODY: // RT-STUB-BODY:                                   && url_hostname candidate = hostname)
+// RT-STUB-BODY: // RT-STUB-BODY:                                 (server_info_urls())
+// RT-STUB-BODY: // RT-STUB-BODY:                             in
+// RT-STUB-BODY: // RT-STUB-BODY:                             match found with
+// RT-STUB-BODY: // RT-STUB-BODY:                             | Some url -> Ok [ url ]
+// RT-STUB-BODY: // RT-STUB-BODY:                             | None ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                 if rt_unix_gettimeofday() >= deadline then
+// RT-STUB-BODY: // RT-STUB-BODY:                                   Error
+// RT-STUB-BODY: // RT-STUB-BODY:                                     "Timed out waiting for the remote tunnel; \
+// RT-STUB-BODY: // RT-STUB-BODY:                                      run `opencode pair --remote` again to \
+// RT-STUB-BODY: // RT-STUB-BODY:                                      retry.\nBehind an HTTP proxy, give the \
+// RT-STUB-BODY: // RT-STUB-BODY:                                      background service its address with \
+// RT-STUB-BODY: // RT-STUB-BODY:                                      `opencode service set env HTTPS_PROXY \
+// RT-STUB-BODY: // RT-STUB-BODY:                                      <url>` (and Poly::NO_PROXY` for hosts to reach \
+// RT-STUB-BODY: // RT-STUB-BODY:                                      directly)."
+// RT-STUB-BODY: // RT-STUB-BODY:                                 else begin
+// RT-STUB-BODY: // RT-STUB-BODY:                                   rt_unix_sleepf 1.0;
+// RT-STUB-BODY: // RT-STUB-BODY:                                   wait()
+// RT-STUB-BODY: // RT-STUB-BODY:                                 end
+// RT-STUB-BODY: // RT-STUB-BODY:                           in
+// RT-STUB-BODY: // RT-STUB-BODY:                           wait()
+// RT-STUB-BODY: // RT-STUB-BODY:                         else
+// RT-STUB-BODY: // RT-STUB-BODY:                           match url with
+// RT-STUB-BODY: // RT-STUB-BODY:                           | Some url -> Ok [ url ]
+// RT-STUB-BODY: // RT-STUB-BODY:                           | None -> Ok(server_info_urls())
+// RT-STUB-BODY: // RT-STUB-BODY:                       in
+// RT-STUB-BODY: // RT-STUB-BODY:                       match urls with
+// RT-STUB-BODY: // RT-STUB-BODY:                       | Error message ->
+// RT-STUB-BODY: // RT-STUB-BODY:                           raise (handler_fail message [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+// RT-STUB-BODY: // RT-STUB-BODY:                    "at cli.pair (definition) \
+// RT-STUB-BODY: // RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
+// RT-STUB-BODY: // RT-STUB-BODY:                       | Ok urls -> (
+// RT-STUB-BODY: // RT-STUB-BODY:                           match
+// RT-STUB-BODY: // RT-STUB-BODY:                             http_request ~method_:"POST"
+// RT-STUB-BODY: // RT-STUB-BODY:                               ~url:(endpoint.Service.url ^ "/api/pair")
+// RT-STUB-BODY: // RT-STUB-BODY:                               ~headers:(endpoint_headers endpoint) ~body:None
+// RT-STUB-BODY: // RT-STUB-BODY:                           with
+// RT-STUB-BODY: // RT-STUB-BODY:                           | Some (status, _, body)
+// RT-STUB-BODY: // RT-STUB-BODY:                             when status >= 200 && status < 300 -> (
+// RT-STUB-BODY: // RT-STUB-BODY:                               match Json.parse body with
+// RT-STUB-BODY: // RT-STUB-BODY:                               | Ok json -> (
+// RT-STUB-BODY: // RT-STUB-BODY:                                   match
+// RT-STUB-BODY: // RT-STUB-BODY:                                     ( Json.find "code" json,
+// RT-STUB-BODY: // RT-STUB-BODY:                                       Json.find "expires_in" json )
+// RT-STUB-BODY: // RT-STUB-BODY:                                   with
+// RT-STUB-BODY: // RT-STUB-BODY:                                   | Some(crate::json::String code), expires ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                       let expires_in =
+// RT-STUB-BODY: // RT-STUB-BODY:                                         match expires with
+// RT-STUB-BODY: // RT-STUB-BODY:                                         | Some(crate::json::Number n) ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                             rt_int_of_float (rt_float_of_string n)
+// RT-STUB-BODY: // RT-STUB-BODY:                                         | _ -> 0
+// RT-STUB-BODY: // RT-STUB-BODY:                                       in
+// RT-STUB-BODY: // RT-STUB-BODY:                                       let links =
+// RT-STUB-BODY: // RT-STUB-BODY:                                         rt_list_map
+// RT-STUB-BODY: // RT-STUB-BODY:                                           (fun url ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                             let base =
+// RT-STUB-BODY: // RT-STUB-BODY:                                               if
+// RT-STUB-BODY: // RT-STUB-BODY:                                                 rt_string_length url > 0
+// RT-STUB-BODY: // RT-STUB-BODY:                                                 && url.[rt_string_length url - 1]
+// RT-STUB-BODY: // RT-STUB-BODY:                                                    = '/'
+// RT-STUB-BODY: // RT-STUB-BODY:                                               then
+// RT-STUB-BODY: // RT-STUB-BODY:                                                 rt_string_sub url 0
+// RT-STUB-BODY: // RT-STUB-BODY:                                                   (rt_string_length url - 1)
+// RT-STUB-BODY: // RT-STUB-BODY:                                               else url
+// RT-STUB-BODY: // RT-STUB-BODY:                                             in
+// RT-STUB-BODY: // RT-STUB-BODY:                                             base ^ "/auth/connect/" ^ code)
+// RT-STUB-BODY: // RT-STUB-BODY:                                           urls
+// RT-STUB-BODY: // RT-STUB-BODY:                                       in
+// RT-STUB-BODY: // RT-STUB-BODY:                                       print!
+// RT-STUB-BODY: // RT-STUB-BODY:                                         "\n  Open a link to connect. Links work once and expire in %d minutes.\n\n"
+// RT-STUB-BODY: // RT-STUB-BODY:                                         (rt_int_of_float
+// RT-STUB-BODY: // RT-STUB-BODY:                                            (Float.round
+// RT-STUB-BODY: // RT-STUB-BODY:                                               (rt_float_of_int expires_in /. 60.0)));
+// RT-STUB-BODY: // RT-STUB-BODY:                                       (match links with
+// RT-STUB-BODY: // RT-STUB-BODY:                                        | [] -> print_endline "  (no server URLs)"
+// RT-STUB-BODY: // RT-STUB-BODY:                                        | links ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                            rt_list_iter
+// RT-STUB-BODY: // RT-STUB-BODY:                                              (fun link ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                                print_endline ("  " + link))
+// RT-STUB-BODY: // RT-STUB-BODY:                                              links);
+// RT-STUB-BODY: // RT-STUB-BODY:                                       /* Loopback URLs are useless to the
+// RT-STUB-BODY: // RT-STUB-BODY:                                          scanning device, so the QR code only
+// RT-STUB-BODY: // RT-STUB-BODY:                                          carries reachable addresses. */
+// RT-STUB-BODY: // RT-STUB-BODY:                                       let remote_urls =
+// RT-STUB-BODY: // RT-STUB-BODY:                                         rt_list_filter
+// RT-STUB-BODY: // RT-STUB-BODY:                                           (fun candidate ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                             match url_hostname candidate with
+// RT-STUB-BODY: // RT-STUB-BODY:                                             | Some hostname ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                                 not (is_loopback hostname)
+// RT-STUB-BODY: // RT-STUB-BODY:                                             | None -> false)
+// RT-STUB-BODY: // RT-STUB-BODY:                                           urls
+// RT-STUB-BODY: // RT-STUB-BODY:                                       in
+// RT-STUB-BODY: // RT-STUB-BODY:                                       (match remote_urls with
+// RT-STUB-BODY: // RT-STUB-BODY:                                        | [] -> ()
+// RT-STUB-BODY: // RT-STUB-BODY:                                        | _ ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                            let payload =
+// RT-STUB-BODY: // RT-STUB-BODY:                                              crate::json::to_string
+// RT-STUB-BODY: // RT-STUB-BODY:                                                (crate::json::Object
+// RT-STUB-BODY: // RT-STUB-BODY:                                                   [
+// RT-STUB-BODY: // RT-STUB-BODY:                                                     ("code", crate::json::String code);
+// RT-STUB-BODY: // RT-STUB-BODY:                                                     ( "urls",
+// RT-STUB-BODY: // RT-STUB-BODY:                                                       crate::json::Array
+// RT-STUB-BODY: // RT-STUB-BODY:                                                         (rt_list_map
+// RT-STUB-BODY: // RT-STUB-BODY:                                                            (fun url ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                                              crate::json::String url)
+// RT-STUB-BODY: // RT-STUB-BODY:                                                            remote_urls) );
+// RT-STUB-BODY: // RT-STUB-BODY:                                                   ])
+// RT-STUB-BODY: // RT-STUB-BODY:                                            in
+// RT-STUB-BODY: // RT-STUB-BODY:                                            print_newline();
+// RT-STUB-BODY: // RT-STUB-BODY:                                            rt_string_split_on_char '\n'
+// RT-STUB-BODY: // RT-STUB-BODY:                                              ( crate::qr::render_unicode_compact border: 2
+// RT-STUB-BODY: // RT-STUB-BODY:                                                 payload)
+// RT-STUB-BODY: // RT-STUB-BODY:                                            |> rt_list_iter (fun line ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                                   print_endline ("  " + line)));
+// RT-STUB-BODY: // RT-STUB-BODY:                                       print_newline();
+// RT-STUB-BODY: // RT-STUB-BODY:                                       flush stdout;
+// RT-STUB-BODY: // RT-STUB-BODY:                                       if remote || url != None then 0
+// RT-STUB-BODY: // RT-STUB-BODY:                                       else
+// RT-STUB-BODY: // RT-STUB-BODY:                                         let host_port =
+// RT-STUB-BODY: // RT-STUB-BODY:                                           match crate::service::parse_http_url endpoint.url with
+// RT-STUB-BODY: // RT-STUB-BODY:                                           | Some (host, port, _) -> Some (host, port)
+// RT-STUB-BODY: // RT-STUB-BODY:                                           | None -> None
+// RT-STUB-BODY: // RT-STUB-BODY:                                         in
+// RT-STUB-BODY: // RT-STUB-BODY:                                         (match host_port with
+// RT-STUB-BODY: // RT-STUB-BODY:                                          | Some (host, port)
+// RT-STUB-BODY: // RT-STUB-BODY:                                            when rt_list_mem host
+// RT-STUB-BODY: // RT-STUB-BODY:                                                   [ "localhost"; "127.0.0.1"; "::1" ] ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                              eprint!
+// RT-STUB-BODY: // RT-STUB-BODY:                                                "  Over SSH? Forward the port, then open the link on your machine:\n  ssh -L %d:%s:%d <host>\n  If port %d is busy locally, forward another port and use it in the link.\n\n  To connect from other devices, run `opencode service set hostname 0.0.0.0`.\n\n%!"
+// RT-STUB-BODY: // RT-STUB-BODY:                                                port host port port;
+// RT-STUB-BODY: // RT-STUB-BODY:                                              0
+// RT-STUB-BODY: // RT-STUB-BODY:                                          | _ -> 0)
+// RT-STUB-BODY: // RT-STUB-BODY:                                   | _ ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                       raise
+// RT-STUB-BODY: // RT-STUB-BODY:                                         (handler_fail
+// RT-STUB-BODY: // RT-STUB-BODY:                                            "Pairing response did not include a code"
+// RT-STUB-BODY: // RT-STUB-BODY:                                            [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+// RT-STUB-BODY: // RT-STUB-BODY:                    "at cli.pair (definition) \
+// RT-STUB-BODY: // RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ]))
+// RT-STUB-BODY: // RT-STUB-BODY:                               | Error _ ->
+// RT-STUB-BODY: // RT-STUB-BODY:                                   raise
+// RT-STUB-BODY: // RT-STUB-BODY:                                     (handler_fail
+// RT-STUB-BODY: // RT-STUB-BODY:                                        "Pairing response was not valid JSON"
+// RT-STUB-BODY: // RT-STUB-BODY:                                        [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+// RT-STUB-BODY: // RT-STUB-BODY:                    "at cli.pair (definition) \
+// RT-STUB-BODY: // RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ]))
+// RT-STUB-BODY: // RT-STUB-BODY:                           | Some (status, status_text, _) ->
+// RT-STUB-BODY: // RT-STUB-BODY:                               raise
+// RT-STUB-BODY: // RT-STUB-BODY:                                 (handler_fail
+// RT-STUB-BODY: // RT-STUB-BODY:                                    (format!("HTTP {} {}", status)
+// RT-STUB-BODY: // RT-STUB-BODY:                                       status_text)
+// RT-STUB-BODY: // RT-STUB-BODY:                                    [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+// RT-STUB-BODY: // RT-STUB-BODY:                    "at cli.pair (definition) \
+// RT-STUB-BODY: // RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
+// RT-STUB-BODY: // RT-STUB-BODY:                           | None ->
+// RT-STUB-BODY: // RT-STUB-BODY:                               raise
+// RT-STUB-BODY: // RT-STUB-BODY:                                 (handler_fail
+// RT-STUB-BODY: // RT-STUB-BODY:                                    ("Could not reach server at "
+// RT-STUB-BODY: // RT-STUB-BODY:                                    ^ endpoint.Service.url)
+// RT-STUB-BODY: // RT-STUB-BODY:                                    [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+// RT-STUB-BODY: // RT-STUB-BODY:                    "at cli.pair (definition) \
+// RT-STUB-BODY: // RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])))))
+// RT-STUB-BODY: // RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-STUB-BODY: /* --- machine execution (handlers/machine/ * .ts) --- */
+// RT-STUB-BODY: }
+
+pub fn machine_report_error(name: &str, error: &crate::machine::ApiError) -> i64 {
+    prerr_endline(&crate::machine::format_error(Some(name.to_string()), error));
+    1
+}
+
+pub fn machine_client(_parsed: &Parsed) -> Result<RtAny, RtAny> {
+    panic!("RT-STUB: machine_client body stitch")
+}
+// RT-STUB-BODY: pub fn machine_client(parsed: RtAny) -> RtAny {
+// RT-STUB-BODY:       if has_bool(parsed, "--standalone") then
+// RT-STUB-BODY:         Err(( crate::machine::plain_error("--standalone starts a server for this command only; a machine needs one that keeps running.")))
+// RT-STUB-BODY:       else
+// RT-STUB-BODY:         let paths = crate::platform::paths::current() ;
+// RT-STUB-BODY:         let server = value_of(parsed, "--server") ;
+// RT-STUB-BODY:         let disabled =
+// RT-STUB-BODY:           match crate::service::read_config(paths, ()) with
+// RT-STUB-BODY:           | Ok(config) -> config.disabled = Some(true)
+// RT-STUB-BODY:           | Err(_) -> false
+// RT-STUB-BODY:         ;
+// RT-STUB-BODY:         if server == None && disabled then
+// RT-STUB-BODY:           Err(( crate::machine::plain_error("Managing machines requires the background service; run `opencode service unset disabled` first.")))
+// RT-STUB-BODY:         else if
+// RT-STUB-BODY:           /* The server gates every machine route on the machines
+// RT-STUB-BODY:              flag and answers ForbiddenError; resolve the same flag
+// RT-STUB-BODY:              locally (OPENCODE_FLAGS / experimental.machines) so a
+// RT-STUB-BODY:              disabled setup reports that immediately instead of
+// RT-STUB-BODY:              after a background-service start attempt. An explicit
+// RT-STUB-BODY:              --server still decides for itself. */
+// RT-STUB-BODY:           server == None
+// RT-STUB-BODY:           &&
+// RT-STUB-BODY:           let (_paths, _config, entries ) == load_config_only() ;
+// RT-STUB-BODY:           not
+// RT-STUB-BODY:             ( crate::server_seed::resolve_flags channel: rt_option_value(rt_option_map((|state: crate::server_seed::flag_state|
+// RT-STUB-BODY:                     state.enabled)), rt_list_assoc_opt("machines", app_channel(entries))) default: false)
+// RT-STUB-BODY:         then
+// RT-STUB-BODY:           Error
+// RT-STUB-BODY:             {
+// RT-STUB-BODY:               crate::machine::tag = "ForbiddenError";
+// RT-STUB-BODY:               message = "";
+// RT-STUB-BODY:               kind = None;
+// RT-STUB-BODY:               resource = None;
+// RT-STUB-BODY:               machine = None;
+// RT-STUB-BODY:             }
+// RT-STUB-BODY:         else
+// RT-STUB-BODY:           match
+// RT-STUB-BODY:             crate::service::resolve_connection(paths, Some(server)) standalone: false ~version(())
+// RT-STUB-BODY:           {
+// RT-STUB-BODY:            Err(message) => ( Err( crate::machine::plain_error(message))
+// RT-STUB-BODY:           )  Ok(connection) => (
+// RT-STUB-BODY:               Ok(( crate::machine::http_client
+// RT-STUB-BODY:                    endpoint: ( crate::service::connection_endpoint(connection))))
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: /* Shared parse/validate for machine subcommands: help/version,
+// RT-STUB-BODY:    unknown flags, --server/--url URL shapes, positional count. */
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, match arms/application
+
+pub fn machine_parse(_help: &str, _value_flags: Vec<(&str, &str)>, _bool_flags: Vec<&str>, _max_positionals: i64, _args: Vec<String>) -> Result<Parsed, i64> {
+    panic!("RT-STUB: machine_parse body stitch")
+}
+// RT-STUB-BODY: pub fn machine_parse(help: RtAny, command: RtAny, value_flags: RtAny, bool_flags: RtAny, max_positionals: RtAny, required: RtAny, args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       let invalid = |flag, value, expected|
+// RT-STUB-BODY:         error_exit(help, (format!("Invalid value for flag {}: {}. {}", flag)
+// RT-STUB-BODY:              ( crate::json::to_string((crate::json::Json::String(value)))) expected))
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       if has_help(args) then {
+// RT-STUB-BODY:         print_string(help);
+// RT-STUB-BODY:         Err(0)
+// RT-STUB-BODY:       }
+// RT-STUB-BODY:       else if has_version(args) then Err(print_version())
+// RT-STUB-BODY:       else
+// RT-STUB-BODY:         match parse_spec(command, value_flags, bool_flags, args) with
+// RT-STUB-BODY:         | Err(message) -> Err(error_exit(help, message))
+// RT-STUB-BODY:         | Ok(parsed) -> (
+// RT-STUB-BODY:             match value_of(parsed, "--server") with
+// RT-STUB-BODY:             | Some(value) -> (
+// RT-STUB-BODY:                 match crate::service::infer_server_url(value) {
+// RT-STUB-BODY:                  Err(_) => (
+// RT-STUB-BODY:                     Err((invalid "--server" value
+// RT-STUB-BODY:                          "Expected an http(s) server URL or a host such as \
+// RT-STUB-BODY:                           example.com")
+// RT-STUB-BODY:                 | Ok(inferred) ->
+// RT-STUB-BODY:                     let parsed =
+// RT-STUB-BODY:                       {
+// RT-STUB-BODY:                         parsed with
+// RT-STUB-BODY:                         values =
+// RT-STUB-BODY:                           ("--server", inferred)
+// RT-STUB-BODY:                           :: rt_list_remove_assoc "--server" parsed.values;
+// RT-STUB-BODY:                       }
+// RT-STUB-BODY:                     in
+// RT-STUB-BODY:                     Ok(parsed))
+// RT-STUB-BODY:             | None -> Ok(parsed))
+// RT-STUB-BODY:             |> (function
+// RT-STUB-BODY:                  | Error _ as error -> error
+// RT-STUB-BODY:                  | Ok(parsed) -> (
+// RT-STUB-BODY:                      match value_of parsed "--url" with
+// RT-STUB-BODY:                      | Some "" ->
+// RT-STUB-BODY:                          Error
+// RT-STUB-BODY:                            (error_exit help
+// RT-STUB-BODY:                               "Missing value for flag --url. Expected an \
+// RT-STUB-BODY:                                HTTP(S) server URL without credentials, query \
+// RT-STUB-BODY:                                parameters, or a fragment")
+// RT-STUB-BODY:                      | Some(value) -> (
+// RT-STUB-BODY:                          match Service.parse_server_url value with
+// RT-STUB-BODY:                          | Error _ ->
+// RT-STUB-BODY:                              Error
+// RT-STUB-BODY:                                (invalid "--url" value
+// RT-STUB-BODY:                                   "Expected an HTTP(S) server URL without \
+// RT-STUB-BODY:                                    credentials, query parameters, or a fragment")
+// RT-STUB-BODY:                          | Ok(url) ->
+// RT-STUB-BODY:                              Ok
+// RT-STUB-BODY:                                {
+// RT-STUB-BODY:                                  parsed with
+// RT-STUB-BODY:                                  values =
+// RT-STUB-BODY:                                    ("--url", url)
+// RT-STUB-BODY:                                    :: rt_list_remove_assoc "--url" parsed.values;
+// RT-STUB-BODY:                                })
+// RT-STUB-BODY:                      | None -> Ok(parsed)))
+// RT-STUB-BODY:             |> function
+// RT-STUB-BODY:             | Error _ as error -> error
+// RT-STUB-BODY:             | Ok(parsed) -> (
+// RT-STUB-BODY:                 match (required, parsed.positionals) with
+// RT-STUB-BODY:                 | Some(name), [] ->
+// RT-STUB-BODY:                     Err(error_exit help ("Missing required argument: " + name))
+// RT-STUB-BODY:                 | _ when rt_list_length parsed.positionals > max_positionals ->
+// RT-STUB-BODY:                     Error
+// RT-STUB-BODY:                       (error_exit help
+// RT-STUB-BODY:                          (unexpected_positionals
+// RT-STUB-BODY:                             (rt_list_filteri
+// RT-STUB-BODY:                                (fun i _ -> i >= max_positionals)
+// RT-STUB-BODY:                                parsed.positionals)))
+// RT-STUB-BODY:                 | _ -> Ok(parsed))
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments, match arms/application
+
+pub fn machine_add_command(_args: Vec<String>) -> i64 {
+    panic!("RT-STUB: machine_add_command body stitch")
+}
+// RT-STUB-BODY: pub fn machine_add_command(args: Vec<String>) -> RtAny {
 // RT-STUB-BODY:       match
-// RT-STUB-BODY:         parse_command help: reload_help command: "opencode reload"
-// RT-STUB-BODY:           value_flags: [] bool_flags: [] args
+// RT-STUB-BODY:         machine_parse help: machine_add_help command: "opencode machine add"
+// RT-STUB-BODY:           value_flags: [ ("--url", "--url") ] bool_flags: [ "--replace" ]
+// RT-STUB-BODY:           max_positionals: 1 required: "name" args
 // RT-STUB-BODY:       with
 // RT-STUB-BODY:       | Error code -> code
-// RT-STUB-BODY:       | Ok parsed -> (
-// RT-STUB-BODY:           require_positionals help: reload_help max: 0 parsed;
-// RT-STUB-BODY:           match resolve_endpoint parsed with
-// RT-STUB-BODY:           | Error message ->
-// RT-STUB-BODY:               raise
-// RT-STUB-BODY:                 (server_connection_error handler: "reload"
-// RT-STUB-BODY:                    chunk: "chunk-zx5wawdv.js" resolve_at: "2:999"
-// RT-STUB-BODY:                    definition_at: "2:958" message)
-// RT-STUB-BODY:           | Ok endpoint -> (
-// RT-STUB-BODY:               match
-// RT-STUB-BODY:                 http_request method_: "POST"
-// RT-STUB-BODY:                   url: (endpoint.url + "/api/location/reload")
-// RT-STUB-BODY:                   headers: (endpoint_headers endpoint) body: None
-// RT-STUB-BODY:               with
-// RT-STUB-BODY:               | Some (204, _, _) ->
-// RT-STUB-BODY:                   print_endline "Configuration reloaded";
-// RT-STUB-BODY:                   0
-// RT-STUB-BODY:               | Some (status, _, _) ->
-// RT-STUB-BODY:                   /* client.location.reload: non-204 is ClientError
-// RT-STUB-BODY:                      UnexpectedStatus with {status} cause. */
-// RT-STUB-BODY:                   raise
-// RT-STUB-BODY:                     (Handler_pretty
-// RT-STUB-BODY:                        ( Fail,
-// RT-STUB-BODY:                          format!
-// RT-STUB-BODY:                            "ClientError: UnexpectedStatus: %d\n    at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1215)\n    at cli.reload (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.reload (definition) (/$bunfs/root/chunk-zx5wawdv.js:2:958) {\n  [cause]: Error: {\"status\":%d}\n}"
-// RT-STUB-BODY:                            status status ))))
-// RT-STUB-BODY:               | None ->
-// RT-STUB-BODY:                   raise((Handler_pretty
-// RT-STUB-BODY:                        ( Fail,
-// RT-STUB-BODY:                          "ClientError: Transport: ECONNREFUSED: Unable to connect. Is the computer able to access the url?\n    at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n    at cli.reload (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.reload (definition) (/$bunfs/root/chunk-zx5wawdv.js:2:958) {\n  [cause]: TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?\n      at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1031)\n}" ))))) } )
-// RT-STUB-BODY: }
-
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, match arms/application
-}
-pub fn pair_command(args: Vec<String>) -> RtAny {
-      panic!("RT-STUB: pair_command body stitch (match/if nesting) - original below")
-// RT-STUB-BODY:       match
-// RT-STUB-BODY:         parse_command help: pair_help command: "opencode pair"
-// RT-STUB-BODY:           server_flags: false value_flags: [ ("--url", "--url") ]
-// RT-STUB-BODY:           bool_flags: vec![ "--remote", "--yes", "-y" ] args
-// RT-STUB-BODY:       with
-// RT-STUB-BODY:       | Err(code) -> code
-// RT-STUB-BODY:       | Ok(parsed) ->
-// RT-STUB-BODY:           (match value_of parsed "--url" {
-// RT-STUB-BODY:             Some("") => (
-// RT-STUB-BODY:                raise((Cli_exit
-// RT-STUB-BODY:                     (error_exit pair_help
-// RT-STUB-BODY:                        "Missing value for flag --url. Expected an HTTP(S) \
-// RT-STUB-BODY:                         server URL without credentials, query parameters, or \
-// RT-STUB-BODY:                         a fragment"))
-// RT-STUB-BODY:            | Some url -> (
-// RT-STUB-BODY:                match Service.parse_server_url url with
-// RT-STUB-BODY:                | Ok _ -> ()
-// RT-STUB-BODY:                | Error _ ->
-// RT-STUB-BODY:                    raise
-// RT-STUB-BODY:                      (Cli_exit
-// RT-STUB-BODY:                         (error_exit pair_help
-// RT-STUB-BODY:                            (format!
-// RT-STUB-BODY:                               "Invalid value for flag --url: %S. Expected an \
-// RT-STUB-BODY:                                HTTP(S) server URL without credentials, query \
-// RT-STUB-BODY:                                parameters, or a fragment"
-// RT-STUB-BODY:                               url))))
-// RT-STUB-BODY:            | None -> ());
-// RT-STUB-BODY:           require_positionals ~help:pair_help ~max:0 parsed;
-// RT-STUB-BODY:           let paths = crate::platform::Paths.current() in
-// RT-STUB-BODY:           let config =
-// RT-STUB-BODY:             match Service.read_config paths() with
-// RT-STUB-BODY:             | Ok config -> config
-// RT-STUB-BODY:             | Error _ -> Service.empty_config
-// RT-STUB-BODY:           in
-// RT-STUB-BODY:           let remote = has_bool parsed "--remote" in
-// RT-STUB-BODY:           let url = value_of parsed "--url" in
-// RT-STUB-BODY:           if config.Service.disabled = Some true then
-// RT-STUB-BODY:             raise
-// RT-STUB-BODY:               (handler_fail
-// RT-STUB-BODY:                  "Pairing requires the background service; run `opencode \
-// RT-STUB-BODY:                   service unset disabled` first"
-// RT-STUB-BODY:                  [ "at <anonymous> (/$bunfs/root/chunk-92shg3re.js:2:1070)";
-// RT-STUB-BODY:                    "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-// RT-STUB-BODY:                    "at cli.pair (definition) \
-// RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
-// RT-STUB-BODY:           else if remote && url != None then
-// RT-STUB-BODY:             raise
-// RT-STUB-BODY:               (handler_fail "--remote cannot be combined with --url"
-// RT-STUB-BODY:                  [ "at <anonymous> (/$bunfs/root/chunk-92shg3re.js:2:1203)";
-// RT-STUB-BODY:                    "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-// RT-STUB-BODY:                    "at cli.pair (definition) \
-// RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
-// RT-STUB-BODY:           else
-// RT-STUB-BODY:             let consent =
-// RT-STUB-BODY:               if (not remote) || config.Service.remote_route != None then Ok true
-// RT-STUB-BODY:               else if config.Service.remote_accepted then Ok true
-// RT-STUB-BODY:               else
-// RT-STUB-BODY:                 let yes = has_bool parsed "--yes" || has_bool parsed "-y" in
-// RT-STUB-BODY:                 if (not yes) && not (rt_unix_isatty rt_unix_stdin && rt_unix_isatty rt_unix_stdout)
-// RT-STUB-BODY:                 then begin
-// RT-STUB-BODY:                   eprint!
-// RT-STUB-BODY:                     "This will expose your OpenCode server to the internet.\nTraffic is }-to-} encrypted, and access requires your server password.\nTo pair locally instead, run `opencode pair` without the --remote flag.\nRun interactively or pass --yes to continue.\n%!";
-// RT-STUB-BODY:                   Error 1
-// RT-STUB-BODY:                 end
-// RT-STUB-BODY:                 else begin
-// RT-STUB-BODY:                   clack_warn
-// RT-STUB-BODY:                     "This will expose your OpenCode server to the internet.\nTraffic is }-to-) } } encrypted, and access requires your server password.\nTo pair locally instead, run `opencode pair` without the --remote flag.";
-// RT-STUB-BODY:                   if yes then Ok true
-// RT-STUB-BODY:                   else begin
-// RT-STUB-BODY:                     print!("◆  Expose your server to the internet? (Y/n) ", );
-// RT-STUB-BODY:                     match read_line() with
-// RT-STUB-BODY:                     | answer ->
-// RT-STUB-BODY:                         let answer =
-// RT-STUB-BODY:                           rt_string_lowercase_ascii (rt_string_trim answer)
-// RT-STUB-BODY:                         in
-// RT-STUB-BODY:                         if rt_list_mem answer [ ""; "y"; "yes" ] then Ok true
-// RT-STUB-BODY:                         else begin
-// RT-STUB-BODY:                           clack_info
-// RT-STUB-BODY:                             "Remote access was not enabled. To pair locally, run `opencode pair`.";
-// RT-STUB-BODY:                           Ok false
-// RT-STUB-BODY:                         end
-// RT-STUB-BODY:                     | exception End_of_file -> Ok false
-// RT-STUB-BODY:                   end
-// RT-STUB-BODY:                 end
-// RT-STUB-BODY:             in
-// RT-STUB-BODY:             (match consent with
-// RT-STUB-BODY:              | Error code -> code
-// RT-STUB-BODY:              | Ok false -> 0
-// RT-STUB-BODY:              | Ok true ->
-// RT-STUB-BODY:                  if remote && config.Service.remote_route = None then
-// RT-STUB-BODY:                    ignore
-// RT-STUB-BODY:                      (Service.service_set paths ~key:"remote" ~value:"true" ());
-// RT-STUB-BODY:                  (match
-// RT-STUB-BODY:                     Service.ensure ~version
-// RT-STUB-BODY:                       ~command:[ self_executable(); "serve"; "--service" ]
-// RT-STUB-BODY:                       ()
+// RT-STUB-BODY:       | Ok(parsed) -> (
+// RT-STUB-BODY:           let name = rt_list_hd parsed.positionals ;
+// RT-STUB-BODY:           match machine_client parsed with
+// RT-STUB-BODY:           | Error error -> machine_report_error name error
+// RT-STUB-BODY:           | Ok(client) -> (
+// RT-STUB-BODY:               let urls =
+// RT-STUB-BODY:                 match value_of parsed "--url" with
+// RT-STUB-BODY:                 | Some(url) -> Ok [ url ]
+// RT-STUB-BODY:                 | None -> crate::machine::info_urls client
+// RT-STUB-BODY:               ;
+// RT-STUB-BODY:               match urls with
+// RT-STUB-BODY:               | Error error -> machine_report_error name error
+// RT-STUB-BODY:               | Ok(urls) -> (
+// RT-STUB-BODY:                   let reach = crate::machine::machine_reach urls ;
+// RT-STUB-BODY:                   match
+// RT-STUB-BODY:                     crate::machine::add client name ~reach
+// RT-STUB-BODY:                       replace: (has_bool parsed "--replace")
 // RT-STUB-BODY:                   with
-// RT-STUB-BODY:                   | Error message ->
-// RT-STUB-BODY:                       raise (handler_fail message [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-// RT-STUB-BODY:                    "at cli.pair (definition) \
-// RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
-// RT-STUB-BODY:                   | Ok endpoint -> (
-// RT-STUB-BODY:                       /* pairingURLs / remoteURL (handlers/pair.ts): remote
-// RT-STUB-BODY:                          waits up to 3 minutes, retrying every second, for
-// RT-STUB-BODY:                          the tunnel URL whose hostname matches the route. */
-// RT-STUB-BODY:                       let server_info_urls() =
-// RT-STUB-BODY:                         match
-// RT-STUB-BODY:                           http_request method_: "GET"
-// RT-STUB-BODY:                             url: (endpoint.url + "/api/info")
-// RT-STUB-BODY:                             headers: (endpoint_headers endpoint) body: None
-// RT-STUB-BODY:                         with
-// RT-STUB-BODY:                         | Some (status, _, body)
-// RT-STUB-BODY:                           when status >= 200 && status < 300 -> (
-// RT-STUB-BODY:                             match crate::json::parse body with
-// RT-STUB-BODY:                             | Ok json -> (
-// RT-STUB-BODY:                                 match crate::json::find "urls" json with
-// RT-STUB-BODY:                                 | Some(crate::json::Array items) ->
-// RT-STUB-BODY:                                     rt_list_filter_map
-// RT-STUB-BODY:                                       (function
-// RT-STUB-BODY:                                         | crate::json::String url -> Some url | _ -> None)
-// RT-STUB-BODY:                                       items
-// RT-STUB-BODY:                                 | _ -> [])
-// RT-STUB-BODY:                             | Error _ -> [])
-// RT-STUB-BODY:                         | _ -> []
-// RT-STUB-BODY:                       in
-// RT-STUB-BODY:                       let urls =
-// RT-STUB-BODY:                         if remote then
-// RT-STUB-BODY:                           let deadline = rt_unix_gettimeofday() + 180.0 in
-// RT-STUB-BODY:                           let rec wait() =
-// RT-STUB-BODY:                             let route =
-// RT-STUB-BODY:                               match crate::service::read_config paths() with
-// RT-STUB-BODY:                               | Ok config -> config.remote_route
-// RT-STUB-BODY:                               | Error _ -> None
-// RT-STUB-BODY:                             in
-// RT-STUB-BODY:                             let hostname =
-// RT-STUB-BODY:                               match route with
-// RT-STUB-BODY:                               | Some route -> tunnel_hostname paths route
-// RT-STUB-BODY:                               | None -> None
-// RT-STUB-BODY:                             in
-// RT-STUB-BODY:                             let found =
-// RT-STUB-BODY:                               rt_list_find_opt
-// RT-STUB-BODY:                                 (fun candidate ->
-// RT-STUB-BODY:                                   hostname != None
-// RT-STUB-BODY:                                   && url_hostname candidate = hostname)
-// RT-STUB-BODY:                                 (server_info_urls())
-// RT-STUB-BODY:                             in
-// RT-STUB-BODY:                             match found with
-// RT-STUB-BODY:                             | Some url -> Ok [ url ]
-// RT-STUB-BODY:                             | None ->
-// RT-STUB-BODY:                                 if rt_unix_gettimeofday() >= deadline then
-// RT-STUB-BODY:                                   Error
-// RT-STUB-BODY:                                     "Timed out waiting for the remote tunnel; \
-// RT-STUB-BODY:                                      run `opencode pair --remote` again to \
-// RT-STUB-BODY:                                      retry.\nBehind an HTTP proxy, give the \
-// RT-STUB-BODY:                                      background service its address with \
-// RT-STUB-BODY:                                      `opencode service set env HTTPS_PROXY \
-// RT-STUB-BODY:                                      <url>` (and Poly::NO_PROXY` for hosts to reach \
-// RT-STUB-BODY:                                      directly)."
-// RT-STUB-BODY:                                 else begin
-// RT-STUB-BODY:                                   rt_unix_sleepf 1.0;
-// RT-STUB-BODY:                                   wait()
-// RT-STUB-BODY:                                 end
-// RT-STUB-BODY:                           in
-// RT-STUB-BODY:                           wait()
-// RT-STUB-BODY:                         else
-// RT-STUB-BODY:                           match url with
-// RT-STUB-BODY:                           | Some url -> Ok [ url ]
-// RT-STUB-BODY:                           | None -> Ok(server_info_urls())
-// RT-STUB-BODY:                       in
-// RT-STUB-BODY:                       match urls with
-// RT-STUB-BODY:                       | Error message ->
-// RT-STUB-BODY:                           raise (handler_fail message [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-// RT-STUB-BODY:                    "at cli.pair (definition) \
-// RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
-// RT-STUB-BODY:                       | Ok urls -> (
-// RT-STUB-BODY:                           match
-// RT-STUB-BODY:                             http_request ~method_:"POST"
-// RT-STUB-BODY:                               ~url:(endpoint.Service.url ^ "/api/pair")
-// RT-STUB-BODY:                               ~headers:(endpoint_headers endpoint) ~body:None
-// RT-STUB-BODY:                           with
-// RT-STUB-BODY:                           | Some (status, _, body)
-// RT-STUB-BODY:                             when status >= 200 && status < 300 -> (
-// RT-STUB-BODY:                               match Json.parse body with
-// RT-STUB-BODY:                               | Ok json -> (
-// RT-STUB-BODY:                                   match
-// RT-STUB-BODY:                                     ( Json.find "code" json,
-// RT-STUB-BODY:                                       Json.find "expires_in" json )
-// RT-STUB-BODY:                                   with
-// RT-STUB-BODY:                                   | Some(crate::json::String code), expires ->
-// RT-STUB-BODY:                                       let expires_in =
-// RT-STUB-BODY:                                         match expires with
-// RT-STUB-BODY:                                         | Some(crate::json::Number n) ->
-// RT-STUB-BODY:                                             rt_int_of_float (rt_float_of_string n)
-// RT-STUB-BODY:                                         | _ -> 0
-// RT-STUB-BODY:                                       in
-// RT-STUB-BODY:                                       let links =
-// RT-STUB-BODY:                                         rt_list_map
-// RT-STUB-BODY:                                           (fun url ->
-// RT-STUB-BODY:                                             let base =
-// RT-STUB-BODY:                                               if
-// RT-STUB-BODY:                                                 rt_string_length url > 0
-// RT-STUB-BODY:                                                 && url.[rt_string_length url - 1]
-// RT-STUB-BODY:                                                    = '/'
-// RT-STUB-BODY:                                               then
-// RT-STUB-BODY:                                                 rt_string_sub url 0
-// RT-STUB-BODY:                                                   (rt_string_length url - 1)
-// RT-STUB-BODY:                                               else url
-// RT-STUB-BODY:                                             in
-// RT-STUB-BODY:                                             base ^ "/auth/connect/" ^ code)
-// RT-STUB-BODY:                                           urls
-// RT-STUB-BODY:                                       in
-// RT-STUB-BODY:                                       print!
-// RT-STUB-BODY:                                         "\n  Open a link to connect. Links work once and expire in %d minutes.\n\n"
-// RT-STUB-BODY:                                         (rt_int_of_float
-// RT-STUB-BODY:                                            (Float.round
-// RT-STUB-BODY:                                               (rt_float_of_int expires_in /. 60.0)));
-// RT-STUB-BODY:                                       (match links with
-// RT-STUB-BODY:                                        | [] -> print_endline "  (no server URLs)"
-// RT-STUB-BODY:                                        | links ->
-// RT-STUB-BODY:                                            rt_list_iter
-// RT-STUB-BODY:                                              (fun link ->
-// RT-STUB-BODY:                                                print_endline ("  " + link))
-// RT-STUB-BODY:                                              links);
-// RT-STUB-BODY:                                       /* Loopback URLs are useless to the
-// RT-STUB-BODY:                                          scanning device, so the QR code only
-// RT-STUB-BODY:                                          carries reachable addresses. */
-// RT-STUB-BODY:                                       let remote_urls =
-// RT-STUB-BODY:                                         rt_list_filter
-// RT-STUB-BODY:                                           (fun candidate ->
-// RT-STUB-BODY:                                             match url_hostname candidate with
-// RT-STUB-BODY:                                             | Some hostname ->
-// RT-STUB-BODY:                                                 not (is_loopback hostname)
-// RT-STUB-BODY:                                             | None -> false)
-// RT-STUB-BODY:                                           urls
-// RT-STUB-BODY:                                       in
-// RT-STUB-BODY:                                       (match remote_urls with
-// RT-STUB-BODY:                                        | [] -> ()
-// RT-STUB-BODY:                                        | _ ->
-// RT-STUB-BODY:                                            let payload =
-// RT-STUB-BODY:                                              crate::json::to_string
-// RT-STUB-BODY:                                                (crate::json::Object
-// RT-STUB-BODY:                                                   [
-// RT-STUB-BODY:                                                     ("code", crate::json::String code);
-// RT-STUB-BODY:                                                     ( "urls",
-// RT-STUB-BODY:                                                       crate::json::Array
-// RT-STUB-BODY:                                                         (rt_list_map
-// RT-STUB-BODY:                                                            (fun url ->
-// RT-STUB-BODY:                                                              crate::json::String url)
-// RT-STUB-BODY:                                                            remote_urls) );
-// RT-STUB-BODY:                                                   ])
-// RT-STUB-BODY:                                            in
-// RT-STUB-BODY:                                            print_newline();
-// RT-STUB-BODY:                                            rt_string_split_on_char '\n'
-// RT-STUB-BODY:                                              ( crate::qr::render_unicode_compact border: 2
-// RT-STUB-BODY:                                                 payload)
-// RT-STUB-BODY:                                            |> rt_list_iter (fun line ->
-// RT-STUB-BODY:                                                   print_endline ("  " + line)));
-// RT-STUB-BODY:                                       print_newline();
-// RT-STUB-BODY:                                       flush stdout;
-// RT-STUB-BODY:                                       if remote || url != None then 0
-// RT-STUB-BODY:                                       else
-// RT-STUB-BODY:                                         let host_port =
-// RT-STUB-BODY:                                           match crate::service::parse_http_url endpoint.url with
-// RT-STUB-BODY:                                           | Some (host, port, _) -> Some (host, port)
-// RT-STUB-BODY:                                           | None -> None
-// RT-STUB-BODY:                                         in
-// RT-STUB-BODY:                                         (match host_port with
-// RT-STUB-BODY:                                          | Some (host, port)
-// RT-STUB-BODY:                                            when rt_list_mem host
-// RT-STUB-BODY:                                                   [ "localhost"; "127.0.0.1"; "::1" ] ->
-// RT-STUB-BODY:                                              eprint!
-// RT-STUB-BODY:                                                "  Over SSH? Forward the port, then open the link on your machine:\n  ssh -L %d:%s:%d <host>\n  If port %d is busy locally, forward another port and use it in the link.\n\n  To connect from other devices, run `opencode service set hostname 0.0.0.0`.\n\n%!"
-// RT-STUB-BODY:                                                port host port port;
-// RT-STUB-BODY:                                              0
-// RT-STUB-BODY:                                          | _ -> 0)
-// RT-STUB-BODY:                                   | _ ->
-// RT-STUB-BODY:                                       raise
-// RT-STUB-BODY:                                         (handler_fail
-// RT-STUB-BODY:                                            "Pairing response did not include a code"
-// RT-STUB-BODY:                                            [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-// RT-STUB-BODY:                    "at cli.pair (definition) \
-// RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ]))
-// RT-STUB-BODY:                               | Error _ ->
-// RT-STUB-BODY:                                   raise
-// RT-STUB-BODY:                                     (handler_fail
-// RT-STUB-BODY:                                        "Pairing response was not valid JSON"
-// RT-STUB-BODY:                                        [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-// RT-STUB-BODY:                    "at cli.pair (definition) \
-// RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ]))
-// RT-STUB-BODY:                           | Some (status, status_text, _) ->
-// RT-STUB-BODY:                               raise
-// RT-STUB-BODY:                                 (handler_fail
-// RT-STUB-BODY:                                    (format!("HTTP {} {}", status)
-// RT-STUB-BODY:                                       status_text)
-// RT-STUB-BODY:                                    [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-// RT-STUB-BODY:                    "at cli.pair (definition) \
-// RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
-// RT-STUB-BODY:                           | None ->
-// RT-STUB-BODY:                               raise
-// RT-STUB-BODY:                                 (handler_fail
-// RT-STUB-BODY:                                    ("Could not reach server at "
-// RT-STUB-BODY:                                    ^ endpoint.Service.url)
-// RT-STUB-BODY:                                    [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-// RT-STUB-BODY:                    "at cli.pair (definition) \
-// RT-STUB-BODY:                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])))))
+// RT-STUB-BODY:                   | Error error -> machine_report_error name error
+// RT-STUB-BODY:                   | Ok(invited) ->
+// RT-STUB-BODY:                       print_string
+// RT-STUB-BODY:                         ( crate::machine::format_add name: invited.name
+// RT-STUB-BODY:                            join: invited.join expires: invited.expires
+// RT-STUB-BODY:                            reach: (rt_option_value invited.reach default: reach)
+// RT-STUB-BODY:                            tty: (rt_unix_isatty rt_unix_stdout)
+// RT-STUB-BODY:                            now: 
+// RT-STUB-BODY:                              (rt_int_of_float (rt_unix_gettimeofday() * 1000.0)));
+// RT-STUB-BODY:                       0)))
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments, match arms/application
+
+pub fn machine_list_command(_args: Vec<String>) -> i64 {
+    panic!("RT-STUB: machine_list_command body stitch")
+}
+// RT-STUB-BODY: pub fn machine_list_command(args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       match
+// RT-STUB-BODY:         machine_parse help: machine_list_help command: "opencode Vec<machine>"
+// RT-STUB-BODY:           value_flags: [] bool_flags: [] max_positionals: 0 args
+// RT-STUB-BODY:       with
+// RT-STUB-BODY:       | Error code -> code
+// RT-STUB-BODY:       | Ok(parsed) -> (
+// RT-STUB-BODY:           match machine_client parsed with
+// RT-STUB-BODY:           | Error error -> machine_report_error error
+// RT-STUB-BODY:           | Ok(client) -> (
+// RT-STUB-BODY:               match crate::machine::list client with
+// RT-STUB-BODY:               | Error error -> machine_report_error error
+// RT-STUB-BODY:               | Ok(machines) ->
+// RT-STUB-BODY:                   print_endline ( crate::machine::format_list machines);
+// RT-STUB-BODY:                   0))
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments, match arms/application
+
+pub fn machine_remove_command(_args: Vec<String>) -> i64 {
+    panic!("RT-STUB: machine_remove_command body stitch")
+}
+// RT-STUB-BODY: pub fn machine_remove_command(args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       match
+// RT-STUB-BODY:         machine_parse help: machine_remove_help
+// RT-STUB-BODY:           command: "opencode machine remove" value_flags: [] bool_flags: []
+// RT-STUB-BODY:           max_positionals: 1 required: "name" args
+// RT-STUB-BODY:       with
+// RT-STUB-BODY:       | Error code -> code
+// RT-STUB-BODY:       | Ok(parsed) -> (
+// RT-STUB-BODY:           let name = rt_list_hd parsed.positionals ;
+// RT-STUB-BODY:           match machine_client parsed with
+// RT-STUB-BODY:           | Error error -> machine_report_error name error
+// RT-STUB-BODY:           | Ok(client) -> (
+// RT-STUB-BODY:               match crate::machine::remove client name with
+// RT-STUB-BODY:               | Error error -> machine_report_error name error
+// RT-STUB-BODY:               | Ok() ->
+// RT-STUB-BODY:                   print!("Removed machine {}.\n", name);
+// RT-STUB-BODY:                   0)) } )))
 // RT-STUB-BODY: }
 
-// RT-STUB-BODY: /* --- machine execution (handlers/machine/ * .ts) --- */
-}
-pub fn machine_report_error(name: &str, error: RtAny) -> RtAny {
-      prerr_endline(( crate::machine::format_error(Some(name), error)));
-      1
-}
-
-/* ensureMachineClient: --standalone and a disabled background
-   service are refused before resolving the server connection. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn machine_client(parsed: RtAny) -> RtAny {
-      if has_bool(parsed, "--standalone") then
-        Err(( crate::machine::plain_error("--standalone starts a server for this command only; a machine needs one that keeps running.")))
-      else
-        let paths = crate::platform::paths::current() ;
-        let server = value_of(parsed, "--server") ;
-        let disabled =
-          match crate::service::read_config(paths, ()) with
-          | Ok(config) -> config.disabled = Some(true)
-          | Err(_) -> false
-        ;
-        if server == None && disabled then
-          Err(( crate::machine::plain_error("Managing machines requires the background service; run `opencode service unset disabled` first.")))
-        else if
-          /* The server gates every machine route on the machines
-             flag and answers ForbiddenError; resolve the same flag
-             locally (OPENCODE_FLAGS / experimental.machines) so a
-             disabled setup reports that immediately instead of
-             after a background-service start attempt. An explicit
-             --server still decides for itself. */
-          server == None
-          &&
-          let (_paths, _config, entries ) == load_config_only() ;
-          not
-            ( crate::server_seed::resolve_flags channel: rt_option_value(rt_option_map((|state: crate::server_seed::flag_state|
-                    state.enabled)), rt_list_assoc_opt("machines", app_channel(entries))) default: false)
-        then
-          Error
-            {
-              crate::machine::tag = "ForbiddenError";
-              message = "";
-              kind = None;
-              resource = None;
-              machine = None;
-            }
-        else
-          match
-            crate::service::resolve_connection(paths, Some(server)) standalone: false ~version(())
-          {
-           Err(message) => ( Err( crate::machine::plain_error(message))
-          )  Ok(connection) => (
-              Ok(( crate::machine::http_client
-                   endpoint: ( crate::service::connection_endpoint(connection))))
-) } }
-
-/* Shared parse/validate for machine subcommands: help/version,
-   unknown flags, --server/--url URL shapes, positional count. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, match arms/application
-pub fn machine_parse(help: RtAny, command: RtAny, value_flags: RtAny, bool_flags: RtAny, max_positionals: RtAny, required: RtAny, args: Vec<String>) -> RtAny {
-      let invalid = |flag, value, expected|
-        error_exit(help, (format!("Invalid value for flag {}: {}. {}", flag)
-             ( crate::json::to_string((crate::json::String(value)))) expected))
-      ;
-      if has_help(args) then {
-        print_string(help);
-        Err(0)
-      }
-      else if has_version(args) then Err(print_version())
-      else
-        match parse_spec(command, value_flags, bool_flags, args) with
-        | Err(message) -> Err(error_exit(help, message))
-        | Ok(parsed) -> (
-            match value_of(parsed, "--server") with
-            | Some(value) -> (
-                match crate::service::infer_server_url(value) {
-                 Err(_) => (
-                    Err((invalid "--server" value
-                         "Expected an http(s) server URL or a host such as \
-                          example.com")
-                | Ok inferred ->
-                    let parsed =
-                      {
-                        parsed with
-                        values =
-                          ("--server", inferred)
-                          :: crate::list::Remove_assoc "--server" parsed.values;
-                      }
-                    in
-                    Ok parsed)
-            | None -> Ok parsed)
-            |> (function
-                 | Error _ as error -> error
-                 | Ok parsed -> (
-                     match value_of parsed "--url" with
-                     | Some "" ->
-                         Error
-                           (error_exit help
-                              "Missing value for flag --url. Expected an \
-                               HTTP(S) server URL without credentials, query \
-                               parameters, or a fragment")
-                     | Some value -> (
-                         match Service.parse_server_url value with
-                         | Error _ ->
-                             Error
-                               (invalid "--url" value
-                                  "Expected an HTTP(S) server URL without \
-                                   credentials, query parameters, or a fragment")
-                         | Ok url ->
-                             Ok
-                               {
-                                 parsed with
-                                 values =
-                                   ("--url", url)
-                                   :: crate::list::Remove_assoc "--url" parsed.values;
-                               })
-                     | None -> Ok parsed))
-            |> function
-            | Error _ as error -> error
-            | Ok parsed -> (
-                match (required, parsed.positionals) with
-                | Some name, [] ->
-                    Err(error_exit help ("Missing required argument: " + name))
-                | _ when rt_list_length parsed.positionals > max_positionals ->
-                    Error
-                      (error_exit help
-                         (unexpected_positionals
-                            (rt_list_filteri
-                               (fun i _ -> i >= max_positionals)
-                               parsed.positionals)))
-                | _ -> Ok parsed)
-}
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn machine_add_command(args: Vec<String>) -> RtAny {
-      match
-        machine_parse help: machine_add_help command: "opencode machine add"
-          value_flags: [ ("--url", "--url") ] bool_flags: [ "--replace" ]
-          max_positionals: 1 required: "name" args
-      with
-      | Error code -> code
-      | Ok parsed -> (
-          let name = rt_list_hd parsed.positionals ;
-          match machine_client parsed with
-          | Error error -> machine_report_error ~name error
-          | Ok client -> (
-              let urls =
-                match value_of parsed "--url" with
-                | Some url -> Ok [ url ]
-                | None -> crate::machine::info_urls client
-              ;
-              match urls with
-              | Error error -> machine_report_error ~name error
-              | Ok urls -> (
-                  let reach = crate::machine::machine_reach urls ;
-                  match
-                    crate::machine::add client ~name ~reach
-                      replace: (has_bool parsed "--replace")
-                  with
-                  | Error error -> machine_report_error ~name error
-                  | Ok invited ->
-                      print_string
-                        ( crate::machine::format_add name: invited.name
-                           join: invited.join expires: invited.expires
-                           reach: (rt_option_value invited.reach default: reach)
-                           tty: (rt_unix_isatty rt_unix_stdout)
-                           now: 
-                             (rt_int_of_float (rt_unix_gettimeofday() * 1000.0)));
-                      0)))
-}
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn machine_list_command(args: Vec<String>) -> RtAny {
-      match
-        machine_parse help: machine_list_help command: "opencode Vec<machine>"
-          value_flags: [] bool_flags: [] max_positionals: 0 args
-      with
-      | Error code -> code
-      | Ok parsed -> (
-          match machine_client parsed with
-          | Error error -> machine_report_error error
-          | Ok client -> (
-              match crate::machine::list client with
-              | Error error -> machine_report_error error
-              | Ok machines ->
-                  print_endline ( crate::machine::format_list machines);
-                  0))
-}
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn machine_remove_command(args: Vec<String>) -> RtAny {
-      match
-        machine_parse help: machine_remove_help
-          command: "opencode machine remove" value_flags: [] bool_flags: []
-          max_positionals: 1 required: "name" args
-      with
-      | Error code -> code
-      | Ok parsed -> (
-          let name = rt_list_hd parsed.positionals ;
-          match machine_client parsed with
-          | Error error -> machine_report_error ~name error
-          | Ok client -> (
-              match crate::machine::remove client ~name with
-              | Error error -> machine_report_error ~name error
-              | Ok() ->
-                  print!("Removed machine {}.\n", name);
-                  0)) } )))
-}

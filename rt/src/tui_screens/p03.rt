@@ -2,890 +2,814 @@
 // part 03 of tui_screens
 use super::*;
 use super::{p01::*, p02::*, p04::*, p05::*, p06::*, p07::*};
-
 pub fn migration_line(progress: MigrationProgress) -> String {
- progress.migration_label  +  migration_count(progress)
-
+    progress.migration_label.clone() + &migration_count(progress)
+}
 // Poll loop: first poll after one interval (1000ms default),
 // then every interval; transient failures (transport or
 // HTTP >= 500) retry about 30 polls, then the error toast
 // "Data migration failed" for 10s. A successful poll resets
 // the failure count; completed stops; error status throws.
-}
-
-
-pub const MIGRATION_INTERVAL_MS: i64 = 1000; // RT-TODO: value migration_interval_ms
-
-
-pub const MIGRATION_RETRIES: i64 = 30; // RT-TODO: value migration_retries
-
-
+pub const MIGRATION_INTERVAL_MS: i64 = 1000;
+pub const MIGRATION_RETRIES: i64 = 30;
 pub fn migration_error_title() -> String {
- "Data migration failed".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
+    "Data migration failed".to_string()
+}
 pub fn migration_error_duration_ms() -> i64 {
- 10_000
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn migration_transient(transport: i64, status: Option<RtTodo>) -> Option<RtTodo> {
-  transport || (match status { Some(code) => code >= 500, None => false })
+    10_000
 }
-
-
-#[derive(Clone, PartialEq, Drop)]
+pub fn migration_transient(transport: bool, status: Option<i64>) -> bool {
+    transport
+        || match status {
+            Some(code) => code >= 500, None => false, }
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum MigrationPoll {
-    Migration_show(Option<MigrationProgress>),
-    Migration_done,
-    Migration_retry(i64),
-    Migration_failed(String),
+    Migration_show(Option<MigrationProgress>), Migration_done, Migration_retry(i64), Migration_failed(String), }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum MigrationPollInput {
+    Status(MigrationStatus), Transient(String), Fatal(String), }
+pub use MigrationPollInput::{Fatal, Status, Transient};
+pub fn migration_poll_step(failures: i64, input: MigrationPollInput) -> MigrationPoll {
+    match input {
+        MigrationPollInput::Status(MigrationStatus::Migration_running(progress)) => {
+            MigrationPoll::Migration_show(Some(progress))
+        }
+        MigrationPollInput::Status(MigrationStatus::Migration_completed) => {
+            MigrationPoll::Migration_done
+        }
+        MigrationPollInput::Status(MigrationStatus::Migration_required) => {
+            MigrationPoll::Migration_show(None)
+        }
+        MigrationPollInput::Status(MigrationStatus::Migration_error(error)) => {
+            MigrationPoll::Migration_failed(error)
+        }
+        MigrationPollInput::Transient(message) => {
+            if failures + 1 > MIGRATION_RETRIES {
+                MigrationPoll::Migration_failed(message)
+            } else {
+                MigrationPoll::Migration_retry(failures + 1)
+            }
+        }
+        MigrationPollInput::Fatal(message) => MigrationPoll::Migration_failed(message), }
 }
-
-
-pub fn migration_poll_step(failures: i64, arg0: MigrationPoll) -> MigrationPoll {
- match arg0 {
-  Status((MigrationStatus::Migration_running( progress))) => MigrationPoll::Migration_show((Some(progress))),
-  Status(MigrationStatus::Migration_completed) => MigrationPoll::Migration_done,
-  Status(MigrationStatus::Migration_required) => MigrationPoll::Migration_show(None),
-  Status((MigrationStatus::Migration_error( error))) => MigrationPoll::Migration_failed(error),
-  Transient(message) =>
-      if failures + 1 > MIGRATION_RETRIES { MigrationPoll::Migration_failed(message)
-      } else { MigrationPoll::Migration_retry((failures + 1)),
-  Fatal(message) => MigrationPoll::Migration_failed(message)
-
 // ---------- component/error-component.tsx ----------
-}}
-
-
-}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct CrashPalette {
-    pub crash_bg: String,
-    pub crash_element: String,
-    pub crash_border_subtle: String,
-    pub crash_text: String,
-    pub crash_muted: String,
-    pub crash_primary: String,
-    pub crash_on_primary: String,
-    pub crash_error: String,
-    pub crash_success: String,
-}
-
-
-pub fn crash_palette(light: bool) -> String {
-  if light {
-    CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette CrashPalette { crash_bg:  "#ffffff".to_string(), crash_element:  "#f5f5f5".to_string(), crash_border_subtle:  "#d4d4d4".to_string(), crash_text:  "#1a1a1a".to_string(), crash_muted:  "#8a8a8a".to_string(), crash_primary:  "#3b7dd8".to_string(), crash_on_primary:  "#ffffff".to_string(), crash_error:  "#d1383d".to_string(), crash_success:  "#3d9a57".to_string() }
-  } else {
-    CrashPalette { crash_bg:  "#0a0a0a".to_string(), crash_element:  "#1e1e1e".to_string(), crash_border_subtle:  "#3c3c3c".to_string(), crash_text:  "#eeeeee".to_string(), crash_muted:  "#808080".to_string(), crash_primary:  "#fab283".to_string(), crash_on_primary:  "#0a0a0a".to_string(), crash_error:  "#e06c75".to_string(), crash_success:  "#7fd88f".to_string() }}
-
-
+    pub crash_bg: String, pub crash_element: String, pub crash_border_subtle: String, pub crash_text: String,
+    pub crash_muted: String, pub crash_primary: String, pub crash_on_primary: String, pub crash_error: String,
+    pub crash_success: String, }
+// Safe fallback palette per mode (mirrors theme opencode.json)
+pub fn crash_palette(light: bool) -> CrashPalette {
+    if light {
+        CrashPalette {
+            crash_bg: "#ffffff".to_string(), crash_element: "#f5f5f5".to_string(),
+            crash_border_subtle: "#d4d4d4".to_string(), crash_text: "#1a1a1a".to_string(),
+            crash_muted: "#8a8a8a".to_string(), crash_primary: "#3b7dd8".to_string(),
+            crash_on_primary: "#ffffff".to_string(), crash_error: "#d1383d".to_string(),
+            crash_success: "#3d9a57".to_string(), }
+    } else {
+        CrashPalette {
+            crash_bg: "#0a0a0a".to_string(), crash_element: "#1e1e1e".to_string(),
+            crash_border_subtle: "#3c3c3c".to_string(), crash_text: "#eeeeee".to_string(),
+            crash_muted: "#808080".to_string(), crash_primary: "#fab283".to_string(),
+            crash_on_primary: "#0a0a0a".to_string(), crash_error: "#e06c75".to_string(),
+            crash_success: "#7fd88f".to_string(), }
+    }
 }
 pub fn crash_message(message: String) -> String {
-  if message == "" { "An unknown error occurred.".to_string() } else { message }
-
-
+    if message == "" {
+        "An unknown error occurred.".to_string()
+    } else {
+        message
+    }
 }
 pub fn crash_stack(stack: String) -> String {
-  if stack == "" { "No stack trace available.".to_string() } else { stack
+    if stack == "" {
+        "No stack trace available.".to_string()
+    } else {
+        stack
+    }
 }
-
-
-}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum CrashCopyState {
-    Crash_idle,
-    Crash_copied,
-    Crash_copy_failed,
+    Crash_idle, Crash_copied, Crash_copy_failed, }
+pub fn crash_action_labels(copy_state: CrashCopyState) -> Vec<(String, String)> {
+    vec![
+        (
+            "c".to_string(), match copy_state {
+                CrashCopyState::Crash_idle => "Copy report".to_string(),
+                CrashCopyState::Crash_copied => "✓ Copied".to_string(),
+                CrashCopyState::Crash_copy_failed => "Copy failed".to_string(), }, ),
+        ("r".to_string(), "Restart".to_string()), ("q".to_string(), "Quit".to_string()), ]
 }
-
-
-pub fn crash_action_labels(copy_state: CrashCopyState) -> Vec<String> {
-  vec![
-    ( "c".to_string(),
-      match copy_state {
-      CrashCopyState::Crash_idle => "Copy report".to_string(),
-      CrashCopyState::Crash_copied => "✓ Copied".to_string(),
-      CrashCopyState::Crash_copy_failed => "Copy failed" ),
-      }
-    ("r".to_string(), "Restart"),
-    ("q".to_string(), "Quit"),
-  ]
+pub fn crash_move(selected: i64, delta: i64) -> i64 {
+    let count = 3;
+    (selected + delta + count) % count
 }
-
-
-pub fn crash_move<T1: Clone + Drop>(selected: bool, delta: T1) -> String {
-  let count = 3 ;
-  (selected + delta + count) % count
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum CrashKeyAction {
-    Crash_copy,
-    Crash_restart,
-    Crash_quit,
-    Crash_move(i64),
-    Crash_scroll(i64),
-    Crash_scroll_page(i64),
-    Crash_scroll_home,
-    Crash_scroll_end,
-    Crash_activate,
-    Crash_none,
-}
-
-
-pub fn crash_key<T1: Clone + Drop>(selected: bool, ctrl: T1, name: String) -> CrashKeyAction {
-  if ctrl && name == "c" { CrashKeyAction::Crash_quit
-  } else {
-    match name {
-    "return" => CrashKeyAction::Crash_activate,
-    "left" => CrashKeyAction::Crash_move((crash_move(selected, -1))),
-    "right" => CrashKeyAction::Crash_move((crash_move( selected, 1))),
-    "tab" => CrashKeyAction::Crash_move((crash_move( selected, 1))),
-    "shift+tab" => CrashKeyAction::Crash_move((crash_move(selected, -1))),
-    "up" => CrashKeyAction::Crash_scroll((-1)),
-    "down" => CrashKeyAction::Crash_scroll(1),
-    "pageup" => CrashKeyAction::Crash_scroll_page((-1)),
-    "pagedown" => CrashKeyAction::Crash_scroll_page(1),
-    "home" => CrashKeyAction::Crash_scroll_home,
-    "end" => CrashKeyAction::Crash_scroll_end,
-    "q" => CrashKeyAction::Crash_quit,
-    "c" => CrashKeyAction::Crash_copy,
-    "r" => CrashKeyAction::Crash_restart,
-    _ => CrashKeyAction::Crash_none,
-}}
-
-
+    Crash_copy, Crash_restart, Crash_quit, Crash_move(i64), Crash_scroll(i64), Crash_scroll_page(i64),
+    Crash_scroll_home, Crash_scroll_end, Crash_activate, Crash_none, }
+// useKeyboard: ctrl+c quit, return activates, left/right/tab
+// move between buttons, vertical keys scroll the stack,
+// q/c/r direct.
+pub fn crash_key(selected: i64, ctrl: bool, name: String) -> CrashKeyAction {
+    if ctrl && name == "c" {
+        CrashKeyAction::Crash_quit
+    } else {
+        match name.as_str() {
+            "return" => CrashKeyAction::Crash_activate,
+            "left" => CrashKeyAction::Crash_move(crash_move(selected, -1)),
+            "right" => CrashKeyAction::Crash_move(crash_move(selected, 1)),
+            "tab" => CrashKeyAction::Crash_move(crash_move(selected, 1)),
+            "shift+tab" => CrashKeyAction::Crash_move(crash_move(selected, -1)),
+            "up" => CrashKeyAction::Crash_scroll(-1), "down" => CrashKeyAction::Crash_scroll(1),
+            "pageup" => CrashKeyAction::Crash_scroll_page(-1),
+            "pagedown" => CrashKeyAction::Crash_scroll_page(1), "home" => CrashKeyAction::Crash_scroll_home,
+            "end" => CrashKeyAction::Crash_scroll_end, "q" => CrashKeyAction::Crash_quit,
+            "c" => CrashKeyAction::Crash_copy, "r" => CrashKeyAction::Crash_restart,
+            _ => CrashKeyAction::Crash_none, }
+    }
 }
 pub fn crash_activate(selected: i64) -> CrashKeyAction {
-  match selected { 0 => CrashKeyAction::Crash_copy, 1 => CrashKeyAction::Crash_restart, _ => CrashKeyAction::Crash_quit }
-
+    match selected {
+        0 => CrashKeyAction::Crash_copy, 1 => CrashKeyAction::Crash_restart, _ => CrashKeyAction::Crash_quit, }
+}
 // Responsive thresholds
-}
-
-
 pub fn crash_content_width(width: i64) -> i64 {
- min(84, (max( 24, (width - 4))))
+    min(84, max(24, width - 4))
 }
-
-
 pub fn crash_show_subtext(height: i64) -> bool {
- height >= 18
+    height >= 18
 }
-
-
-pub fn crash_show_footer(height: i64) -> String {
- height >= 20
+pub fn crash_show_footer(height: i64) -> bool {
+    height >= 20
 }
-
-
 pub fn crash_footer_lines(copy_state: CrashCopyState, version: String) -> Vec<String> {
-  vec![
-    (match copy_state {
-     CrashCopyState::Crash_copied => "Report copied — paste it into a new GitHub issue.".to_string(),
-     CrashCopyState::Crash_copy_failed =>
-         "Clipboard write failed. Try again or report the crash manually.".to_string(),
-     CrashCopyState::Crash_idle => "Copy the report and open a GitHub issue to help us fix this."),
-    }
-    "OpenCode ".to_string() +  version,
-  ]
-
+    vec![
+        match copy_state {
+            CrashCopyState::Crash_copied => {
+                "Report copied — paste it into a new GitHub issue.".to_string()
+            }
+            CrashCopyState::Crash_copy_failed => {
+                "Clipboard write failed. Try again or report the crash manually."
+                    .to_string()
+            }
+            CrashCopyState::Crash_idle => {
+                "Copy the report and open a GitHub issue to help us fix this."
+                    .to_string()
+            }
+        }, "OpenCode ".to_string() + &version, ]
+}
 // util/system.ts describeOS/describeTerminal
+pub fn describe_os(
+    platform: String, release: String, arch: String, processor_identifier: Option<String>, ) -> String {
+    let name = match platform.as_str() {
+        "darwin" => "macOS".to_string(), "win32" => "Windows".to_string(), "linux" => "Linux".to_string(),
+        other => other.to_string(), };
+    let emulated = platform == "win32"
+        && arch == "x64"
+        && match processor_identifier {
+            Some(value) => {
+                rt_string_length(value.clone()) >= 3
+                    && rt_string_sub(value, 0, 3) == "ARM"
+            }
+            None => false, };
+    format!(
+        "{} {} ({}{})", name, release, arch, if emulated { ", emulated on ARM64" } else { "" }
+    )
 }
-
-
-pub fn describe_os(platform: Option<RtTodo>, release: String, arch: String, processor_identifier: Option<RtTodo>) -> String {
-  let name =
-    match platform {
-    "darwin" => "macOS".to_string(),
-    "win32" => "Windows".to_string(),
-    "linux" => "Linux".to_string(),
-    }
-    other => other
-  ;
-  let emulated =
-    platform:  "win32" && arch == "x64"
-    &&
-    match processor_identifier {
-    Some(value) =>
-        rt_string_length(value) >= 3 && rt_string_sub(value, 0, 3) == "ARM",
-    None => false,
-    }
-  ;
-  format!("{{}} {{}} ({{}}{{}})".to_string(), name, release, arch)
-    (if emulated { ", emulated on ARM64".to_string() } else { "")
+pub fn describe_terminal<F: Fn(&str) -> Option<String> + Drop>(env: F) -> String {
+    let program = match env("TERM_PROGRAM") {
+        Some(value) if value != "" => value, _ => match env("TERM") {
+            Some(value) if value != "" => value, _ => "unknown".to_string(), }, };
+    let version = match env("TERM_PROGRAM_VERSION") {
+        Some(value) if value != "" => " ".to_string() + &value, _ => "".to_string(), };
+    // util/system.ts: an empty TMUX/STY is falsy, like the
+    // program/version reads above
+    let multiplexer = match env("TMUX") {
+        Some(value) if value != "" => " in tmux".to_string(), _ => match env("STY") {
+            Some(value) if value != "" => " in screen".to_string(), _ => "".to_string(), }, };
+    program + &version + &multiplexer
 }
-
-
-}
-pub fn describe_terminal<T0: Clone + Drop>(env: T0) -> String {
-  let program =
-    match env("TERM_PROGRAM") {
-    Some(value) if value != "" => value,
-    _ => (
-        match env("TERM") {
-        Some(value) if value != "" => value,
-        _ => "unknown"),
-        },
-    }
-  ;
-  let version =
-    match env("TERM_PROGRAM_VERSION") {
-    Some(value) if value != "" => " ".to_string() +  value,
-    _ => "".to_string(),
-    }
-  ;
-  // util/system.ts: an empty TMUX/STY is falsy, like the
-// program/version reads above
-  let multiplexer =
-    match env("TMUX") {
-    Some(value) if value != "" => " in tmux".to_string(),
-    _ => (
-        match env("STY") {
-        Some(value) if value != "" => " in screen".to_string(),
-        _ => ""),
-        },
-    }
-  ;
-  program  +  version  +  multiplexer
-
 // buildIssueURL: prefilled bug-report form; the stack is
 // budgeted against the fully URL-encoded length (6000 max)
 // with a truncation marker.
+pub fn crash_issue_url(
+    message: String, stack: String, version: String, os: String, terminal: String, ) -> String {
+    let encode = |text: String| {
+        // URLSearchParams application/x-www-form-urlencoded
+        let mut buf = rt_buffer_create(rt_string_length(text.clone()));
+        for c in text.bytes() {
+            match c {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'*' | b'-' | b'.'
+                | b'_' => rt_buffer_add_char(&mut buf, c), b' ' => rt_buffer_add_char(&mut buf, b'+'), c => {
+                    rt_buffer_add_string(&mut buf, format!("%{:02X}", c));
+                }
+            }
+        }
+        buf
+    };
+    let build = |body: String| {
+        "https://github.com/anomalyco/opencode/issues/new?template=bug-report.yml"
+            .to_string()
+            + "&title="
+            + &encode("TUI crash: ".to_string() + &message)
+            + "&opencode-version="
+            + &encode(version.clone())
+            + "&os="
+            + &encode(os.clone())
+            + "&terminal="
+            + &encode(terminal.clone())
+            + "&reproduce="
+            + &encode(
+                "Reported automatically from the OpenCode crash screen. If you can, describe what you were doing when it crashed."
+                    .to_string(), )
+            + "&description="
+            + &encode(body)
+    };
+    let head = "The OpenCode TUI crashed with an unexpected error.\n\n**Error:** "
+        .to_string()
+        + &message
+        + "\n\n**Stack trace:**\n";
+    let set_body = |stack: String| build(head.clone() + "```\n" + &stack + "\n```");
+    let full = set_body(stack.clone());
+    if rt_string_length(full.clone()) <= 6000 {
+        full
+    } else {
+        let marker = "\n… (truncated)";
+        // largest raw stack prefix (JS slice is UTF-16 units; a byte
+        // prefix that splits UTF-8 is backed off to a boundary)
+        let boundary = |n: i64| {
+            if n >= rt_string_length(stack.clone()) {
+                rt_string_length(stack.clone())
+            } else {
+                let mut i = n;
+                while i > 0
+                    && (stack.as_bytes()[i as usize] & 0xc0) == 0x80
+                {
+                    i -= 1;
+                }
+                if i <= 0 { 0 } else { i }
+            }
+        };
+        let mut lo = 0;
+        let mut hi = rt_string_length(stack.clone());
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2;
+            let url = set_body(
+                rt_string_sub(stack.clone(), 0, boundary(mid)) + marker, );
+            if rt_string_length(url) <= 6000 {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        set_body(rt_string_sub(stack.clone(), 0, boundary(lo)) + marker)
+    }
 }
-
-
-pub fn crash_issue_url(message: String, stack: String, version: String, os: String, terminal: String) -> String {
-  let encode = |text| 
-    // URLSearchParams application/x-www-form-urlencoded
-    let mut buf = rt_buffer_create((rt_string_length(text))) ;
-    rt_string_iter
-      (|c|
-        match c {
-        b'A' .. b'Z' | b'a' .. b'z' | b'0' .. b'9' | b'*' | b'-' | b'.' | b'_' =>
-            rt_buffer_add_char(&mut buf), c,
-        b' ' => rt_buffer_add_char(&mut buf), b'+',
-        }, c =>
-            rt_buffer_add_string(&mut buf), (format!("%{{}}".to_string(), (rt_char_code(c)))))
-      text;
-    rt_buffer_contents(&buf)
-  ;
-  let build = |body| 
-    "https://github.com/anomalyco/opencode/issues/new?template=bug-report.yml".to_string() +  "&title=".to_string() +  encode(("TUI crash: "  +  message))
-     +  "&opencode-version=".to_string() +  encode(version)
-     +  "&os=".to_string() +  encode(os)
-     +  "&terminal=".to_string() +  encode(terminal)
-     +  "&reproduce=".to_string() +  encode
-        "Reported automatically from the OpenCode crash screen. If you can, \
-         describe what you were doing when it crashed."
-     +  "&description=".to_string() +  encode(body)
-  ;
-  let head =
-    "The OpenCode TUI crashed with an unexpected error.\n\n**Error:** ".to_string() +  message  +  "\n\n**Stack trace:**\n"
-  ;
-  let set_body = |stack| build((head  +  "```\n"  +  stack  +  "\n```")) ;
-  let full = set_body(stack) ;
-  if rt_string_length(full) <= 6000 { full
-  } else {
-    let marker = "\n… (truncated)".to_string() ;
-    // largest raw stack prefix (JS slice is UTF-16 units; a byte
-// prefix that splits UTF-8 is backed off to a boundary)
-    let boundary = |n| 
-      let go = |i| 
-        if i <= 0 { 0
-        } else { if rt_char_code(stack)[i] & 0xc0 == 0x80 { go((i - 1))
-        } else { i
-      ;
-      if n >= rt_string_length(stack) { rt_string_length(stack) } else { go(n)
-    ;
-    let search = |lo, hi| 
-      if lo >= hi { lo
-      } else {
-        let mid = (lo + hi + 1) / 2 ;
-        let url = set_body((rt_string_sub(stack, 0, (boundary( mid)))  +  marker)) ;
-        if rt_string_length(url) <= 6000 { search(mid, hi) } else { search(lo, (mid - 1))
-    ;
-    let keep = search(0, (rt_string_length(stack))) ;
-    set_body((rt_string_sub(stack, 0, (boundary( keep)))  +  marker))
-
 // Plain-line crash screen (headline, error panel, actions,
 // stack panel, footer) at the component's thresholds.
+pub fn crash_lines(
+    width: i64, height: i64, message: String, stack: String, version: String, selected: i64,
+    copy_state: CrashCopyState, scroll: i64, ) -> Vec<String> {
+    let content = crash_content_width(width);
+    let center = |text: String| {
+        let w: i64 = crate::tui::text_width(&text);
+        let left = max(0i64, (width - w) / 2);
+        rt_string_make(left, b' ') + &text
+    };
+    let panel = |title: &str, lines: Vec<String>| {
+        let inner = max(1, content - 4);
+        let label = " ".to_string() + title + " ";
+        let border_top = "╭─".to_string()
+            + &label
+            + &rt_string_concat(
+                "".to_string(), rt_list_init(
+                    max(0, content - 3 - crate::tui::text_width(&label)), |_| "─".to_string(), ), )
+            + "╮";
+        let body = rt_list_map(
+            |line: String| {
+                let line: String = crate::tui::truncate(inner, &line);
+                "│ ".to_string()
+                    + &line
+                    + &rt_string_make(
+                        max(0, inner - crate::tui::text_width(&line)), b' ', )
+                    + " │"
+            }, lines, );
+        let border_bottom = "╰".to_string()
+            + &rt_string_concat(
+                "".to_string(), rt_list_init(max(0, content - 2), |_| "─".to_string()), )
+            + "╯";
+        rt_list_map(
+            |line: String| center(line), rt_append(rt_cons(border_top, body), vec![border_bottom]), )
+    };
+    let headline = rt_append(
+        vec![center("OpenCode crashed".to_string())], if crash_show_subtext(height) {
+            vec![center(
+                "An unexpected error stopped the session.".to_string(), )]
+        } else {
+            Vec::new()
+        }, );
+    let error_panel = panel("Error", vec![crash_message(message)]);
+    let actions = rt_list_mapi(
+        |i, pair: (String, String)| {
+            let (key, label) = pair;
+            let label = if i == selected {
+                "[ ".to_string() + &label + " ]"
+            } else {
+                "  ".to_string() + &label + "  "
+            };
+            (label, key)
+        }, crash_action_labels(copy_state.clone()), );
+    let action_row = center(rt_string_concat(
+        "  ".to_string(), rt_list_map(|pair: (String, String)| pair.0, actions.clone()), ));
+    let key_row = center(rt_string_concat(
+        "  ".to_string(), rt_list_map(
+            |pair: (String, String)| {
+                let (label, key) = pair;
+                let w: i64 = crate::tui::text_width(&label);
+                rt_string_make(max(0i64, (w - 1) / 2), b' ')
+                    + &key
+                    + &rt_string_make(max(0i64, w - 1 - (w - 1) / 2), b' ')
+            }, actions, ), ));
+    let stack_lines_all = rt_string_split_on_char(b'\n', crash_stack(stack));
+    let footer = if crash_show_footer(height) {
+        rt_list_map(
+            |line: String| center(line), crash_footer_lines(copy_state, version), )
+    } else {
+        Vec::new()
+    };
+    let fixed = rt_append(
+        rt_append(
+            rt_append(headline, vec!["".to_string()]), rt_append(error_panel, vec!["".to_string()]), ),
+        rt_append(vec![action_row, key_row], vec!["".to_string()]), );
+    let stack_room = max(
+        3, height - rt_list_length(&fixed) - rt_list_length(&footer) - 2, );
+    let scroll = max(
+        0, min(
+            scroll, max(0, rt_list_length(&stack_lines_all) - stack_room), ), );
+    let stack_visible = rt_list_filteri(
+        |i, _| i >= scroll && i < scroll + stack_room, stack_lines_all, );
+    let stack_panel = panel("Stack trace", stack_visible);
+    let lines = rt_append(rt_append(fixed, stack_panel), footer);
+    let lines = if rt_list_length(&lines) < height {
+        rt_append(
+            lines.clone(), rt_list_init(height - rt_list_length(&lines), |_| "".to_string()), )
+    } else {
+        rt_list_filteri(|i, _| i < height, lines)
+    };
+    rt_list_map(
+        |line: String| { let truncated: String = crate::tui::truncate(width, &line); let padded: String = crate::tui::pad(width, &truncated); padded }, lines, )
 }
-
-
-}}}}}
-} // RT-TODO: brace balance, missing close(s) before next item
-pub fn crash_lines<T3: Clone + Drop>(width: i64, height: i64, message: String, stack: T3, version: String, selected: bool, copy_state: String, scroll: i64) -> Vec<String> {
-  let content = crash_content_width(width) ;
-  let center = |text| 
-    let w = crate::tui::text_width(text) ;
-    let left = max(0, ((width - w) / 2)) ;
-    rt_string_make(left, b' ')  +  text
-  ;
-  let panel = |title, lines| 
-    let inner = max(1, (content - 4)) ;
-    let border_top =
-      let label = " ".to_string() +  title  +  " " ;
-      "╭─".to_string() +  label
-       +  rt_string_concat("".to_string(), (rt_list_init((max(0, (content - 3, - crate::tui::text_width(label)))), (|_| "─"))))
-       +  "╮"
-    ;
-    let body =
-      rt_list_map
-        (|line|
-          let line = crate::tui::truncate(inner, line) ;
-          "│ ".to_string() +  line
-           +  rt_string_make((max(0, (inner - crate::tui::text_width(line)))), b' ')
-           +  " │")
-        lines
-    ;
-    let border_bottom = "╰".to_string() +  rt_string_concat("".to_string(), (rt_list_init((max(0, (content - 2))), (|_| "─"))))  +  "╯" ;
-    rt_list_map(center, (rt_append(rt_cons(border_top, body), vec![ border_bottom ])))
-  ;
-  let headline =rt_append(vec![ center("OpenCode crashed") ], if crash_show_subtext(height) {
-      vec![ center("An unexpected error stopped the session.") ]
-    } else { Vec::new()
-  ;
-  let error_panel = panel("Error" vec![ crash_message(message) ]);
-  let actions =rt_list_mapi|(i, key, label)| {
-           let label =
-             if i == selected( { "[ ".to_string() +  label  +  " ]" }) else { "  ".to_string() +  label  +  "  "
-           ;
-           (label, key), crash_action_labels(copy_state)
-  ;
-  let action_row =
-    center((rt_string_concat("  ".to_string(), (rt_list_map(fst, actions)))))
-  ;
-  let key_row =
-    center
-      (rt_string_concat("  ")
-         (rt_list_map
-            (|(label, key)|
-              let w = crate::tui::text_width(label) ;
-              rt_string_make((max(0, ((w - 1) / 2))), b' ')  +  key
-               +  rt_string_make((max(0, (w - 1, - (, (w - 1)) / 2))), b' '))
-            actions))
-  ;
-  let stack_lines_all =
-    rt_string_split_on_char(b'\n', (crash_stack(stack)))
-  ;
-  let footer =
-    if crash_show_footer(height) {
-      rt_list_map(center, (crash_footer_lines(copy_state, version)))
-    } else { Vec::new()
-  ;
-  let fixed =rt_append(rt_append(headline, Vec::new() /*RT-TODO(append)*/)+ error_panel,rt_append(Vec::new(),rt_append(vec![ action_row, key_row ], Vec::new())));
-  let stack_room =
-    max(3, (height - rt_list_length, (fixed), - rt_list_length, (footer), - 2))
-  ;
-  let scroll =
-    max(0, (min( scroll, (max(0, rt_list_length(&stack_lines_all) - stack_room)))))
-  ;
-  let stack_visible =rt_list_filteri((|i, _| i >= scroll && i < scroll + stack_room), stack_lines_all)
-  ;
-  let stack_panel = panel("Stack trace" stack_visible);
-  let lines =rt_append(fixed,rt_append(stack_panel, footer));
-  let lines =
-    if rt_list_length(&lines) < height( {rt_append(lines, rt_list_init((height - rt_list_length(&lines)), (|_| "")))}) else { rt_list_filteri((|i, _| i < height), lines)
-  ;
-  rt_list_map((|line| crate::tui::pad(width, (crate::tui::truncate(width, line)))), lines)
-
-
 // ---------- DialogExperiments ----------
-}
-
-
-}}}})}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Experiment {
-    pub experiment_id: String,
-    pub experiment_title: String,
-    pub experiment_description: String,
-    pub experiment_default: bool,
-    pub experiment_flag: Option<String>,
+    pub experiment_id: String, pub experiment_title: String, pub experiment_description: String,
+    pub experiment_default: bool, pub experiment_flag: Option<String>, }
+// dialog-experiments.tsx registry, verbatim order
+pub fn experiments() -> Vec<Experiment> {
+    vec![
+        Experiment {
+            experiment_id: "new-designs".to_string(), experiment_title: "New designs".to_string(),
+            experiment_description: "Preview the new TUI designs".to_string(), experiment_default: true,
+            experiment_flag: None, }, Experiment {
+            experiment_id: "client-mcp".to_string(), experiment_title: "TUI tools".to_string(),
+            experiment_description:
+                "Let the agent open terminals in this TUI (requires server support)"
+                    .to_string(), experiment_default: false, experiment_flag: None, }, Experiment {
+            experiment_id: "session-find".to_string(), experiment_title: "Find in session".to_string(),
+            experiment_description:
+                "Search the open session's messages with /find or <leader>f"
+                    .to_string(), experiment_default: false, experiment_flag: None, }, Experiment {
+            experiment_id: "compaction_fold".to_string(), experiment_title: "Fold compactions".to_string(),
+            experiment_description:
+                "Show a finished compaction as one line that opens its summary"
+                    .to_string(), experiment_default: false, experiment_flag: None, }, Experiment {
+            experiment_id: "terminal-results".to_string(),
+            experiment_title: "Terminal result badges".to_string(), experiment_description:
+                "Report unread completions and errors to terminals that support OSC 7501"
+                    .to_string(), experiment_default: false, experiment_flag: None, }, Experiment {
+            experiment_id: "rich_media".to_string(), experiment_title: "Rich media".to_string(),
+            experiment_description:
+                "Inline video, a fullscreen media viewer and picture-in-picture"
+                    .to_string(), experiment_default: false, experiment_flag: Some("rich_media".to_string()), },
+    ]
 }
-
-
-pub fn experiments() -> Option<RtTodo> {
-  vec![
-    Experiment { experiment_id:  "new-designs".to_string(), experiment_title:  "New designs".to_string(), experiment_description:  "Preview the new TUI designs".to_string(), experiment_default:  true, experiment_flag:  None },
-    Experiment { experiment_id:  "client-mcp".to_string(), experiment_title:  "TUI tools".to_string(), experiment_description: 
-        "Let the agent open terminals in this TUI (requires server support)".to_string(), experiment_default:  false, experiment_flag:  None },
-    Experiment { experiment_id:  "session-find".to_string(), experiment_title:  "Find in session".to_string(), experiment_description: 
-        "Search the open session's messages with /find or <leader>f".to_string(), experiment_default:  false, experiment_flag:  None },
-    Experiment { experiment_id:  "compaction_fold".to_string(), experiment_title:  "Fold compactions".to_string(), experiment_description: 
-        "Show a finished compaction as one line that opens its summary".to_string(), experiment_default:  false, experiment_flag:  None },
-    Experiment { experiment_id:  "terminal-results".to_string(), experiment_title:  "Terminal result badges".to_string(), experiment_description: 
-        "Report unread completions and errors to terminals that support OSC 7501".to_string(), experiment_default:  false, experiment_flag:  None },
-    Experiment { experiment_id:  "rich_media".to_string(), experiment_title:  "Rich media".to_string(), experiment_description: 
-        "Inline video, a fullscreen media viewer and picture-in-picture".to_string(), experiment_default:  false, experiment_flag:  Some("rich_media".to_string()) },
-  ]
-} // RT-TODO: value binding, call-site shape
-
-
 pub fn experiments_title() -> String {
- "Experiments".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
+    "Experiments".to_string()
+}
 pub fn experiments_empty() -> String {
- "No experiments available".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn experiment_enabled(config: String, flag_enabled: bool, experiment: Experiment) -> Option<RtTodo> {
-  match experiment.experiment_flag {
-  Some(flag) => flag_enabled(flag),
-  None => (
-      match rt_list_assoc_opt(experiment.experiment_id, config) {
-      Some(value) => value,
-      None => experiment.experiment_default),
-      },
-}}
-
-
+    "No experiments available".to_string()
+}
+pub fn experiment_enabled<F: Fn(String) -> bool + Drop>(
+    config: Vec<(String, bool)>, flag_enabled: &F, experiment: Experiment, ) -> bool {
+    match experiment.experiment_flag.clone() {
+        Some(flag) => flag_enabled(flag),
+        None => match rt_list_assoc_opt(experiment.experiment_id.clone(), config) {
+            Some(value) => value, None => experiment.experiment_default, }, }
+}
 pub fn experiment_env_locked_message(experiment: Experiment) -> String {
-  "OPENCODE_FLAGS sets ".to_string() +  experiment.experiment_title
-   +  ", so this setting cannot change it"
+    "OPENCODE_FLAGS sets ".to_string()
+        + &experiment.experiment_title
+        + ", so this setting cannot change it"
 }
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ExperimentChange {
-    Experiment_toggle(String ,  bool),
-    Experiment_env_locked(String),
-    Experiment_saving,
+    Experiment_toggle(String, bool), Experiment_env_locked(String), Experiment_saving, }
+pub fn experiment_change<F: Fn(String) -> bool + Drop, G: Fn(String) -> bool + Drop>(
+    config: Vec<(String, bool)>, flag_enabled: &F, flag_source_env: &G, saving: bool, experiment: Experiment,
+) -> ExperimentChange {
+    if saving {
+        ExperimentChange::Experiment_saving
+    } else if experiment.experiment_flag.is_some()
+        && flag_source_env(rt_option_get(experiment.experiment_flag.clone()))
+    {
+        ExperimentChange::Experiment_env_locked(experiment_env_locked_message(
+            experiment, ))
+    } else {
+        ExperimentChange::Experiment_toggle(
+            experiment.experiment_id.clone(), !experiment_enabled(config, flag_enabled, experiment), )
+    }
 }
-
-
-pub fn experiment_change(config: String, flag_enabled: bool, flag_source_env: String, saving: bool, experiment: Experiment) -> String {
-  if saving { ExperimentChange::Experiment_saving
-  } else { if
-    experiment.experiment_flag != None
-    && flag_source_env((rt_option_get(experiment.experiment_flag)))
-  { ExperimentChange::Experiment_env_locked((experiment_env_locked_message( experiment)))
-  } else {
-    Experiment_toggle
-      ( experiment.experiment_id,
-        !(experiment_enabled(config, flag_enabled, experiment)) )
+pub fn experiments_dialog<F: Fn(String) -> bool + Drop>(
+    theme: crate::tui_theme::T, color_enabled: bool, new_designs: bool, config: Vec<(String, bool)>,
+    flag_enabled: &F, ) -> crate::tui_dialog::State {
+    let items = rt_list_map(
+        |experiment: Experiment| {
+            crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
+                value: experiment.experiment_id.clone(), title: experiment.experiment_title.clone(),
+                search_text: Some(experiment.experiment_description.clone()), footer: Some(
+                    if experiment_enabled(
+                        config.clone(), flag_enabled, experiment.clone(), ) {
+                        "on".to_string()
+                    } else {
+                        "off".to_string()
+                    }, ), ..Default::default()
+            })
+        }, experiments(), );
+    // dialog-experiments.tsx: footerHints change ←/→ only while
+    // new designs are off; renderFilter on (registry non-empty)
+    crate::tui_dialog::create(crate::tui_dialog::CreateDialog {
+        theme: Some(theme), color_enabled: Some(color_enabled), new_designs: Some(new_designs),
+        kind: Some(crate::tui_dialog::Kind::Commands), title: experiments_title(),
+        title_placeholder: Some(crate::i18n::tr("Search")), footer_actions: if new_designs {
+            Vec::new()
+        } else {
+            vec![("change".to_string(), "←/→".to_string())]
+        }, options: items, ..Default::default()
+    })
 }
-
-
-}}
-pub fn experiments_dialog(theme: crate::tui_theme::T, color_enabled: bool, new_designs: bool, config: String, flag_enabled: bool) -> Vec<String> {
-  let items =rt_list_map|experiment| {
-           crate::tui_dialog::make_item }, experiment.experiment_id
-             , experiment.experiment_title
-             , experiment.experiment_description
-             , 
-               (if experiment_enabled(config, flag_enabled, experiment) { "on".to_string()
-                } else { "off")
-             (), experiments
-  ;
-  // dialog-experiments.tsx: footerHints change ←/→ only while
-// new designs are off; renderFilter on (registry non-empty)
-  crate::tui_dialog::create(theme, color_enabled, new_designs)
-    , crate::tui_dialog::commands(experiments_title
-    , (crate::i18n::tr("Search"))
-    , 
-      (if new_designs { Vec::new() } else { vec![ ("change".to_string(), "←/→") ])
-    items
-
 // ---------- DialogStash ----------
-
 // prompt is the full PromptInfo JSON as stored (text/files/agents/
 // skills/pasted/mode): another terminal's entry must survive a
 // rewrite here byte-semantically, and remove() matches by deep
 // equality on {prompt, timestamp} (prompt/stash.tsx).
-})}}
-#[derive(Clone, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct StashEntry {
-    pub stash_id: String,
-    pub text: String,
-    pub timestamp_ms: f64,
-    pub prompt: crate::json::Json,
-}
-
-
+    pub stash_id: String, pub text: String, pub timestamp_ms: f64, pub prompt: crate::json::Json, }
 pub fn stash_title() -> String {
- "Stash".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
+    "Stash".to_string()
+}
 pub fn stash_delete_shortcut() -> String {
- "ctrl+d".to_string()
+    "ctrl+d".to_string()
+}
 // getRelativeTime; >= 7d falls back to Locale.datetime (caller text)
-// JS numbers throughout: a timestamp past the int_ range (a
+// JS numbers throughout: a timestamp past the int range (a
 // JSON 1e999 parses to Infinity) still compares, where
 // int_of_float saturated and read as "just now"
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn stash_relative_time(now_ms: f64, datetime: i64, timestamp_ms: f64) -> String {
-  let diff = now_ms - timestamp_ms ;
-  let seconds = rt_float_floor((diff / 1000.0)) ;
-  let minutes = rt_float_floor((seconds / 60.0)) ;
-  let hours = rt_float_floor((minutes / 60.0)) ;
-  let days = rt_float_floor((hours / 24.0)) ;
-  if seconds < 60.0 { "just now".to_string()
-  } else { if minutes < 60.0 {
-    string_of_int((int_of_float( minutes)))  +  "m ago"
-  } else { if hours < 24.0 { string_of_int((int_of_float( hours)))  +  "h ago"
-  } else { if days < 7.0 { string_of_int((int_of_float( days)))  +  "d ago"
-  } else { datetime(timestamp_ms)
-}
-
-
-}}}}
-pub fn stash_preview(max_length: i64, text: String) -> Option<RtTodo> {
-  let first_line =
-    match rt_string_index_opt(text, b'\n') {
-    Some(index_) => rt_string_sub(text, 0, index_),
-    None => text,
+pub fn stash_relative_time<F: Fn(f64) -> String + Drop>(
+    now_ms: f64, datetime: &F, timestamp_ms: f64, ) -> String {
+    let diff = now_ms - timestamp_ms;
+    let seconds = rt_float_floor(diff / 1000.0);
+    let minutes = rt_float_floor(seconds / 60.0);
+    let hours = rt_float_floor(minutes / 60.0);
+    let days = rt_float_floor(hours / 24.0);
+    if seconds < 60.0 {
+        "just now".to_string()
+    } else if minutes < 60.0 {
+        string_of_int(int_of_float(minutes)) + "m ago"
+    } else if hours < 24.0 {
+        string_of_int(int_of_float(hours)) + "h ago"
+    } else if days < 7.0 {
+        string_of_int(int_of_float(days)) + "d ago"
+    } else {
+        datetime(timestamp_ms)
     }
-  ;
-  // dialogs/stash.rs preview: Rust trim (U+0085 NEL goes,
-// U+FEFF stays) and select::truncate counting characters,
-// not Locale.truncate UTF-16 units -- an astral character
-// counts once toward the 50
-  crate::tui_dialog::truncate_chars(max_length, (crate::fuzzy::trim_rust(first_line)))
 }
-
-
+pub fn stash_preview(max_length: i64, text: String) -> String {
+    let first_line = match rt_string_index_opt(text.clone(), b'\n') {
+        Some(index) => rt_string_sub(text.clone(), 0, index), None => text, };
+    // dialogs/stash.rs preview: Rust trim (U+0085 NEL goes,
+    // U+FEFF stays) and select::truncate counting characters,
+    // not Locale.truncate UTF-16 units -- an astral character
+    // counts once toward the 50
+    let trimmed: String = crate::fuzzy::trim_rust(first_line);
+    let truncated: String = crate::tui_dialog::truncate_chars(max_length, trimmed);
+    truncated
+}
 pub fn stash_line_count(text: String) -> i64 {
-  rt_list_length(&(rt_string_split_on_char(b'\n', text)))
-
+    rt_list_length(&rt_string_split_on_char(b'\n', text))
+}
 // most recent first; deleting row asks for the second press
+pub fn stash_dialog<F: Fn(f64) -> String + Drop>(
+    theme: crate::tui_theme::T, color_enabled: bool, shortcut: String, now_ms: f64, datetime: F,
+    to_delete: Option<String>, entries: Vec<StashEntry>, ) -> crate::tui_dialog::State {
+    let items = rt_list_map(
+        |entry: StashEntry| {
+            let deleting = to_delete == Some(entry.stash_id.clone());
+            let lines = stash_line_count(entry.text.clone());
+            // dialog-stash.tsx: the armed row draws in the
+            // destructive focused colors
+            let (row_bg, row_fg) = if deleting {
+                (
+                    Some(theme.background_action_destructive.focused.clone()),
+                    Some(theme.text_action_destructive.focused.clone()), )
+            } else {
+                (None, None)
+            };
+            crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
+                value: entry.stash_id.clone(), row_bg, row_fg, title: if deleting {
+                    "Press ".to_string() + &shortcut + " again to confirm"
+                } else {
+                    stash_preview(50, entry.text.clone())
+                }, description: Some(stash_relative_time(
+                    now_ms, &datetime, entry.timestamp_ms, )), footer: if lines > 1 {
+                    Some("~".to_string() + &string_of_int(lines) + " lines")
+                } else {
+                    None
+                }, ..Default::default()
+            })
+        }, rt_list_rev(entries), );
+    // dialog-stash.tsx: default placeholder, delete footer action
+    crate::tui_dialog::create(crate::tui_dialog::CreateDialog {
+        theme: Some(theme), color_enabled: Some(color_enabled), kind: Some(crate::tui_dialog::Kind::Commands),
+        title: stash_title(), title_placeholder: Some(crate::i18n::tr("Search")),
+        footer_actions: vec![("delete".to_string(), shortcut)], options: items, ..Default::default()
+    })
 }
-
-
-pub fn stash_dialog<T5: Clone + Drop>(theme: Option<RtTodo>, color_enabled: bool, shortcut: String, now_ms: f64, datetime: i64, to_delete: T5, entries: i64) -> Vec<String> {
-  let items =rt_list_map|entry| {
-           let deleting = to_delete == Some(entry.stash_id) ;
-           let lines = stash_line_count(entry.text) ;
-           // dialog-stash.tsx: the armed row draws in the
-// destructive focused colors
-           let (row_bg, row_fg) =
-             if deleting {
-               let theme =
-                 rt_option_value(theme, crate::tui_theme::default);
-               ( Some(theme.background_action_destructive.focused),
-                 Some(theme.text_action_destructive.focused) )
-             } else { (None, None)
-           ;
-           crate::tui_dialog::make_item(entry.stash_id row_bg row_fg
-             , 
-               (if deleting {
-                  "Press ".to_string() +  shortcut  +  " again to confirm"
-                } else { stash_preview(entry.text))
-             , 
-               (stash_relative_time(now_ms, datetime, entry.timestamp_ms))
-             (if lines > 1 { Some("~".to_string() +  string_of_int(lines)  +  " lines")
-                } else { None)
-             (), rt_list_rev(entries)
-  ;
-  // dialog-stash.tsx: default placeholder, delete footer action
-  crate::tui_dialog::create(theme, color_enabled, crate::tui_dialog::commands
-    , stash_title((crate::i18n::tr("Search"))
-    , vec![ ("delete".to_string(), shortcut) ] items))}
-
-
-})}}}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum StashDeleteStep {
-    Stash_arm(String),
-    Stash_delete_now(String),
-}
-
-
-pub fn stash_delete_step<T0: Clone + Drop, T1: Clone + Drop>(to_delete: T0, entry_id: T1) -> Option<RtTodo> {
-  if to_delete == Some(entry_id) { StashDeleteStep::Stash_delete_now(entry_id)
-  } else { StashDeleteStep::Stash_arm(entry_id)
-
-// ---------- DialogImagePreview ----------
-}
-
-
-}
-#[derive(Clone, PartialEq, Drop)]
-pub struct ImageItem {
-    pub uri: String,
-    pub mention: Option<String>,
-}
-
-
-pub fn image_title(index_: i64, count: i64) -> String {
-  format!("Image {{}} of {{}}".to_string(), (index_ + 1), count)
-}
-
-
-pub fn image_height(terminal_height: i64) -> i64 {
- max(3, (terminal_height - 8))
-}
-
-
-pub fn image_clamp_index<T1: Clone + Drop>(count: i64, initial: T1) -> i64 {
-  max(0, (min (count - 1) initial))
-}
-
-
-pub fn image_move(count: i64, index_: i64, direction: String) -> String {
-  if count < 2 { index_ } else { (index_ + direction + count) % count
-}
-
-
-}
-pub fn image_footer_label(failed: bool, index_: i64, item: Option<RtTodo>) -> String {
-  if failed { (crate::i18n::tr("No preview"))
-  } else { rt_option_value(item.mention, ("Image ".to_string() +  string_of_int((index_ + 1))))}
-
-
-}
-pub fn image_panel(theme: crate::tui_theme::T, color_enabled: bool, failed: bool, index_: i64, images: Vec<RtTodo>) -> Vec<String> {
-  let count = rt_list_length(&images) ;
-  let index_ = image_clamp_index(count, index_) ;
-  let item = rt_list_nth_opt(images, index_) ;
-  let label =
-    match item {
-    Some(item) => image_footer_label(failed, index_, item),
-    None => (crate::i18n::tr("No preview")),
+    Stash_arm(String), Stash_delete_now(String), }
+pub fn stash_delete_step(to_delete: Option<String>, entry_id: String) -> StashDeleteStep {
+    if to_delete == Some(entry_id.clone()) {
+        StashDeleteStep::Stash_delete_now(entry_id)
+    } else {
+        StashDeleteStep::Stash_arm(entry_id)
     }
-  ;
-  let footer =
-    if count > 1 { vec![ ("previous".to_string(), "←"), ("next".to_string(), "→") ] } else { Vec::new()
-  ;
-  crate::tui_dialogs::make_panel(theme) color_enabled
-    , (image_title(index_, count)) , crate::tui_dialog::xlarge
-    , footer(
-    vec![ (match item { Some(item) => item.uri }""), label ])
-
-// DialogImagePreview mouse: xlarge centered box_ (pad/header/pad,
+}
+// ---------- DialogImagePreview ----------
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ImageItem {
+    pub uri: String, pub mention: Option<String>, }
+pub fn image_title(index: i64, count: i64) -> String {
+    format!("Image {} of {}", index + 1, count)
+}
+pub fn image_height(terminal_height: i64) -> i64 {
+    max(3, terminal_height - 8)
+}
+pub fn image_clamp_index(count: i64, initial: i64) -> i64 {
+    max(0, min(count - 1, initial))
+}
+pub fn image_move(count: i64, index: i64, direction: i64) -> i64 {
+    if count < 2 {
+        index
+    } else {
+        (index + direction + count) % count
+    }
+}
+pub fn image_footer_label(failed: bool, index: i64, item: ImageItem) -> String {
+    if failed {
+        crate::i18n::tr("No preview")
+    } else {
+        rt_option_value(
+            item.mention.clone(), "Image ".to_string() + &string_of_int(index + 1), )
+    }
+}
+pub fn image_panel(
+    theme: crate::tui_theme::T, color_enabled: bool, failed: bool, index: i64, images: Vec<ImageItem>,
+) -> crate::tui_dialogs::Panel {
+    let count = rt_list_length(&images);
+    let index = image_clamp_index(count, index);
+    let item = rt_list_nth_opt(images, index);
+    let label = match item.clone() {
+        Some(item) => image_footer_label(failed, index, item), None => crate::i18n::tr("No preview"), };
+    let footer = if count > 1 {
+        vec![
+            ("previous".to_string(), "←".to_string()), ("next".to_string(), "→".to_string()), ]
+    } else {
+        Vec::new()
+    };
+    crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel {
+        theme, color_enabled, title: image_title(index, count), size: crate::tui_dialog::Size::Xlarge,
+        footer_actions: footer, lines: vec![
+            match item {
+                Some(item) => item.uri.clone(), None => "".to_string(), }, label, ], ..Default::default()
+    })
+}
+// DialogImagePreview mouse: xlarge centered box (pad/header/pad,
 // image max(3,h-8), footer gap + band under new designs, legacy
 // footer row between pads); footer previous/next are clickable,
 // the esc label and backdrop close, other inside clicks do
 // nothing (dialog.tsx backdrop onMouseUp, content stops it).
-}
-
-
-}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ImageHit {
-    Image_prev,
-    Image_next,
-    Image_close,
-    Image_inside,
-}
-
-
-pub fn image_hit<T4: Clone + Drop, T5: Clone + Drop>(width: i64, height: i64, count: i64, new_designs: bool, x: T4, y: T5) -> String {
-  let bw = min((crate::tui_dialog::dialog_width( crate::tui_dialog::xlarge)), (max( 1, (width - 2)))) ;
-  let box_x = max(0, ((width - bw) / 2)) ;
-  let img_h = image_height(height);
-  let box_h = if new_designs { img_h + 7 } else { img_h + 6 ;
-  let box_y = max(0, ((height - box_h) / 2)) ;
-  if x < box_x || x >= box_x + bw || y < box_y || y >= box_y + box_h( {
-    Image_close
-  }) else { if
-    y:  box_y + 1
-    && x >= box_x + bw - crate::tui_dialog::dialog_inset - 3
-    && x < box_x + bw - crate::tui_dialog::dialog_inset
-  { ImageHit::Image_close
-  } else { if count < 2 { ImageHit::Image_inside
-  } else { if new_designs {
-    // primary band items right-aligned, band inset 2:
-// " previous \xe2\x86\x90 " (12) gap 1 " next \xe2\x86\x92 " (8)
-    if y != box_y + img_h + 5 { ImageHit::Image_inside
+    Image_prev, Image_next, Image_close, Image_inside, }
+pub fn image_hit(
+    width: i64, height: i64, count: i64, new_designs: bool, x: i64, y: i64, ) -> ImageHit {
+    let bw = min(
+        crate::tui_dialog::dialog_width(crate::tui_dialog::Size::Xlarge), max(1, width - 2), );
+    let box_x = max(0, (width - bw) / 2);
+    let img_h = image_height(height);
+    let box_h = if new_designs { img_h + 7 } else { img_h + 6 };
+    let box_y = max(0, (height - box_h) / 2);
+    let inset: i64 = crate::tui_dialog::dialog_inset();
+    if x < box_x || x >= box_x + bw || y < box_y || y >= box_y + box_h {
+        ImageHit::Image_close
+    } else if y == box_y + 1
+        && x >= box_x + bw - inset - 3
+        && x < box_x + bw - inset
+    {
+        ImageHit::Image_close
+    } else if count < 2 {
+        ImageHit::Image_inside
+    } else if new_designs {
+        // primary band items right-aligned, band inset 2:
+        // " previous ← " (12) gap 1 " next → " (8)
+        if y != box_y + img_h + 5 {
+            ImageHit::Image_inside
+        } else {
+            let right = box_x + bw - 2;
+            if x >= right - 8 && x < right {
+                ImageHit::Image_next
+            } else if x >= right - 21 && x < right - 9 {
+                ImageHit::Image_prev
+            } else {
+                ImageHit::Image_inside
+            }
+        }
+    } else if y != box_y + img_h + 4 {
+        ImageHit::Image_inside
+    } else if x >= box_x + 3 && x < box_x + 13 {
+        ImageHit::Image_prev
+    } else if x >= box_x + bw - 9 && x < box_x + bw - 3 {
+        ImageHit::Image_next
     } else {
-      let right = box_x + bw - 2 ;
-      if x >= right - 8 && x < right( { ImageHit::Image_next
-      }) else { if x >= right - 21 && x < right - 9, { ImageHit::Image_prev
-      } else { ImageHit::Image_inside
-  } else { if y != box_y + img_h + 4 { ImageHit::Image_inside
-  } else { if x >= box_x + 3 && x < box_x + 13 { ImageHit::Image_prev
-  } else { if x >= box_x + bw - 9 && x < box_x + bw - 3, { ImageHit::Image_next
-  } else { ImageHit::Image_inside
-
+        ImageHit::Image_inside
+    }
+}
 // ---------- rich media: component/media/{model,viewer,pip,
 // seek-bar}.tsx + context/media.tsx (rich_media flag) ----------
-}
-
-
-}}}}}}}}}}}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum MediaKind {
-    Media_image,
-    Media_video,
-    Media_other,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    Media_image, Media_video, Media_other, }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct MediaItem {
-    pub media_id: String,
-    pub kind: MediaKind,
-    pub mime: String,
-    pub uri: String,
-    pub name: Option<String>,
-    pub path: Option<String>,
-    pub source: Option<String>,
-    pub mention: Option<String>,
+    pub media_id: String, pub kind: MediaKind, pub mime: String, pub uri: String, pub name: Option<String>,
+    pub path: Option<String>, pub source: Option<String>, pub mention: Option<String>, }
+pub fn media_make(
+    name: Option<String>, path: Option<String>, source: Option<String>, mention: Option<String>, id: String,
+    kind: MediaKind, mime: String, uri: String, ) -> MediaItem {
+    MediaItem {
+        media_id: id, kind, mime, uri, name, path, source, mention, }
 }
-
-
-pub fn media_make<T3: Clone + Drop, T4: Clone + Drop>(name: String, path: String, source: String, mention: T3, id: T4, kind: String, mime: String, uri: String) -> String {
-  MediaItem { media_id:  id, kind, mime, uri, name, path, source, mention }
-
 // model.ts pathFlavor: a server's paths follow its own OS,
 // judged from one of its absolute paths (drive or UNC = win32)
+pub fn media_path_flavor(directory: String) -> crate::codemode_path::Flavor {
+    let n = rt_string_length(directory.clone());
+    let drive = n >= 3
+        && ((directory.as_bytes()[0] >= b'a' && directory.as_bytes()[0] <= b'z')
+            || (directory.as_bytes()[0] >= b'A'
+                && directory.as_bytes()[0] <= b'Z'))
+        && directory.as_bytes()[1] == b':'
+        && (directory.as_bytes()[2] == b'\\' || directory.as_bytes()[2] == b'/');
+    let unc = n >= 2
+        && directory.as_bytes()[0] == b'\\'
+        && directory.as_bytes()[1] == b'\\';
+    if drive || unc {
+        crate::codemode_path::Flavor::Win32
+    } else {
+        crate::codemode_path::Flavor::Posix
+    }
 }
-
-
-pub fn media_path_flavor(directory: String) -> Vec<String> {
-  let n = rt_string_length(directory) ;
-  let drive =
-    n >= 3
-    && ((directory(vec![0]) >= b'a' && directory(vec![0]) <= b'z')
-       || (directory(vec![0]) >= b'A' && directory(vec![0]) <= b'Z'))
-    && directory(vec![1]) == b':'
-    && (directory(vec![2]) == b'\\' || directory(vec![2]) == b'/')
-  ;
-  let unc = n >= 2 && directory(vec![0]) == b'\\' && directory(vec![1]) == b'\\' ;
-  if drive || unc( { crate::codemode_path::win32 }) else { crate::codemode_path::posix
-
 // model.ts mediaMime: MEDIA_EXTENSIONS by extname (a dotfile
 // like ".png" has no extension; note .bmp/.svg/.avif absent).
 // The default flavor is this host's path module.
+pub fn media_mime_of_name(
+    flavor: Option<crate::codemode_path::Flavor>, name: String, ) -> Option<String> {
+    let flavor = rt_option_value(
+        flavor, if rt_sys_os_type() == "Win32" {
+            crate::codemode_path::Flavor::Win32
+        } else {
+            crate::codemode_path::Flavor::Posix
+        }, );
+    let extname: String = crate::codemode_path::extname(flavor, name);
+    let ext: String = crate::tui_input::lowercase_unicode(&extname);
+    rt_list_assoc_opt(
+        ext, vec![
+            (".gif".to_string(), "image/gif".to_string()), (".jpeg".to_string(), "image/jpeg".to_string()),
+            (".jpg".to_string(), "image/jpeg".to_string()), (".png".to_string(), "image/png".to_string()),
+            (".webp".to_string(), "image/webp".to_string()), (".mp4".to_string(), "video/mp4".to_string()),
+            (".mov".to_string(), "video/quicktime".to_string()),
+            (".m4v".to_string(), "video/x-m4v".to_string()), ], )
 }
-
-
+// client mediaHashFromUri: only media:<64 lowercase hex> is a ref
+pub fn media_hash_of_uri(uri: String) -> Option<String> {
+    if rt_string_length(uri.clone()) == 6 + 64
+        && rt_string_sub(uri.clone(), 0, 6) == "media:"
+        && rt_string_for_all(
+            |c| (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'f'), rt_string_sub(uri.clone(), 6, 64), )
+    {
+        Some(rt_string_sub(uri, 6, 64))
+    } else {
+        None
+    }
 }
-pub fn media_mime_of_name(flavor: Option<RtTodo>, name: String) -> String {
-  let flavor =
-    rt_option_value(flavor, (if rt_sys_os_type() == "Win32" { crate::codemode_path::win32
-         } else { crate::codemode_path::posix)
-  ;
-  let ext =
-    crate::tui_input::lowercase_unicode((crate::codemode_path::extname(flavor, name)))
-  ;
-  rt_list_assoc_opt(ext), vec![
-      (".gif".to_string(), "image/gif"),
-      (".jpeg".to_string(), "image/jpeg"),
-      (".jpg".to_string(), "image/jpeg"),
-      (".png".to_string(), "image/png"),
-      (".webp".to_string(), "image/webp"),
-      (".mp4".to_string(), "video/mp4"),
-      (".mov".to_string(), "video/quicktime"),
-      (".m4v".to_string(), "video/x-m4v"),
-    ]
-
-// client mediaHashFromUri: only media:<64 lowercase hex> is a ref_
-})}
-pub fn media_hash_of_uri(uri: String) -> Option<RtTodo> {
-  if
-    rt_string_length(uri) == 6 + 64
-    && rt_string_sub(uri, 0, 6) == "media:"
-    && rt_string_for_all
-         (|c|
-           (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'f'))
-         (rt_string_sub(uri, 6, 64))
-  { Some(rt_string_sub(uri, 6, 64))
-  } else { None
-
 // model.ts mediaKind: mime wins; a missing/generic mime sniffs the
 // name's extension; any other concrete mime is "other"
+pub fn media_kind_of(mime: String, name: Option<String>) -> MediaKind {
+    let type_: String = crate::tui_input::lowercase_unicode(&mime);
+    let starts = |prefix: &str| {
+        rt_string_length(type_.clone()) >= rt_string_length(prefix)
+            && rt_string_sub(type_.clone(), 0, rt_string_length(prefix)) == prefix
+    };
+    if starts("image/") {
+        MediaKind::Media_image
+    } else if starts("video/") {
+        MediaKind::Media_video
+    } else if type_ != "" && type_ != "application/octet-stream" {
+        MediaKind::Media_other
+    } else {
+        match rt_option_bind(name, |name| media_mime_of_name(None, name)) {
+            Some(sniffed) => {
+                if rt_string_sub(sniffed, 0, 6) == "image/" {
+                    MediaKind::Media_image
+                } else {
+                    MediaKind::Media_video
+                }
+            }
+            None => MediaKind::Media_other, }
+    }
 }
-
-
-}
-pub fn media_kind_of(mime: String, name: String) -> MediaKind {
-  let type_ = crate::tui_input::lowercase_unicode(mime) ;
-  let starts = |prefix| 
-    rt_string_length(type_) >= rt_string_length(prefix)
-    && rt_string_sub(type_, 0, (rt_string_length(prefix))) == prefix
-  ;
-  if starts("image/") { MediaKind::Media_image
-  } else { if starts("video/") { MediaKind::Media_video
-  } else { if type_ != "" && type_ != "application/octet-stream" { MediaKind::Media_other
-  } else {
-    match rt_option_bind(name, media_mime_of_name) {
-    Some(sniffed) =>
-        if rt_string_sub(sniffed, 0, 6) == "image/" { MediaKind::Media_image } else { MediaKind::Media_video,
-    None => MediaKind::Media_other,
-}}
-
-
-}}}}
 pub fn media_playable_mimes() -> Vec<String> {
- vec![ "video/mp4", "video/quicktime", "video/x-m4v" ]
-
+    vec![
+        "video/mp4".to_string(), "video/quicktime".to_string(), "video/x-m4v".to_string(), ]
+}
 // model.ts isPlayableVideo: container only, codec unknown till open
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn media_is_playable(item: MediaItem) -> Vec<String> {
-  item.kind = MediaKind::Media_video
-  && rt_list_exists
-       (|mime| rt_list_mem(mime, media_playable_mimes))
-       (crate::tui_input::lowercase_unicode(item.mime)
-       /*RT-TODO(cons)*/ :: (match media_mime_of_name((rt_option_value(item.path, (rt_option_value(item.name, ))))) {
-           Some(mime) => vec![ mime ],
-           None => Vec::new()))
-
+pub fn media_is_playable(item: MediaItem) -> bool {
+    item.kind == MediaKind::Media_video
+        && rt_list_exists(
+            |mime: &String| rt_list_mem(mime.clone(), media_playable_mimes()), rt_cons(
+                crate::tui_input::lowercase_unicode(&item.mime), match media_mime_of_name(
+                    None, rt_option_value(
+                        item.path.clone(), rt_option_value(item.name.clone(), "".to_string()), ), ) {
+                    Some(mime) => vec![mime], None => Vec::new(), }, ), )
+}
 // model.ts mediaName's basename: a backslash separates only in
 // a Windows path (pathFlavor of the name itself); trailing
 // separators drop, as Node's basename does
-}}
-
-
 pub fn media_basename(name: String) -> String {
-  crate::codemode_path::basename((media_path_flavor(name)), name)
+    let flavor = media_path_flavor(name.clone());
+    let base: String = crate::codemode_path::basename(flavor, None::<String>, name);
+    base
 }
-
-
 pub fn media_name(item: MediaItem) -> String {
-  match item.name {
-  Some(name) if media_basename(name) != "" => media_basename(name),
-  _ => (
-      match item.kind {
-      MediaKind::Media_image => "Image".to_string(),
-      MediaKind::Media_video => "Video".to_string(),
-      MediaKind::Media_other => "File"),
-      },
-}}
-
-
-pub fn media_percent_decode(text: String) -> Vec<String> {
-  let hex = |c| 
-    if c >= b'0' && c <= b'9' { Some(rt_char_code(c) - rt_char_code(b'0'))
-    } else { if c >= b'a' && c <= b'f' { Some(rt_char_code(c) - rt_char_code(b'a') + 10)
-    } else { if c >= b'A' && c <= b'F' { Some(rt_char_code(c) - rt_char_code(b'A') + 10)
-    } else { None
-  ;
-  let mut buffer = rt_buffer_create((rt_string_length(text))) ;
-  let go = |i| 
-    if i < rt_string_length(text) {
-      if
-        text(vec![i]) == b'%' && i + 2 < rt_string_length(text)
-        && hex(text(vec![i + 1])) != None && hex(text(vec![i + 2])) != None
-      { {
-        rt_buffer_add_char(buffer)
-          (rt_char_chr
-             ((rt_option_get((hex(text(vec![i + 1])))) * 16)
-             + rt_option_get((hex(text(vec![i + 2]))))));
-        go((i + 3))
-      }
-      } else { {
-        rt_buffer_add_char(&mut buffer), text[i];
-        go((i + 1))
-      }
-  ;
-  go(0);
-  rt_buffer_contents(&buffer)
-
-// model.ts decode(): decodeURIComponent, which rejects a
-// malformed escape or invalid UTF-8 instead of passing it by
+    match item.name.clone() {
+        Some(name) if media_basename(name.clone()) != "" => media_basename(name), _ => match item.kind {
+            MediaKind::Media_image => "Image".to_string(), MediaKind::Media_video => "Video".to_string(),
+            MediaKind::Media_other => "File".to_string(), }, }
 }
-
-}}}}}
+pub fn media_percent_decode(text: String) -> String {
+    let hex = |c: u8| -> Option<i64> {
+        if c >= b'0' && c <= b'9' {
+            Some((c - b'0') as i64)
+        } else if c >= b'a' && c <= b'f' {
+            Some((c - b'a') as i64 + 10)
+        } else if c >= b'A' && c <= b'F' {
+            Some((c - b'A') as i64 + 10)
+        } else {
+            None
+        }
+    };
+    let mut buffer = rt_buffer_create(rt_string_length(text.clone()));
+    let mut i = 0;
+    while i < rt_string_length(text.clone()) {
+        let c = text.as_bytes()[i as usize];
+        if c == b'%'
+            && i + 2 < rt_string_length(text.clone())
+            && hex(text.as_bytes()[(i + 1) as usize]).is_some()
+            && hex(text.as_bytes()[(i + 2) as usize]).is_some()
+        {
+            rt_buffer_add_char(
+                &mut buffer, ((rt_option_get(hex(text.as_bytes()[(i + 1) as usize])) * 16)
+                    + rt_option_get(hex(text.as_bytes()[(i + 2) as usize])))
+                    as u8, );
+            i += 3;
+        } else {
+            rt_buffer_add_char(&mut buffer, c);
+            i += 1;
+        }
+    }
+    buffer
+}

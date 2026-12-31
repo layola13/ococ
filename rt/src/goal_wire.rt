@@ -159,7 +159,7 @@ pub fn settle(
     status: crate::goal::Status,
     reason: &str,
 ) {
-    let next = crate::goal::settle(goal, status, reason, (t.ops.now_ms)());
+    let next = crate::goal::settle(goal.clone(), status, reason.to_string(), (t.ops.now_ms)());
     let _ = replace(t, session_id, goal, next);
 }
 
@@ -227,7 +227,7 @@ pub fn round(
     t: &GoalWire,
     session_id: &str,
     goal_id: &str,
-) -> (bool, Option<String>) {
+) -> (bool, Option<Vec<String>>) {
     let messages = (t.ops.history)(session_id);
     let mut progress = false;
     let mut texts: Vec<String> = Vec::new();
@@ -239,7 +239,7 @@ pub fn round(
         let mapped: Vec<crate::goal::RoundMessage> =
             chunk.iter().map(|m| round_message(goal_id, m)).collect();
         match crate::goal::round_page(goal_id, progress, texts, mapped) {
-            crate::goal::RoundPage::Found(result) => return result,
+            crate::goal::RoundPage::Found(progress, texts) => return (progress, texts),
             crate::goal::RoundPage::More(next_progress, next_texts) => {
                 if chunk.len() < 20 {
                     return (true, None);
@@ -259,23 +259,23 @@ pub fn judge(
     t: &GoalWire,
     session_id: &str,
     goal: &crate::goal::State,
-    shells: &Vec<String>,
-    users: &Option<String>,
-) -> Result<crate::goal::JudgeVerdict, String> {
-    let prompt = crate::goal::judge_prompt(goal, shells, users);
-    let attempt = |t: &GoalWire| -> Result<crate::goal::JudgeVerdict, String> {
+    shells: Vec<String>,
+    users: Option<Vec<String>>,
+) -> Result<crate::goal::JudgeOutcome, String> {
+    let prompt = crate::goal::judge_prompt(goal, shells.clone(), users.clone());
+    let attempt = |t: &GoalWire| -> Result<crate::goal::JudgeOutcome, String> {
         match (t.ops.generate)(session_id, &prompt) {
             Err(message) if message == "ContextOverflow" => {
-                Ok(crate::goal::JudgeVerdict::Overflow)
+                Ok(crate::goal::JudgeOutcome::Overflow)
             }
             Err(message) => Err(message),
-            Ok(text) => Ok(crate::goal::JudgeVerdict::Verdict(
-                crate::goal::usable_verdict(shells, users, crate::goal::parse_verdict(&text)),
+            Ok(text) => Ok(crate::goal::JudgeOutcome::Verdict(
+                crate::goal::usable_verdict(shells.clone(), users.clone(), crate::goal::parse_verdict(&text)),
             )),
         }
     };
     match attempt(t)? {
-        crate::goal::JudgeVerdict::Verdict(None) => attempt(t),
+        crate::goal::JudgeOutcome::Verdict(None) => attempt(t),
         result => Ok(result),
     }
 }
@@ -308,19 +308,19 @@ pub fn idle_pass(
             let goal = read(t, session_id).expect("idle_gate None implies a goal");
             let shells = crate::goal::own_shells(session_id, background);
             let (progress, users) = round(t, session_id, &goal.id);
-            let verdict = judge(t, session_id, &goal, &shells, &users)?;
-            if verdict != crate::goal::JudgeVerdict::Overflow {
+            let verdict = judge(t, session_id, &goal, shells, users)?;
+            if verdict != crate::goal::JudgeOutcome::Overflow {
                 t.compacted.lock().remove(session_id);
             }
             let latest = read(t, session_id);
             let compacted_key = t.compacted.lock().get(session_id).cloned();
             match crate::goal::idle_decide(
                 &goal,
-                &latest,
+                latest.clone(),
                 progress,
                 compacted_key,
                 (t.ops.now_ms)(),
-                &verdict,
+                verdict.clone(),
             ) {
                 crate::goal::IdleAction::Idle_none
                 | crate::goal::IdleAction::Idle_wait => Ok(false),
@@ -344,7 +344,7 @@ pub fn idle_pass(
                 crate::goal::IdleAction::Idle_continue(next) => match &latest {
                     Some(latest) if replace(t, session_id, latest, next.clone()) => {
                         let verdict = match &verdict {
-                            crate::goal::JudgeVerdict::Verdict(Some(verdict)) => verdict,
+                            crate::goal::JudgeOutcome::Verdict(Some(verdict)) => verdict,
                             _ => panic!("assert false: Idle_continue without a verdict"),
                         };
                         (t.ops.synthetic)(
@@ -399,11 +399,11 @@ pub fn context(
             _ => None,
         })
         .collect();
-    match crate::goal::reminder_index(&goal, user_texts, messages.len() as i64) {
+    match crate::goal::reminder_index(goal.clone(), user_texts, messages.len() as i64) {
         None => messages,
         Some(index) => {
             let goal = goal.expect("reminder_index Some implies a goal");
-            let reminder = crate::message::user(crate::goal::reminder(&goal.objective));
+            let reminder = crate::message::user(None, None, None, None, None, None, crate::goal::reminder(&goal.objective));
             if index == 0 {
                 let mut out = vec![reminder];
                 out.extend(messages);
@@ -469,19 +469,8 @@ pub fn touch(t: &Arc<GoalWire>, session_id: &str) {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Drop)]
-pub enum ExecutionEvent {
-    Deleted,
-    Step_started,
-    Step_ended,
-    Execution_started,
-    Execution_succeeded,
-    Execution_interrupted(String),
-    Execution_failed(String),
-}
-
-pub fn on_event(t: &Arc<GoalWire>, session_id: &str, event: ExecutionEvent) {
-    match crate::goal::event_action(&event) {
+pub fn on_event(t: &Arc<GoalWire>, session_id: &str, event: crate::goal::ExecutionEvent) {
+    match crate::goal::event_action(event) {
         crate::goal::EventAction::Event_none => {}
         crate::goal::EventAction::Event_watch => watch(t, session_id),
         crate::goal::EventAction::Event_unwatch => (t.ops.disarm_timer)(session_id),
@@ -503,7 +492,7 @@ pub fn sweep(t: &GoalWire) {
         let goal = crate::goal::state_of_json(&value);
         match crate::goal::sweep(
             (t.ops.get_session)(&session_id).is_some(),
-            &goal,
+            goal.clone(),
             &t.ops.boot,
         ) {
             crate::goal::SweepAction::Sweep_drop => (t.ops.storage.remove)(&key),
@@ -538,10 +527,11 @@ pub fn execute_outcome(
     let goal = read(t, session_id);
     let attached =
         !input.files.is_empty() || !input.agents.is_empty() || !input.skills.is_empty();
+    let new_id = (t.ops.new_id)();
     match crate::goal::command(
         goal,
         &input.text,
-        (t.ops.new_id)(),
+        &new_id,
         &t.ops.boot,
         (t.ops.now_ms)(),
         attached,
@@ -640,7 +630,7 @@ pub fn prompt_input_of_payload(text: &str, payload: &crate::json::Json) -> Promp
 pub fn notify_deleted(session_id: &str) {
     let t = current().lock().clone();
     if let Some(t) = t {
-        on_event(&t, session_id, ExecutionEvent::Deleted);
+        on_event(&t, session_id, crate::goal::ExecutionEvent::Deleted);
     }
 }
 

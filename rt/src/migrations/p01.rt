@@ -405,13 +405,13 @@ pub fn legacy_value_of_json(value: crate::json::Json) -> Option<LegacyValue> {
         _ => return None,
     };
     let string_field = |name: &str| -> Option<String> {
-        match crate::json::find(name.to_string(), crate::json::Json::Object(fields.clone())) {
+        match crate::json::find(name, &crate::json::Json::Object(fields.clone())) {
             Some(crate::json::Json::String(value)) => Some(value),
             _ => None,
         }
     };
     let optional_string_field = |name: &str| -> Option<Option<String>> {
-        match crate::json::find(name.to_string(), crate::json::Json::Object(fields.clone())) {
+        match crate::json::find(name, &crate::json::Json::Object(fields.clone())) {
             None => Some(None),
             Some(crate::json::Json::String(value)) => Some(Some(value)),
             Some(_) => None,
@@ -421,13 +421,11 @@ pub fn legacy_value_of_json(value: crate::json::Json) -> Option<LegacyValue> {
         Some("oauth") => {
             let refresh = string_field("refresh")?;
             let access = string_field("access")?;
-            let expires_json = crate::json::find(
-                "expires".to_string(),
-                crate::json::Json::Object(fields.clone()),
+            let expires_json = crate::json::find("expires", &crate::json::Json::Object(fields.clone()),
             )?;
             let account_id = optional_string_field("accountId")?;
             let enterprise_url = optional_string_field("enterpriseUrl")?;
-            match crate::json::as_int(expires_json) {
+            match crate::json::as_int(&expires_json) {
                 Some(expires) if expires >= 0 => Some(LegacyValue::LegacyOauth {
                     refresh,
                     access,
@@ -439,9 +437,7 @@ pub fn legacy_value_of_json(value: crate::json::Json) -> Option<LegacyValue> {
             }
         }
         Some("api") => {
-            let metadata = match crate::json::find(
-                "metadata".to_string(),
-                crate::json::Json::Object(fields.clone()),
+            let metadata = match crate::json::find("metadata", &crate::json::Json::Object(fields.clone()),
             ) {
                 None => Some(None),
                 Some(crate::json::Json::Object(entries)) => {
@@ -495,7 +491,7 @@ pub fn import_legacy_credentials(ctx: Ctx, filepath: String) -> MigResult {
         None => return Ok(()),
         Some(content) => content,
     };
-    let entries = match crate::json::parse(content) {
+    let entries = match crate::json::parse(&content) {
         Ok(crate::json::Json::Object(entries)) => entries,
         _ => {
             // Not a JSON object: the original logs a warning and skips.
@@ -584,7 +580,7 @@ pub fn import_legacy_credentials(ctx: Ctx, filepath: String) -> MigResult {
                     crate::sqlite_store::sql_text(crate::credential::create_id()),
                     crate::sqlite_store::sql_text(integration_id),
                     crate::sqlite_store::sql_text(label),
-                    crate::sqlite_store::sql_text(crate::credential::value_to_string(credential)),
+                    crate::sqlite_store::sql_text(crate::credential::value_to_string(&credential)),
                     now.to_string(),
                     now.to_string(),
                 ]
@@ -605,7 +601,7 @@ pub fn import_legacy_credentials(ctx: Ctx, filepath: String) -> MigResult {
     )?;
     let current: Vec<String> = match stored {
         Some(row) => match row.as_slice() {
-            [Some(value)] => match crate::json::parse(value.clone()) {
+            [Some(value)] => match crate::json::parse(value) {
                 Ok(crate::json::Json::Array(items)) => items
                     .into_iter()
                     .filter_map(|item| match item {
@@ -632,7 +628,7 @@ pub fn import_legacy_credentials(ctx: Ctx, filepath: String) -> MigResult {
             "INSERT INTO kv (key, value, time_created, time_updated) VALUES ({}) ON CONFLICT (key) DO UPDATE SET value = excluded.value, time_updated = excluded.time_updated;",
             [
                 crate::sqlite_store::sql_text(wellknown_sources_key.to_string()),
-                crate::sqlite_store::sql_text(crate::json::to_string(crate::json::Json::Array(
+                crate::sqlite_store::sql_text(crate::json::to_string(&crate::json::Json::Array(
                     merged.into_iter().map(crate::json::Json::String).collect(),
                 ))),
                 now.to_string(),
@@ -746,7 +742,7 @@ pub const transient_errors: [i32; 4] = [16, 11, 24, 23];
 pub fn hash_file(path: String) -> std::io::Result<String> {
     let content = std::fs::read(path)?;
     Ok(crate::provider_bedrock::sha256_hex(
-        String::from_utf8_lossy(&content).into_owned(),
+        &String::from_utf8_lossy(&content).into_owned(),
     ))
 }
 

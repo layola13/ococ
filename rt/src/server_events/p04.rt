@@ -1,8 +1,10 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-use super::*; // RT-TODO: cross-part names (split module)
+use super::*;
+
+/* --- serve --- */
+
 #[derive(Drop)]
 pub struct Connection {
-    pub fd: i64, // Unix.file_descr
+    pub fd: i32, // Unix.file_descr
     pub chunked: bool,
     pub gzip: Option<crate::http_server::GzipStream>,
     pub sub: crate::server_sse::Subscription,
@@ -10,55 +12,53 @@ pub struct Connection {
     pub out_offset: i64,
     pub next_heartbeat: f64,
     pub done_: bool,
-
 }
-pub fn queue_out(conn: super::Connection, text: String) -> RtAny /*RT-TODO: return type*/ {
-  if conn.out_offset > 0 { {
-    conn.out =
-      crate::server_events::rt_string_sub(&conn.out,conn.out_offset,crate::server_events::rt_string_length(&conn.out,- conn.out_offset))
-      + text;
-    conn.out_offset = 0
-
-  } else { conn.out = conn.out + text
-
-
-}}}
-pub fn flush(conn: super::Connection) -> RtAny /*RT-TODO: return type*/ {
-  let remaining = crate::server_events::rt_string_length(&conn.out,- conn.out_offset);
-  if remaining > 0 {
-    match
-      crate::server_events::rt_unix_write(conn.fd,crate::server_events::rt_bytes_of_string(conn.out),conn.out_offset,remaining)
-    { // RT-TODO: with
-    n => conn.out_offset = conn.out_offset + n(exception,crate::server_events::rt_unix_Unix_error) (crate::server_events::rt_unix_EAGAIN, _, _) => ()
-    exception crate::server_events::rt_unix_Unix_error(crate::server_events::rt_unix_EWOULDBLOCK, _, _) => ()
-    exception _ => conn.done_ = true
-
-
-
-}}}
-pub fn pump(conn: super::Connection) -> RtAny /*RT-TODO: return type*/ {
-  pub fn go() {  };
-    match crate::server_sse::poll(conn.sub) {
-    Some((Ok(text))) => 
-        match queue_out(conn,crate::server_sse::frame_for(conn.chunked,match conn.gzip {
-              Some(stream) => crate::http_server::gzip_stream_frame(stream,text),
-              None => text));
-        go(,Some) (Err(_)) => conn.done_ = true,
-    None => ()
-  go ()
-
-
-
-}}}
-pub fn client_gone_fd(fd: i64) -> RtAny /*RT-TODO: return type*/ {
-  let chunk = Vec<u8>::create(1);
-  match crate::server_events::rt_unix_recv(fd,chunk,0,1,[ crate::server_events::rt_unix_MSG_PEEK ]) {
-  0 => true,
-  _ => false
-  exception crate::server_events::rt_unix_Unix_error(crate::server_events::rt_unix_EAGAIN, _, _) => false
-  exception crate::server_events::rt_unix_Unix_error(crate::server_events::rt_unix_EWOULDBLOCK, _, _) => false
-  exception _ => true
-
+pub fn queue_out(conn: &mut Connection, text: &str) {
+    if conn.out_offset > 0 {
+        conn.out = conn.out[conn.out_offset as usize..].to_string() + text;
+        conn.out_offset = 0;
+    } else {
+        conn.out.push_str(text);
+    }
+}
+pub fn flush(conn: &mut Connection) {
+    let remaining = conn.out.len() as i64 - conn.out_offset;
+    if remaining > 0 {
+        let bytes = conn.out.as_bytes()[conn.out_offset as usize..].to_vec();
+        match crate::server_sse::unix_write(conn.fd, &bytes) {
+            Ok(n) => conn.out_offset += n as i64,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => (),
+            Err(_) => conn.done_ = true,
+        }
+    }
+}
+fn encode_frame(conn: &mut Connection, text: &str) -> String {
+    match &mut conn.gzip {
+        Some(stream) => {
+            let framed = crate::http_server::gzip_stream_frame(stream, text);
+            crate::server_sse::frame_for(conn.chunked, &framed)
+        }
+        None => crate::server_sse::frame_for(conn.chunked, text),
+    }
+}
+pub fn pump(conn: &mut Connection) {
+    loop {
+        match crate::server_sse::poll(&conn.sub) {
+            Some(Ok(text)) => {
+                let framed = encode_frame(conn, &text);
+                queue_out(conn, &framed);
+            }
+            Some(Err(_)) => {
+                conn.done_ = true;
+                break;
+            }
+            None => break,
+        }
+    }
+}
+pub fn client_gone_fd(fd: i32) -> bool {
+    crate::server_sse::client_gone_fd(fd)
+}
 /* Accept loop mounting the event-producing handlers plus the
    event.subscribe stream on one bus: ordinary requests are answered
    inline through [handler] (publishing their lifecycle events),
@@ -71,412 +71,612 @@ pub fn client_gone_fd(fd: i64) -> RtAny /*RT-TODO: return type*/ {
    log follow; subscribing before the replay in the original is
    the same observable order here because the loop is
    single-threaded and rows are read by seq). */
-
-
-}}
 #[derive(Drop)]
 pub struct LogConnection {
-    pub fd: i64, // Unix.file_descr
+    pub fd: i32, // Unix.file_descr
     pub chunked: bool,
     pub session_id: String,
     pub cursor: i64,
     pub out: String,
     pub out_offset: i64,
     pub done_: bool,
-
 }
-pub fn log_queue(conn: super::Connection, text: String) -> RtAny /*RT-TODO: return type*/ {
-  if conn.out_offset > 0 { {
-    conn.out =
-      crate::server_events::rt_string_sub(&conn.out,conn.out_offset,crate::server_events::rt_string_length(&conn.out,- conn.out_offset))
-      + text;
-    conn.out_offset = 0
-
-  } else { conn.out = conn.out + text
-
-
-}}}
-pub fn log_flush(conn: super::Connection) -> RtAny /*RT-TODO: return type*/ {
-  let remaining = crate::server_events::rt_string_length(&conn.out,- conn.out_offset);
-  if remaining > 0 {
-    match
-      crate::server_events::rt_unix_write(conn.fd,crate::server_events::rt_bytes_of_string(conn.out),conn.out_offset,remaining)
-    { // RT-TODO: with
-    n => conn.out_offset = conn.out_offset + n(exception,crate::server_events::rt_unix_Unix_error) (crate::server_events::rt_unix_EAGAIN, _, _) => ()
-    exception crate::server_events::rt_unix_Unix_error(crate::server_events::rt_unix_EWOULDBLOCK, _, _) => ()
-    exception _ => conn.done_ = true
-
-
-
-}}}
-pub fn log_poll(conn: super::Connection) -> RtAny /*RT-TODO: return type*/ {
-  /* The original's default serve does not persist durable events
-     (Bus persist=false), so session.log follow delivers only the
-     log.synced marker and no live frames (dual-serve par190). */
-  log_flush conn
-
-
+pub fn log_queue(conn: &mut LogConnection, text: &str) {
+    if conn.out_offset > 0 {
+        conn.out = conn.out[conn.out_offset as usize..].to_string() + text;
+        conn.out_offset = 0;
+    } else {
+        conn.out.push_str(text);
+    }
 }
-pub fn serve_fd(password: Option<String>, heartbeat: Option<f64>, should_stop: Option<RtAny>, ctx: crate::server_handlers::Context, producer: super::T, fd: i64) -> RtAny /*RT-TODO: return type*/ { // RT-TODO: labelled/optional params, heartbeat default crate::server_sse::HeartbeatInterval
-  let stopped = || match should_stop { Some((f)) => f(), None => false };
-  let mut connections = crate::server_events::rt_ref([]);
-  let mut sockets = crate::server_events::rt_ref([]);
-  let mut log_connections = crate::server_events::rt_ref([]);
-  let mut list_mutex = crate::server_events::rt_mutex_create();
-  let mut handler_mutex = crate::server_events::rt_mutex_create();
-  let with_list = |f| {  };
-    crate::server_events::rt_mutex_lock(list_mutex),
-    crate::server_events::rt_fun_protect( (|| crate::server_events::rt_mutex_unlock(list_mutex)) f
-  crate::server_gap::automation_start_scheduler(crate::server_gap::default_state, stopped;
-  let drop = |conn| {  };
-    crate::server_sse::close(producer.bus,conn.sub),
-    (/*RT-TODO: try*/ crate::server_events::rt_unix_close(conn.fd) { // RT-TODO: with _ -> ());
-    with_list (||
-        connections ==
-          crate::server_events::rt_list_filter((|other| other != conn)) *connections)
-  let drop_socket = |conn| {  };
-    crate::pty_socket::close(conn),
-    with_list((||
-        sockets == crate::server_events::rt_list_filter(|other| other != conn) *sockets))
-  let drop_log = |conn| {  };
-    (/*RT-TODO: try*/ crate::server_events::rt_unix_close(conn.fd) { // RT-TODO: with _ -> ());
-    with_list (||
-        log_connections ==
-          crate::server_events::rt_list_filter((|other| other != conn)) *log_connections)
-  let publish_registry_events = || {  };
-    crate::server_gap::poll_registries(crate::server_gap::default_state),
-    crate::server_events::rt_list_iter(|type_, Data, Id, location|
-        match id {
-        Some(id) => 
-            publish_id(producer, None location id type_ data,
-        None => 
-            publish_id(producer, None location (crate::server_sse::create_event_id()) type_ data,crate::server_gap::drain_events_with_id(crate::server_gap::default_state))
-  /* One thread per accepted connection: a trickling client blocks
-     only itself (Node async semantics). Handler execution stays
-     serialized on handler_mutex, preserving the single-threaded
-     handler discipline; SSE/WS/log connections register with the
-     select loop below. Keep-alive loops on the connection thread.
-     Long-blocking operations (session.shell waits for the command,
-     experimental.session.wait waits for idle, session.generate
-     waits for the model) run outside handler_mutex like the
-     original async handlers: a running shell stays visible in
-     the message/shell lists while it runs. Their mutations take
-     Server_handlers.mutation_mutex, which every serialized
-     handler also takes inside handler_mutex. */
-  let handle_accept =,client, {  };
-    let mut owned = crate::server_events::rt_ref(false);
-    (/*RT-TODO: try*/
-       let loop = || {  };
-         match
-           (/*RT-TODO: try*/ Raw (crate::http_server::read_request(password,client))
-            { // RT-TODO: with crate::http_server::Expectation_failed (keep_alive, head) ->
-              Expect (keep_alive, Head))
-         { // RT-TODO: with
-         Expect (keep_alive, Head) => 
-             crate::http_server::write_all(client,crate::http_server::expectation_failed_response(keep_alive,head));
-             if keep_alive { loop ()
-         Raw raw => (
-         match crate::http_server::parse_request(raw) {
-         Ok((request)) if request.method_ == "CONNECT" => 
-             /* No connect handler: Node destroys the socket. */,
-             ()
-         Err(_) => 
-             crate::http_server::write_all(client,crate::http_server::render_response({ crate::http_server::status == 400; headers = []; body = "" })),
-         Ok(request) => (
-             let mut request = 
-               crate::http_server::mark_loopback(request,client)
-             let mut matched = 
-               crate::protocol::match_route( request.method_ request.path
-             let mut is_event = 
-               match matched {
-               Some((route, _)) => route.operation = "event.subscribe",
-               None => false
-             /* cxu front-end WS (stage 2): envelope RPC +
-                notification translation over the same bus.
-                Only while cxu-web is enabled and the upgrade
-                carries the cxu credential (?token=); the
-                session boot advertises /cxu-web/ws, /ws is
-                accepted as the original cxu spelling. */
-             let mut cxu_ws_result = 
-               if
-                 (request.path = "/cxu-web/ws"
-                  || request.path = "/ws")
-                 && crate::cxu_web::enabled()
-                 && crate::cxu_web_api::credential_ok( request.headers request.query
-                 && !(crate::http_server::request_site_rejected(request))
-               {
-                 match
-                   crate::http_server::header(request,"sec-websocket-key")
-                 { // RT-TODO: with
-                 None => 
-                     Some((Error
-                          { crate::http_server::status == 400;
-                            headers = [];
-                            body = "" })),
-                 Some(key) => 
-                     crate::http_server::write_all(client,crate::websocket::handshake_response(key));
-                     let mut state = crate::cxu_web_api::make_conn_state();
-                     let mut sub = 
-                       crate::server_sse::subscribe(producer.bus,)
-                     let mut conn_ref = crate::server_events::rt_ref(None);
-                     let mut outbox = crate::server_events::rt_ref([]);
-                     let send =,envelope, {  };
-                       let mut frame = 
-                         crate::websocket::text_frame((crate::json::to_string(envelope)))
-                       match *conn_ref({
-                       Some(conn) => crate::pty_socket::queue(conn,frame),
-                       None => outbox = frame /*RT-TODO: cons ::*/ , *outbox
-                     let mut dispatch = 
-                       crate::http_server::cxu_dispatch(handler(ctx,producer))
-                     let mut conn = 
-                       crate::pty_socket::make( client( (||
-                           crate::server_sse::close(producer.bus,sub)) (,text,
-                           crate::server_events::rt_mutex_lock(handler_mutex),
-                           crate::server_events::rt_fun_protect( (||
-                               crate::server_events::rt_mutex_unlock(handler_mutex))
-                             (||
-                               crate::server_handlers::with_mutation_lock(||
-                                   crate::cxu_web_api::handle_ws_message(dispatch,state,send,text)))) (||
-                           let pump = || {  };
-                             match crate::server_sse::poll(sub) {
-                             Some(Ok(frame)) => 
-                                 let mut payload = 
-                                   let mut prefix = "data: ";
-                                   if
-                                     crate::server_events::rt_string_length(&frame)
-                                     > crate::server_events::rt_string_length(&prefix)
-                                     && crate::server_events::rt_string_sub(&frame,0,crate::server_events::rt_string_length(&prefix))
-                                        == prefix({
-                                     crate::server_events::rt_string_sub(&frame,crate::server_events::rt_string_length(&prefix),crate::server_events::rt_string_length(&frame,- crate::server_events::rt_string_length,prefix))
-                                   match }) else { frame(match crate::json::parse(payload) {
-                                  Ok(event) => 
-                                      crate::server_events::rt_list_iter(send,Cxu_web_api
-                                         .translate_event state
-                                           event,Error) _ => ());
-                                 pump(,Some) (Err(_)) => (),
-                             None => ()
-                           pump ();
-                           let mut now = crate::server_events::rt_unix_gettimeofday();
-                           if now(- state.last_heartbeat) >= 15. { {
-                             state.last_heartbeat = now;
-                             send(crate::cxu_web_api::heartbeat_envelope(state))
-                           }) None
-                     conn_ref == Some(conn);
-                     crate::server_events::rt_list_iter(crate::pty_socket::queue(conn),crate::server_events::rt_list_rev *outbox);
-                     send(crate::cxu_web_api::engine_status_envelope());
-                     Some(Ok(conn))
-               } else { None
-             let mut socket_result = 
-               match cxu_ws_result {
-               Some(_) as result => result,
-               None => (
-               match matched {
-               Some(route, Params)
-                 if route.operation == "pty.connect"
-                      || route.operation
-                         == "experimental.persistentPty.connect"
-                      || route.operation == "experimental.browser.tunnel"
-                      || route.operation == "experimental.mcp.client" =>
-                   crate::server_events::rt_mutex_lock(handler_mutex),
-                   crate::server_events::rt_fun_protect( (|| crate::server_events::rt_mutex_unlock(handler_mutex))
-                     (||
-                       crate::server_gap::socket_connect(crate::server_gap::default_state,password,request,route,crate::server_events::rt_list_map(,k, v,
-                              (k, crate::http_server::percent_decode(v)),params),client)),
-               _ => None)
-             match socket_result {
-             Some(Ok(conn)) => 
-                 owned = true;
-                 with_list(|| sockets == conn /*RT-TODO: cons ::*/ , *sockets,Some) (Err(response)) => 
-                 let mut keep_alive = 
-                   crate::http_server::keep_alive_of_request(request,crate::http_server::write_all,client,crate::http_server::render_response(keep_alive,response));
-                 if keep_alive { loop ()
-             None => 
-                 let mut log_follow = 
-                   match matched {
-                   Some(route, Params)
-                     if route.operation == "experimental.session.log"
-                          && crate::http_server::query_param(request,"follow")
-                             == Some("true")
-                          /* Query decode runs before the handler in
-                             the original, so a repeated/bracket
-                             after/follow (or any bad query) must
-                             fall through to the handler's Query 400
-                             instead of opening the live tail. */
-                          && crate::server_handlers::pv_validate("experimental.session.log",request)
-                             == None
-                          && crate::http_server::authorized(password,request)
-                          && !(crate::http_server::request_site_rejected(request))
-                     =>
-                       let mut session_id = 
-                         crate::server_events::rt_option_value(crate::server_events::rt_list_assoc_opt("sessionID",params), ""
-                         /*RT-TODO: pipe |>*/ crate::http_server::percent_decode
-                       let mut after_valid = 
-                         match crate::http_server::query_param(request,"after") {
-                         None | Some("") => true,
-                         Some(raw) => (
-                             match crate::http_server::js_number_of_string(raw) {
-                             Some(value) => 
-                                 value = f64::floor(value)
-                                 && f64::is_finite(value) && value >= 0.,
-                             None => false)
-                       if
-                         (!after_valid)
-                         || crate::session_store::get(ctx.session_id)
-                            == None
-                       { None } else {
-                         let mut after = -1;
-                         let _events = |__arg0, watermark| {  };
-                           crate::server_handlers::session_log_replay(session_id,after,crate::server_events::rt_unix_set_nonblock,client),
-                         let mut conn = 
-                           LogConnection{ fd: client, chunked: crate::server_sse::chunked_of_request(request), session_id, cursor:
-                               match (match watermark {
-                                Some(seq) => seq,
-                                None => after);
-                             out = "";
-                             out_offset = 0;
-                             done_ = false;
-                           }
-                         log_queue conn
-                           (format!("{}{}", "HTTP/1.1 200 OK\r\n", "content-type: text/event-stream\r\n")
-                            + format!("{}{}", "vary: Origin, Accept-Encoding\r\n", "Date: ") + crate::http_server::http_date_now()
-                            + format!("{}{}", "\r\n", (if conn.chunked {
-                                 (if
-                                    crate::http_server::keep_alive_of_request(request)
-                                  {
-                                    "Connection: keep-alive\r\n\
-                                     Keep-Alive: timeout==60\r\n"
-                                  } else { "Connection: close\r\n")
-                                 + "Transfer-Encoding: chunked\r\n\r\n"
-                               } else { "Connection: close\r\n\r\n")));
-                         log_queue(conn,crate::server_sse::frame_for(conn.chunked,crate::server_handlers::session_log_synced_frame(session_id,watermark)));
-                         log_flush(conn);
-                         with_list(||
-                             log_connections == conn , *log_connections);
-                         Some()
-                   _ => None
-                 if log_follow != None { owned = true
-                 } else { if
-                   is_event
-                   && crate::http_server::authorized(password,request)
-                   && !(crate::http_server::request_site_rejected(request))
-                 {
-                   match crate::server_sse::types_of_request(request) {
-                   _ if crate::server_sse::types_query_invalid(request) => 
-                       let mut keep_alive = 
-                         crate::http_server::keep_alive_of_request(request,crate::http_server::write_all,client,crate::http_server::render_response(keep_alive,crate::server_sse::invalid_types_response(request)));
-                       if keep_alive { loop ()
-                   types => 
-                       owned = true;
-                       let mut sub = 
-                         crate::server_sse::subscribe(producer.bus,types,,crate::server_events::rt_unix_set_nonblock,client),
-                       let mut conn = 
-                         {
-                           fd = client;
-                           chunked = crate::server_sse::chunked_of_request(request);
-                           gzip =
-                             (if crate::server_sse::event_gzip(request) {
-                                Some(crate::http_server::gzip_stream_create())
-                              } else { None);
-                           sub;
-                           out = "";
-                           out_offset = 0;
-                           next_heartbeat =
-                             crate::server_events::rt_unix_gettimeofday() + heartbeat,
-                           done_ == false;
-                         }
-                       queue_out conn
-                         (crate::server_sse::response_head_for(request));
-                       match queue_out(conn,crate::server_sse::frame_for(conn.chunked,match conn.gzip {
-                             Some(stream) => 
-                                 crate::http_server::gzip_stream_frame(stream),
-                                   (crate::server_sse::connected_frame(sub))
-                             None => crate::server_sse::connected_frame(sub)));
-                       match queue_out(conn,crate::server_sse::frame_for(conn.chunked,match conn.gzip {
-                             Some(stream) => 
-                                 crate::http_server::gzip_stream_frame(stream,crate::server_sse::heartbeat_frame),
-                             None => crate::server_sse::heartbeat_frame));
-                       with_list(||
-                           connections == conn , *connections)
-                 } else { {
-                   let mut keep_alive = 
-                     crate::http_server::keep_alive_of_request(request)
-                   let mut long_blocking = 
-                     match matched {
-                     Some(route, _) => 
-                         crate::server_events::rt_list_mem(route.operation,[ "session.shell", "experimental.session.wait",
-                             "session.generate" ])
-                     None => false
-                   let mut response = 
-                     if long_blocking {
-                       crate::http_server::handle(password, (handler(ctx,producer)) request
-                     } else { {
-                       crate::server_events::rt_mutex_lock(handler_mutex),
-                       crate::server_events::rt_fun_protect( (|| crate::server_events::rt_mutex_unlock(handler_mutex))
-                         (||
-                           crate::server_handlers::with_mutation_lock(||
-                               crate::http_server::handle( (handler(ctx,producer)),request)))
+pub fn log_flush(conn: &mut LogConnection) {
+    let remaining = conn.out.len() as i64 - conn.out_offset;
+    if remaining > 0 {
+        let bytes = conn.out.as_bytes()[conn.out_offset as usize..].to_vec();
+        match crate::server_sse::unix_write(conn.fd, &bytes) {
+            Ok(n) => conn.out_offset += n as i64,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => (),
+            Err(_) => conn.done_ = true,
+        }
+    }
 }
-                   crate::http_server::write_all(client,crate::http_server::render_response(keep_alive,response));
-                   if keep_alive { loop ()
-                 }))
-       loop ()
-     {
-     crate::http_server::Header_too_large => 
-         (
-            crate::http_server::write_all(client,crate::http_server::render_response({ crate::http_server::status == 431; headers = []; body = "" }))
-          match {
-     End_of_file => (),
-     _ => ());
-    crate::http_server::stash_leftover(client,""),
-    if !*owned({ crate::server_events::rt_unix_close(client) {
-  while !(stopped()) {
-    let current_connections = |__arg0, __arg1, current_logs| {  };
-      with_list(|| (*connections, *sockets, *log_connections))
-    let mut fds = 
-      fd , crate::server_events::rt_list_map(fun(conn : connection) -> conn.fd,current_connections) + crate::server_events::rt_list_map(crate::pty_socket::fd,current_sockets) + crate::server_events::rt_list_map(fun(conn : log_connection) -> conn.fd,current_logs)
-    let readable = |__arg0, __arg1, _| {  }; crate::platform::process::select(fds,[],[],0.02)
-      {
-    crate::server_events::rt_list_mem(fd,readable) { {
-      let client = |__arg0, _| { crate::server_events::rt_unix_acceptcloexec: true fd in };
-      let mut _ = (crate::server_events::rt_thread_create(handle_accept,client))
+pub fn log_poll(conn: &mut LogConnection) {
+    /* The original's default serve does not persist durable events
+       (Bus persist=false), so session.log follow delivers only the
+       log.synced marker and no live frames (dual-serve par190). */
+    log_flush(conn)
+}
+// pty_socket::Connection is an Rc handle (that module's choice);
+// a socket connection is created on a connection thread and then
+// only ever touched by the serve loop (readable/tick/close), which
+// is the handoff this wrapper asserts.
+#[derive(Clone, Drop)]
+pub struct SendConnection(pub crate::pty_socket::Connection);
+unsafe impl Send for SendConnection {}
+pub type ShouldStop =
+    std::sync::Arc<dyn Fn() -> bool + Send + Sync + Drop>;
+#[derive(Clone, Drop)]
+pub struct ServeShared {
+    pub password: Option<String>,
+    pub heartbeat: f64,
+    pub ctx: std::sync::Arc<crate::server_handlers::Context>,
+    pub producer: T,
+    pub connections: std::sync::Arc<std::sync::Mutex<Vec<Connection>>>,
+    pub sockets: std::sync::Arc<std::sync::Mutex<Vec<SendConnection>>>,
+    pub log_connections:
+        std::sync::Arc<std::sync::Mutex<Vec<LogConnection>>>,
+    pub handler_mutex: std::sync::Arc<std::sync::Mutex<()>>,
+}
+impl ServeShared {
+    fn handler_closure(&self) -> crate::http_server::Handler {
+        let ctx = self.ctx.clone();
+        let producer = self.producer.clone();
+        std::sync::Arc::new(move |req, route, params| {
+            handler(&ctx, &producer, &req, &route, &params)
+        })
+    }
+}
+pub fn serve_fd(password: Option<String>, heartbeat: Option<f64>,
+                should_stop: Option<ShouldStop>,
+                ctx: std::sync::Arc<crate::server_handlers::Context>,
+                producer: T, fd: i32) {
+    // OCaml ?password ?(heartbeat = Server_sse.heartbeat_interval)
+    // ?should_stop ~ctx producer fd
+    let heartbeat = heartbeat.unwrap_or_else(crate::server_sse::heartbeat_interval);
+    let should_stop: ShouldStop = should_stop
+        .unwrap_or_else(|| std::sync::Arc::new(|| false));
+    let stopped = {
+        let should_stop = should_stop.clone();
+        move || should_stop()
     };
-    publish_registry_events();
-    crate::server_events::rt_list_iter(|conn|
-        crate::server_events::rt_list_mem(crate::pty_socket::fd(conn),readable) {
-          crate::pty_socket::readable(conn),
-        crate::pty_socket::tick(conn),
-        if crate::pty_socket::is_closed(conn) && !(crate::pty_socket::wants_write(conn))
-        { drop_socket(conn),current_sockets);
-    publish_registry_events();
-    let mut now = crate::server_events::rt_unix_gettimeofday();
-    crate::server_events::rt_list_iter(|conn|
-        log_poll(conn);
-        if
-          (conn.done_
-           && conn.out_offset >= crate::server_events::rt_string_length(&conn.out))
-          || (crate::server_events::rt_list_mem(conn.fd,readable) && client_gone_fd(conn.fd))
-        { drop_log(conn),current_logs);
-    crate::server_events::rt_list_iter(|conn|
-        if now >= conn.next_heartbeat && *conn.done_ { {
-          queue_out(conn,crate::server_sse::frame_for(conn.chunked)
-               match (match conn.gzip {
-                Some(stream) => 
-                    crate::http_server::gzip_stream_frame(stream,crate::server_sse::heartbeat_frame),
-                None => crate::server_sse::heartbeat_frame));
-          conn.next_heartbeat = now + heartbeat
+    let shared = ServeShared {
+        password,
+        heartbeat,
+        ctx,
+        producer,
+        connections: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        sockets: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        log_connections: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        handler_mutex: std::sync::Arc::new(std::sync::Mutex::new(())),
+    };
+    crate::server_gap::automation_start_scheduler(
+        &mut crate::server_gap::default_state.lock(), should_stop.clone());
+    while !stopped() {
+        let (current_fds, socket_fds, log_fds) = {
+            let connections = shared.connections.lock();
+            let sockets = shared.sockets.lock();
+            let logs = shared.log_connections.lock();
+            (connections.iter().map(|conn| conn.fd).collect::<Vec<i32>>(),
+             sockets.iter()
+                 .map(|conn| {
+                     use std::os::fd::AsRawFd;
+                     crate::pty_socket::fd(&conn.0).as_raw_fd()
+                 })
+                 .collect::<Vec<i32>>(),
+             logs.iter().map(|conn| conn.fd).collect::<Vec<i32>>())
         };
-        pump(conn);
-        flush(conn);
-        if
-          (conn.done_ && conn.out_offset >= crate::server_events::rt_string_length(&conn.out))
-          || (crate::server_events::rt_list_mem(conn.fd,readable) && client_gone_fd(conn.fd))
-        { drop(conn),current_connections)
-  };
-  crate::server_events::rt_list_iter(drop_socket) *sockets,
-  crate::server_events::rt_list_iter(drop_log) *log_connections,
-  crate::server_events::rt_list_iter(drop) *connections
-
-}}}}}}}}}})}} }}}}}}}}}}}} }})}}}}}}}}}}}}}}}}}}}}}}}
-pub fn serve(password: Option<String>, heartbeat: Option<f64>, should_stop: Option<RtAny>, ctx: crate::server_handlers::Context, producer: super::T, host: Option<RtAny>, port: i64) -> RtAny /*RT-TODO: return type*/ {
-  let mut fd = crate::http_server::listen(host,port,);
-  serve_fd(password,heartbeat,should_stop,ctx,producer,fd))))}
+        let mut fds = vec![fd];
+        fds.extend(current_fds);
+        fds.extend(socket_fds);
+        fds.extend(log_fds);
+        // OCaml catches Unix_error EINTR as ([], [], []); the rt
+        // select surface returns the triple directly (its stub is
+        // loud until the C shim lands, rt/C-SHIM.md).
+        let (readable, _, _) =
+            crate::platform::process::select(&fds, &[], &[], 0.02);
+        if readable.contains(&fd) {
+            let client = crate::server_sse::unix_accept(fd);
+            let shared = shared.clone();
+            std::thread::spawn(move || handle_accept(&shared, client));
+        }
+        publish_registry_events(&shared.producer);
+        {
+            let mut sockets = shared.sockets.lock();
+            let mut i = 0;
+            while i < sockets.len() {
+                let conn = sockets[i].0.clone();
+                use std::os::fd::AsRawFd;
+                if readable.contains(&crate::pty_socket::fd(&conn).as_raw_fd()) {
+                    crate::pty_socket::readable(&conn);
+                }
+                crate::pty_socket::tick(&conn);
+                if crate::pty_socket::is_closed(&conn)
+                    && !crate::pty_socket::wants_write(&conn)
+                {
+                    sockets.remove(i);
+                    crate::pty_socket::close(&conn);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        publish_registry_events(&shared.producer);
+        let now = crate::server_sse::gettimeofday();
+        {
+            let mut logs = shared.log_connections.lock();
+            let mut i = 0;
+            while i < logs.len() {
+                let conn = &mut logs[i];
+                log_poll(conn);
+                if (conn.done_ && conn.out_offset >= conn.out.len() as i64)
+                    || (readable.contains(&conn.fd) && client_gone_fd(conn.fd))
+                {
+                    let conn = logs.remove(i);
+                    crate::server_sse::unix_close(conn.fd);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        {
+            let mut connections = shared.connections.lock();
+            let mut i = 0;
+            while i < connections.len() {
+                let conn = &mut connections[i];
+                if now >= conn.next_heartbeat && !conn.done_ {
+                    let framed = encode_frame(
+                        conn, &crate::server_sse::heartbeat_frame());
+                    queue_out(conn, &framed);
+                    conn.next_heartbeat = now + heartbeat;
+                }
+                pump(conn);
+                flush(conn);
+                if (conn.done_ && conn.out_offset >= conn.out.len() as i64)
+                    || (readable.contains(&conn.fd) && client_gone_fd(conn.fd))
+                {
+                    let conn = connections.remove(i);
+                    crate::server_sse::close(&shared.producer.bus, &conn.sub);
+                    crate::server_sse::unix_close(conn.fd);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+    }
+    for conn in shared.sockets.lock().drain(..) {
+        crate::pty_socket::close(&conn.0);
+    }
+    for conn in shared.log_connections.lock().drain(..) {
+        crate::server_sse::unix_close(conn.fd);
+    }
+    for conn in shared.connections.lock().drain(..) {
+        crate::server_sse::close(&shared.producer.bus, &conn.sub);
+        crate::server_sse::unix_close(conn.fd);
+    }
+}
+fn publish_registry_events(producer: &T) {
+    let events = {
+        let mut state = crate::server_gap::default_state.lock();
+        crate::server_gap::poll_registries(&mut state);
+        crate::server_gap::drain_events_with_id(&mut state)
+    };
+    for (type_, data, id, location) in events {
+        match id {
+            Some(id) => publish_id(producer, None, location, id, &type_, data),
+            None => publish_id(producer, None, location,
+                               crate::server_sse::create_event_id(),
+                               &type_, data),
+        }
+    }
+}
+/* One thread per accepted connection: a trickling client blocks
+   only itself (Node async semantics). Handler execution stays
+   serialized on handler_mutex, preserving the single-threaded
+   handler discipline; SSE/WS/log connections register with the
+   select loop below. Keep-alive loops on the connection thread.
+   Long-blocking operations (session.shell waits for the command,
+   experimental.session.wait waits for idle, session.generate
+   waits for the model) run outside handler_mutex like the
+   original async handlers: a running shell stays visible in
+   the message/shell lists while it runs. Their mutations take
+   Server_handlers.mutation_mutex, which every serialized
+   handler also takes inside handler_mutex. */
+fn handle_accept(shared: &ServeShared, client: i32) {
+    let mut owned = false;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        handle_accept_loop(shared, client, &mut owned)
+    }));
+    if let Err(payload) = result {
+        // OCaml: with Header_too_large -> bare 431 | End_of_file -> ()
+        // | _ -> (). Header_too_large arrives as a ReadRequestError
+        // value in the rt shape and is answered in the loop; any
+        // other panic is the OCaml catch-all.
+        let _ = payload;
+    }
+    crate::http_server::stash_leftover(client, "");
+    if !owned {
+        crate::server_sse::unix_close(client);
+    }
+}
+fn handle_accept_loop(shared: &ServeShared, client: i32, owned: &mut bool) {
+    loop {
+        let raw = match crate::http_server::read_request(
+            shared.password.as_deref(), client)
+        {
+            Ok(raw) => raw,
+            Err(crate::http_server::ReadRequestError::ExpectationFailed(
+                keep_alive, head)) => {
+                crate::http_server::write_all(client,
+                    &crate::http_server::expectation_failed_response(
+                        keep_alive, head));
+                if keep_alive {
+                    continue;
+                } else {
+                    return;
+                }
+            }
+            Err(crate::http_server::ReadRequestError::HeaderTooLarge) => {
+                let response = crate::http_server::Response {
+                    status: 431, headers: Vec::new(), body: String::new(),
+                };
+                let _ = std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| {
+                        crate::http_server::write_all(client,
+                            &crate::http_server::render_response(
+                                false, &response))
+                    }));
+                return;
+            }
+            Err(_) => return, // End_of_file / Unix_error: OCaml catch-all
+        };
+        let request = match crate::http_server::parse_request(&raw) {
+            Ok(request) if request.method_ == "CONNECT" => {
+                /* No connect handler: Node destroys the socket. */
+                return;
+            }
+            Err(_) => {
+                let response = crate::http_server::Response {
+                    status: 400, headers: Vec::new(), body: String::new(),
+                };
+                crate::http_server::write_all(client,
+                    &crate::http_server::render_response(false, &response));
+                return;
+            }
+            Ok(request) => crate::http_server::mark_loopback(&request, client),
+        };
+        let matched = crate::protocol::match_route(
+            &request.method_, &request.path);
+        let is_event = match &matched {
+            Some((route, _)) => route.operation == "event.subscribe",
+            None => false,
+        };
+        /* cxu front-end WS (stage 2): envelope RPC +
+           notification translation over the same bus.
+           Only while cxu-web is enabled and the upgrade
+           carries the cxu credential (?token=); the
+           session boot advertises /cxu-web/ws, /ws is
+           accepted as the original cxu spelling. */
+        let cxu_ws_result = cxu_ws_connect(shared, client, &request);
+        let socket_result = match cxu_ws_result {
+            Some(result) => Some(result),
+            None => match &matched {
+                Some((route, params))
+                    if route.operation == "pty.connect"
+                        || route.operation
+                            == "experimental.persistentPty.connect"
+                        || route.operation == "experimental.browser.tunnel"
+                        || route.operation == "experimental.mcp.client" =>
+                {
+                    let params: Vec<(String, String)> = params.iter()
+                        .map(|(k, v)| {
+                            (k.clone(), crate::http_server::percent_decode(v))
+                        })
+                        .collect();
+                    let _guard = shared.handler_mutex.lock();
+                    crate::server_gap::socket_connect(
+                        &mut crate::server_gap::default_state.lock(),
+                        shared.password.as_deref(), &request, route, &params,
+                        client)
+                }
+                _ => None,
+            },
+        };
+        match socket_result {
+            Some(Ok(conn)) => {
+                *owned = true;
+                shared.sockets.lock().push(SendConnection(conn));
+                return;
+            }
+            Some(Err(response)) => {
+                let keep_alive =
+                    crate::http_server::keep_alive_of_request(&request);
+                crate::http_server::write_all(client,
+                    &crate::http_server::render_response(keep_alive, &response));
+                if keep_alive {
+                    continue;
+                } else {
+                    return;
+                }
+            }
+            None => {}
+        }
+        if log_follow_connect(shared, client, &request, &matched) {
+            *owned = true;
+            return;
+        }
+        if is_event
+            && crate::http_server::authorized(
+                shared.password.as_deref(), &request)
+            && !crate::http_server::request_site_rejected(&request)
+        {
+            if crate::server_sse::types_query_invalid(&request) {
+                let keep_alive =
+                    crate::http_server::keep_alive_of_request(&request);
+                let response = crate::server_sse::invalid_types_response(&request);
+                crate::http_server::write_all(client,
+                    &crate::http_server::render_response(keep_alive, &response));
+                if keep_alive {
+                    continue;
+                } else {
+                    return;
+                }
+            }
+            let types = crate::server_sse::types_of_request(&request);
+            *owned = true;
+            let sub = crate::server_sse::subscribe(
+                &shared.producer.bus, types, None);
+            crate::server_sse::unix_set_nonblock(client);
+            let mut conn = Connection {
+                fd: client,
+                chunked: crate::server_sse::chunked_of_request(&request),
+                gzip: if crate::server_sse::event_gzip(&request) {
+                    Some(crate::http_server::gzip_stream_create())
+                } else {
+                    None
+                },
+                sub: sub.clone(),
+                out: String::new(),
+                out_offset: 0,
+                next_heartbeat:
+                    crate::server_sse::gettimeofday() + shared.heartbeat,
+                done_: false,
+            };
+            let head = crate::server_sse::response_head_for(&request);
+            queue_out(&mut conn, &head);
+            let connected = crate::server_sse::connected_frame(&sub);
+            let framed = encode_frame(&mut conn, &connected);
+            queue_out(&mut conn, &framed);
+            let framed = encode_frame(
+                &mut conn, &crate::server_sse::heartbeat_frame());
+            queue_out(&mut conn, &framed);
+            shared.connections.lock().push(conn);
+            return;
+        }
+        let keep_alive = crate::http_server::keep_alive_of_request(&request);
+        let long_blocking = match &matched {
+            Some((route, _)) => [
+                "session.shell", "experimental.session.wait",
+                "session.generate",
+            ].contains(&route.operation.as_str()),
+            None => false,
+        };
+        let handler = shared.handler_closure();
+        let response = if long_blocking {
+            crate::http_server::handle(
+                shared.password.as_deref(), &handler, &request)
+        } else {
+            let _guard = shared.handler_mutex.lock();
+            crate::server_handlers::with_mutation_lock(|| {
+                crate::http_server::handle(
+                    shared.password.as_deref(), &handler, &request)
+            })
+        };
+        crate::http_server::write_all(client,
+            &crate::http_server::render_response(keep_alive, &response));
+        if !keep_alive {
+            return;
+        }
+    }
+}
+fn cxu_ws_connect(shared: &ServeShared, client: i32,
+                  request: &crate::http_server::Request)
+    -> Option<Result<crate::pty_socket::Connection,
+                     crate::http_server::Response>>
+{
+    if !((request.path == "/cxu-web/ws" || request.path == "/ws")
+        && crate::cxu_web::enabled()
+        && crate::cxu_web_api::credential_ok(&request.headers, &request.query)
+        && !crate::http_server::request_site_rejected(request))
+    {
+        return None;
+    }
+    let key = match crate::http_server::header(request, "sec-websocket-key") {
+        None => return Some(Err(crate::http_server::Response {
+            status: 400, headers: Vec::new(), body: String::new(),
+        })),
+        Some(key) => key,
+    };
+    crate::http_server::write_all(
+        client, &crate::websocket::handshake_response(&key));
+    let state = std::sync::Arc::new(std::sync::Mutex::new(
+        crate::cxu_web_api::make_conn_state()));
+    let sub = crate::server_sse::subscribe(&shared.producer.bus, None, None);
+    let conn_ref: std::sync::Arc<
+        std::sync::Mutex<Option<SendConnection>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let outbox: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let send: std::sync::Arc<dyn Fn(crate::json::Json) + Send + Sync + Drop> = {
+        let conn_ref = conn_ref.clone();
+        let outbox = outbox.clone();
+        std::sync::Arc::new(move |envelope: crate::json::Json| {
+            let frame = crate::websocket::text_frame(
+                &crate::json::to_string(&envelope));
+            match &*conn_ref.lock() {
+                Some(conn) => crate::pty_socket::queue(&conn.0, &frame),
+                None => outbox.lock().push(frame),
+            }
+        })
+    };
+    let dispatch = std::sync::Arc::new(std::sync::Mutex::new(
+        crate::http_server::cxu_dispatch(&shared.handler_closure())));
+    let producer = shared.producer.clone();
+    let detach_sub = sub.clone();
+    let detach = Box::new(move || {
+        crate::server_sse::close(&producer.bus, &detach_sub)
+    });
+    let on_message = {
+        let dispatch = dispatch.clone();
+        let state = state.clone();
+        let send = send.clone();
+        let handler_mutex = shared.handler_mutex.clone();
+        Box::new(move |text: String| {
+            let _guard = handler_mutex.lock();
+            crate::server_handlers::with_mutation_lock(|| {
+                let dispatch = dispatch.lock();
+                crate::cxu_web_api::handle_ws_message(
+                    &**dispatch, &mut state.lock(), &*send, &text)
+            })
+        })
+    };
+    let tick = {
+        let state = state.clone();
+        let send = send.clone();
+        let sub = sub.clone();
+        Box::new(move || {
+            loop {
+                match crate::server_sse::poll(&sub) {
+                    Some(Ok(frame)) => {
+                        let prefix = "data: ";
+                        let payload = if frame.len() > prefix.len()
+                            && &frame[..prefix.len()] == prefix
+                        {
+                            frame[prefix.len()..].to_string()
+                        } else {
+                            frame
+                        };
+                        if let Ok(event) = crate::json::parse(&payload) {
+                            for envelope in crate::cxu_web_api::translate_event(
+                                &mut state.lock(), &event)
+                            {
+                                send(envelope);
+                            }
+                        }
+                    }
+                    Some(Err(_)) => break,
+                    None => break,
+                }
+            }
+            let now = crate::server_sse::gettimeofday();
+            let mut state = state.lock();
+            if now - state.last_heartbeat >= 15.0 {
+                state.last_heartbeat = now;
+                let envelope = crate::cxu_web_api::heartbeat_envelope(&mut state);
+                drop(state);
+                send(envelope);
+            }
+        })
+    };
+    use std::os::fd::FromRawFd;
+    let stream = unsafe { std::net::TcpStream::from_raw_fd(client) };
+    let conn = crate::pty_socket::make(stream, detach, on_message, tick, None);
+    *conn_ref.lock() = Some(SendConnection(conn.clone()));
+    for frame in outbox.lock().drain(..).rev() {
+        crate::pty_socket::queue(&conn, &frame);
+    }
+    send(crate::cxu_web_api::engine_status_envelope());
+    Some(Ok(conn))
+}
+fn log_follow_connect(shared: &ServeShared, client: i32,
+                      request: &crate::http_server::Request,
+                      matched: &Option<(crate::protocol::Route,
+                                         Vec<(String, String)>)>) -> bool {
+    let (route, params) = match matched {
+        Some((route, params))
+            if route.operation == "experimental.session.log"
+                && crate::http_server::query_param(request, "follow")
+                    .as_deref() == Some("true")
+                /* Query decode runs before the handler in
+                   the original, so a repeated/bracket
+                   after/follow (or any bad query) must
+                   fall through to the handler's Query 400
+                   instead of opening the live tail. */
+                && crate::server_handlers::pv_validate(
+                    "experimental.session.log", request).is_none()
+                && crate::http_server::authorized(
+                    shared.password.as_deref(), request)
+                && !crate::http_server::request_site_rejected(request) =>
+            (route, params),
+        _ => return false,
+    };
+    let _ = route;
+    let session_id = crate::http_server::percent_decode(
+        params.iter().find(|(k, _)| k == "sessionID")
+            .map(|(_, v)| v.as_str()).unwrap_or(""));
+    let after_valid = match crate::http_server::query_param(request, "after") {
+        None => true,
+        Some(raw) if raw == "" => true,
+        Some(raw) => match crate::http_server::js_number_of_string(&raw) {
+            Some(value) => value == value.floor()
+                && value.is_finite() && value >= 0.0,
+            None => false,
+        },
+    };
+    if !after_valid
+        || crate::session_store::get(&shared.ctx.store, &session_id).is_none()
+    {
+        return false;
+    }
+    let after = -1i64;
+    let (_events, watermark) =
+        crate::server_handlers::session_log_replay(&session_id, after);
+    crate::server_sse::unix_set_nonblock(client);
+    let mut conn = LogConnection {
+        fd: client,
+        chunked: crate::server_sse::chunked_of_request(request),
+        session_id: session_id.clone(),
+        cursor: watermark.unwrap_or(after),
+        out: String::new(),
+        out_offset: 0,
+        done_: false,
+    };
+    let head = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
+         vary: Origin, Accept-Encoding\r\nDate: {}\r\n{}",
+        crate::http_server::http_date_now(),
+        if conn.chunked {
+            if crate::http_server::keep_alive_of_request(request) {
+                "Connection: keep-alive\r\nKeep-Alive: timeout=60\r\n\
+                 Transfer-Encoding: chunked\r\n\r\n"
+            } else {
+                "Connection: close\r\nTransfer-Encoding: chunked\r\n\r\n"
+            }
+        } else {
+            "Connection: close\r\n\r\n"
+        });
+    log_queue(&mut conn, &head);
+    let synced = crate::server_sse::frame_for(conn.chunked,
+        &crate::server_handlers::session_log_synced_frame(
+            &session_id, watermark));
+    log_queue(&mut conn, &synced);
+    log_flush(&mut conn);
+    shared.log_connections.lock().push(conn);
+    true
+}
+pub fn serve(password: Option<String>, heartbeat: Option<f64>,
+             should_stop: Option<ShouldStop>,
+             ctx: std::sync::Arc<crate::server_handlers::Context>,
+             producer: T, host: Option<String>, port: i64) {
+    let fd = crate::http_server::listen(host.as_deref(), port);
+    serve_fd(password, heartbeat, should_stop, ctx, producer, fd)
+}

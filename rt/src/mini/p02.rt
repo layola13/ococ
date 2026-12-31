@@ -1,94 +1,102 @@
 // Ported from lib/mini.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn prompt_history_of_session(session: super::RtTodo) {
-    (prompt_history_entries_of_session)(session).iter().cloned().map(|__p0| {
-        let (text, _, _) = __p0;
-        text
-    }).collect::<Vec<_>>()
+use super::{p01::*, p03::*, p04::*, p05::*, p06::*};
+
+pub fn prompt_history_of_session(
+    session: &mut crate::session::Session,
+) -> Vec<String> {
+    prompt_history_entries_of_session(session).into_iter()
+        .map(|(text, _, _)| text).collect()
 }
 
-pub fn create(session: super::RtTodo, options: super::RtTodo) {
-    let options = options.unwrap_or(default_options);
-    {
-        let (model, provider, variant) = match options.model {
-            Some(value) => match crate::model_ref::parse(value) {
-                Ok(ref_) => (ref_.model_id, ref_.provider_id, ref_.variant),
-                Error(_) => ("", "", None),
-            },
-            None => ("", "", None),
-        };
-        {
-            let history_entries = (prompt_history_entries_of_session)(session);
-            State { session, options, input: "", cursor: 0, mode: Normal, phase: Idle, first: (crate::session::count(session) == 0), agent: options.agent.unwrap_or(crate::session::default_agent), model, provider, variant, status: "", notice: "", interrupt_armed: false, exit_armed: false, entries: (replay_entries)(options, session), history: history_entries.iter().cloned().map(|__p0| {
-                let (text, _, _) = __p0;
-                text
-            }).collect::<Vec<_>>(), history_keys: history_entries.iter().cloned().map(|__p0| {
-                let (_, key, _) = __p0;
-                key
-            }).collect::<Vec<_>>(), history_parts_list: history_entries.iter().cloned().map(|__p0| {
-                let (_, _, parts) = __p0;
-                parts
-            }).collect::<Vec<_>>(), history_index: None, history_draft: "", history_draft_parts: empty_history_parts, draft_mentions: Vec::new(), attachments: Vec::new() }
-        }
+pub fn create(options: Option<Options>,
+              mut session: crate::session::Session) -> State {
+    let options = options.unwrap_or_else(default_options);
+    let (model, provider, variant) = match &options.model {
+        Some(value) => match crate::model_ref::parse(value) {
+            Ok(ref_) => (ref_.model_id, ref_.provider_id, ref_.variant),
+            Err(_) => (String::new(), String::new(), None),
+        },
+        None => (String::new(), String::new(), None),
+    };
+    let history_entries = prompt_history_entries_of_session(&mut session);
+    let first = crate::session::count(&session) == 0;
+    let entries = replay_entries(&options, &mut session);
+    State {
+        agent: options.agent.clone()
+            .unwrap_or_else(|| crate::session::default_agent.to_string()),
+        session,
+        options,
+        input: String::new(),
+        cursor: 0,
+        mode: Normal,
+        phase: Idle,
+        first,
+        model,
+        provider,
+        variant,
+        status: String::new(),
+        notice: String::new(),
+        interrupt_armed: false,
+        exit_armed: false,
+        entries,
+        history: history_entries.iter()
+            .map(|(text, _, _)| text.clone()).collect(),
+        history_keys: history_entries.iter()
+            .map(|(_, key, _)| key.clone()).collect(),
+        history_parts_list: history_entries.into_iter()
+            .map(|(_, _, parts)| parts).collect(),
+        history_index: None,
+        history_draft: String::new(),
+        history_draft_parts: empty_history_parts(),
+        draft_mentions: Vec::new(),
+        attachments: Vec::new(),
     }
 }
 
 // --- pure rendering ---
-pub fn text_width() {
-    crate::tui::text_width
+
+pub fn text_width(text: &str) -> i64 {
+    crate::tui::text_width(text)
 }
 
-pub fn truncate() {
-    crate::tui::truncate
+pub fn truncate(width: i64, text: &str) -> String {
+    crate::tui::truncate(width, text)
 }
 
-pub fn pad() {
-    crate::tui::pad
+pub fn pad(width: i64, text: &str) -> String {
+    crate::tui::pad(width, text)
 }
 
-pub fn clean_text(text: super::RtTodo) {
-    {
-        let mut buf = String::with_capacity(((text.len() as i64)) as usize);
-        {
-            fn go(i: super::RtTodo) {
-                if (i < (text.len() as i64)) {
-                    if (text[(i) as usize] == b'\r') {
-                        {
-                            { buf.push(b'\n' as char); };
-                            (go)(if (((i + 1) < (text.len() as i64)) && (text[((i + 1)) as usize] == b'\n')) {
-                                (i + 2)
-                            } else {
-                                (i + 1)
-                            })
-                        }
-                    } else {
-                        {
-                            { buf.push(text[(i) as usize] as char); };
-                            (go)((i + 1))
-                        }
-                    };
-                }
-            }
-            {
-                (go)(0);
-                buf.clone()
-            }
+pub fn clean_text(text: &str) -> String {
+    let mut buf = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' {
+            buf.push('\n');
+            i += if i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                2
+            } else {
+                1
+            };
+        } else {
+            // copy one UTF-8 char verbatim
+            let step = if bytes[i] < 0x80 { 1 }
+                else if bytes[i] < 0xE0 { 2 }
+                else if bytes[i] < 0xF0 { 3 } else { 4 };
+            let end = (i + step).min(bytes.len());
+            buf.push_str(&text[i..end]);
+            i = end;
         }
     }
+    buf
 }
 
 /* mini/mono.ts + cli-rs mini theme.rs mono_text/mono_prefix/
-   mono_tool_text/mono_snapshot: mono scrollback is ASCII only.
-   Streaming assistant/reasoning text expands known glyphs
-   (mono_text: em dash "--", ellipsis "...", unknown "?");
-   static entries (user/tool/system/error/summary, splash) go
-   through the snapshot cell map instead, one ASCII cell per
-   painted cell (ellipsis ".", wide glyph "? " keeping its two
-   cells, box-drawing "-" / "|"). The cli-rs ascii table is the
-   one used here: it has no ballot-box arm, so U+2610/U+2611
-   read "?" where the TS markdown table expands "[ ]"/"[x]".  */
-pub fn mono_prefix_glyph(cp: super::RtTodo) {
+   mono_tool_text/mono_snapshot: mono scrollback is ASCII only
+   (see OCaml). */
+pub fn mono_prefix_glyph(cp: i64) -> Option<&'static str> {
     match cp {
         0x2192 => Some("->"),
         0x2190 => Some("<-"),
@@ -98,9 +106,9 @@ pub fn mono_prefix_glyph(cp: super::RtTodo) {
     }
 }
 
-pub fn mono_ascii(cp: super::RtTodo) {
-    match (mono_prefix_glyph)(cp) {
-        glyph @ Some(_) => glyph,
+pub fn mono_ascii(cp: i64) -> Option<&'static str> {
+    match mono_prefix_glyph(cp) {
+        Some(glyph) => Some(glyph),
         None => match cp {
             0x00a0 => Some(" "),
             0x00b7 | 0x2010 | 0x2011 | 0x2012 | 0x2013 => Some("-"),
@@ -116,693 +124,456 @@ pub fn mono_ascii(cp: super::RtTodo) {
     }
 }
 
-pub fn mono_text(value: super::RtTodo) {
-    crate::tui_util::codepoints(value).iter().cloned().map(|__p0| {
-        let (cp, text) = __p0;
-        if (((cp == 0x09) || (cp == 0x0a)) || ((cp >= 0x20) && (cp <= 0x7e))) {
-            text
-        } else {
-            (mono_ascii)(cp).unwrap_or("?")
-        }
-    }).collect::<Vec<_>>().join(&"")
+pub fn mono_text(value: &str) -> String {
+    crate::tui_util::codepoints(value).into_iter()
+        .map(|(cp, text)| {
+            if cp == 0x09 || cp == 0x0a || (0x20..=0x7e).contains(&cp) {
+                text
+            } else {
+                mono_ascii(cp).unwrap_or("?").to_string()
+            }
+        }).collect()
 }
 
-pub fn mono_prefix(value: super::RtTodo, mono: super::RtTodo) {
-    if (!mono) {
-        value
-    } else {
-        match crate::tui_util::codepoints(value) {
-            /* RT-TODO: cons pattern head/tail */ [(cp, text), ..] /* tail: _ */ => match (mono_prefix_glyph)(cp) {
-                Some(glyph) => format!("{}{}", glyph, value[((text.len() as i64)) as usize..(((text.len() as i64)) + (((value.len() as i64) - (text.len() as i64)))) as usize].to_string()),
-                None => value,
-            },
-            [] => value,
-        }
+pub fn mono_prefix(value: &str, mono: bool) -> String {
+    if !mono {
+        return value.to_string();
+    }
+    match crate::tui_util::codepoints(value).into_iter().next() {
+        Some((cp, text)) => match mono_prefix_glyph(cp) {
+            Some(glyph) => format!("{}{}", glyph, &value[text.len()..]),
+            None => value.to_string(),
+        },
+        None => value.to_string(),
     }
 }
 
-pub fn mono_tool_text(value: super::RtTodo, mono: super::RtTodo) {
-    {
-        let result = (mono_prefix)(value, mono);
-        if (!mono) {
-            result
-        } else {
-            {
-                let separator = " · ";
-                {
-                    let sep_len = (separator.len() as i64);
-                    {
-                        fn last(index: super::RtTodo, i: super::RtTodo) {
-                            if ((i + sep_len) > (result.len() as i64)) {
-                                index
-                            } else {
-                                if (result[(i) as usize..((i) + (sep_len)) as usize].to_string() == separator) {
-                                    (last)(Some(i), (i + 1))
-                                } else {
-                                    (last)(index, (i + 1))
-                                }
-                            }
-                        }
-                        match (last)(None, 0) {
-                            None => result,
-                            Some(index) => {
-                                let head = result[(0) as usize..((0) + (index)) as usize].to_string();
-                                {
-                                    fn contains(needle: super::RtTodo) {
-                                        {
-                                            let n = (needle.len() as i64);
-                                            {
-                                                fn go(i: super::RtTodo) {
-                                                    (((i + n) <= (head.len() as i64)) && ((head[(i) as usize..((i) + (n)) as usize].to_string() == needle) || (go)((i + 1))))
-                                                }
-                                                (go)(0)
-                                            }
-                                        }
-                                    }
-                                    {
-                                        let questions = {
-                                            let suffix = " questions";
-                                            {
-                                                let n = (suffix.len() as i64);
-                                                ((((head.len() as i64) > n) && (head[(((head.len() as i64) - n)) as usize..((((head.len() as i64) - n)) + (n)) as usize].to_string() == suffix)) && {
-                                                    let count = head[(0) as usize..((0) + (((head.len() as i64) - n))) as usize].to_string();
-                                                    count.bytes().all(|c| ((c >= b'0') && (c <= b'9')))
-                                                })
-                                            }
-                                        };
-                                        if (((!(contains)(" completed")) && (head != "patch")) && (!questions)) {
-                                            result
-                                        } else {
-                                            format!("{}{}", head, format!("{}{}", " - ", result[((index + sep_len)) as usize..(((index + sep_len)) + ((((result.len() as i64) - index) - sep_len))) as usize].to_string()))
-                                        }
-                                    }
-                                }
-                            },
-                        }
-                    }
-                }
+pub fn mono_tool_text(value: &str, mono: bool) -> String {
+    let result = mono_prefix(value, mono);
+    if !mono {
+        return result;
+    }
+    let separator = " \u{b7} ";
+    let mut last: Option<usize> = None;
+    let mut i = 0;
+    while i + separator.len() <= result.len() {
+        if &result[i..i + separator.len()] == separator {
+            last = Some(i);
+        }
+        i += 1;
+    }
+    match last {
+        None => result,
+        Some(index) => {
+            let head = &result[..index];
+            let suffix = " questions";
+            let questions = head.len() > suffix.len()
+                && &head[head.len() - suffix.len()..] == suffix
+                && head[..head.len() - suffix.len()].bytes()
+                    .all(|c| c.is_ascii_digit());
+            if !head.contains(" completed") && head != "patch"
+                && !questions {
+                result.clone()
+            } else {
+                format!("{} - {}", head,
+                        &result[index + separator.len()..])
             }
         }
     }
 }
 
-pub fn mono_snapshot_text(value: super::RtTodo) {
-    crate::tui_util::codepoints(value).iter().cloned().map(|__p0| {
-        let (cp, text) = __p0;
-        if (cp <= 0x7f) {
-            text
-        } else {
-            {
-                let cell = if (cp == 0x2500) {
-                    "-"
+pub fn mono_snapshot_text(value: &str) -> String {
+    crate::tui_util::codepoints(value).into_iter()
+        .map(|(cp, text)| {
+            if cp <= 0x7f {
+                text
+            } else {
+                let cell = if cp == 0x2500 {
+                    "-".to_string()
+                } else if cp == 0x2502 {
+                    "|".to_string()
                 } else {
-                    if (cp == 0x2502) {
-                        "|"
-                    } else {
-                        match (mono_ascii)(cp) {
-                            Some(ascii) => ascii[(0) as usize..((0) + (1)) as usize].to_string(),
-                            None => "?",
-                        }
+                    match mono_ascii(cp) {
+                        Some(ascii) => ascii[..1].to_string(),
+                        None => "?".to_string(),
                     }
                 };
-                {
-                    let width = (text_width)(text);
-                    if (width <= 0) {
-                        ""
-                    } else {
-                        format!("{}{}", cell, std::iter::repeat(b' ' as char).take(((width - 1)) as usize).collect::<String>())
-                    }
+                let width = text_width(&text);
+                if width <= 0 {
+                    String::new()
+                } else {
+                    format!("{}{}", cell,
+                            " ".repeat((width - 1) as usize))
                 }
             }
-        }
-    }).collect::<Vec<_>>().join(&"")
+        }).collect()
 }
 
 /* splash.ts entrySplashLayout: stages label -> leaf -> version ->
-   progressively longer paths (…/b/c) -> full detail, stopping at
-   the first stage that does not fit (no backfilling). Label in
-   splash right (text.base), metadata in splash left (text.muted).
-   Height 2 with paddingTop 1.  */
-pub fn entry_splash_layout(width: super::RtTodo, version: super::RtTodo, detail: super::RtTodo, mono: super::RtTodo) {
-    {
-        let segments = detail.split(b'/' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().flat_map(|s| s.split(b'\\' as char).map(|x| x.to_string()).collect::<Vec<_>>()).collect::<Vec<_>>().iter().cloned().filter(|x| (|seg| (seg != ""))(x.clone())).collect::<Vec<_>>();
-        {
-            let leaf = match { let mut v = segments.clone(); v.reverse(); v } {
-                /* RT-TODO: cons pattern head/tail */ [last, ..] /* tail: _ */ => last,
-                [] => detail,
-            };
-            {
-                let separator = if mono {
-                    " - "
+   progressively longer paths -> full detail, stopping at the
+   first stage that does not fit (no backfilling). */
+pub fn entry_splash_layout(width: i64, version: &str, detail: &str,
+                           mono: bool) -> (String, String) {
+    let segments: Vec<String> = detail.split('/')
+        .flat_map(|seg| seg.split('\\'))
+        .filter(|seg| !seg.is_empty())
+        .map(|seg| seg.to_string())
+        .collect();
+    let leaf = segments.last().cloned()
+        .unwrap_or_else(|| detail.to_string());
+    let separator = if mono { " - " } else { " \u{b7} " };
+    let ellipsis = if mono { "..." } else { "\u{2026}" };
+    let slash = if detail.contains('\\') { "\\" } else { "/" };
+    // segments.slice(1) mapped, reversed: shortest suffix first
+    let mut paths: Vec<String> = Vec::new();
+    for index in (1..segments.len()).rev() {
+        paths.push(format!("{}{}{}", ellipsis, slash,
+                           segments[index..].join(slash)));
+    }
+    let paths: Vec<String> = paths.into_iter()
+        .filter(|path| text_width(path) < text_width(detail))
+        .collect();
+    let label0 = truncate(width, "oc mini");
+    let mut stages: Vec<(Option<String>, Option<String>,
+                         Option<String>)> = vec![(
+        Some(if mono { "[O] oc mini".to_string() }
+             else { "\u{25aa} oc mini".to_string() }),
+        None, None,
+    )];
+    if !leaf.is_empty() {
+        stages.push((None, None, Some(leaf)));
+    }
+    if !version.is_empty() {
+        stages.push((None, Some(version.to_string()), None));
+    }
+    for path in paths {
+        stages.push((None, None, Some(path)));
+    }
+    if !detail.is_empty() {
+        stages.push((None, None, Some(detail.to_string())));
+    }
+    let metadata_of = |version: &str, path: &str| -> String {
+        format!("{}{}",
+                if version.is_empty() {
+                    String::new()
                 } else {
-                    " · "
-                };
-                {
-                    let ellipsis = if mono {
-                        "..."
-                    } else {
-                        "…"
-                    };
-                    {
-                        let slash = if detail.contains(b'\\' as char) {
-                            "\\"
-                        } else {
-                            "/"
-                        };
-                        {
-                            let paths = {
-                                fn suffixes(index: super::RtTodo, acc: super::RtTodo) {
-                                    if (index >= (segments.len() as i64)) {
-                                        acc
-                                    } else {
-                                        {
-                                            let path = format!("{}{}", ellipsis, format!("{}{}", slash, segments.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i >= index))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>().join(&slash)));
-                                            (suffixes)((index + 1), { let mut v = vec![path]; v.extend(acc); v })
-                                        }
-                                    }
-                                }
-                                (suffixes)(1, Vec::new()).iter().cloned().filter(|x| (|path| ((text_width)(path) < (text_width)(detail)))(x.clone())).collect::<Vec<_>>()
-                            };
-                            {
-                                // segments.slice(1) mapped, reversed: shortest suffix first
-                                let label0 = (truncate)(width, "oc mini");
-                                {
-                                    let stages = { let mut v = vec![(Some(if mono {
-                                        "[O] oc mini"
-                                    } else {
-                                        "▪ oc mini"
-                                    }), None, None)].clone(); v.extend({ let mut v = if (leaf != "") {
-                                        vec![(None, None, Some(leaf))]
-                                    } else {
-                                        Vec::new()
-                                    }.clone(); v.extend({ let mut v = if (version != "") {
-                                        vec![(None, Some(version), None)]
-                                    } else {
-                                        Vec::new()
-                                    }.clone(); v.extend({ let mut v = paths.clone(); v.extend(if (detail != "") {
-                                        vec![detail]
-                                    } else {
-                                        Vec::new()
-                                    }); v }.iter().cloned().map(|path| (None, None, Some(path))).collect::<Vec<_>>()); v }); v }); v };
-                                    {
-                                        let mut layout = Box::new((label0, "", ""));
-                                        {
-                                            fn metadata_of(__p0: super::RtTodo) {
-                                                let (_, version, path) = __p0;
-                                                format!("{}{}", if (version != "") {
-                                                    format!("{}{}", " v", version)
-                                                } else {
-                                                    ""
-                                                }, if (path != "") {
-                                                    format!("{}{}", separator, path)
-                                                } else {
-                                                    ""
-                                                })
-                                            }
-                                            {
-                                                /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({ for x in stages.iter().cloned() { (|__p0| {
-                                                    let (label, version, path) = __p0;
-                                                    {
-                                                        let (cur_label, cur_version, cur_path) = (*layout);
-                                                        {
-                                                            let next = (label.unwrap_or(cur_label), version.unwrap_or(cur_version), path.unwrap_or(cur_path));
-                                                            if ((text_width)({
-                                                                let (l, _, _) = next;
-                                                                format!("{}{}", l, (metadata_of)(next))
-                                                            }) <= width) {
-                                                                { *layout = next; }
-                                                            } else {
-                                                                panic!("Exit")
-                                                            }
-                                                        }
-                                                    }
-                                                })(x); } }) })() {
-                                                    Ok(__v) => __v,
-                                                    Err(__exn) => match __exn {
-                                                        Exit => (),
-                                                    },
-                                                };
-                                                {
-                                                    let (label, _, _) = (*layout);
-                                                    (label, (metadata_of)((*layout)))
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-pub fn entry_splash_lines(width: super::RtTodo, state: super::RtTodo) {
-    if (!state.options.splash_show) {
-        Vec::new()
-    } else {
-        {
-            let (label, metadata) = (entry_splash_layout)(width, state.options.version, state.options.directory, state.options.mono);
-            {
-                let colored = format!("{}{}", (styled)(state, mini_theme.text_base, label), (styled)(state, mini_theme.text_muted, metadata));
-                {
-                    let lines = vec![(pad)(width, ""), (pad)(width, colored)];
-                    if state.options.mono {
-                        lines.iter().cloned().map(mono_snapshot_text).collect::<Vec<_>>()
-                    } else {
-                        lines
-                    }
-                }
-            }
-        }
-    }
-}
-
-/* splash.rs title(): split_whitespace (Rust Unicode White_Space,
-   so NBSP/NEL/ideographic runs collapse too, FEFF does not) joined
-   with one space, fallback, then truncate to 50 *characters*
-   (select::truncate / mono_truncate count chars, not display
-   width: a 30-char wide title stays whole).  */
-pub fn splash_title(text: super::RtTodo, mono: super::RtTodo) {
-    {
-        let value = crate::fuzzy::split_rust_whitespace(text).join(&" ");
-        if (value == "") {
-            "Untitled session"
-        } else {
-            {
-                let chars = crate::tui_util::codepoints(value).iter().cloned().map(snd).collect::<Vec<_>>();
-                if ((chars.len() as i64) <= 50) {
-                    value
+                    format!(" v{}", version)
+                },
+                if path.is_empty() {
+                    String::new()
                 } else {
-                    if mono {
-                        format!("{}{}", chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < 47))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>().join(&""), "...")
-                    } else {
-                        format!("{}{}", chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < 49))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>().join(&""), "…")
-                    }
-                }
-            }
-        }
-    }
-}
-
-/* shell.rs is_fallback_title / splashTitle: a stored
-   "New|Child session - <ISO stamp>" title is the timestamped
-   fallback, not a real title, so the exit splash reads the
-   first prompt in the history ring instead; with no history
-   text the fallback title itself shows. Any other stored
-   title (an empty one included, cli-rs filter) wins as-is.  */
-pub fn is_fallback_title(title: super::RtTodo) {
-    {
-        let stamp = {
-            fn strip(prefix: super::RtTodo) {
-                {
-                    let len = (prefix.len() as i64);
-                    if (((title.len() as i64) >= len) && (title[(0) as usize..((0) + (len)) as usize].to_string() == prefix)) {
-                        Some(title[(len) as usize..((len) + (((title.len() as i64) - len))) as usize].to_string())
-                    } else {
-                        None
-                    }
-                }
-            }
-            match (strip)("New session - ") {
-                found @ Some(_) => found,
-                None => (strip)("Child session - "),
-            }
-        };
-        match stamp {
-            None => false,
-            Some(stamp) => {
-                let shape = "0000-00-00T00:00:00.000Z";
-                (((stamp.len() as i64) == (shape.len() as i64)) && {
-                    fn go(i: super::RtTodo) {
-                        ((i >= (shape.len() as i64)) || {
-                            let have = stamp[(i) as usize];
-                            let want = shape[(i) as usize];
-                            (if (want == b'0') {
-                                ((have >= b'0') && (have <= b'9'))
-                            } else {
-                                (have == want)
-                            } && (go)((i + 1)))
-                        })
-                    }
-                    (go)(0)
+                    format!("{}{}", separator, path)
                 })
-            },
+    };
+    let mut layout = (label0, String::new(), String::new());
+    for (label, version, path) in stages {
+        let next = (
+            label.unwrap_or_else(|| layout.0.clone()),
+            version.unwrap_or_else(|| layout.1.clone()),
+            path.unwrap_or_else(|| layout.2.clone()),
+        );
+        if text_width(&format!("{}{}", next.0,
+                               metadata_of(&next.1, &next.2))) <= width {
+            layout = next;
+        } else {
+            break;
+        }
+    }
+    let metadata = metadata_of(&layout.1, &layout.2);
+    (layout.0, metadata)
+}
+
+pub fn entry_splash_lines(width: i64, state: &State) -> Vec<String> {
+    if !state.options.splash_show {
+        return Vec::new();
+    }
+    let (label, metadata) = entry_splash_layout(
+        width, &state.options.version, &state.options.directory,
+        state.options.mono);
+    let theme = mini_theme();
+    let colored = format!("{}{}",
+                          styled(state, theme.text_base, &label),
+                          styled(state, theme.text_muted, &metadata));
+    let lines = vec![pad(width, ""), pad(width, &colored)];
+    if state.options.mono {
+        lines.iter().map(|l| mono_snapshot_text(l)).collect()
+    } else {
+        lines
+    }
+}
+
+/* splash.rs title(): split_whitespace joined with one space,
+   fallback, then truncate to 50 characters. */
+pub fn splash_title(text: &str, mono: bool) -> String {
+    let value = crate::fuzzy::split_rust_whitespace(text.to_string())
+        .join(" ");
+    if value.is_empty() {
+        "Untitled session".to_string()
+    } else {
+        let chars: Vec<String> = crate::tui_util::codepoints(&value)
+            .into_iter().map(|(_, text)| text).collect();
+        if chars.len() <= 50 {
+            value
+        } else if mono {
+            format!("{}...", chars[..47].concat())
+        } else {
+            format!("{}\u{2026}", chars[..49].concat())
         }
     }
 }
 
-/* splash.ts exitSplash: go.right logo rows (slice 1) at left,
-   Session/Continue beside them; narrow drops to the wrapped
-   command only.  */
-pub fn exit_splash_lines(width: super::RtTodo, state: super::RtTodo) {
-    {
-        let raw_title = match state.session.title {
-            Some(title) if (!(is_fallback_title)(title)) => title,
-            stored => match state.history.iter().cloned().find(|x| (|text| ((trim_rust)(text) != ""))(x.clone())) {
-                Some(text) => text,
-                None => stored.unwrap_or(""),
-            },
-        };
-        {
-            let title = (splash_title)(raw_title, state.options.mono);
-            {
-                let command = format!("{}{}", "opencode mini -s ", crate::session::id(state.session));
-                {
-                    let mark = if state.options.mono {
-                        vec!["[O]"]
+/* shell.rs is_fallback_title: a stored "New|Child session -
+   <ISO stamp>" title is the timestamped fallback. */
+pub fn is_fallback_title(title: &str) -> bool {
+    let stamp = ["New session - ", "Child session - "].iter()
+        .find_map(|prefix| title.strip_prefix(prefix));
+    match stamp {
+        None => false,
+        Some(stamp) => {
+            let shape = "0000-00-00T00:00:00.000Z";
+            stamp.len() == shape.len()
+                && stamp.bytes().zip(shape.bytes()).all(|(have, want)| {
+                    if want == b'0' {
+                        have.is_ascii_digit()
                     } else {
-                        vec!["█▀▀█", "█__█", "▀▀▀▀"]
-                    };
-                    {
-                        let body_left = ((text_width)(mark.first().cloned().unwrap_or_else(|| panic!("Failure hd"))) + 2);
-                        {
-                            let label = "Continue ";
-                            {
-                                let wide = ((body_left + (text_width)(format!("{}{}", label, command))) <= width);
-                                {
-                                    let lines = if (!wide) {
-                                        {
-                                            // command wraps by char at full width, bold right tone
-                                            fn wrap(text: super::RtTodo, acc: super::RtTodo) {
-                                                if ((text_width)(text) <= width) {
-                                                    { let mut v = { let mut v = vec![text]; v.extend(acc); v }.clone(); v.reverse(); v }
-                                                } else {
-                                                    {
-                                                        let head = (truncate)(width, text);
-                                                        (wrap)(text[((head.len() as i64)) as usize..(((head.len() as i64)) + (((text.len() as i64) - (head.len() as i64)))) as usize].to_string(), { let mut v = vec![head]; v.extend(acc); v })
-                                                    }
-                                                }
-                                            }
-                                            { let mut v = vec![(pad)(width, "")]; v.extend((wrap)(command, Vec::new()).iter().cloned().map(|line| (pad)(width, crate::tui_theme::style((color_enabled)(state), mini_theme.text_base, true, line))).collect::<Vec<_>>()); v }
-                                        }
-                                    } else {
-                                        {
-                                            fn draw(row: super::RtTodo) {
-                                                {
-                                                    // cells(): _ full shadow bg, ^ mix, ~ top shadow fg
-                                                    let mut buf = String::with_capacity((64) as usize);
-                                                    {
-                                                        fn go(i: super::RtTodo) {
-                                                            if (i < (row.len() as i64)) {
-                                                                {
-                                                                    let c = row[(i) as usize];
-                                                                    if (c == b'_') {
-                                                                        {
-                                                                            { buf.push_str(&crate::tui_theme::style((color_enabled)(state), mini_theme.text_muted, mini_theme.background_raised_base, " ")); };
-                                                                            (go)((i + 1))
-                                                                        }
-                                                                    } else {
-                                                                        if (c == b'^') {
-                                                                            {
-                                                                                { buf.push_str(&crate::tui_theme::style((color_enabled)(state), mini_theme.text_muted, mini_theme.background_raised_base, "▀")); };
-                                                                                (go)((i + 1))
-                                                                            }
-                                                                        } else {
-                                                                            if (c == b'~') {
-                                                                                {
-                                                                                    { buf.push_str(&crate::tui_theme::style((color_enabled)(state), mini_theme.background_raised_base, "▀")); };
-                                                                                    (go)((i + 1))
-                                                                                }
-                                                                            } else {
-                                                                                {
-                                                                                    let step = {
-                                                                                        let code = (c as i64);
-                                                                                        if (code < 0x80) {
-                                                                                            1
-                                                                                        } else {
-                                                                                            if (code < 0xE0) {
-                                                                                                2
-                                                                                            } else {
-                                                                                                if (code < 0xF0) {
-                                                                                                    3
-                                                                                                } else {
-                                                                                                    4
-                                                                                                }
-                                                                                            }
-                                                                                        }
-                                                                                    };
-                                                                                    {
-                                                                                        { buf.push_str(&(styled)(state, mini_theme.text_muted, row[(i) as usize..((i) + (step)) as usize].to_string())); };
-                                                                                        (go)((i + step))
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                };
-                                                            }
-                                                        }
-                                                        {
-                                                            (go)(0);
-                                                            buf.clone()
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            {
-                                                /* height = top(1) + max(mark rows, 2): the mono "[O]" mark
-       is one row, so the Continue row sits under a blank mark
-       cell instead of dropping with the second logo row  */
-                                                let rows = (0..(std::cmp::max((mark.len() as i64), 2))).map(|i| (|index| {
-                                                    let row = match mark.get((index) as usize).cloned() {
-                                                        Some(row) => row,
-                                                        None => "",
-                                                    };
-                                                    {
-                                                        let side = if (index == 0) {
-                                                            format!("{}{}", (styled)(state, mini_theme.text_muted, "Session  "), crate::tui_theme::style((color_enabled)(state), mini_theme.text_base, true, title))
-                                                        } else {
-                                                            if (index == 1) {
-                                                                format!("{}{}", (styled)(state, mini_theme.text_muted, label), crate::tui_theme::style((color_enabled)(state), mini_theme.text_base, true, command))
-                                                            } else {
-                                                                ""
-                                                            }
-                                                        };
-                                                        {
-                                                            let drawn = (draw)(row);
-                                                            (pad)(width, format!("{}{}", drawn, format!("{}{}", std::iter::repeat(b' ' as char).take((std::cmp::max(0, (body_left - (text_width)(drawn)))) as usize).collect::<String>(), side)))
-                                                        }
-                                                    }
-                                                })(i)).collect::<Vec<_>>();
-                                                { let mut v = vec![(pad)(width, "")]; v.extend(rows); v }
-                                            }
-                                        }
-                                    };
-                                    if state.options.mono {
-                                        lines.iter().cloned().map(mono_snapshot_text).collect::<Vec<_>>()
-                                    } else {
-                                        lines
-                                    }
-                                }
-                            }
-                        }
+                        have == want
                     }
-                }
-            }
+                })
         }
     }
 }
 
-/* entry.body.ts / cli-rs scrollback.rs entry_body: user
-   "› text" (mono "> text") behind any leading newlines,
-   assistant markdown as-is, reasoning "Thinking:" mark (the
-   rest trim_start-ed, one space after the mark), system/error
-   trimmed with a mono prefix glyph, tool mono_tool_text.
-   Trims are Rust str::trim (NBSP/NEL count, FEFF does not).
-   Mono: assistant/reasoning stream through mono_text, the
-   static kinds through the snapshot cell map after wrapping.  */
-pub fn entry_lines(width: super::RtTodo, mono: super::RtTodo, entry: super::RtTodo) {
-    {
-        let raw = (clean_text)(entry.text);
-        {
-            fn leading_newlines(text: super::RtTodo) {
-                {
-                    fn count(i: super::RtTodo) {
-                        if ((i < (text.len() as i64)) && (text[(i) as usize] == b'\n')) {
-                            (count)((i + 1))
-                        } else {
-                            i
-                        }
-                    }
-                    {
-                        let n = (count)(0);
-                        (text[(0) as usize..((0) + (n)) as usize].to_string(), text[(n) as usize..((n) + (((text.len() as i64) - n))) as usize].to_string())
-                    }
-                }
+/* splash.ts exitSplash: go.right logo rows at left,
+   Session/Continue beside them; narrow drops to the wrapped
+   command only. */
+pub fn exit_splash_lines(width: i64, state: &State) -> Vec<String> {
+    let raw_title = match &state.session.title {
+        Some(title) if !is_fallback_title(title) => title.clone(),
+        stored => match state.history.iter()
+            .find(|text| !trim_rust(text).is_empty()) {
+            Some(text) => text.clone(),
+            None => stored.clone().unwrap_or_default(),
+        },
+    };
+    let title = splash_title(&raw_title, state.options.mono);
+    let command = format!("opencode mini -s {}",
+                          crate::session::id(&state.session));
+    let mark: Vec<String> = if state.options.mono {
+        vec!["[O]".to_string()]
+    } else {
+        vec![
+            "\u{2588}\u{2580}\u{2580}\u{2588}".to_string(),
+            "\u{2588}__\u{2588}".to_string(),
+            "\u{2580}\u{2580}\u{2580}\u{2580}".to_string(),
+        ]
+    };
+    let body_left = text_width(&mark[0]) + 2;
+    let label = "Continue ";
+    let wide = body_left + text_width(&format!("{}{}", label, command))
+        <= width;
+    let theme = mini_theme();
+    let text_base = theme.text_base.clone();
+    let bold_base = |text: &str| crate::tui_theme::style(
+        Some(color_enabled(state)), Some(text_base.clone()), None,
+        Some(true), None, None, None, None, text);
+    let lines: Vec<String> = if !wide {
+        // command wraps by char at full width, bold right tone
+        let mut wrapped: Vec<String> = Vec::new();
+        let mut rest = command.clone();
+        loop {
+            if text_width(&rest) <= width {
+                wrapped.push(rest);
+                break;
             }
-            {
-                fn trim_start_rust(text: super::RtTodo) {
-                    {
-                        fn drop(__arg: super::RtTodo) {
-                            match __arg {
-                                /* RT-TODO: cons pattern head/tail */ [(cp, _), ..] /* tail: rest */ if crate::fuzzy::is_rust_whitespace(cp) => (drop)(rest),
-                                rest => rest,
-                            }
-                        }
-                        (drop)(crate::tui_util::codepoints(text)).iter().cloned().map(snd).collect::<Vec<_>>().join(&"")
-                    }
-                }
-                {
-                    let body = match entry.kind {
-                        User => if ((trim_rust)(raw) == "") {
-                            ""
-                        } else {
-                            {
-                                let (lead, rest) = (leading_newlines)(raw);
-                                format!("{}{}", lead, format!("{}{}", if mono {
-                                    "> "
-                                } else {
-                                    "› "
-                                }, rest))
-                            }
-                        },
-                        Reasoning => {
-                            let clean = {
-                                let needle = "[REDACTED]";
-                                {
-                                    fn strip(s: super::RtTodo) {
-                                        {
-                                            let h = (s.len() as i64);
-                                            let n = (needle.len() as i64);
-                                            {
-                                                fn find(i: super::RtTodo) {
-                                                    if ((i + n) > h) {
-                                                        None
-                                                    } else {
-                                                        if (s[(i) as usize..((i) + (n)) as usize].to_string() == needle) {
-                                                            Some(i)
-                                                        } else {
-                                                            (find)((i + 1))
-                                                        }
-                                                    }
-                                                }
-                                                match (find)(0) {
-                                                    None => s,
-                                                    Some(i) => (strip)(format!("{}{}", s[(0) as usize..((0) + (i)) as usize].to_string(), s[((i + n)) as usize..(((i + n)) + (((h - i) - n))) as usize].to_string())),
-                                                }
-                                            }
-                                        }
-                                    }
-                                    (strip)(raw)
-                                }
-                            };
-                            if (clean == "") {
-                                ""
-                            } else {
-                                {
-                                    let (lead, rest) = (leading_newlines)(clean);
-                                    if (((rest.len() as i64) >= 9) && (rest[(0) as usize..((0) + (9)) as usize].to_string() == "Thinking:")) {
-                                        format!("{}{}", lead, format!("{}{}", "Thinking: ", (trim_start_rust)(rest[(9) as usize..((9) + (((rest.len() as i64) - 9))) as usize].to_string())))
-                                    } else {
-                                        clean
-                                    }
-                                }
-                            }
-                        },
-                        System | Error_entry => (mono_prefix)((trim_rust)(raw), mono),
-                        Summary => (trim_rust)(raw),
-                        Tool => (mono_tool_text)(raw, mono),
-                        Assistant => raw,
-                    };
-                    {
-                        let body = if (mono && ((entry.kind == Assistant) || (entry.kind == Reasoning))) {
-                            (mono_text)(body)
-                        } else {
-                            body
-                        };
-                        if (body == "") {
-                            Vec::new()
-                        } else {
-                            {
-                                let enabled = ((!mono) && (std::env::var("NO_COLOR").ok() == None));
-                                {
-                                    /* scrollback.shared.ts entryLook over theme.ts entry tones:
-       user text.base, assistant markdown.text, reasoning/tool/
-       system (incl. the final summary) text.muted, error
-       feedback.error + BOLD. Tool start shares the muted body
-       tone; a failed tool commit (entryFailed) is bold error,
-       checked before the tool/system arms.  */
-                                    let failed = (entry_failed)(entry);
-                                    {
-                                        let fg = if failed {
-                                            mini_theme.text_feedback_error.base
-                                        } else {
-                                            match entry.kind {
-                                                Error_entry => mini_theme.text_feedback_error.base,
-                                                Reasoning | System | Summary | Tool => mini_theme.text_muted,
-                                                Assistant => mini_theme.markdown.text,
-                                                User => mini_theme.text_base,
-                                            }
-                                        };
-                                        {
-                                            let bold = (failed || (entry.kind == Error_entry));
-                                            body.split(b'\n' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().flat_map(|line| if (line == "") {
-                                                vec![""]
-                                            } else {
-                                                crate::tui_util::wrap_rows(std::cmp::max(1, width), line).iter().cloned().map(|__p0| {
-                                                    let (a, b) = __p0;
-                                                    line[(a) as usize..((a) + ((b - a))) as usize].to_string()
-                                                }).collect::<Vec<_>>()
-                                            }).collect::<Vec<_>>().iter().cloned().map(|line| {
-                                                /* scrollback word-wraps long lines instead of truncating
-       them (split-footer scrollback reflows at terminal width)  */
-                                                let line = if ((mono && (entry.kind != Assistant)) && (entry.kind != Reasoning)) {
-                                                    (mono_snapshot_text)(line)
-                                                } else {
-                                                    line
-                                                };
-                                                (pad)(width, crate::tui_theme::style(enabled, fg, bold, line))
-                                            }).collect::<Vec<_>>()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            let head = truncate(width, &rest);
+            rest = rest[head.len()..].to_string();
+            wrapped.push(head);
         }
+        let mut out = vec![pad(width, "")];
+        out.extend(wrapped.iter()
+            .map(|line| pad(width, &bold_base(line))));
+        out
+    } else {
+        // cells(): _ full shadow bg, ^ mix, ~ top shadow fg
+        let draw = |row: &str| -> String {
+            let mut buf = String::new();
+            let bytes = row.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() {
+                let c = bytes[i];
+                if c == b'_' || c == b'^' {
+                    buf.push_str(&crate::tui_theme::style(
+                        Some(color_enabled(state)),
+                        Some(theme.text_muted.clone()),
+                        Some(theme.background_raised_base.clone()),
+                        None, None, None, None, None,
+                        if c == b'_' { " " } else { "\u{2580}" }));
+                    i += 1;
+                } else if c == b'~' {
+                    buf.push_str(&crate::tui_theme::style(
+                        Some(color_enabled(state)),
+                        Some(theme.background_raised_base.clone()),
+                        None, None, None, None, None, None,
+                        "\u{2580}"));
+                    i += 1;
+                } else {
+                    let step = if c < 0x80 { 1 }
+                        else if c < 0xE0 { 2 }
+                        else if c < 0xF0 { 3 } else { 4 };
+                    buf.push_str(&styled(
+                        state, theme.text_muted.clone(), &row[i..i + step]));
+                    i += step;
+                }
+            }
+            buf
+        };
+        // height = top(1) + max(mark rows, 2)
+        let mut out = vec![pad(width, "")];
+        for index in 0..mark.len().max(2) {
+            let row = mark.get(index).map(|s| s.as_str()).unwrap_or("");
+            let side = if index == 0 {
+                format!("{}{}",
+                        styled(state, theme.text_muted.clone(), "Session  "),
+                        bold_base(&title))
+            } else if index == 1 {
+                format!("{}{}",
+                        styled(state, theme.text_muted.clone(), label),
+                        bold_base(&command))
+            } else {
+                String::new()
+            };
+            let drawn = draw(row);
+            out.push(pad(width, &format!(
+                "{}{}{}", drawn,
+                " ".repeat((body_left - text_width(&drawn)).max(0)
+                           as usize),
+                side)));
+        }
+        out
+    };
+    if state.options.mono {
+        lines.iter().map(|l| mono_snapshot_text(l)).collect()
+    } else {
+        lines
     }
 }
 
-pub fn scrollback_lines(width: super::RtTodo, state: super::RtTodo) {
-    { let mut v = (entry_splash_lines)(width, state).clone(); v.extend(state.entries.iter().cloned().flat_map((entry_lines)(width, state.options.mono)).collect::<Vec<_>>()); v }
+/* entry.body.ts / cli-rs scrollback.rs entry_body (see OCaml).
+   Trims are Rust str::trim. */
+pub fn entry_lines(width: i64, mono: bool, entry: Entry)
+    -> Vec<String> {
+    let raw = clean_text(&entry.text);
+    fn leading_newlines(text: &str) -> (&str, &str) {
+        let n = text.bytes().take_while(|c| *c == b'\n').count();
+        (&text[..n], &text[n..])
+    }
+    fn trim_start_rust(text: &str) -> String {
+        crate::tui_util::codepoints(text).into_iter()
+            .skip_while(|(cp, _)| crate::fuzzy::is_rust_whitespace(*cp))
+            .map(|(_, text)| text).collect()
+    }
+    let body = match entry.kind {
+        User => {
+            if trim_rust(&raw).is_empty() {
+                String::new()
+            } else {
+                let (lead, rest) = leading_newlines(&raw);
+                format!("{}{}{}", lead,
+                        if mono { "> " } else { "\u{203a} " }, rest)
+            }
+        }
+        Reasoning => {
+            let clean = raw.replace("[REDACTED]", "");
+            if clean.is_empty() {
+                String::new()
+            } else {
+                let (lead, rest) = leading_newlines(&clean);
+                if rest.len() >= 9 && &rest[..9] == "Thinking:" {
+                    format!("{}Thinking: {}", lead,
+                            trim_start_rust(&rest[9..]))
+                } else {
+                    clean
+                }
+            }
+        }
+        System | Error_entry => mono_prefix(&trim_rust(&raw), mono),
+        Summary => trim_rust(&raw),
+        Tool => mono_tool_text(&raw, mono),
+        Assistant => raw,
+    };
+    let body = if mono
+        && matches!(entry.kind, Assistant | Reasoning) {
+        mono_text(&body)
+    } else {
+        body
+    };
+    if body.is_empty() {
+        return Vec::new();
+    }
+    let enabled = !mono && std::env::var_os("NO_COLOR").is_none();
+    // scrollback.shared.ts entryLook over theme.ts entry tones
+    let failed = entry_failed(&entry);
+    let theme = mini_theme();
+    let fg = if failed || entry.kind == Error_entry {
+        theme.text_feedback_error.base
+    } else {
+        match entry.kind {
+            Reasoning | System | Summary | Tool => theme.text_muted,
+            Assistant => theme.markdown.text,
+            _ => theme.text_base,
+        }
+    };
+    let bold = failed || entry.kind == Error_entry;
+    // scrollback word-wraps long lines instead of truncating
+    body.split('\n').flat_map(|line| {
+        if line.is_empty() {
+            vec![String::new()]
+        } else {
+            crate::tui_util::wrap_rows(width.max(1), line).into_iter()
+                .map(|(a, b)| line[a as usize..b as usize].to_string())
+                .collect()
+        }
+    }).map(|line| {
+        let line = if mono
+            && !matches!(entry.kind, Assistant | Reasoning) {
+            mono_snapshot_text(&line)
+        } else {
+            line
+        };
+        pad(width, &crate::tui_theme::style(
+            Some(enabled), Some(fg.clone()), None, Some(bold), None,
+            None, None, None, &line))
+    }).collect()
+}
+
+pub fn scrollback_lines(width: i64, state: State) -> Vec<String> {
+    let mut out = entry_splash_lines(width, &state);
+    for entry in &state.entries {
+        out.extend(entry_lines(width, state.options.mono, entry.clone()));
+    }
+    out
 }
 
 // footer.prompt.tsx placeholder
-pub fn placeholder_text(state: super::RtTodo) {
+pub fn placeholder_text(state: &State) -> String {
     match state.mode {
-        Shell => format!("{}{}", crate::i18n::tr("Run a command"), "… \"git status\""),
-        Normal => if (!state.first) {
-            ""
-        } else {
-            format!("{}{}", crate::i18n::tr("Ask anything, / for commands, @ for context"), if state.options.mono {
-                "..."
+        Shell => format!("{}\u{2026} \"git status\"",
+                         crate::i18n::tr("Run a command")),
+        Normal => {
+            if !state.first {
+                String::new()
             } else {
-                "…"
-            })
-        },
+                format!("{}{}",
+                        crate::i18n::tr(
+                            "Ask anything, / for commands, @ for context"),
+                        if state.options.mono { "..." } else { "\u{2026}" })
+            }
+        }
     }
 }
 
-/* --- generic plugin frontend layout descriptor ---
-   A TUI plugin may request a frontend switch (dispatch_result
-   mode) together with a layout descriptor (dispatch_result
-   layout.frontend): the host re-enters the waterfall frontend
-   on the same session and renders it through this descriptor
-   instead of the built-in mini chrome. The descriptor is
-   data only -- header template lines, per-kind transcript
-   prefixes, composer prompt/placeholder, footer templates and
-   a working label -- so a plugin can present a genuinely
-   different TUI layout (header/composer/status/transcript)
-   without host code knowing which plugin it is. Templates
-   substitute {model} {provider} {agent} {directory} {version}
-   {tokens}. [exit_slashes] names slash commands that leave the
-   layout frontend back to the original opencode frontend.  */
-#[derive(Clone, Debug, PartialEq)]
+/* --- generic plugin frontend layout descriptor (see OCaml) --- */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct FrontendLayout {
     pub header: Vec<String>,
     pub user_prefix: String,
@@ -821,94 +592,114 @@ pub struct FrontendLayout {
     pub exit_slashes: Vec<String>,
 }
 
-pub fn layout_of_json(__arg: super::RtTodo) {
-    match __arg {
-        crate::json::Json::Object(fields) => {
-            fn str(name: super::RtTodo, default: super::RtTodo) {
-                match fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()) {
-                    Some(crate::json::Json::String(value)) => value,
-                    _ => default,
-                }
-            }
-            {
-                fn strs(name: super::RtTodo) {
-                    match fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()) {
-                        Some(crate::json::Json::Array(items)) => items.iter().cloned().filter_map(|__arg| match __arg {
-                            crate::json::Json::String(value) => Some(value),
-                            _ => None,
-                        }).collect::<Vec<_>>(),
-                        _ => Vec::new(),
-                    }
-                }
-                {
-                    let accent = match fields.iter().find(|(k, _)| *k == "accent").map(|(_, v)| v.clone()) {
-                        Some(crate::json::Json::String(hex)) => /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(Some(crate::tui_theme::of_hex(hex))) })() {
-                            Ok(__v) => __v,
-                            Err(__exn) => match __exn {
-                                _ => None,
-                            },
-                        },
-                        _ => None,
-                    };
-                    Some(FrontendLayout { header: (strs)("header"), user_prefix: (str)("userPrefix", "› "), assistant_prefix: (str)("assistantPrefix", "• "), tool_prefix: (str)("toolPrefix", "• "), reasoning_prefix: (str)("reasoningPrefix", "• "), system_prefix: (str)("systemPrefix", "• "), error_prefix: (str)("errorPrefix", "■ "), summary_prefix: (str)("summaryPrefix", "• "), composer_prompt: (str)("composerPrompt", "› "), placeholder: (str)("placeholder", ""), footer_left: (str)("footerLeft", ""), footer_right: (str)("footerRight", "{model} · {directory}"), working_label: (str)("workingLabel", "• Working"), accent, exit_slashes: (strs)("exitSlashes") })
-                }
-            }
-        },
+pub fn layout_of_json(value: crate::json::Json)
+    -> Option<FrontendLayout> {
+    use crate::json::Json;
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let assoc = |name: &str| fields.iter()
+        .find(|(k, _)| k == name).map(|(_, v)| v.clone());
+    let str_field = |name: &str, default: &str| match assoc(name) {
+        Some(Json::String(value)) => value,
+        _ => default.to_string(),
+    };
+    let strs = |name: &str| match assoc(name) {
+        Some(Json::Array(items)) => items.into_iter()
+            .filter_map(|item| match item {
+                Json::String(value) => Some(value),
+                _ => None,
+            }).collect(),
+        _ => Vec::new(),
+    };
+    // OCaml catches of_hex failure as None; of_hex here is total
+    // on the owning side, so a bad hex yields its fallback color
+    // only when the string is non-empty hex-shaped input.
+    let accent = match assoc("accent") {
+        Some(Json::String(hex)) => Some(crate::tui_theme::of_hex(&hex)),
         _ => None,
-    }
+    };
+    Some(FrontendLayout {
+        header: strs("header"),
+        user_prefix: str_field("userPrefix", "\u{203a} "),
+        assistant_prefix: str_field("assistantPrefix", "\u{2022} "),
+        tool_prefix: str_field("toolPrefix", "\u{2022} "),
+        reasoning_prefix: str_field("reasoningPrefix", "\u{2022} "),
+        system_prefix: str_field("systemPrefix", "\u{2022} "),
+        error_prefix: str_field("errorPrefix", "\u{25a0} "),
+        summary_prefix: str_field("summaryPrefix", "\u{2022} "),
+        composer_prompt: str_field("composerPrompt", "\u{203a} "),
+        placeholder: str_field("placeholder", ""),
+        footer_left: str_field("footerLeft", ""),
+        footer_right: str_field("footerRight", "{model} \u{b7} {directory}"),
+        working_label: str_field("workingLabel", "\u{2022} Working"),
+        accent,
+        exit_slashes: strs("exitSlashes"),
+    })
 }
 
-pub fn layout_substitute(model: super::RtTodo, provider: super::RtTodo, agent: super::RtTodo, directory: super::RtTodo, version: super::RtTodo, tokens: super::RtTodo, template: super::RtTodo) {
-    {
-        let replacements = vec![("{model}", model), ("{provider}", provider), ("{agent}", agent), ("{directory}", directory), ("{version}", version), ("{tokens}", tokens)];
-        replacements.iter().cloned().fold(template, |acc, x| (|acc, __p1| {
-            let (needle, value) = __p1;
-            {
-                let n = (needle.len() as i64);
-                {
-                    let mut buf = String::with_capacity(((acc.len() as i64)) as usize);
-                    {
-                        fn go(i: super::RtTodo) {
-                            if (i >= (acc.len() as i64)) {
-                                ()
-                            } else {
-                                if (((i + n) <= (acc.len() as i64)) && (acc[(i) as usize..((i) + (n)) as usize].to_string() == needle)) {
-                                    {
-                                        { buf.push_str(&value); };
-                                        (go)((i + n))
-                                    }
-                                } else {
-                                    {
-                                        { buf.push(acc[(i) as usize] as char); };
-                                        (go)((i + 1))
-                                    }
-                                }
-                            }
-                        }
-                        {
-                            (go)(0);
-                            buf.clone()
-                        }
-                    }
-                }
-            }
-        })(acc, x))
+pub fn layout_substitute(model: &str, provider: &str, agent: &str,
+                         directory: &str, version: &str, tokens: &str,
+                         template: &str) -> String {
+    let replacements = [
+        ("{model}", model),
+        ("{provider}", provider),
+        ("{agent}", agent),
+        ("{directory}", directory),
+        ("{version}", version),
+        ("{tokens}", tokens),
+    ];
+    let mut acc = template.to_string();
+    for (needle, value) in replacements {
+        acc = acc.replace(needle, value);
     }
+    acc
 }
 
-pub fn layout_header_lines(width: super::RtTodo, layout: super::RtTodo, model: super::RtTodo, provider: super::RtTodo, agent: super::RtTodo, directory: super::RtTodo, version: super::RtTodo) {
-    layout.header.iter().cloned().map(|line| {
-        let line = (layout_substitute)(model, provider, agent, directory, version, "", line);
-        (pad)(width, match layout.accent {
+pub fn layout_header_lines(width: i64, layout: FrontendLayout,
+                           model: String, provider: String,
+                           agent: String, directory: String,
+                           version: String) -> Vec<String> {
+    let accent = layout.accent.clone();
+    layout.header.iter().map(|line| {
+        let line = layout_substitute(
+            &model, &provider, &agent, &directory, &version, "", line);
+        pad(width, &match accent.clone() {
             Some(accent) => {
                 // accent the leading marker token, rest plain
-                let marker_end = match line.find(b' ' as char).map(|i| i as i64) {
-                    Some(i) => i,
-                    None => (line.len() as i64),
-                };
-                format!("{}{}", crate::tui_theme::style(accent, true, line[(0) as usize..((0) + (marker_end)) as usize].to_string()), line[(marker_end) as usize..((marker_end) + (((line.len() as i64) - marker_end))) as usize].to_string())
-            },
+                let marker_end = line.find(' ').unwrap_or(line.len());
+                format!("{}{}",
+                        crate::tui_theme::style(
+                            None, Some(accent), None, Some(true), None,
+                            None, None, None, &line[..marker_end]),
+                        &line[marker_end..])
+            }
             None => line,
         })
-    }).collect::<Vec<_>>()
+    }).collect()
 }
+
+/* Inverse of json_of_message_json: prompt_attach payloads are
+   json::Json in the port, Message.user parts are message::Json. */
+pub fn message_json_of_json(value: crate::json::Json)
+    -> crate::message::Json {
+    use crate::json::Json;
+    use crate::message::Json as MJson;
+    match value {
+        Json::Null => MJson::Null,
+        Json::Bool(b) => MJson::Bool(b),
+        Json::Number(raw) => match raw.parse::<i64>() {
+            Ok(i) => MJson::Int(i),
+            Err(_) => MJson::Float(raw.parse::<f64>().unwrap_or(0.0)),
+        },
+        Json::String(s) => MJson::String(s),
+        Json::Array(items) => MJson::Array(
+            items.into_iter().map(message_json_of_json).collect()),
+        Json::Object(fields) => MJson::Object(
+            fields.into_iter()
+                .map(|(k, v)| (k, message_json_of_json(v)))
+                .collect()),
+    }
+}
+

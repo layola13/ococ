@@ -1,5 +1,4 @@
 // Ported from lib/browser_stream_mux.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 pub mod p01;
 pub use p01::*;
 pub mod p02;

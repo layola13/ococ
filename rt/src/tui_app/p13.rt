@@ -14,11 +14,11 @@ pub fn close_image_preview(state: State) -> State {
 //   to the panel inner width so scroll offsets count rows.
 pub fn file_preview_wrap(state: State, lines: Vec<String>) -> Vec<String> {
     let inner =
-        (20).max((crate::tui_dialog::dialog_width(crate::tui_dialog::Size::Xlarge)).min((1).max(width(state.clone()) - 2)) - 2 * crate::tui_dialog::dialog_inset);
+        (20).max((crate::tui_dialog::dialog_width(crate::tui_dialog::Size::Xlarge)).min((1).max(width(state.clone()) - 2)) - 2 * crate::tui_dialog::dialog_inset());
     lines.clone().into_iter().flat_map(|line| if line == "" {
             vec!["".to_string()]
         } else {
-            crate::tui_util::wrap_rows(inner, line)
+            crate::tui_util::wrap_rows(inner, &line)
         .into_iter().map(|(start, stop)| line[start as usize..(start + stop - start) as usize].to_string())
             .collect::<Vec<_>>()
         }).collect::<Vec<_>>()
@@ -32,13 +32,13 @@ pub fn file_preview_wrap(state: State, lines: Vec<String>) -> Vec<String> {
 //   panel, video/binary show info with external open on [o].
 //   Sensitive/missing files show the refusal, never content.
 pub fn open_file_preview(state: State, path: String) -> (State, Action) {
-    let container = crate::image_web_preview::is_web_container(());
-    let sensitive = crate::file_preview::is_sensitive_path(path);
-    match if container && !sensitive { crate::file_preview::web_preview_url(path) } else { None } {
+    let container = crate::image_web_preview::is_web_container();
+    let sensitive = crate::file_preview::is_sensitive_path(&path);
+    match if container && !sensitive { crate::file_preview::web_preview_url(&path) } else { None } {
         Some(url) => {
             let lines = vec![
                 "Open in your browser (click the URL):".to_string(),
-                url,
+                url.clone(),
                 "".to_string(),
                 "Token-gated preview of this file only. Esc returns to the conversation.".to_string(),
             ];
@@ -59,16 +59,23 @@ pub fn open_file_preview(state: State, path: String) -> (State, Action) {
                 // container but no live listener/URL: say so, fall
                 //             back to the local panel below
                 show_toast(
+                    None,
                     state,
                     crate::tui_screens::toast_make(
-                    crate::tui_screens::ToastVariant::Toast_warning,
-                    "Web preview unavailable here; showing local preview".to_string(),
-                ),
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        crate::tui_screens::ToastVariant::Toast_warning,
+                        "Web preview unavailable here; showing local preview".to_string(),
+                    ),
                 )
             } else {
                 state
             };
-            match crate::file_preview::kind_of_path(path) {
+            match crate::file_preview::kind_of_path(&path) {
                 crate::file_preview::Kind::Image if !sensitive =>
                     (
                         open_panel(
@@ -93,8 +100,8 @@ pub fn open_file_preview(state: State, path: String) -> (State, Action) {
                         Action::Continue,
                     ),
                 _ => {
-                    let (lines, note) = match crate::file_preview::load(path) {
-                        crate::file_preview::Kind::Text { lines, note } => (lines, note),
+                    let (lines, note) = match crate::file_preview::load(&path) {
+                        crate::file_preview::Load::Text { lines, note } => (lines, note),
                         crate::file_preview::Load::Info(lines) => (lines, None),
                         crate::file_preview::Load::Refused(message) =>
                             (
@@ -106,7 +113,7 @@ pub fn open_file_preview(state: State, path: String) -> (State, Action) {
                     (
                         open_panel(
                             State {
-                            file_preview: Some((path, file_preview_wrap(state, lines), note)),
+                            file_preview: Some((path, file_preview_wrap(state.clone(), lines), note)),
                             screen_scroll: 0,
                             ..state
                         },
@@ -124,7 +131,8 @@ pub fn open_file_preview(state: State, path: String) -> (State, Action) {
 //   in this conversation, newest first.
 pub fn open_file_list(state: State) -> (State, Action) {
     let directory = tui(state.clone()).directory;
-    let texts = crate::session::history(tui(state.clone()).session)
+    let mut session = tui(state.clone()).session;
+    let texts = crate::session::history(&mut session)
         .into_iter().flat_map(|__rt_arg| match __rt_arg {
         crate::message::T::Assistant { content, .. } => content.clone()
             .into_iter().filter_map(|__rt_arg| match __rt_arg { crate::message::AssistantContent::Text { text, .. } => Some(text), _ => None })
@@ -133,7 +141,7 @@ pub fn open_file_list(state: State) -> (State, Action) {
         _ => vec![],
     })
                     .collect::<Vec<_>>();
-    let files = crate::file_preview::recent_files(directory, texts);
+    let files = crate::file_preview::recent_files(&directory, &texts);
     (
         open_panel(State { file_list: files, screen_scroll: 0, ..state }, PanelKind::File_list),
         Action::Continue,
@@ -157,7 +165,7 @@ pub fn shell_view_of_job(
     accum: Option<(i64, String, bool)>,
     job: crate::background_jobs::Job,
 ) -> (crate::tui_screens::ShellView, Option<(i64, String, bool)>) {
-    let page = crate::tui_screens::shell_page_bytes;
+    let page = crate::tui_screens::shell_page_bytes();
     let (output, omitted, error, accum) = match job.path.clone() {
         None => (Some(String::new()), false, None, None),
         Some(path) => match std::fs::read(&path) {
@@ -235,11 +243,11 @@ pub fn shell_view_of_job(
                     None => (None, false),
                 };
                 let message = if e.kind() == std::io::ErrorKind::NotFound {
-                    crate::tui_screens::shell_missing
+                    crate::tui_screens::shell_missing()
                 } else {
-                    crate::tui_screens::shell_retrying
+                    crate::tui_screens::shell_retrying()
                 };
-                (shown, omitted, Some(message.to_string()), accum.clone())
+                (shown, omitted, Some(message), accum.clone())
             }
         },
     };
@@ -297,14 +305,14 @@ pub fn open_shell_output(state: State, job_id: String) -> State {
 // DialogUsage: structured limits open the DialogSelect; loading /
 //   signed-out / session lines keep the info panel.
 // --- feature dialog openers (caller-fed, original props) ---
-pub fn open_go_upsell(reset: Option<bool>, state: State) -> State {
+pub fn open_go_upsell(reset: Option<String>, state: State) -> State {
     open_panel(
         State { go_selected: "subscribe".to_string(), go_reset: reset, ..state },
         PanelKind::Go_upsell,
     )
 }
 
-pub fn set_go_attempt(state: State, attempt: i64) -> State {
+pub fn set_go_attempt(state: State, attempt: Option<crate::tui_screens::GoUpsellAttempt>) -> State {
     State { go_attempt: attempt, ..state }
 }
 
@@ -312,7 +320,7 @@ pub fn open_go_upsell_connect(title: Option<String>, state: State) -> State {
     open_panel(
         State {
         go_attempt: None,
-        go_connect_title: title.clone().unwrap_or(crate::i18n::tr("Connect an integration".to_string())),
+        go_connect_title: title.clone().unwrap_or(crate::i18n::tr("Connect an integration")),
         ..state
     },
         PanelKind::Go_upsell_connect,
@@ -324,47 +332,74 @@ pub fn open_go_upsell_connect(title: Option<String>, state: State) -> State {
 //   dialog), close, and resend the restored prompt; with no
 //   allowed Go model the model picker opens instead
 pub fn go_finish(state: State) -> State {
-    let models =
-        state.models.clone().into_iter().map(|model: crate::tui_dialog::ModelEntry| (model.provider_id, model.model_id, model.deprecated))
-            .collect::<Vec<_>>();
+    let models = state
+        .models
+        .clone()
+        .into_iter()
+        .map(|model: crate::tui_dialog::ModelEntry| {
+            (model.provider_id, model.model_id, model.deprecated)
+        })
+        .collect::<Vec<_>>();
     match crate::connect::first_allowed_go_model(models) {
-        None => open_dialog(State { model_integration: None, ..state }, DialogKind::Models),
+        None => open_dialog(
+            None,
+            None,
+            State { model_integration: None, ..state },
+            DialogKind::Models,
+        ),
         Some((provider, model)) => {
-            let entry =
-                state.models.clone()
-        .into_iter().find(|e: crate::tui_dialog::ModelEntry| e.provider_id == provider && e.model_id == model);
-            let variants = match entry { Some(entry) => entry.variants, None => vec![] };
-            let variant = {
-            // dialogs/go_upsell.rs finish() selects through
-            //           local.set, whose select_model keeps the current
-            //           selection whole when the first allowed Go model is
-            //           already the session's model (its variant normalized
-            //           and filtered to the model's variants); only a
-            //           different model goes through preferred() -- the
-            //           reselect rule the model dialog and the cycle paths
-            //           already keep (par651)
-            let current = tui(state.clone());
-            if current.provider == provider && current.model == model {
-                match crate::model_preference::normalize_variant(state.variant_current) {
-                    Some(v) if variants.contains(&v) => Some(v),
-                    _ => None,
-                }
-            } else {
-                preferred_variant(state, provider, model, variants)
-            }
-        };
-            let app = state.live.app;
-            let tui = crate::tui::Tui {
-                provider: provider,
-                model: model,
-                variant: variant,
-                model_label: match entry { Some(e) => e.name, None => model },
-                provider_label: match entry { Some(e) => e.provider_name, None => provider },
-                ..app.tui
+            let entry = state.models.clone().into_iter().find(
+                |e: &crate::tui_dialog::ModelEntry| {
+                    e.provider_id == provider && e.model_id == model
+                },
+            );
+            let variants = match entry.clone() {
+                Some(entry) => entry.variants,
+                None => vec![],
             };
-            let prompt = state.input.text;
-            let state = close_dialog(
-                State {
+            let variant = {
+                // dialogs/go_upsell.rs finish() selects through
+                //           local.set, whose select_model keeps the current
+                //           selection whole when the first allowed Go model is
+                //           already the session's model (its variant normalized
+                //           and filtered to the model's variants); only a
+                //           different model goes through preferred() -- the
+                //           reselect rule the model dialog and the cycle paths
+                //           already keep (par651)
+                let current = tui(state.clone());
+                if current.provider == provider && current.model == model {
+                    match crate::model_preference::normalize_variant(
+                        state.variant_current.clone(),
+                    ) {
+                        Some(v) if variants.contains(&v) => Some(v),
+                        _ => None,
+                    }
+                } else {
+                    preferred_variant(
+                        state.clone(),
+                        provider.clone(),
+                        model.clone(),
+                        variants.clone(),
+                    )
+                }
+            };
+            let app = state.live.app.clone();
+            let tui = crate::tui::State {
+                provider: provider.clone(),
+                model: model.clone(),
+                variant: variant.clone(),
+                model_label: match entry.clone() {
+                    Some(e) => e.name,
+                    None => model.clone(),
+                },
+                provider_label: match entry {
+                    Some(e) => e.provider_name,
+                    None => provider.clone(),
+                },
+                ..app.tui.clone()
+            };
+            let prompt = state.input.text.clone();
+            let state = close_dialog(State {
                 variants: variants,
                 variant_current: variant,
                 go_attempt: None,
@@ -373,10 +408,12 @@ pub fn go_finish(state: State) -> State {
                 } else {
                     Some((format!("{}{}{}", provider, "/", model), prompt))
                 },
-                live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
+                live: crate::tui_live::State {
+                    app: crate::tui_notty::App { tui: tui, ..app },
+                    ..state.live.clone()
+                },
                 ..state
-            },
-            );
+            });
             with_recent_model_identity(state, (provider, model))
         }
     }
@@ -399,8 +436,8 @@ pub fn start_btw(state: State, question: String) -> State {
 //   trimmed answer, else toast.error; pending-- either way.
 pub fn apply_memory_results(state: State) -> State {
     take_memory_results().into_iter().fold(state, |state, result| match result {
-            Ok(message) => show_toast(state, crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info, 5000, message)),
-            Err(message) => show_toast(state, crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error, 5000, message)),
+            Ok(message) => show_toast(None, state, crate::tui_screens::toast_make(None, Some(5000), None, None, None, None, crate::tui_screens::ToastVariant::Toast_info, message)),
+            Err(message) => show_toast(None, state, crate::tui_screens::toast_make(None, Some(5000), None, None, None, None, crate::tui_screens::ToastVariant::Toast_error, message)),
         })
 }
 
@@ -409,8 +446,8 @@ pub fn apply_btw_results(state: State) -> State {
     take_btw_results().into_iter().fold(state, |state, (question, result)| {
         let state = State { btw_pending: (0).max(state.btw_pending - 1), ..state };
         match result {
-            Ok(answer) => open_btw(state, question, crate::tui_input::trim_unicode(answer)),
-            Err(message) => show_toast(state, crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error, 5000, message)),
+            Ok(answer) => open_btw(state, question, crate::tui_input::trim_unicode(&answer)),
+            Err(message) => show_toast(None, state, crate::tui_screens::toast_make(None, Some(5000), None, None, None, None, crate::tui_screens::ToastVariant::Toast_error, message)),
         }
     })
 }
@@ -423,16 +460,22 @@ pub fn open_btw_prompt(state: State) -> State {
 }
 
 // showGoal: no goal -> info toast, else the dialog
-pub fn open_goal(state: State, goal: crate::tui_screens::GoalView) -> State {
+pub fn open_goal(state: State, goal: Option<crate::tui_screens::GoalView>) -> State {
     match goal {
-        None =>
-            show_toast(
-                state,
-                crate::tui_screens::toast_make(
+        None => show_toast(
+            None,
+            state,
+            crate::tui_screens::toast_make(
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
                 crate::tui_screens::ToastVariant::Toast_info,
                 "No goal is set. Start one with /goal <objective>.".to_string(),
             ),
-            ),
+        ),
         Some(goal) =>
             open_panel(
                 State { goal_view: Some(goal), screen_scroll: 0, ..state },
@@ -441,7 +484,7 @@ pub fn open_goal(state: State, goal: crate::tui_screens::GoalView) -> State {
     }
 }
 
-pub fn set_goal(state: State, goal: crate::tui_screens::GoalView) -> State {
+pub fn set_goal(state: State, goal: Option<crate::tui_screens::GoalView>) -> State {
     State { goal_view: goal, ..state }
 }
 
@@ -451,7 +494,7 @@ pub fn set_goal(state: State, goal: crate::tui_screens::GoalView) -> State {
 //   calls this every frame so footer/dialog track pause/clear/
 //   watchdog settles without waiting for the turn to end.
 pub fn apply_goal_changed(state: State) -> State {
-    let current = crate::session::id(tui(state.clone()).session);
+    let current = crate::session::id(&tui(state.clone()).session);
     take_goal_changed().into_iter().fold(state, |state, (session_id, goal)| if session_id == current { set_goal(state, goal) } else { state })
 }
 
@@ -467,9 +510,9 @@ pub fn set_execute(state: State, view: crate::tui_screens::ExecuteView) -> State
 }
 
 pub fn open_execute_part(state: State, part_id: String) -> State {
-    match execute_part_of(state, part_id) {
+    match execute_part_of(state.clone(), part_id.clone()) {
         Some(part) =>
-            match crate::tui_message::execute_view_of_part(part) {
+            match crate::tui_message::execute_view_of_part(&part) {
                 Some(view) =>
                     open_panel(
                         State {
@@ -498,11 +541,29 @@ pub fn draft_home(state: State, text: String) -> State {
         state
     } else {
         let current = tui(state.clone()).session;
-        switch_session(state, crate::session::create_new(current.projectID, current.location, ()))
+        switch_session(
+            state,
+            crate::session::create_new(
+                None,
+                None,
+                Some(current.projectID.clone()),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(current.location.clone()),
+                current.subpath.clone(),
+                None,
+                None,
+                None,
+            ),
+        )
     };
     sync_input(
         State {
-        input: crate::tui_input::State { text: text, cursor: (text.len() as i64), ..crate::tui_input::fresh(state.input) },
+        input: crate::tui_input::State { cursor: text.len() as i64, text: text, ..crate::tui_input::fresh(&state.input) },
         ..state
     },
     )
@@ -512,15 +573,15 @@ pub fn draft_home(state: State, text: String) -> State {
 //   ignores, run marks the row running; refused clears.
 pub fn automation_act(state: State, id: String, act: AutomationAction) -> (State, Action) {
     let view = automations_view_of(state.clone());
-    let list = view.av_list;
+    let list = view.av_list.clone();
     if list.busy.contains(&id) {
         (state, Action::Continue)
     } else {
         match act {
-            AutomationAction::Automation_delete if list.armed != Some(id) => {
+            AutomationAction::Automation_delete if list.armed != Some(id.clone()) => {
                 let view = AutomationsView {
-                    av_list: crate::tui_automations::ListState { armed: Some(id), refused: None, ..list },
-                    ..view
+                    av_list: crate::tui_automations::ListState { armed: Some(id.clone()), refused: None, ..list.clone() },
+                    ..view.clone()
                 };
                 let state = State { automations: Some(view), ..state };
                 (
@@ -536,22 +597,22 @@ pub fn automation_act(state: State, id: String, act: AutomationAction) -> (State
                     av_list: crate::tui_automations::ListState {
                         armed: None,
                         refused: None,
-                        busy: list_cons(id, list.busy),
+                        busy: list_cons(id.clone(), list.busy.clone()),
                         running_ids: if act == AutomationAction::Automation_run {
-                            list_cons(id, list.running_ids)
+                            list_cons(id.clone(), list.running_ids.clone())
                         } else {
-                            list.running_ids
+                            list.running_ids.clone()
                         },
-                        ..list
+                        ..list.clone()
                     },
-                    ..view
+                    ..view.clone()
                 };
                 let state = State { automations: Some(view), ..state };
                 let state = match state.panel.clone() {
                     Some((PanelKind::Automation_detail, _)) => open_panel(state, PanelKind::Automation_detail),
                     _ => reopen_dialog(state, DialogKind::Automations),
                 };
-                (state, Action::Automation_action((id, act)))
+                (state, Action::Automation_action(id, act))
             }
         }
     }
@@ -563,10 +624,10 @@ pub fn automations_back(state: State) -> State {
     let view = AutomationsView {
         av_open: None,
         av_scroll: 0,
-        av_list: crate::tui_automations::ListState { armed: None, refused: None, ..view.av_list },
-        ..view
+        av_list: crate::tui_automations::ListState { armed: None, refused: None, ..view.av_list.clone() },
+        ..view.clone()
     };
-    let state = State { automations: Some(view), panel: None, ..state };
+    let state = State { automations: Some(view.clone()), panel: None, ..state };
     let dialog = automations_list_dialog(state.clone(), view.clone(), view.av_open.clone(), view.av_open.clone());
     State { dialog: Some((DialogKind::Automations, dialog)), ..state }
 }
@@ -745,7 +806,7 @@ pub fn open_export_result(state: State, path: String) -> State {
     )
 }
 
-pub fn open_workspace_changes(title: Option<String>, message: Option<String>, confirm: Option<bool>, state: State, files: Vec<crate::tui_input::FileChip>) -> State {
+pub fn open_workspace_changes(title: Option<String>, message: Option<String>, confirm: Option<(String, String)>, state: State, files: Vec<crate::tui_screens::WorkspaceFileChange>) -> State {
     open_panel(
         State {
         workspace_changes: files,
@@ -762,7 +823,7 @@ pub fn open_workspace_changes(title: Option<String>, message: Option<String>, co
 
 pub fn open_usage(state: State) -> State {
     match state.usage_view.clone() {
-        crate::tui_dialogs::UsageView::Usage_limits_view(_) => open_dialog(state, DialogKind::Usage_select),
+        crate::tui_dialogs::UsageView::Usage_limits_view { .. } => open_dialog(None, None, state, DialogKind::Usage_select),
         _ => open_panel(state, PanelKind::Usage),
     }
 }
@@ -776,34 +837,46 @@ pub fn open_usage(state: State) -> State {
 //   forward lands on the second. No listed agent (or no current
 //   agent at all) is a silent no-op.
 pub fn cycle_agent_dir(state: State, direction: i64) -> (State, Action) {
-    match (state.agents, current_agent_id(state)) {
-        ([], _ | _, None) => (state, Action::Continue),
-        (agents, Some(current)) => {
-            let ids = agents.clone()
-        .into_iter().map(|__rt_a0| fst(__rt_a0)).collect::<Vec<_>>();
-            let count = (ids.len() as i64);
-            // RT-TODO: recursive local fn position as closure; recursion needs a fn item or fixpoint in compile phase
-            let position = |index| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                    [] => -1,
-                    [id, rest @ ..] => if id == current { index } else { position(index + 1, rest) },
-                };
-            let next = position(0, ids) + direction;
-            let next = if next < 0 { count - 1 } else { if next >= count { 0 } else { next } };
-            let agent = ids[next as usize].clone();
-            let app = state.live.app;
-            let tui = crate::tui::Tui { agent: agent, ..app.tui };
-            (
-                sync_agent_color(
-                    State {
-                    live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
-                    ..state
-                },
-                ),
-                Action::Agent_selected(agent),
-            )
-        }
+    let current = match current_agent_id(state.clone()) {
+        Some(current) => current,
+        None => return (state, Action::Continue),
+    };
+    let ids: Vec<String> = state
+        .agents
+        .clone()
+        .into_iter()
+        .map(|pair| pair.0)
+        .collect();
+    if ids.is_empty() {
+        return (state, Action::Continue);
     }
+    let count = ids.len() as i64;
+    let index = ids
+        .iter()
+        .position(|id| *id == current)
+        .map(|i| i as i64)
+        .unwrap_or(-1);
+    let next = index + direction;
+    let next = if next < 0 {
+        count - 1
+    } else if next >= count {
+        0
+    } else {
+        next
+    };
+    let agent = ids[next as usize].clone();
+    let app = state.live.app.clone();
+    let tui = crate::tui::State { agent: agent.clone(), ..app.tui.clone() };
+    (
+        sync_agent_color(State {
+            live: crate::tui_live::State {
+                app: crate::tui_notty::App { tui: tui, ..app },
+                ..state.live.clone()
+            },
+            ..state
+        }),
+        Action::Agent_selected(agent),
+    )
 }
 
 pub fn cycle_agent(state: State) -> (State, Action) {
@@ -813,50 +886,47 @@ pub fn cycle_agent(state: State) -> (State, Action) {
 // variant.cycle (ctrl+t, model-preference.ts cycleModelVariant):
 //   named variants in order, wrapping back to default (None).
 pub fn cycle_variant_value(current: Option<String>, variants: Vec<String>) -> Option<String> {
-    let named =
-        variants.clone().into_iter().filter(|__rt_x| { let v = __rt_x.clone(); v != "default" }).collect::<Vec<_>>();
-    // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match named.clone().as_slice() {
-        [] => None,
-        [first, _ @ ..] =>
-            match crate::model_preference::normalize_variant(current) {
-                None => Some(first),
-                Some(value) => {
-                    let next = |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                        [] => None,
-                        [_] => None,
-                        [id, rest @ [following, _ @ ..] @ ..] => if id == value { Some(following) } else { next(rest) },
-                    };
-                    if named.contains(&value) { next(named) } else { None }
-                }
-            },
+    let named: Vec<String> = variants
+        .into_iter()
+        .filter(|v| v != "default")
+        .collect();
+    if named.is_empty() {
+        return None;
+    }
+    match crate::model_preference::normalize_variant(current) {
+        None => named.first().cloned(),
+        Some(value) => match named.iter().position(|v| *v == value) {
+            Some(index) => named.get(index + 1).cloned(),
+            None => None,
+        },
     }
 }
 
 pub fn set_variant(state: State, variant: String) -> State {
-    let app = state.live.app;
-    let tui = crate::tui::Tui { variant: variant, ..app.tui };
+    let app = state.live.app.clone();
+    let tui = crate::tui::State {
+        variant: Some(variant.clone()),
+        ..app.tui.clone()
+    };
     State {
-        variant_current: variant,
-        live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
+        variant_current: Some(variant),
+        live: crate::tui_live::State {
+            app: crate::tui_notty::App { tui: tui, ..app },
+            ..state.live.clone()
+        },
         ..state
     }
 }
 
 pub fn cycle_variant(state: State) -> (State, Action) {
-    if state.variants == vec![] {
+    if state.variants.is_empty() {
         (state, Action::Continue)
     } else {
-        let variant = cycle_variant_value(state.variant_current, state.variants);
-        (set_variant(state, variant), Action::Variant_selected(variant))
+        let variant =
+            cycle_variant_value(state.variant_current.clone(), state.variants.clone());
+        (
+            set_variant(state, variant.clone().unwrap_or_default()),
+            Action::Variant_selected(variant),
+        )
     }
 }
-
-// --- transcript scroll (routes/session scrollbox) ---
-//   Sticky-bottom scrollbox: scrolling away from the bottom
-//   unsticks (Some offset from the top), returning to the bottom
-//   re-sticks (None). Command steps (config/keybind.ts):
-//   session.page.up/down move viewport height/2,
-//   session.half.page.up/down height/4, session.line.up/down 1,
-//   session.first top, session.last bottom (toBottom).

@@ -260,7 +260,7 @@ pub fn fetch_json(
     match (http.get)(url.to_string(), headers) {
         Err(_cause) => Err(failed),
         Ok((status, _)) if status < 200 || status >= 300 => Err(failed),
-        Ok((_, body)) => match crate::json::parse(body) {
+        Ok((_, body)) => match crate::json::parse(&body) {
             Ok(value) => Ok(value),
             Err(_error) => Err(failed),
         },

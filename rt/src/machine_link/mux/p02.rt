@@ -15,7 +15,7 @@ pub fn pick_frame(inner: &mut SessionInner) -> Option<Frame> {
             remaining,
             std::cmp::min(max_payload, inner.control_send_credit),
         );
-        let slice = bytes[offset as usize..(offset + take) as usize].to_string();
+        let slice = bytes[offset as usize..(offset + take) as usize].to_vec();
         let new_offset = offset + take;
         inner.control_send_credit -= take;
         let done = new_offset >= bytes.len() as i64;
@@ -84,7 +84,7 @@ fn take_dynamic(
                     channel: id,
                     fin: true,
                     msg_end: false,
-                    payload: "".to_string(),
+                    payload: vec![],
                 });
             }
             state.deficit = 0;
@@ -106,7 +106,7 @@ fn take_dynamic(
                 std::cmp::min(state.send_credit, std::cmp::max(state.deficit, 1)),
             ),
         );
-        let slice = bytes[offset as usize..(offset + cap) as usize].to_string();
+        let slice = bytes[offset as usize..(offset + cap) as usize].to_vec();
         let new_offset = offset + cap;
         state.outbound_bytes -= cap;
         state.send_credit -= cap;
@@ -410,7 +410,7 @@ pub fn handle_frame(session: &Session, frame: Frame) -> Result<(), ()> {
                 }
                 inner.control_pending_in.push(payload.clone());
                 if msg_end {
-                    let assembled = inner.control_pending_in.concat();
+                    let assembled: Vec<u8> = inner.control_pending_in.concat();
                     let bytes = inner.control_pending_bytes;
                     inner.control_pending_in = vec![];
                     inner.control_pending_bytes = 0;
@@ -603,7 +603,7 @@ pub fn reader_loop(session: Session) {
             }
             Ok(plaintext) => plaintext,
         };
-        let frame = match decode_frame(plaintext) {
+        let frame = match decode_frame(&plaintext) {
             Err(_) => {
                 close_session(session);
                 return;
@@ -636,7 +636,7 @@ pub fn open_session(
     send_settings: bool,
     supported: Option<Vec<String>>,
     initial_state: Option<ResumableState>,
-    on_control: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
+    on_control: std::sync::Arc<dyn Fn(Vec<u8>) -> () + Send + Sync + Drop>,
     on_open: Option<std::sync::Arc<dyn Fn(Incoming) -> () + Send + Sync + Drop>>,
     on_close: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>,
     on_state_change: Option<
@@ -736,7 +736,7 @@ pub fn open_session(
     session
 }
 
-pub fn send_control(session: Session, message: String) {
+pub fn send_control(session: Session, message: Vec<u8>) {
     if message.len() as i64 > max_control_message {
         panic!("Refused");
     }

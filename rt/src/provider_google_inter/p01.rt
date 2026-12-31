@@ -1,46 +1,35 @@
-// Ported from lib/provider_google_inter.ml (ococ 0.1.249) (part p01)
-// Copy phase: no compile/run/proof. OCaml-inferred types are
-// marked RtTodo; compile phase replaces them with real types.
-// Labelled/optional OCaml args are positionalised in OCaml order;
-// cross-module call sites may need None padding for omitted optionals.
-// RT-TODO categories in this module (counts): cons-pattern x23, ctor-owning-type x83, hashtbl-order x2, nested-fn-capture x15, param-type x92, record-type-ambiguous x12, return-type x64, try-exception-identity x3, value-as-fn x1
+// Ported from lib/provider_google_inter.ml (ococ 0.1.249)
 use super::p02::*;
 use super::p03::*;
 
-// OCaml stdlib shape helpers (copy phase; compile phase may inline).
-pub fn rt_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
-pub fn rt_assoc_opt<K: PartialEq, V: Clone>(
+// OCaml stdlib shape helpers.
+pub fn rt_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+pub fn rt_assoc_opt<K: PartialEq + Drop, V: Clone + Drop>(
     k: K, xs: Vec<(K, V)>
 ) -> Option<V> { xs.into_iter().find(|(kk, _)| *kk == k).map(|(_, v)| v) }
-pub fn rt_concat_map<T, U, F: FnMut(T) -> Vec<U>>(
+pub fn rt_concat_map<T: Drop, U: Drop, F: FnMut(T) -> Vec<U> + Drop>(
     mut f: F, xs: Vec<T>
 ) -> Vec<U> { xs.into_iter().flat_map(|x| f(x)).collect() }
-pub fn rt_cons<T>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
-pub fn rt_exists<T, F: FnMut(&T) -> bool>(mut f: F, xs: Vec<T>) -> bool { xs.iter().any(|x| f(x)) }
-pub fn rt_filter<T, F: FnMut(&T) -> bool>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
-pub fn rt_filter_map<T, U, F: FnMut(T) -> Option<U>>(
+pub fn rt_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
+pub fn rt_exists<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.iter().any(|x| f(x)) }
+pub fn rt_filter<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
+pub fn rt_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(
     mut f: F, xs: Vec<T>
 ) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
-pub fn rt_find_opt<T: Clone, F: FnMut(&T) -> bool>(mut f: F, xs: Vec<T>) -> Option<T> { xs.into_iter().find(|x| f(x)) }
-pub fn rt_fold_left<A, T, F: FnMut(
-    A, T
-) -> A>(mut f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, |acc, x| f(acc, x)) }
-pub fn rt_for_all<T, F: FnMut(&T) -> bool>(mut f: F, xs: Vec<T>) -> bool { xs.iter().all(|x| f(x)) }
-pub fn rt_hashtbl_fold<K: Eq + std::hash::Hash + Clone, V: Clone, A, F: FnMut(
-    K, V, A
-) -> A>(mut f: F, h: std::collections::HashMap<K, V>, init: A) -> A { h.into_iter().fold(init, |acc, (k, v)| f(k, v, acc)) }
-pub fn rt_init<T, F: FnMut(i64) -> T>(n: i64, mut f: F) -> Vec<T> { (0..n).map(|i| f(i)).collect() }
-pub fn rt_iter<T, F: FnMut(T)>(mut f: F, xs: Vec<T>) { for x in xs { f(x); } }
-pub fn rt_map<T, U, F: FnMut(T) -> U>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-pub fn rt_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
-pub fn rt_rev_append<T>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut r: Vec<T> = a.into_iter().rev().collect(); r.extend(b); r }
-pub fn rt_sort<T: Clone, F: FnMut(
-    T, T
-) -> i64>(mut cmp: F, mut xs: Vec<T>) -> Vec<T> { xs.sort_by(|a, b| cmp(a.clone(), b.clone()).cmp(&0)); xs }
-pub fn rt_string_map<F: FnMut(u8) -> u8>(
+pub fn rt_find_opt<T: Clone + Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Option<T> { xs.into_iter().find(|x| f(x)) }
+pub fn rt_fold_left<A: Drop, T: Drop, F: FnMut(A, T) -> A + Drop>(mut f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, |acc, x| f(acc, x)) }
+pub fn rt_for_all<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.iter().all(|x| f(x)) }
+pub fn rt_hashtbl_fold<K: Eq + std::hash::Hash + Clone + Drop, V: Clone + Drop, A: Drop, F: FnMut(K, V, A) -> A + Drop>(mut f: F, h: std::collections::HashMap<K, V>, init: A) -> A { h.into_iter().fold(init, |acc, (k, v)| f(k, v, acc)) }
+pub fn rt_init<T: Drop, F: FnMut(i64) -> T + Drop>(n: i64, mut f: F) -> Vec<T> { (0..n).map(|i| f(i)).collect() }
+pub fn rt_iter<T: Drop, F: FnMut(T) + Drop>(mut f: F, xs: Vec<T>) { for x in xs { f(x); } }
+pub fn rt_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
+pub fn rt_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
+pub fn rt_rev_append<T: Drop>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut r: Vec<T> = a.into_iter().rev().collect(); r.extend(b); r }
+pub fn rt_sort<T: Clone + Drop, F: FnMut(T, T) -> i64 + Drop>(mut cmp: F, mut xs: Vec<T>) -> Vec<T> { xs.sort_by(|a, b| cmp(a.clone(), b.clone()).cmp(&0)); xs }
+pub fn rt_string_map<F: FnMut(u8) -> u8 + Drop>(
     mut f: F, s: String
 ) -> String { String::from_utf8_lossy(&s.bytes().map(|b| f(b)).collect::<Vec<u8>>()).into_owned() }
-pub fn rt_try<T, F: FnOnce() -> T>(f: F) -> Result<T, String> { std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| "OCaml exception".to_string()) }
+pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> { std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| "OCaml exception".to_string()) }
 
 // Google Interactions + xAI Responses protocol adapters, aligned with
 // opencode packages/ai/src/protocols/google-interactions.ts (adapter
@@ -56,43 +45,43 @@ pub fn rt_try<T, F: FnOnce() -> T>(f: F) -> Result<T, String> { std::panic::catc
 // ported from test/provider/google-interactions.test.ts and
 // test/provider/xai-responses.test.ts in
 // test/test_provider_google_inter.ml.
-pub const google_adapter: &str = "google-interactions";
+pub fn google_adapter() -> String { "google-interactions".to_string() }
 
-pub const google_api_name: &str = "interactions";
+pub fn google_api_name() -> String { "interactions".to_string() }
 
-pub const google_default_base_url: &str = "https://generativelanguage.googleapis.com/v1beta";
+pub fn google_default_base_url() -> String { "https://generativelanguage.googleapis.com/v1beta".to_string() }
 
-pub const google_path: &str = "/interactions";
+pub fn google_path() -> String { "/interactions".to_string() }
 
-pub const google_native_keys: &[&str] = &[
+pub fn google_native_keys() -> Vec<String> { vec![
     "previousInteractionId", "store", "thinkingLevel", "thinkingSummaries", "serviceTier", "safetySettings"
-];
+].into_iter().map(|k| k.to_string()).collect() }
 
-pub const xai_adapter: &str = "xai-responses";
+pub fn xai_adapter() -> String { "xai-responses".to_string() }
 
-pub const xai_name: &str = "xAI Responses";
+pub fn xai_name() -> String { "xAI Responses".to_string() }
 
-pub const xai_api_name: &str = "responses";
+pub fn xai_api_name() -> String { "responses".to_string() }
 
-pub const xai_default_base_url: &str = "https://api.x.ai/v1";
+pub fn xai_default_base_url() -> String { "https://api.x.ai/v1".to_string() }
 
-pub const xai_path: &str = "/responses";
+pub fn xai_path() -> String { "/responses".to_string() }
 
-pub const xai_metadata_key: &str = "xai";
+pub fn xai_metadata_key() -> String { "xai".to_string() }
 
-pub const xai_native_keys: &[&str] = &["minP", "contextManagement"];
+pub fn xai_native_keys() -> Vec<String> { vec!["minP", "contextManagement"].into_iter().map(|k| k.to_string()).collect() }
 
 // OpenResponsesChannel transport rotateAfterMs for xAI.
-pub const xai_rotate_after_ms: i64 = (24 * 60) * 1000;
+pub fn xai_rotate_after_ms() -> i64 { (24 * 60) * 1000 }
 
-pub const continuation_status: &str = "requires_continuation";
+pub fn continuation_status() -> &'static str { "requires_continuation" }
 
-pub const max_stream_reconnects_without_progress: i64 = 3;
+pub fn max_stream_reconnects_without_progress() -> i64 { 3 }
 
-pub const skip_thought_signature_validator: &str = "skip_thought_signature_validator";
+pub fn skip_thought_signature_validator() -> String { "skip_thought_signature_validator".to_string() }
 
 // --- errors: AIError reason tags kept beside the neutral problem ---
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Error {
     pub tag: String,
     pub message: String,
@@ -106,15 +95,17 @@ pub struct Error {
     pub cause: Option<String>,
 }
 
+pub type Json = crate::message::Json;
+
 pub fn make_error(
-    tag: super::RtTodo, message: super::RtTodo, problem: Option<super::RtTodo>, status: Option<super::RtTodo>, code: Option<super::RtTodo>,
-    retry_after_ms: Option<super::RtTodo>, route: Option<super::RtTodo>, body: Option<super::RtTodo>, http: Option<super::RtTodo>, cause: Option<super::RtTodo>
-) -> super::RtTodo {
-    let problem = problem.unwrap_or_else(|| "unknown");
+    tag: &str, message: String, problem: Option<&str>, status: Option<i64>, code: Option<String>,
+    retry_after_ms: Option<i64>, route: Option<String>, body: Option<String>,
+    http: Option<crate::provider_error::HttpContext>, cause: Option<String>
+) -> Error {
     Error {
-        tag,
+        tag: tag.to_string(),
         message,
-        problem,
+        problem: problem.unwrap_or("unknown").to_string(),
         status,
         code,
         retry_after_ms,
@@ -125,19 +116,21 @@ pub fn make_error(
     }
 }
 
-pub fn invalid_request(message: super::RtTodo) -> super::RtTodo {
-    make_error("InvalidRequest", message, Some("invalid-request"), None, None, None, None, None, None, None)
+pub fn invalid_request(message: &str) -> Error {
+    make_error("InvalidRequest", message.to_string(), Some("invalid-request"), None, None, None, None, None, None, None)
 }
 
-pub fn event_error(route: super::RtTodo, message: super::RtTodo, body: super::RtTodo) -> super::RtTodo {
+pub fn event_error(route: &str, message: &str, body: &str) -> Error {
     // ProviderShared.eventError: InvalidOutput on the adapter route.
-    make_error("InvalidOutput", message, Some("invalid-output"), None, None, None, Some(route), Some(body), None, None)
+    make_error("InvalidOutput", message.to_string(), Some("invalid-output"), None, None, None,
+        Some(route.to_string()), Some(body.to_string()), None, None)
 }
 
-pub fn is_retryable(error: super::RtTodo) -> super::RtTodo {
-    match error.tag {
+pub fn is_retryable(error: &Error) -> bool {
+    match error.tag.as_str() {
         "RateLimit" | "ContextOverflow" => true,
-        "Provider" => rt_mem(error.problem, vec!["incomplete-stream", "internal", "rate-limit", "unknown"]),
+        "Provider" => ["incomplete-stream", "internal", "rate-limit", "unknown"]
+            .contains(&error.problem.as_str()),
         _ => false,
     }
 }
@@ -156,22 +149,18 @@ pub use crate::provider_openai::int_field;
 
 pub use crate::provider_openai::json_to_string;
 
-pub fn opt_field(name: super::RtTodo, value: super::RtTodo, fields: super::RtTodo) -> super::RtTodo {
-    match value {
-        None => fields,
-        Some(v) => rt_append(fields, vec![((name, v))]),
-    }
-}
+pub use crate::provider_openai::opt_field;
 
 pub use crate::provider_openai::contains_ci;
 
 // classifyProviderFailure core cases, reusing Provider_openai.classify
 // and mapping its problem onto the AIError reason tag.
 pub fn classify_failure(
-    message: super::RtTodo, status: Option<super::RtTodo>, code: Option<super::RtTodo>, retry_after_ms: Option<super::RtTodo>, body: Option<super::RtTodo>
-) -> super::RtTodo {
-    let base = crate::provider_openai::classify(message, status, code, Some(body), retry_after_ms);
-    let tag = match base.problem {
+    message: String, status: Option<i64>, code: Option<String>, retry_after_ms: Option<i64>, body: Option<String>
+) -> Error {
+    let base = crate::provider_openai::classify(
+        message.clone(), status, code.clone(), body.clone(), None, None, retry_after_ms, None);
+    let tag = match base.problem.as_str() {
         "rate-limit" => "RateLimit",
         "context-overflow" => "ContextOverflow",
         "content-policy" => "ContentFilter",
@@ -182,7 +171,7 @@ pub fn classify_failure(
         _ => "Provider",
     };
     Error {
-        tag,
+        tag: tag.to_string(),
         message,
         problem: base.problem,
         status,
@@ -196,7 +185,7 @@ pub fn classify_failure(
 }
 
 // --- shared neutral input shapes ---
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Tool {
     pub name: String,
     pub description: String,
@@ -206,17 +195,17 @@ pub struct Tool {
 // hosted tool marker
 
 pub fn tool(
-    native: Option<super::RtTodo>, name: super::RtTodo, description: super::RtTodo, input_schema: super::RtTodo
-) -> super::RtTodo {
+    native: Option<&Json>, name: &str, description: &str, input_schema: &Json
+) -> Tool {
     Tool {
-        name,
-        description,
-        input_schema,
-        native,
+        name: name.to_string(),
+        description: description.to_string(),
+        input_schema: input_schema.clone(),
+        native: native.cloned(),
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Media {
     pub kind: String,
     pub media_type: String,
@@ -227,32 +216,32 @@ pub struct Media {
 // image | audio | video | document
 // base64
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Content {
-    Text_content(String),
-    Media_content(Media),
+    TextContent(String),
+    MediaContent(Media),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum ToolResult {
-    Json_result(crate::message::Json),
-    Text_result(String),
-    Error_result(String),
-    Content_result(Vec<Content>),
+    JsonResult(crate::message::Json),
+    TextResult(String),
+    ErrorResult(String),
+    ContentResult(Vec<Content>),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Part {
-    Text_part(String),
-    Media_part(Media),
-    Reasoning_part { text: String, signature: Option<String> },
-    Tool_call_part { id: String, name: String, input: crate::message::Json, signature: Option<String> },
-    Tool_result_part {
+    TextPart(String),
+    MediaPart(Media),
+    ReasoningPart { text: String, signature: Option<String> },
+    ToolCallPart { id: String, name: String, input: crate::message::Json, signature: Option<String> },
+    ToolResultPart {
         id: String, name: String, result: ToolResult, provider_executed: bool, native_item: Option<crate::message::Json>
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Message {
     System { text: Option<String>, add_tools: Vec<Tool>, remove_tools: Vec<String> },
     User(Vec<Content>),
@@ -263,92 +252,76 @@ pub enum Message {
 // Canonical Content_part -> Interactions content/parts. Assistant
 // media replays in place (google-interactions.ts allows media in
 // assistant content).
-pub fn media_of_asset(filename: Option<super::RtTodo>, asset: crate::ai_core::media::Asset) -> super::RtTodo {
-    let kind = crate::ai_core::media::kind_of(asset.media_type);
-    match asset.source {
-        crate::ai_core::media::Url { url, .. } => {
+pub fn media_of_asset(filename: Option<&str>, asset: &crate::ai_core::media::Asset) -> Media {
+    let kind = crate::ai_core::media::kind_of(&asset.media_type).to_string();
+    let filename = filename.map(|f| f.to_string());
+    match &asset.source {
+        crate::ai_core::media::Source::Url { url, .. } => Media {
+            kind,
+            media_type: asset.media_type.clone(),
+            data: None,
+            uri: Some(url.clone()),
+            filename,
+        },
+        crate::ai_core::media::Source::Ref { .. } => Media {
+            kind,
+            media_type: asset.media_type.clone(),
+            data: None,
+            uri: None,
+            filename,
+        },
+        crate::ai_core::media::Source::Bytes { .. }
+        | crate::ai_core::media::Source::Base64 { .. } => {
+            let data = crate::ai_core::media::inline(asset).map(|(_, base64, _)| base64);
             Media {
                 kind,
-                media_type: asset.media_type,
-                data: None,
-                uri: Some(url),
-                filename,
-            }
-        }
-        crate::ai_core::media::Ref(_) => {
-            Media {
-                kind,
-                media_type: asset.media_type,
-                data: None,
+                media_type: asset.media_type.clone(),
+                data,
                 uri: None,
                 filename,
             }
         }
-        crate::ai_core::media::Bytes(_) | crate::ai_core::media::Base64(_) => {
-            {
-                match crate::ai_core::media::inline(asset) {
-                Some((_, base64, _)) => {
-                    Media {
-                        kind,
-                        media_type: asset.media_type,
-                        data: Some(base64),
-                        uri: None,
-                        filename,
-                    }
-                }
-                None => {
-                    Media {
-                        kind,
-                        media_type: asset.media_type,
-                        data: None,
-                        uri: None,
-                        filename,
-                    }
-                }
-            }
-            }
-        }
     }
 }
 
-pub fn user_of_canonical(parts: super::RtTodo) -> super::RtTodo {
-    User((rt_map({
-        |__rt_arg| match __rt_arg {
-        crate::ai_core::content_part::Text(text) => Text_content(text),
-        crate::ai_core::content_part::Media { asset, filename, .. } => Media_content((media_of_asset(filename, asset))),
-    }
-    }, parts)))
+pub fn user_of_canonical(parts: Vec<crate::ai_core::content_part::ContentPart>) -> Message {
+    Message::User(parts.into_iter().map(|part| match part {
+        crate::ai_core::content_part::ContentPart::Text(text) => Content::TextContent(text),
+        crate::ai_core::content_part::ContentPart::Media { asset, filename, .. } =>
+            Content::MediaContent(media_of_asset(filename.as_deref(), &asset)),
+    }).collect())
 }
 
-pub fn assistant_of_canonical(parts: super::RtTodo) -> super::RtTodo {
-    Assistant((rt_map({
-        |__rt_arg| match __rt_arg {
-        crate::ai_core::content_part::Text(text) => Text_part(text),
-        crate::ai_core::content_part::Media { asset, filename, .. } => Media_part((media_of_asset(filename, asset))),
-    }
-    }, parts)))
+pub fn assistant_of_canonical(parts: Vec<crate::ai_core::content_part::ContentPart>) -> Message {
+    Message::Assistant(parts.into_iter().map(|part| match part {
+        crate::ai_core::content_part::ContentPart::Text(text) => Part::TextPart(text),
+        crate::ai_core::content_part::ContentPart::Media { asset, filename, .. } =>
+            Part::MediaPart(media_of_asset(filename.as_deref(), &asset)),
+    }).collect())
 }
 
-pub fn user_text(text: super::RtTodo) -> super::RtTodo { User(vec![Text_content(text)]) }
+pub fn user_text(text: &str) -> Message { Message::User(vec![Content::TextContent(text.to_string())]) }
 
-pub fn assistant_text(text: super::RtTodo) -> super::RtTodo { Assistant(vec![Text_part(text)]) }
+pub fn assistant_text(text: &str) -> Message { Message::Assistant(vec![Part::TextPart(text.to_string())]) }
 
-pub fn system_text(text: super::RtTodo) -> super::RtTodo { System { text: Some(text), add_tools: Vec::new(), remove_tools: Vec::new() } }
+pub fn system_text(text: &str) -> Message {
+    Message::System { text: Some(text.to_string()), add_tools: Vec::new(), remove_tools: Vec::new() }
+}
 
-pub fn tools_update(
-    add: super::RtTodo, remove: super::RtTodo
-) -> super::RtTodo { System { text: None, add_tools: add, remove_tools: remove } }
+pub fn tools_update(add: Vec<Tool>, remove: Vec<String>) -> Message {
+    Message::System { text: None, add_tools: add, remove_tools: remove }
+}
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum ToolChoice {
     Auto,
-    None_choice,
+    NoneChoice,
     Required,
     Function(String),
 }
 
 // --- Google Interactions request ---
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct GoogleOptions {
     pub previous_interaction_id: Option<String>,
     pub store: Option<bool>,
@@ -362,7 +335,7 @@ pub struct GoogleOptions {
 // standard|flex|priority|deferred
 // category, threshold
 
-pub fn default_google_options() -> super::RtTodo { // RT-TODO: OCaml value, call sites add ()
+pub fn default_google_options() -> GoogleOptions {
     GoogleOptions {
         previous_interaction_id: None,
         store: None,
@@ -373,7 +346,7 @@ pub fn default_google_options() -> super::RtTodo { // RT-TODO: OCaml value, call
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct GoogleRequest {
     pub provider: String,
     pub model: String,
@@ -394,10 +367,10 @@ pub struct GoogleRequest {
 }
 // model capability
 
-pub fn default_google_request(provider: super::RtTodo, model: super::RtTodo, messages: super::RtTodo) -> super::RtTodo {
+pub fn default_google_request(provider: &str, model: &str, messages: Vec<Message>) -> GoogleRequest {
     GoogleRequest {
-        provider,
-        model,
+        provider: provider.to_string(),
+        model: model.to_string(),
         system: Vec::new(),
         messages,
         tools: Vec::new(),
@@ -411,473 +384,426 @@ pub fn default_google_request(provider: super::RtTodo, model: super::RtTodo, mes
         seed: None,
         stop: None,
         system_updates: false,
-        options: default_google_options,
+        options: default_google_options(),
     }
 }
 
-pub const office_document_mime_types: &[&str] = &[
+pub fn office_document_mime_types() -> Vec<&'static str> { vec![
     "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.template", "application/vnd.oasis.opendocument.text",
     "application/vnd.ms-powerpoint", "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "application/vnd.oasis.opendocument.presentation", "application/vnd.ms-excel",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.oasis.opendocument.spreadsheet"
-];
+] }
 
-pub fn starts_with(prefix: super::RtTodo, s: super::RtTodo) -> super::RtTodo {
-    let lp = (prefix).len() as i64;
-    ((s).len() as i64 >= lp) && ((s)[(0) as usize..((0) + (lp)) as usize].to_string() == prefix)
+pub fn starts_with(prefix: &str, s: &str) -> bool {
+    s.starts_with(prefix)
 }
 
 // mediaContent: image/audio/video plus pdf/csv/office documents;
 // video http(s) URLs and provider refs travel as uri, the rest inline.
-pub fn google_media_content(asset: Media) -> super::RtTodo {
-    if (((((asset.kind != "image") && (asset.kind != "audio")) && (asset.kind != "video")) &&
-        (asset.media_type != "application/pdf")) && (asset.media_type != "text/csv")) &&
-            !(rt_mem(asset.media_type, office_document_mime_types)) {
-        Error((invalid_request((format!("Google Interactions does not support {} document input", asset.media_type)))))
+pub fn google_media_content(asset: &Media) -> Result<Json, Error> {
+    if asset.kind != "image" && asset.kind != "audio" && asset.kind != "video"
+        && asset.media_type != "application/pdf" && asset.media_type != "text/csv"
+        && !office_document_mime_types().contains(&asset.media_type.as_str()) {
+        return Err(invalid_request(&format!(
+            "Google Interactions does not support {} document input", asset.media_type)));
+    }
+    let type_ = if ["image", "audio", "video"].contains(&asset.kind.as_str()) {
+        asset.kind.clone()
     } else {
-        let type_ = if rt_mem(asset.kind, vec!["image", "audio", "video"]) { asset.kind } else { "document" };
-        let uri = match asset.uri {
-            Some(uri) if (asset.kind == "video") &&
-                (starts_with("http://", ((uri).to_ascii_lowercase())) ||
-                    starts_with("https://", ((uri).to_ascii_lowercase()))) => {
-                Some(uri)
-            }
-            uri @ Some(_) => uri,
-            // google provider ref id
-            None => None,
-        };
-        match uri {
-            Some(uri) => Ok((obj(vec![(("type", str(type_))), (("uri", str(uri))), (("mime_type", str(asset.media_type)))]))),
-            None => {
-                {
-                    match asset.data {
-                    Some(data) => Ok((obj(vec![(("type", str(type_))), (("data", str(data))), (("mime_type", str(asset.media_type)))]))),
-                    None => {
-                        Error((invalid_request("Google Interactions requires inline media (bytes or base64); url sources must be materialized first")))
-                    }
-                }
-                }
-            }
-        }
+        "document".to_string()
+    };
+    // Video http(s) URLs and provider refs travel as uri.
+    if let Some(uri) = &asset.uri {
+        return Ok(obj(vec![
+            ("type".to_string(), str(type_)),
+            ("uri".to_string(), str(uri.clone())),
+            ("mime_type".to_string(), str(asset.media_type.clone())),
+        ]));
+    }
+    match &asset.data {
+        Some(data) => Ok(obj(vec![
+            ("type".to_string(), str(type_)),
+            ("data".to_string(), str(data.clone())),
+            ("mime_type".to_string(), str(asset.media_type.clone())),
+        ])),
+        None => Err(invalid_request(
+            "Google Interactions requires inline media (bytes or base64); url sources must be materialized first")),
     }
 }
 
 pub use crate::provider_gemini::escape_system_update_text;
 
-pub fn wrap_system_update(text: super::RtTodo) -> super::RtTodo {
-    format!("{}{}", "<system-update>\n", (format!("{}{}", escape_system_update_text(text), "\n</system-update>")))
+pub fn wrap_system_update(text: &str) -> String {
+    format!("<system-update>\n{}\n</system-update>", escape_system_update_text(text))
 }
 
-pub fn text_json(text: super::RtTodo) -> super::RtTodo { obj(vec![(("type", str("text"))), (("text", str(text)))]) }
-
-pub fn lower_google_tool(tool: Tool) -> super::RtTodo {
-    obj(vec![(("type", str("function"))), (("name", str(tool.name))), (("description", str(tool.description))), (("parameters", tool.input_schema))])
+pub fn text_json(text: &str) -> Json {
+    obj(vec![("type".to_string(), str("text")), ("text".to_string(), str(text.to_string()))])
 }
 
-pub fn lower_tool_result(__rt_arg: super::RtTodo) -> super::RtTodo {
-    match __rt_arg {
-        Json_result(value @ crate::message::Object(_)) => Ok(value),
-        Json_result(value) => Ok((str((json_to_string(value))))),
-        Text_result(text) => Ok((str(text))),
-        Error_result(text) => Ok((str(text))),
-        Content_result(contents) => {
-            fn go(acc: super::RtTodo) -> super::RtTodo {
-                |__rt_arg| match __rt_arg {
-                    [] => Ok((crate::message::Array(((acc).into_iter().rev().collect::<Vec<_>>())))),
-                    [Text_content(text), rest @ ..] => go((rt_cons(text_json(text), acc)), rest),
-                    [Media_content(asset), rest @ ..] => {
-                        {
-                            match google_media_content(asset) {
-                            Ok(json) => go((rt_cons(json, acc)), rest),
-                            Error(e) => Error(e),
-                        }
-                        }
-                    }
+pub fn lower_google_tool(tool: &Tool) -> Json {
+    obj(vec![
+        ("type".to_string(), str("function")),
+        ("name".to_string(), str(tool.name.clone())),
+        ("description".to_string(), str(tool.description.clone())),
+        ("parameters".to_string(), tool.input_schema.clone()),
+    ])
+}
+
+pub fn lower_tool_result(result: &ToolResult) -> Result<Json, Error> {
+    match result {
+        ToolResult::JsonResult(value @ Json::Object(_)) => Ok(value.clone()),
+        ToolResult::JsonResult(value) => Ok(str(json_to_string(value))),
+        ToolResult::TextResult(text) => Ok(str(text.clone())),
+        ToolResult::ErrorResult(text) => Ok(str(text.clone())),
+        ToolResult::ContentResult(contents) => {
+            let mut out = Vec::new();
+            for content in contents {
+                match content {
+                    Content::TextContent(text) => out.push(text_json(text)),
+                    Content::MediaContent(asset) => out.push(google_media_content(asset)?),
                 }
             }
-            go(Vec::new(), contents)
+            Ok(Json::Array(out))
         }
     }
 }
 
 // foldTools: add replaces same-name, remove drops by name.
-pub fn fold_tools(current: super::RtTodo, add: super::RtTodo, remove: super::RtTodo) -> super::RtTodo {
-    let kept = rt_filter(
-        (|tool| (!(rt_mem(tool.name, remove))) && !(rt_exists(|next| next.name == tool.name, add))), current
-    );
-    rt_append(kept, add)
+pub fn fold_tools(current: Vec<Tool>, add: Vec<Tool>, remove: Vec<String>) -> Vec<Tool> {
+    let mut kept: Vec<Tool> = current.into_iter()
+        .filter(|tool| !remove.contains(&tool.name)
+            && !add.iter().any(|next| next.name == tool.name))
+        .collect();
+    kept.extend(add);
+    kept
 }
 
 // lowerSystemInput: merged updates send their net tool change;
 // Google processes removed_tools before added_tools, so a
 // redefinition is a removal plus an addition.
-pub fn lower_system_input(updates: super::RtTodo, before: super::RtTodo) -> super::RtTodo {
-    let content = rt_filter_map(|(text, _, _)| text, updates);
-    let tools = rt_fold_left(|current, (_, add, remove)| fold_tools(current, add, remove), before, updates);
-    let added_names = rt_concat_map(|(_, add, _)| rt_map(|t| t.name, add), updates);
-    let removed = rt_filter(
-        (|tool| rt_mem(tool.name, added_names) || !(rt_exists(|next| next.name == tool.name, tools))), before
-    );
-    let additions = rt_filter(|tool| rt_mem(tool.name, added_names), tools);
-    if ((content == Vec::new()) && (removed == Vec::new())) && (additions == Vec::new()) {
-        ((tools, None))
-    } else {
-        let fields = vec![(("type", str("system_input")))];
-        let fields = if content == Vec::new() {
-            fields
-        } else {
-            rt_append(fields, vec![(("content", crate::message::Array((rt_map(text_json, content)))))])
-        };
-        let fields = if removed == Vec::new() {
-            fields
-        } else {
-            rt_append(
-                fields,
-                vec![(("removed_tools", crate::message::Array((rt_map(|tool| obj(vec![(("type", str("function"))), (("name", str(tool.name)))]), removed)))))]
-            )
-        };
-        let fields = if additions == Vec::new() {
-            fields
-        } else {
-            rt_append(
-                fields, vec![(("added_tools", crate::message::Array((rt_map(lower_google_tool, additions)))))]
-            )
-        };
-        ((tools, Some((obj(fields)))))
+pub fn lower_system_input(
+    updates: Vec<(Option<String>, Vec<Tool>, Vec<String>)>,
+    before: Vec<Tool>,
+) -> (Vec<Tool>, Option<Json>) {
+    let content: Vec<String> = updates.iter()
+        .filter_map(|(text, _, _)| text.clone()).collect();
+    let mut tools = before.clone();
+    for (_, add, remove) in &updates {
+        tools = fold_tools(tools, add.clone(), remove.clone());
     }
+    let added_names: Vec<String> = updates.iter()
+        .flat_map(|(_, add, _)| add.iter().map(|t| t.name.clone())).collect();
+    let removed: Vec<Tool> = before.iter()
+        .filter(|tool| added_names.contains(&tool.name)
+            || !tools.iter().any(|next| next.name == tool.name))
+        .cloned().collect();
+    let additions: Vec<Tool> = tools.iter()
+        .filter(|tool| added_names.contains(&tool.name))
+        .cloned().collect();
+    if content.is_empty() && removed.is_empty() && additions.is_empty() {
+        return (tools, None);
+    }
+    let mut fields = vec![("type".to_string(), str("system_input"))];
+    if !content.is_empty() {
+        fields.push(("content".to_string(),
+            Json::Array(content.iter().map(|t| text_json(t)).collect())));
+    }
+    if !removed.is_empty() {
+        fields.push(("removed_tools".to_string(), Json::Array(removed.iter().map(|tool| {
+            obj(vec![("type".to_string(), str("function")),
+                     ("name".to_string(), str(tool.name.clone()))])
+        }).collect())));
+    }
+    if !additions.is_empty() {
+        fields.push(("added_tools".to_string(),
+            Json::Array(additions.iter().map(|t| lower_google_tool(t)).collect())));
+    }
+    (tools, Some(obj(fields)))
 }
 
 // placeSystemInput: directly before the trailing user inputs, after a
 // placeholder model_output when the previous step is a function_result,
 // plus a "Continue." user_input at the end of input.
-pub fn place_system_input(steps: super::RtTodo, update: super::RtTodo) -> super::RtTodo {
-    let arr = steps;
-    let n = (arr).len() as i64;
-    fn type_of(step: super::RtTodo) -> super::RtTodo {
-        ((string_field("type", step))).unwrap_or("")
+pub fn place_system_input(steps: Vec<Json>, update: Json) -> Vec<Json> {
+    let n = steps.len();
+    let type_of = |step: &Json| string_field("type", step).unwrap_or_default();
+    let mut at = n;
+    while at > 0 && type_of(&steps[at - 1]) == "user_input" {
+        at -= 1;
     }
-    let mut at = Box::new(n);
-    let mut i = Box::new((n - 1));
-    while (*i >= 0) && (type_of(arr[*i as usize]) == "user_input") {
-        *at = *i;
-        *(i) -= 1
-    };
-    let before = rt_init(*at, (|j| arr[j as usize]));
-    let after = rt_init((n - *at), (|j| arr[*at + j as usize]));
-    let placeholder = if (*at > 0) && (type_of(arr[*at - 1 as usize]) == "function_result") {
-        vec![obj(vec![(("type", str("model_output"))), (("content", crate::message::Array(vec![text_json("…")])))])]
-    } else {
-        Vec::new()
-    };
-    let continue_ = if *at == n {
-        vec![obj(vec![(("type", str("user_input"))), (("content", crate::message::Array(vec![text_json("Continue.")])))])]
-    } else {
-        Vec::new()
-    };
-    rt_append(
-        before, (rt_append(placeholder, (rt_append(vec![update], (rt_append(continue_, after))))))
-    )
+    let mut out: Vec<Json> = steps[..at].to_vec();
+    if at > 0 && type_of(&steps[at - 1]) == "function_result" {
+        out.push(obj(vec![
+            ("type".to_string(), str("model_output")),
+            ("content".to_string(), Json::Array(vec![text_json("…")])),
+        ]));
+    }
+    out.push(update);
+    if at == n {
+        out.push(obj(vec![
+            ("type".to_string(), str("user_input")),
+            ("content".to_string(), Json::Array(vec![text_json("Continue.")])),
+        ]));
+    }
+    out.extend(steps[at..].iter().cloned());
+    out
 }
 
-pub fn lower_google_messages(request: super::RtTodo) -> super::RtTodo {
-    let mut steps = Box::new(Vec::new());
-    let mut held = Box::new(Vec::new());
-    let mut tools = Box::new(request.tools);
-    fn release() -> super::RtTodo {
-        if *held == Vec::new() {
-            Ok()
-        } else {
-            let updates = (*held).into_iter().rev().collect::<Vec<_>>();
-            *held = Vec::new();
-            let (next_tools, step) = lower_system_input(updates, *tools);
-            *tools = next_tools;
-            {
-                match step {
-                Some(step) => *steps = place_system_input(*steps, step),
-                None => (),
-            }
-            };
-            Ok()
+pub fn lower_google_messages(request: &GoogleRequest) -> Result<(Vec<Json>, Vec<Tool>), Error> {
+    let mut steps: Vec<Json> = Vec::new();
+    let mut held: Vec<(Option<String>, Vec<Tool>, Vec<String>)> = Vec::new();
+    let mut tools: Vec<Tool> = request.tools.clone();
+
+    fn release(
+        steps: &mut Vec<Json>,
+        held: &mut Vec<(Option<String>, Vec<Tool>, Vec<String>)>,
+        tools: &mut Vec<Tool>,
+    ) {
+        if held.is_empty() {
+            return;
+        }
+        let updates: Vec<_> = held.drain(..).rev().collect();
+        let (next_tools, step) = lower_system_input(updates, tools.clone());
+        *tools = next_tools;
+        if let Some(step) = step {
+            *steps = place_system_input(steps.clone(), step);
         }
     }
-    fn push(step: super::RtTodo) {
-        *steps = rt_append(*steps, vec![step])
-    }
-    fn process(__rt_arg: super::RtTodo) -> super::RtTodo {
-        match __rt_arg {
-            [] => release(),
-            [System { text, add_tools, remove_tools, .. }, rest @ ..] => {
+
+    for message in &request.messages {
+        match message {
+            Message::System { text, add_tools, remove_tools } => {
                 if request.system_updates {
-                    {
-                        *held = rt_cons(((text, add_tools, remove_tools)), *held);
-                        process(rest)
-                    }
+                    held.insert(0, (text.clone(), add_tools.clone(), remove_tools.clone()));
                 } else {
-                    {
-                        // Without the capability tool updates fold into the frozen
-                        // top-level tools and text wraps as user text.
-                        *tools = fold_tools(*tools, add_tools, remove_tools);
-                        {
-                            match text {
-                            Some(text) => {
-                                push((obj(vec![(("type", str("user_input"))), (("content", crate::message::Array(vec![text_json((wrap_system_update(text)))])))])))
-                            }
-                            None => (),
-                        }
-                        };
-                        process(rest)
+                    // Without the capability tool updates fold into the frozen
+                    // top-level tools and text wraps as user text.
+                    tools = fold_tools(tools, add_tools.clone(), remove_tools.clone());
+                    if let Some(text) = text {
+                        steps.push(obj(vec![
+                            ("type".to_string(), str("user_input")),
+                            ("content".to_string(),
+                                Json::Array(vec![text_json(&wrap_system_update(text))])),
+                        ]));
                     }
                 }
             }
-            [User(contents), rest @ ..] => {
-                {
-                    {
-                    // Consecutive ordinary content remains one native message.
-                    fn lower(acc: super::RtTodo) -> super::RtTodo {
-                        |__rt_arg| match __rt_arg {
-                            [] => Ok(((acc).into_iter().rev().collect::<Vec<_>>())),
-                            [Text_content(text), tail @ ..] => lower((rt_cons(text_json(text), acc)), tail),
-                            [Media_content(asset), tail @ ..] => {
-                                {
-                                    match google_media_content(asset) {
-                                    Ok(json) => lower((rt_cons(json, acc)), tail),
-                                    Error(e) => Error(e),
-                                }
+            Message::User(contents) => {
+                // Consecutive ordinary content remains one native message.
+                let mut lowered = Vec::new();
+                for content in contents {
+                    match content {
+                        Content::TextContent(text) => lowered.push(text_json(text)),
+                        Content::MediaContent(asset) => lowered.push(google_media_content(asset)?),
+                    }
+                }
+                steps.push(obj(vec![
+                    ("type".to_string(), str("user_input")),
+                    ("content".to_string(), Json::Array(lowered)),
+                ]));
+            }
+            Message::Assistant(parts) => {
+                if !parts.is_empty() {
+                    release(&mut steps, &mut held, &mut tools);
+                }
+                let start = steps.len();
+                let mut has_signed = false;
+                for part in parts {
+                    match part {
+                        Part::TextPart(text) => {
+                            append_model_output(&mut steps, start, text_json(text));
+                        }
+                        Part::MediaPart(asset) => {
+                            let json = google_media_content(asset)?;
+                            append_model_output(&mut steps, start, json);
+                        }
+                        Part::ReasoningPart { text, signature } => {
+                            let mut fields = vec![("type".to_string(), str("thought"))];
+                            fields = opt_field("signature",
+                                signature.clone().map(|v| str(v)), fields);
+                            if !text.is_empty() {
+                                fields.push(("summary".to_string(),
+                                    Json::Array(vec![text_json(text)])));
+                            }
+                            steps.push(obj(fields));
+                            if signature.is_some() {
+                                has_signed = true;
+                            }
+                        }
+                        Part::ToolCallPart { id, name, input, signature } => {
+                            let signature = match signature {
+                                Some(sig) => Some(sig.clone()),
+                                None if has_signed => None,
+                                None => Some(skip_thought_signature_validator()),
+                            };
+                            let mut fields = vec![
+                                ("type".to_string(), str("function_call")),
+                                ("id".to_string(), str(id.clone())),
+                                ("name".to_string(), str(name.clone())),
+                                ("arguments".to_string(), input.clone()),
+                            ];
+                            fields = opt_field("signature",
+                                signature.clone().map(|v| str(v)), fields);
+                            steps.push(obj(fields));
+                            if let Some(sig) = &signature {
+                                if *sig != skip_thought_signature_validator() {
+                                    has_signed = true;
                                 }
                             }
                         }
-                    }
-                    match lower(Vec::new(), contents) {
-                        Error(e) => Error(e),
-                        Ok(lowered) => {
-                            push((obj(vec![(("type", str("user_input"))), (("content", crate::message::Array(lowered)))])));
-                            process(rest)
+                        Part::ToolResultPart { .. } => {
+                            return Err(invalid_request(
+                                "google-interactions assistant content does not support tool-result"));
                         }
                     }
-                }
                 }
             }
-            [Assistant(parts), rest @ ..] => {
-                {
-                    match (if parts == Vec::new() { Ok() } else { release() }) {
-                    Error(e) => Error(e),
-                    Ok(()) => {
-                        let start = (*steps).len() as i64;
-                        fn append(content: super::RtTodo) -> super::RtTodo {
-                            let arr = *steps;
-                            let n = (arr).len() as i64;
-                            if (n > start) && (string_field("type", arr[n - 1 as usize]) == Some("model_output")) {
-                                let previous = match field("content", arr[n - 1 as usize]) {
-                                    Some(crate::message::Array(items)) => items,
-                                    _ => Vec::new(),
-                                };
-                                *steps = rt_append(
-                                    rt_init((n - 1), (|j| arr[j as usize])),
-                                    vec![obj(vec![(("type", str("model_output"))), (("content", crate::message::Array((rt_append(previous, vec![content])))))])]
-                                )
-                            } else {
-                                push((obj(vec![(("type", str("model_output"))), (("content", crate::message::Array(vec![content])))])))
+            Message::Tool(parts) => {
+                for part in parts {
+                    match part {
+                        Part::ToolResultPart { id, name, result, .. } => {
+                            let lowered = lower_tool_result(result)?;
+                            let mut fields = vec![
+                                ("type".to_string(), str("function_result")),
+                                ("call_id".to_string(), str(id.clone())),
+                                ("name".to_string(), str(name.clone())),
+                                ("result".to_string(), lowered),
+                            ];
+                            if matches!(result, ToolResult::ErrorResult(_)) {
+                                fields.push(("is_error".to_string(), Json::Bool(true)));
                             }
+                            steps.push(obj(fields));
                         }
-                        let mut has_signed = Box::new(false);
-                        fn go(__rt_arg: super::RtTodo) -> super::RtTodo {
-                            match __rt_arg {
-                                [] => process(rest),
-                                [Text_part(text), tail @ ..] => { append((text_json(text))); go(tail) }
-                                [Media_part(asset), tail @ ..] => {
-                                    {
-                                        match google_media_content(asset) {
-                                        Ok(json) => { append(json); go(tail) }
-                                        Error(e) => Error(e),
-                                    }
-                                    }
-                                }
-                                [Reasoning_part { text, signature, .. }, tail @ ..] => {
-                                    let fields = vec![(("type", str("thought")))];
-                                    let fields = opt_field("signature", ((signature).map(str)), fields);
-                                    let fields = if text == "" {
-                                        fields
-                                    } else {
-                                        rt_append(
-                                            fields, vec![(("summary", crate::message::Array(vec![text_json(text)])))]
-                                        )
-                                    };
-                                    push((obj(fields)));
-                                    if signature != None { *has_signed = true; };
-                                    go(tail)
-                                }
-                                [Tool_call_part { id, name, input, signature, .. }, tail @ ..] => {
-                                    let signature = match signature {
-                                        signature @ Some(_) => signature,
-                                        None => if *has_signed { None } else { Some(skip_thought_signature_validator) },
-                                    };
-                                    let fields = vec![
-                                        (("type", str("function_call"))), (("id", str(id))), (("name", str(name))),
-                                        (("arguments", input))
-                                    ];
-                                    let fields = opt_field("signature", ((signature).map(str)), fields);
-                                    push((obj(fields)));
-                                    if (signature != None) &&
-                                        (signature != Some(skip_thought_signature_validator)) { *has_signed = true; };
-                                    go(tail)
-                                }
-                                [
-                                    Tool_result_part(_), _ @ ..
-                                ] => Error((invalid_request("google-interactions assistant content does not support tool-result"))),
-                            }
+                        _ => {
+                            return Err(invalid_request(
+                                "google-interactions tool content only supports tool-result"));
                         }
-                        go(parts)
                     }
                 }
-                }
-            }
-            [Tool(parts), rest @ ..] => {
-                fn go(__rt_arg: super::RtTodo) -> super::RtTodo {
-                    match __rt_arg {
-                        [] => process(rest),
-                        [Tool_result_part { id, name, result, .. }, tail @ ..] => {
-                            {
-                                match lower_tool_result(result) {
-                                Error(e) => Error(e),
-                                Ok(lowered) => {
-                                    let fields = vec![
-                                        (("type", str("function_result"))), (("call_id", str(id))), (("name", str(name))),
-                                        (("result", lowered))
-                                    ];
-                                    let fields = match result {
-                                        Error_result(_) => rt_append(
-                                            fields, vec![(("is_error", crate::message::Bool(true)))]
-                                        ),
-                                        _ => fields,
-                                    };
-                                    push((obj(fields)));
-                                    go(tail)
-                                }
-                            }
-                            }
-                        }
-                        [_, _ @ ..] => Error((invalid_request("google-interactions tool content only supports tool-result"))),
-                    }
-                }
-                go(parts)
             }
         }
     }
-    match process(request.messages) {
-        Error(e) => Error(e),
-        Ok(()) => Ok(((*steps, *tools))),
+    release(&mut steps, &mut held, &mut tools);
+    Ok((steps, tools))
+}
+
+fn append_model_output(steps: &mut Vec<Json>, start: usize, content: Json) {
+    let n = steps.len();
+    if n > start && string_field("type", &steps[n - 1]).as_deref() == Some("model_output") {
+        let mut previous = match field("content", &steps[n - 1]) {
+            Some(Json::Array(items)) => items,
+            _ => Vec::new(),
+        };
+        previous.push(content);
+        steps[n - 1] = obj(vec![
+            ("type".to_string(), str("model_output")),
+            ("content".to_string(), Json::Array(previous)),
+        ]);
+    } else {
+        steps.push(obj(vec![
+            ("type".to_string(), str("model_output")),
+            ("content".to_string(), Json::Array(vec![content])),
+        ]));
     }
 }
 
-pub fn strip_harm_category(category: super::RtTodo) -> super::RtTodo {
+pub fn strip_harm_category(category: &str) -> String {
     let prefix = "HARM_CATEGORY_";
     if starts_with(prefix, category) {
-        (((category)[(((prefix).len() as i64)) as usize..((((prefix).len() as i64)) + (((category).len() as i64 - (prefix).len() as i64))) as usize].to_string())).to_ascii_lowercase()
+        category[prefix.len()..].to_ascii_lowercase()
     } else {
-        (category).to_ascii_lowercase()
+        category.to_ascii_lowercase()
     }
 }
 
-pub fn google_body(request: super::RtTodo) -> super::RtTodo {
-    let added_hosted = rt_exists({
-        |__rt_arg| match __rt_arg {
-        System { add_tools, .. } => rt_exists(|tool| tool.native != None, add_tools),
+pub fn google_body(request: &GoogleRequest) -> Result<Json, Error> {
+    let added_hosted = request.messages.iter().any(|message| match message {
+        Message::System { add_tools, .. } => add_tools.iter().any(|tool| tool.native.is_some()),
         _ => false,
+    });
+    if added_hosted || request.tools.iter().any(|tool| tool.native.is_some()) {
+        return Err(invalid_request("Google Interactions hosted tools are not supported"));
     }
-    }, request.messages);
-    if added_hosted || rt_exists(|tool| tool.native != None, request.tools) {
-        Error((invalid_request("Google Interactions hosted tools are not supported")))
-    } else if ((request.top_k != None) || (request.frequency_penalty != None)) || (request.presence_penalty != None) {
-        Error((invalid_request("Google Interactions does not support topK, frequencyPenalty, or presencePenalty")))
+    if request.top_k.is_some() || request.frequency_penalty.is_some()
+        || request.presence_penalty.is_some() {
+        return Err(invalid_request(
+            "Google Interactions does not support topK, frequencyPenalty, or presencePenalty"));
+    }
+    let (input, _folded_tools) = lower_google_messages(request)?;
+    // Top-level tools stay frozen as declared; updates ride in
+    // system_input steps (or fold before this when unsupported,
+    // handled by the caller-visible [google_effective_tools]).
+    let definitions = if request.system_updates {
+        request.tools.clone()
     } else {
-        match lower_google_messages(request) {
-            Error(e) => Error(e),
-            // Top-level tools stay frozen as declared; updates ride in
-            // system_input steps (or fold before this when unsupported,
-            // handled by the caller-visible [google_effective_tools]).
-            Ok((input, _folded_tools)) => {
-                let definitions = if request.system_updates {
-                    request.tools
-                } else {
-                    rt_fold_left(|current| |__rt_arg| match __rt_arg {
-                        System { add_tools, remove_tools, .. } => fold_tools(current, add_tools, remove_tools),
-                        _ => current,
-                    }, request.tools, request.messages)
-                };
-                if rt_exists(|tool| tool.native != None, definitions) {
-                    Error((invalid_request("Google Interactions hosted tools are not supported")))
-                } else {
-                    let choice = match request.tool_choice {
-                        None => None,
-                        Some(Auto) => Some((str("auto"))),
-                        Some(None_choice) => Some((str("none"))),
-                        Some(Required) => Some((str("any"))),
-                        Some(Function(name)) => {
-                            Some((obj(vec![(("allowed_tools", obj(vec![(("mode", str("any"))), (("tools", crate::message::Array(vec![str(name)])))])))])))
-                        }
-                    };
-                    let generation = opt_field(
-                        "tool_choice", choice,
-                        opt_field(
-                            "thinking_summaries", ((request.options.thinking_summaries).map(str)),
-                            opt_field(
-                                "thinking_level", ((request.options.thinking_level).map(str)),
-                                opt_field(
-                                    "stop_sequences",
-                                    ((request.stop).map(|stops| crate::message::Array((rt_map(str, stops))))),
-                                    opt_field(
-                                        "seed", ((request.seed).map(|v| crate::message::Int(v))),
-                                        opt_field(
-                                            "top_p", ((request.top_p).map(|v| crate::message::Float(v))),
-                                            opt_field(
-                                                "temperature", ((request.temperature).map(|v| crate::message::Float(v))),
-                                                opt_field(
-                                                    "max_output_tokens",
-                                                    ((request.max_tokens).map(|v| crate::message::Int(v))), Vec::new()
-                                                )
-                                            )
-                                        )
-                                    )
-                                )
-                            )
-                        )
-                    );
-                    let fields = vec![
-                        (("model", str(request.model))), (("input", crate::message::Array(input))),
-                        (("stream", crate::message::Bool(true))),
-                        (("store", crate::message::Bool(((request.options.store).unwrap_or(false)))))
-                    ];
-                    let fields = opt_field(
-                        "previous_interaction_id", ((request.options.previous_interaction_id).map(str)), fields
-                    );
-                    let fields = if request.system == Vec::new() {
-                        fields
-                    } else {
-                        rt_append(fields, vec![(("system_instruction", str(((request.system).join("\n")))))])
-                    };
-                    let fields = opt_field("service_tier", ((request.options.service_tier).map(str)), fields);
-                    let fields = opt_field(
-                        "safety_settings",
-                        ((request.options.safety_settings).map(|settings| crate::message::Array((rt_map(|(category, threshold)| obj(vec![(("type", str((strip_harm_category(category))))), (("threshold", str(((threshold).to_ascii_lowercase()))))]), settings))))),
-                        fields
-                    );
-                    let fields = if definitions == Vec::new() {
-                        fields
-                    } else {
-                        rt_append(
-                            fields, vec![(("tools", crate::message::Array((rt_map(lower_google_tool, definitions)))))]
-                        )
-                    };
-                    Ok((obj((rt_append(fields, vec![(("generation_config", obj(generation)))])))))
-                }
+        let mut current = request.tools.clone();
+        for message in &request.messages {
+            if let Message::System { add_tools, remove_tools, .. } = message {
+                current = fold_tools(current, add_tools.clone(), remove_tools.clone());
             }
         }
+        current
+    };
+    if definitions.iter().any(|tool| tool.native.is_some()) {
+        return Err(invalid_request("Google Interactions hosted tools are not supported"));
     }
+    let choice = match &request.tool_choice {
+        None => None,
+        Some(ToolChoice::Auto) => Some(str("auto")),
+        Some(ToolChoice::NoneChoice) => Some(str("none")),
+        Some(ToolChoice::Required) => Some(str("any")),
+        Some(ToolChoice::Function(name)) => Some(obj(vec![
+            ("allowed_tools".to_string(), obj(vec![
+                ("mode".to_string(), str("any")),
+                ("tools".to_string(), Json::Array(vec![str(name.clone())])),
+            ])),
+        ])),
+    };
+    let generation = opt_field("tool_choice", choice,
+        opt_field("thinking_summaries",
+            request.options.thinking_summaries.clone().map(|v| str(v)),
+        opt_field("thinking_level",
+            request.options.thinking_level.clone().map(|v| str(v)),
+        opt_field("stop_sequences",
+            request.stop.clone().map(|stops| Json::Array(
+                stops.into_iter().map(|v| str(v)).collect())),
+        opt_field("seed", request.seed.map(|v| Json::Int(v)),
+        opt_field("top_p", request.top_p.map(|v| Json::Float(v)),
+        opt_field("temperature", request.temperature.map(|v| Json::Float(v)),
+        opt_field("max_output_tokens", request.max_tokens.map(|v| Json::Int(v)),
+            Vec::new()))))))));
+    let mut fields = vec![
+        ("model".to_string(), str(request.model.clone())),
+        ("input".to_string(), Json::Array(input)),
+        ("stream".to_string(), Json::Bool(true)),
+        ("store".to_string(), Json::Bool(request.options.store.unwrap_or(false))),
+    ];
+    fields = opt_field("previous_interaction_id",
+        request.options.previous_interaction_id.clone().map(|v| str(v)), fields);
+    if !request.system.is_empty() {
+        fields.push(("system_instruction".to_string(), str(request.system.join("\n"))));
+    }
+    fields = opt_field("service_tier",
+        request.options.service_tier.clone().map(|v| str(v)), fields);
+    fields = opt_field("safety_settings",
+        request.options.safety_settings.clone().map(|settings| Json::Array(
+            settings.into_iter().map(|(category, threshold)| obj(vec![
+                ("type".to_string(), str(strip_harm_category(&category))),
+                ("threshold".to_string(), str(threshold.to_ascii_lowercase())),
+            ])).collect())), fields);
+    if !definitions.is_empty() {
+        fields.push(("tools".to_string(), Json::Array(
+            definitions.iter().map(|t| lower_google_tool(t)).collect())));
+    }
+    fields.push(("generation_config".to_string(), obj(generation)));
+    Ok(obj(fields))
 }
 
 // --- Google stream parser ---
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct GoogleParser {
     pub route: String,
     pub metadata_key: String,

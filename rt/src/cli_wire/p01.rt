@@ -1,5 +1,9 @@
 // Ported from lib/cli_wire.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+// Round 4: real signatures from the OCaml source; bodies fixed.
+// Cross-module shapes follow the owning .rt where typed; the
+// assumptions are listed in the shard report (server_seed
+// resolve_flags, release channel/version, models_catalog
+// provider/model JSON codecs, mcp_wiring identity_provider).
 
 /* CLI wiring summary: feeds the already-aligned subsystems their
    real inputs at the CLI surface, mirroring the original's
@@ -7,42 +11,48 @@
    model-resolver identity prepare, mcp register/identityProvider,
    goal plugin ctx, formatter service, plugin transform state,
    worktree project row, V1Migration.layer fork at server start).
-   No new commands, flags, or wording are invented here.  */
+   No new commands, flags, or wording are invented here. */
+
 // ---------- config entries / flags ----------
+
 pub fn entries_configs(entries: Vec<crate::config_load::Entry>) -> Vec<crate::config::Config> {
-    entries.iter().cloned().filter_map(|__arg| match __arg {
-        crate::config_load::Document(/* RT-TODO: record pattern type */ { info, _ }) => Some(info),
-        crate::config_load::Integration(/* RT-TODO: record pattern type */ { info, _ }) => Some(info),
-        crate::config_load::Wellknown(/* RT-TODO: record pattern type */ { info, _ }) => Some(info),
-        crate::config_load::Directory(_) => None,
-    }).collect::<Vec<_>>()
+    entries.into_iter().filter_map(|entry| match entry {
+        crate::config_load::Entry::Document { info, .. } => Some(info),
+        crate::config_load::Entry::Integration { info, .. } => Some(info),
+        crate::config_load::Entry::Wellknown { info, .. } => Some(info),
+        crate::config_load::Entry::Directory(_) => None,
+    }).collect()
 }
 
 /* experimental flag resolution (Server_seed.resolve_flags is the
-   flag registry port); channel is the build channel.  */
-pub fn flag_enabled(entries: super::RtTodo, key: super::RtTodo, channel: super::RtTodo) {
-    let channel = channel.unwrap_or("latest");
-    false.unwrap_or(crate::server_seed::resolve_flags(channel, entries).iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()).map(|state| state.enabled))
+   flag registry port); channel is the build channel. */
+pub fn flag_enabled(entries: &[crate::config_load::Entry], key: &str, channel: Option<String>) -> bool {
+    let channel = channel.unwrap_or_else(|| "latest".to_string());
+    crate::server_seed::resolve_flags(&channel, entries)
+        .into_iter()
+        .find(|(name, _)| name == key)
+        .map(|(_, state)| state.enabled)
+        .unwrap_or(false)
 }
 
 // ---------- serve database attach (Database-backed services) ----------
+
 /* Server start attaches the shared database to the space store,
    machine registry/invitations (Server_gap.configure ~db, which
    attaches Server_media + Machine_link) and the session deep
    state (session_inbox + session_v2 location/fork/revert), as the
    original layers read their tables at startup. Idempotent for
    the deep state already attached to the same database handle in
-   load_context.  */
-pub fn attach_serve_db(deep: super::RtTodo, db: super::RtTodo, directory: super::RtTodo, project_id: super::RtTodo) {
-    {
-        crate::server_gap::configure(directory, project_id, db, ());
-        match db {
-            None => (),
-            Some(db) => match crate::session_deep::db_of(deep) {
-                Some(attached) if (attached == db) => (),
-                _ => crate::session_deep::attach_db(deep, db),
-            },
-        }
+   load_context. */
+pub fn attach_serve_db(deep: &crate::session_deep::State, db: Option<crate::sqlite_store::SqliteStore>, directory: String, project_id: String) {
+    crate::server_gap::configure(None, None, None, Some(directory), Some(project_id), db.clone(), None, None, ());
+    match db {
+        None => {}
+        Some(db) => match crate::session_deep::db_of(deep) {
+            // OCaml physical equality (==) on the handle.
+            Some(attached) if std::sync::Arc::ptr_eq(&attached.inner, &db.inner) => {}
+            _ => crate::session_deep::attach_db(deep, db),
+        },
     }
 }
 
@@ -50,77 +60,136 @@ pub fn attach_serve_db(deep: super::RtTodo, db: super::RtTodo, directory: super:
    as session.compact (staged revert commits first, one pending
    compaction per session), not a synthetic message. Returns the
    admitted/pending item; conflict and unknown session admit
-   nothing.  */
-pub fn compact_admission(deep: super::RtTodo, store: super::RtTodo, session_id: super::RtTodo) {
-    match crate::session_deep::admit_compaction(deep, store, session_id, ()) {
-        crate::session_deep::Compaction_admitted(item) => Some(item),
-        crate::session_deep::Compaction_conflict(_) | crate::session_deep::Compaction_session_not_found => None,
+   nothing. */
+pub fn compact_admission(deep: &crate::session_deep::State, store: &crate::session_store::SessionStore, session_id: &str) -> Option<crate::session_deep::InboxItem> {
+    match crate::session_deep::admit_compaction(deep, store, session_id, None, None) {
+        crate::session_deep::CompactionAdmission::Compaction_admitted(item) => Some(item),
+        crate::session_deep::CompactionAdmission::Compaction_conflict(_) => None,
+        crate::session_deep::CompactionAdmission::Compaction_session_not_found => None,
     }
 }
 
 // ---------- identity service (core/src/identity.ts) ----------
+
 /* Latest saved credential value for an integration (credentials.list
-   order, last wins), the shape Identity.create_service reads.  */
-pub fn latest_credential_value(credentials: super::RtTodo, integration_id: super::RtTodo) {
-    match crate::credential::list(credentials, integration_id) {
-        [] => None,
-        rows => Some(rows[(((rows.len() as i64) - 1)) as usize].clone().value),
-    }
+   order, last wins), the shape Identity.create_service reads. */
+pub fn latest_credential_value(credentials: &crate::credential::Store, integration_id: &str) -> Option<crate::credential::Value> {
+    crate::credential::list(credentials, integration_id).into_iter().last().map(|entry| entry.value)
 }
 
 /* Identity token service fed from config entries; [save] persists a
-   renewed/invalidated credential under its integration id.  */
-pub fn identity_service(env: super::RtTodo, entries: super::RtTodo, credentials: super::RtTodo, save: super::RtTodo) {
-    crate::identity_wire::service(env, (entries_configs)(entries), (latest_credential_value)(credentials), save)
+   renewed/invalidated credential under its integration id. */
+pub fn identity_service(
+    env: &std::rc::Rc<crate::oauth_exec::Env>,
+    entries: Vec<crate::config_load::Entry>,
+    credentials: crate::credential::Store,
+    save: std::rc::Rc<dyn Fn(&str, &crate::credential::Value) -> Result<(), String>>,
+) -> crate::identity::Service {
+    // identity_wire::service takes Rc<dyn Fn> without +Drop; the
+    // +Drop form is the constructible one (assumption: owning
+    // module adds +Drop, then this cast is identity).
+    let credentials_fn: std::rc::Rc<dyn Fn(&str) -> Option<crate::credential::Value> + Drop> =
+        std::rc::Rc::new(move |integration_id: &str| latest_credential_value(&credentials, integration_id));
+    let credentials_fn = credentials_fn as std::rc::Rc<dyn Fn(&str) -> Option<crate::credential::Value>>;
+    crate::identity_wire::service(env, entries_configs(entries), credentials_fn, save)
 }
 
 /* /connect registration: identity sign-ins onto the integration
-   list (config/plugin/identity.ts + integration offered).  */
-pub fn connect_integrations(entries: super::RtTodo, credentials: super::RtTodo, integrations: super::RtTodo) {
-    crate::identity_wire::register_connect((entries_configs)(entries), (flag_enabled)(entries, "identity_status"), (latest_credential_value)(credentials), crate::credential::list(credentials), integrations)
+   list (config/plugin/identity.ts + integration offered). */
+pub fn connect_integrations(
+    entries: Vec<crate::config_load::Entry>,
+    credentials: crate::credential::Store,
+    integrations: Vec<crate::connect::Integration>,
+) -> Vec<crate::connect::Integration> {
+    let required = flag_enabled(&entries, "identity_status", None);
+    let list_credentials = credentials.clone();
+    crate::identity_wire::register_connect(
+        entries_configs(entries),
+        required,
+        std::rc::Rc::new(move |integration_id: &str| latest_credential_value(&credentials, integration_id)),
+        Some(std::rc::Rc::new(move |integration_id: &str| crate::credential::list(&list_credentials, integration_id))),
+        integrations,
+    )
 }
 
-pub fn auth_integrations(entries: super::RtTodo, credentials: super::RtTodo, integrations: super::RtTodo) {
-    (connect_integrations)(entries, credentials, integrations.iter().cloned().map(crate::connect::of_auth_login).collect::<Vec<_>>()).iter().cloned().map(crate::connect::to_auth_login).collect::<Vec<_>>()
+pub fn auth_integrations(
+    entries: Vec<crate::config_load::Entry>,
+    credentials: crate::credential::Store,
+    integrations: Vec<crate::auth_login::Integration>,
+) -> Vec<crate::auth_login::Integration> {
+    connect_integrations(
+        entries,
+        credentials,
+        integrations.into_iter().map(crate::connect::of_auth_login).collect(),
+    ).into_iter().map(crate::connect::to_auth_login).collect()
 }
 
-// MCP identity auth provider (mcp/oauth.ts identityProvider).
-pub fn mcp_identity_provider() {
-    crate::mcp_wiring::identity_provider
+/* MCP identity auth provider (mcp/oauth.ts identityProvider). */
+pub fn mcp_identity_provider(service: crate::identity::Service, server: String, identity: String) -> crate::mcp_remote::AuthProvider {
+    crate::mcp_wiring::identity_provider(service, server, identity)
 }
 
 // ---------- formatter feed (formatter.ts service) ----------
-pub fn formatter_of_config(directory: super::RtTodo, config: super::RtTodo) {
-    crate::formatter::of_config(directory, config)
+
+pub fn formatter_of_config(directory: &str, config: &crate::config::Config) -> std::sync::Arc<crate::formatter::Formatter> {
+    crate::formatter::of_config(directory, None, config)
 }
 
 /* Session runner with the location formatter fed in, so
-   edit/write/patch format after writing (FileWrite.commit).  */
-pub fn session_runner(store: super::RtTodo, agents: super::RtTodo, cwd: super::RtTodo, provider: super::RtTodo, _unit: (), title_provider: super::RtTodo, sleep_ms: super::RtTodo, on_event: super::RtTodo, ask: super::RtTodo, formatter: super::RtTodo, tool_output: super::RtTodo, tool_hooks: super::RtTodo) {
-    crate::session_runner::create(store, agents, cwd, provider, title_provider, sleep_ms, on_event, ask, formatter, tool_output, tool_hooks, ())
+   edit/write/patch format after writing (FileWrite.commit). */
+pub fn session_runner(
+    store: crate::session_store::SessionStore,
+    agents: crate::agent::Registry,
+    cwd: String,
+    provider: crate::session_runner::Provider,
+    title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync + Drop>>,
+    sleep_ms: Option<Box<dyn Fn(i64) + Send + Sync + Drop>>,
+    on_event: Option<Box<dyn Fn(&crate::session_runner::Event) + Send + Sync + Drop>>,
+    ask: Option<std::sync::Arc<dyn Fn(&crate::permission::Request) -> (crate::permission::Reply, Option<String>) + Send + Sync + Drop>>,
+    formatter: Option<std::rc::Rc<crate::formatter::Formatter>>,
+    tool_output: Option<std::rc::Rc<crate::tool_output::ToolOutput>>,
+    tool_hooks: Option<Box<dyn Fn(&str, &crate::agent::Info) -> crate::session_runner::ToolHooks + Send + Sync + Drop>>,
+) -> crate::session_runner::SessionRunner {
+    crate::session_runner::create(
+        store, agents, cwd, provider, title_provider, sleep_ms, on_event, ask,
+        formatter, tool_output, None, tool_hooks,
+    )
 }
 
-pub fn multistep_runner(surface: super::RtTodo, store: super::RtTodo, agents: super::RtTodo, cwd: super::RtTodo, provider: super::RtTodo, permission_mode: super::RtTodo, _unit: (), title_provider: super::RtTodo, sleep_ms: super::RtTodo, on_event: super::RtTodo, compaction: super::RtTodo, formatter: super::RtTodo, tool_output: super::RtTodo, tool_hooks: super::RtTodo) {
-    crate::runner_multistep::create(surface, store, agents, cwd, provider, title_provider, sleep_ms, on_event, compaction, formatter, tool_output, tool_hooks, permission_mode, ())
+pub fn multistep_runner(
+    surface: crate::runner_multistep::Surface,
+    store: crate::session_store::SessionStore,
+    agents: crate::agent::Registry,
+    cwd: String,
+    provider: crate::session_runner::Provider,
+    permission_mode: crate::runner_multistep::PermissionMode,
+    title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
+    sleep_ms: Option<Box<dyn Fn(i64) + Send + Sync>>,
+    on_event: Option<Box<dyn Fn(&crate::runner_multistep::Event) + Send + Sync + Drop>>,
+    compaction: Option<crate::runner_multistep::CompactionConfig>,
+    formatter: Option<crate::formatter::Formatter>,
+    tool_output: Option<crate::tool_output::ToolOutput>,
+    tool_hooks: Option<Box<dyn Fn(&str, &crate::agent::Info) -> crate::session_runner::ToolHooks + Send + Sync>>,
+) -> crate::runner_multistep::RunnerMultistep {
+    crate::runner_multistep::create(
+        surface, store, agents, cwd, provider, title_provider, sleep_ms,
+        on_event, compaction, formatter, tool_output, tool_hooks,
+        permission_mode,
+    )
 }
 
 // ---------- goal plugin real ops (plugin/goal.ts ctx) ----------
+
 /* Plugin storage namespace (plugin/host.ts storage): kv keys are
-   plugin:<hex of plugin id, 4 digits per char>:<key>.  */
-pub fn plugin_storage_namespace(plugin_id: super::RtTodo) {
-    {
-        let mut buffer = String::with_capacity((64) as usize);
-        {
-            { buffer.push_str(&"plugin:"); };
-            {
-                { for c in plugin_id.bytes() { (|c| crate::printf::bprintf(buffer, "%04x", (c as i64)))(c); } };
-                {
-                    { buffer.push(b':' as char); };
-                    buffer.clone()
-                }
-            }
-        }
+   plugin:<hex of plugin id, 4 digits per char>:<key>. */
+pub fn plugin_storage_namespace(plugin_id: &str) -> String {
+    let mut buffer = String::with_capacity(64);
+    buffer.push_str("plugin:");
+    for c in plugin_id.bytes() {
+        buffer.push_str(&format!("{:04x}", c));
     }
+    buffer.push(':');
+    buffer
 }
 
 pub const goal_plugin_id: &str = "opencode.goal";
@@ -128,813 +197,523 @@ pub const goal_plugin_id: &str = "opencode.goal";
 /* Goal storage over the kv table when a database is wired, an
    in-memory table otherwise (the original always has the kv
    service; the fallback keeps --standalone in-memory runs working
-   for the process lifetime).  */
-pub fn goal_storage(db: super::RtTodo, _unit: ()) -> crate::goal_wire::Storage {
-    {
-        let namespace = (plugin_storage_namespace)(goal_plugin_id);
-        match db {
-            None => {
-                let mut table = std::collections::HashMap::new();
-                /* RT-TODO: record literal type */ { get: |key| table.get(&key).cloned(), set: |key, value| { table.insert(key, value); }, remove: |key| { table.remove(&key); }, scan: |prefix| { let mut v = table.iter().fold(Vec::new(), |acc, (k, v)| (|key, value, acc| if (((key.len() as i64) >= (prefix.len() as i64)) && (key[(0) as usize..((0) + ((prefix.len() as i64))) as usize].to_string() == prefix)) {
-                    { let mut v = vec![(key, value)]; v.extend(acc); v }
-                } else {
-                    acc
-                })(k.clone(), v.clone(), acc)).clone(); v.sort_by(|a, b| match (|__p0, __p1| {
-                    let (a, _) = __p0;
-                    let (b, _) = __p1;
-                    (a).cmp(&b) as i64
-                })(a.clone(), b.clone()) { n if n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); v } }
-            },
-            Some(db) => {
-                fn ensure(_unit: ()) {
-                    { let _ = crate::sqlite_store::exec(db, "CREATE TABLE IF NOT EXISTS `kv` (`key` text PRIMARY KEY, `value` text NOT NULL, `time_created` integer NOT NULL, `time_updated` integer NOT NULL);"); }
-                }
-                {
-                    (ensure)(());
-                    {
-                        fn now(_unit: ()) {
-                            ((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) * 1000.0) as i64)
-                        }
-                        /* RT-TODO: record literal type */ { get: |key| match crate::sqlite_store::query_one(db, vec!["value"], format!("{}{}", "FROM kv WHERE key = ", crate::sqlite_store::sql_text(format!("{}{}", namespace, key)))) {
-                            Ok(Some([Some(text)])) => match crate::json::parse(text) {
-                                Ok(value) => Some(value),
-                                _ => None,
+   for the process lifetime). */
+pub fn goal_storage(db: Option<crate::sqlite_store::SqliteStore>) -> crate::goal_wire::Storage {
+    let namespace = plugin_storage_namespace(goal_plugin_id);
+    match db {
+        None => {
+            let table = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::<String, crate::json::Json>::new()));
+            let get_table = table.clone();
+            let set_table = table.clone();
+            let remove_table = table.clone();
+            crate::goal_wire::Storage {
+                get: Box::new(move |key: &str| get_table.lock().get(key).cloned()),
+                set: Box::new(move |key: &str, value: crate::json::Json| {
+                    set_table.lock().insert(key.to_string(), value);
+                }),
+                remove: Box::new(move |key: &str| {
+                    remove_table.lock().remove(key);
+                }),
+                scan: Box::new(move |prefix: &str| {
+                    let mut rows: Vec<(String, crate::json::Json)> = table.lock().iter()
+                        .filter(|(key, _)| key.starts_with(prefix))
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect();
+                    rows.sort_by(|a, b| a.0.cmp(&b.0));
+                    rows
+                }),
+            }
+        }
+        Some(db) => {
+            let _ = crate::sqlite_store::exec(db.clone(),
+                "CREATE TABLE IF NOT EXISTS `kv` (`key` text PRIMARY KEY, `value` text NOT NULL, `time_created` integer NOT NULL, `time_updated` integer NOT NULL);".to_string());
+            fn now_ms_i64() -> i64 {
+                (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) * 1000.0) as i64
+            }
+            let get_db = db.clone();
+            let get_namespace = namespace.clone();
+            let set_db = db.clone();
+            let set_namespace = namespace.clone();
+            let remove_db = db.clone();
+            let remove_namespace = namespace.clone();
+            crate::goal_wire::Storage {
+                get: Box::new(move |key: &str| {
+                    match crate::sqlite_store::query_one(get_db.clone(), vec!["value".to_string()],
+                        format!("FROM kv WHERE key = {}", crate::sqlite_store::sql_text(format!("{}{}", get_namespace, key)))) {
+                        Ok(Some(row)) => match row.as_slice() {
+                            [Some(text)] => crate::json::parse(text).ok(),
+                            _ => None,
+                        },
+                        _ => None,
+                    }
+                }),
+                set: Box::new(move |key: &str, value: crate::json::Json| {
+                    let at = now_ms_i64();
+                    let _ = crate::sqlite_store::exec(set_db.clone(), format!(
+                        "INSERT INTO kv (key, value, time_created, time_updated) VALUES ({}, {}, {}, {}) ON CONFLICT(key) DO UPDATE SET value = excluded.value, time_updated = excluded.time_updated;",
+                        crate::sqlite_store::sql_text(format!("{}{}", set_namespace, key)),
+                        crate::sqlite_store::sql_text(crate::json::to_string(&value)),
+                        at, at));
+                }),
+                remove: Box::new(move |key: &str| {
+                    let _ = crate::sqlite_store::exec(remove_db.clone(), format!(
+                        "DELETE FROM kv WHERE key = {};",
+                        crate::sqlite_store::sql_text(format!("{}{}", remove_namespace, key))));
+                }),
+                scan: Box::new(move |prefix: &str| {
+                    match crate::sqlite_store::query(db.clone(), vec!["key".to_string(), "value".to_string()],
+                        format!("FROM kv WHERE key >= {} AND key < {} ORDER BY key",
+                            crate::sqlite_store::sql_text(format!("{}{}", namespace, prefix)),
+                            crate::sqlite_store::sql_text(format!("{}{}\u{ff}", namespace, prefix)))) {
+                        Ok(rows) => rows.into_iter().filter_map(|row| match row.as_slice() {
+                            [Some(key), Some(text)] => match crate::json::parse(text) {
+                                Ok(value) => Some((key[namespace.len()..].to_string(), value)),
+                                Err(_) => None,
                             },
                             _ => None,
-                        }, set: |key, value| {
-                            let at = (now)(());
-                            { let _ = crate::sqlite_store::exec(db, format!("INSERT INTO kv (key, value, time_created, time_updated) VALUES ({}, {}, {}, {}) ON CONFLICT(key) DO UPDATE SET value = excluded.value, time_updated = excluded.time_updated;", crate::sqlite_store::sql_text(format!("{}{}", namespace, key)), crate::sqlite_store::sql_text(crate::json::to_string(value)), at, at)); }
-                        }, remove: |key| { let _ = crate::sqlite_store::exec(db, format!("{}{}", "DELETE FROM kv WHERE key = ", format!("{}{}", crate::sqlite_store::sql_text(format!("{}{}", namespace, key)), ";"))); }, scan: |prefix| match crate::sqlite_store::query(db, vec!["key", "value"], format!("{}{}", "FROM kv WHERE key >= ", format!("{}{}", crate::sqlite_store::sql_text(format!("{}{}", namespace, prefix)), format!("{}{}", " AND key < ", format!("{}{}", crate::sqlite_store::sql_text(format!("{}{}", namespace, format!("{}{}", prefix, "\u{ff}"))), " ORDER BY key"))))) {
-                            Ok(rows) => rows.iter().cloned().filter_map(|__arg| match __arg {
-                                [Some(key), Some(text)] => match crate::json::parse(text) {
-                                    Ok(value) => Some(key[((namespace.len() as i64)) as usize..(((namespace.len() as i64)) + (((key.len() as i64) - (namespace.len() as i64)))) as usize].to_string(), value),
-                                    Error(_) => None,
-                                },
-                                _ => None,
-                            }).collect::<Vec<_>>(),
-                            Error(_) => Vec::new(),
-                        } }
+                        }).collect(),
+                        Err(_) => Vec::new(),
                     }
-                }
-            },
+                }),
+            }
         }
     }
 }
 
 /* Watchdog timers (FiberMap in the original): deadlines checked on
-   SIGALRM; arming replaces any previous timer for the session.  */
-#[derive(Clone, Debug, PartialEq)]
-pub struct Timers {
-    pub entries: Vec<(String, f64, fn(()) -> ())>,
+   SIGALRM; arming replaces any previous timer for the session.
+   RT-STUB: no SIGALRM in rattle std (signal route is the C shim,
+   rt/C-SHIM.md), so install_timers always takes the OCaml Windows
+   fallback: a 1s poll thread. */
+pub type TimerCallback = Box<dyn FnOnce() + Send + Drop>;
+
+pub fn timers() -> &'static std::sync::Mutex<Vec<(String, f64, TimerCallback)>> {
+    static TIMERS: std::sync::OnceLock<std::sync::Mutex<Vec<(String, f64, TimerCallback)>>> = std::sync::OnceLock::new();
+    TIMERS.get_or_init(|| std::sync::Mutex::new(Vec::new()))
 }
 
-pub fn timers() {
-    Timers { entries: Vec::new() }
+fn timers_installed() -> &'static std::sync::atomic::AtomicBool {
+    static INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    &INSTALLED
 }
 
-/* RT-TODO: global ref timers_installed; Mutex cell */ pub static timers_installed: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+pub fn gettimeofday() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
 
-pub fn fire_due_timers(_unit: ()) {
-    {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-        {
-            let (due, pending) = timers.entries.iter().cloned().partition(|x| (|__p0| {
-                let (_, deadline, _) = __p0;
-                (deadline <= now)
-            })(x.clone()));
-            {
-                { timers.entries = pending; };
-                { for x in due.iter().cloned() { (|__p0| {
-                    let (_, _, callback) = __p0;
-                    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok((callback)(())) })() {
-                        Ok(__v) => __v,
-                        Err(__exn) => match __exn {
-                            _ => (),
-                        },
-                    }
-                })(x); } }
+pub fn fire_due_timers() {
+    let now = gettimeofday();
+    let due: Vec<(String, f64, TimerCallback)> = {
+        let mut entries = timers().lock();
+        let mut due = Vec::new();
+        let mut pending = Vec::new();
+        for entry in entries.drain(..) {
+            if entry.1 <= now {
+                due.push(entry);
+            } else {
+                pending.push(entry);
             }
         }
+        *entries = pending;
+        due
+    };
+    for (_, _, callback) in due {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || callback()));
     }
 }
 
-pub fn schedule_alarm(_unit: ()) {
-    match timers.entries {
-        [] => /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({ let _ = stub_unix_alarm(0); }) })() {
-            Ok(__v) => __v,
-            Err(__exn) => match __exn {
-                crate::unix::Unix_error(_) => (),
-            },
-        },
-        entries => {
-            let earliest = entries.iter().cloned().fold(f64::INFINITY, |acc, x| (|acc, __p1| {
-                let (_, deadline, _) = __p1;
-                std::cmp::min(acc, deadline)
-            })(acc, x));
-            {
-                let delay = std::cmp::max(1, ((ceil)((earliest - std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0))) as i64));
-                /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({ let _ = stub_unix_alarm(delay); }) })() {
-                    Ok(__v) => __v,
-                    Err(__exn) => match __exn {
-                        crate::unix::Unix_error(_) => (),
-                    },
-                }
-            }
-        },
+pub fn schedule_alarm() {
+    // Unix.alarm in the OCaml; the poll thread needs no arming.
+}
+
+pub fn install_timers() {
+    if !timers_installed().swap(true, std::sync::atomic::Ordering::SeqCst) {
+        std::thread::spawn(|| loop {
+            std::thread::sleep(std::time::Duration::from_secs_f64(1.0));
+            fire_due_timers();
+        });
     }
 }
 
-pub fn install_timers(_unit: ()) {
-    if (!(*timers_installed)) {
-        {
-            { *timers_installed = true; };
-            /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(stub_sys_set_signal(crate::sys::sigalrm, stub_sys_Signal_handle(|_| {
-                (fire_due_timers)(());
-                (schedule_alarm)(())
-            }))) })() {
-                Ok(__v) => __v,
-                Err(__exn) => match __exn {
-                    Invalid_argument(_) => { let _ = stub_thread_create(|()| while true {
-                        {
-                            stub_thread_delay(1.0);
-                            (fire_due_timers)(())
-                        };
-                    }, ()); },
-                },
-            }
+pub fn arm_timer(session_id: String, delay_ms: i64, callback: TimerCallback) {
+    install_timers();
+    let deadline = gettimeofday() + delay_ms as f64 / 1000.0;
+    let mut entries = timers().lock();
+    entries.retain(|(id, _, _)| *id != session_id);
+    entries.insert(0, (session_id, deadline, callback));
+    drop(entries);
+    schedule_alarm();
+}
+
+pub fn disarm_timer(session_id: &str) {
+    timers().lock().retain(|(id, _, _)| id != session_id);
+    if timers_installed().load(std::sync::atomic::Ordering::SeqCst) {
+        schedule_alarm();
+    }
+}
+
+pub fn has_timer(session_id: &str) -> bool {
+    timers().lock().iter().any(|(id, _, _)| id == session_id)
+}
+
+/* Process boot id (goal.ts boot(): one random UUID per process). */
+pub fn boot_id() -> String {
+    static BOOT_ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    BOOT_ID.get_or_init(|| {
+        // Random.State.make_self_init analogue: seed from time+pid,
+        // xorshift64* for the hex digits.
+        let mut state = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64).unwrap_or(0))
+            ^ ((std::process::id() as u64) << 32)
+            ^ 0x9e3779b97f4a7c15;
+        let mut next = move || {
+            state ^= state >> 12;
+            state ^= state << 25;
+            state ^= state >> 27;
+            state.wrapping_mul(0x2545f4914f6cdd1d)
         };
-    }
-}
-
-// Windows has no SIGALRM: poll due timers on a thread.
-pub fn arm_timer(session_id: super::RtTodo, delay_ms: super::RtTodo, callback: super::RtTodo) {
-    {
-        (install_timers)(());
-        {
-            { timers.entries = { let mut v = vec![(session_id, (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) + ((delay_ms as f64) / 1000.0)), callback)]; v.extend(timers.entries.iter().cloned().filter(|x| (|__p0| {
-                let (id, _, _) = __p0;
-                (id != session_id)
-            })(x.clone())).collect::<Vec<_>>()); v }; };
-            (schedule_alarm)(())
-        }
-    }
-}
-
-pub fn disarm_timer(session_id: super::RtTodo) {
-    {
-        { timers.entries = timers.entries.iter().cloned().filter(|x| (|__p0| {
-            let (id, _, _) = __p0;
-            (id != session_id)
-        })(x.clone())).collect::<Vec<_>>(); };
-        if (*timers_installed) {
-            (schedule_alarm)(());
-        }
-    }
-}
-
-pub fn has_timer(session_id: super::RtTodo) {
-    timers.entries.iter().cloned().any(|__p0| {
-        let (id, _, _) = __p0;
-        (id == session_id)
-    })
-}
-
-// Process boot id (goal.ts boot(): one random UUID per process).
-pub fn boot_id() {
-    /* RT-TODO: lazy thunk */ (|| {
-        let random = /* RT-TODO: stdlib Random.State.make_self_init */ crate::ocaml_std::random::make_self_init(());
-        {
-            fn hex(n: super::RtTodo) {
-                (0..(n)).map(|i| (|_| "0123456789abcdef"[(/* RT-TODO: stdlib Random.State.int */ crate::ocaml_std::random::int(random, 16)) as usize])(i) as char).collect::<String>()
-            }
-            format!("{}-{}-4{}-{}-{}", (hex)(8), (hex)(4), (hex)(3), {
-                let variant = (hex)(4);
-                format!("{}{}", std::iter::repeat("89ab"[(/* RT-TODO: stdlib Random.State.int */ crate::ocaml_std::random::int(random, 4)) as usize] as char).take((1) as usize).collect::<String>(), variant[(1) as usize..((1) + (3)) as usize].to_string())
-            }, (hex)(12))
-        }
-    })
+        let hex = |next: &mut dyn FnMut() -> u64, n: usize| -> String {
+            (0..n).map(|_| "0123456789abcdef".as_bytes()[(next() % 16) as usize] as char).collect()
+        };
+        let variant = hex(&mut next, 4);
+        format!("{}-{}-4{}-{}{}-{}",
+            hex(&mut next, 8), hex(&mut next, 4), hex(&mut next, 3),
+            "89ab".as_bytes()[(next() % 4) as usize] as char, &variant[1..],
+            hex(&mut next, 12))
+    }).clone()
 }
 
 /* Real goal ops over the session store. [generate] is the judge
    model call, [emit_changed] publishes rpc changed, [persist]
    writes a session through after synthetic/prompt/title changes,
-   [compact] admits compaction for the session.  */
-pub fn disarm_all_timers(_unit: ()) {
-    {
-        { timers.entries = Vec::new(); };
-        if (*timers_installed) {
-            (schedule_alarm)(());
-        }
+   [compact] admits compaction for the session. */
+pub fn disarm_all_timers() {
+    timers().lock().clear();
+    if timers_installed().load(std::sync::atomic::Ordering::SeqCst) {
+        schedule_alarm();
     }
 }
 
-pub fn goal_ops(store: super::RtTodo, db: super::RtTodo, generate: super::RtTodo, emit_changed: super::RtTodo, persist: super::RtTodo, compact: super::RtTodo, _unit: (), deep: super::RtTodo, wake: super::RtTodo, on_enqueued: super::RtTodo, on_title_changed: super::RtTodo) -> crate::goal_wire::Ops {
-    {
-        fn append(session_id: super::RtTodo, message: super::RtTodo) {
-            match crate::session_store::get(store, session_id) {
-                Some(session) => {
-                    { let _ = crate::session::add_message(session, message); };
-                    (persist)(session)
-                },
-                None => (),
-            }
+pub type WakeFn = std::sync::Arc<dyn Fn(&str, &str) + Send + Sync + Drop>;
+pub type EnqueuedFn = std::sync::Arc<dyn Fn(&str, &str, crate::json::Json) + Send + Sync + Drop>;
+pub type TitleChangedFn = std::sync::Arc<dyn Fn(&str, &str) + Send + Sync + Drop>;
+pub type PersistFn = std::sync::Arc<dyn Fn(&crate::session::Session) + Send + Sync + Drop>;
+
+pub fn goal_ops(
+    store: crate::session_store::SessionStore,
+    db: Option<crate::sqlite_store::SqliteStore>,
+    generate: Box<dyn Fn(&str, &str) -> Result<String, String> + Send + Sync + Drop>,
+    emit_changed: Box<dyn Fn(&str, Option<crate::goal::State>) + Send + Sync + Drop>,
+    persist: PersistFn,
+    compact: Box<dyn Fn(&str) + Send + Sync + Drop>,
+    deep: Option<crate::session_deep::State>,
+    wake: Option<WakeFn>,
+    on_enqueued: Option<EnqueuedFn>,
+    on_title_changed: Option<TitleChangedFn>,
+) -> crate::goal_wire::Ops {
+    fn delivery_string(delivery: crate::session_runner::Delivery) -> &'static str {
+        match delivery {
+            crate::session_runner::Delivery::Steer => "steer",
+            crate::session_runner::Delivery::Queue => "queue",
         }
-        {
-            let delivery_string = |__arg| match __arg {
-                crate::session_runner::Steer => "steer",
-                crate::session_runner::Queue => "queue",
-            };
-            {
-                fn metadata_json(metadata: super::RtTodo) {
-                    crate::json::Json::Object(metadata.iter().cloned().map(|__p0| {
-                        let (name, value) = __p0;
-                        (name, crate::runner_provider::json_of_message_json(value))
-                    }).collect::<Vec<_>>())
-                }
-                {
-                    /* session/synthetic.ts + session prompt admission: goal
-     synthetics/prompts go through the inbox (delivery honored,
-     enqueued event, wake_on_restart for synthetics), never a
-     direct history append. A staged revert suppresses the
-     synthetic wake; a prompt commits the revert first. The
-     [wake] callback supplied by cli only wakes a session whose
-     drain another thread owns -- idle callers drive the turn
-     themselves (TUI/mini/ACP transport, serve handler wake,
-     goal idle recursion), so waking here too would double-drive.  */
-                    fn admit(session_id: super::RtTodo, kind: super::RtTodo, payload: super::RtTodo, delivery: super::RtTodo) {
-                        match deep {
-                            None => None,
-                            Some(deep) => {
-                                let session = crate::session_store::get(store, session_id);
-                                {
-                                    let id = crate::message::create_id(());
-                                    {
-                                        let item = crate::session_deep::admit(deep, session_id, id, kind, payload, (delivery_string)(delivery), match session {
-                                            Some(session) => crate::session::count(session),
-                                            None => 0,
-                                        });
-                                        {
-                                            match on_enqueued {
-                                                Some(publish) => (publish)(session_id, id, crate::session_deep::inbox_item_json(item)),
-                                                None => (),
-                                            };
-                                            Some(deep, session, id)
-                                        }
-                                    }
-                                }
-                            },
+    }
+    fn metadata_json(metadata: &[(String, crate::message::Json)]) -> crate::json::Json {
+        crate::json::Json::Object(metadata.iter()
+            .map(|(name, value)| (name.clone(), crate::runner_provider::json_of_message_json(value.clone())))
+            .collect())
+    }
+    let append_store = store.clone();
+    let append_persist = persist.clone();
+    let append = move |session_id: &str, message: crate::message::Message| {
+        if let Some(mut session) = crate::session_store::get(&append_store, session_id) {
+            let _ = crate::session::add_message(&mut session, message);
+            append_persist(&session);
+        }
+    };
+    let append = std::sync::Arc::new(append);
+    /* session/synthetic.ts + session prompt admission: goal
+       synthetics/prompts go through the inbox (delivery honored,
+       enqueued event, wake_on_restart for synthetics), never a
+       direct history append. A staged revert suppresses the
+       synthetic wake; a prompt commits the revert first. The
+       [wake] callback supplied by cli only wakes a session whose
+       drain another thread owns -- idle callers drive the turn
+       themselves (TUI/mini/ACP transport, serve handler wake,
+       goal idle recursion), so waking here too would double-drive. */
+    let admit_deep = deep.clone();
+    let admit_store = store.clone();
+    let admit_enqueued = on_enqueued.clone();
+    let admit = move |session_id: &str, kind: &str, payload: crate::json::Json, delivery: crate::session_runner::Delivery|
+        -> Option<(crate::session_deep::State, Option<crate::session::Session>, String)> {
+        let deep = admit_deep.clone()?;
+        let session = crate::session_store::get(&admit_store, session_id);
+        let id = crate::message::create_id();
+        let item = crate::session_deep::admit(
+            None, &deep, session_id.to_string(), id.clone(), kind.to_string(),
+            payload, delivery_string(delivery).to_string(),
+            match &session { Some(session) => crate::session::count(session), None => 0 },
+        );
+        if let Some(publish) = &admit_enqueued {
+            publish(session_id, &id, crate::session_deep::inbox_item_json(&item));
+        }
+        Some((deep, session, id))
+    };
+    let admit = std::sync::Arc::new(admit);
+    fn staged_revert(deep: &crate::session_deep::State, session_id: &str, session: &Option<crate::session::Session>) -> bool {
+        crate::session_deep::revert_of(deep, session_id).is_some()
+            || match session {
+                Some(session) => session.revert.is_some(),
+                None => false,
+            }
+    }
+    let synthetic_admit = admit.clone();
+    let synthetic_append = append.clone();
+    let synthetic_wake = wake.clone();
+    let prompt_admit = admit.clone();
+    let prompt_append = append.clone();
+    let prompt_wake = wake.clone();
+    let prompt_deep = deep.clone();
+    let prompt_store = store.clone();
+    let get_store = store.clone();
+    let title_store = store.clone();
+    let title_persist = persist.clone();
+    let history_store = store.clone();
+    crate::goal_wire::Ops {
+        storage: goal_storage(db),
+        emit_changed,
+        synthetic: Box::new(move |session_id: &str, text: &str, description: Option<String>, metadata: Vec<(String, crate::message::Json)>, delivery: crate::session_runner::Delivery| {
+            let mut fields = vec![("text".to_string(), crate::json::Json::String(text.to_string()))];
+            if let Some(description) = &description {
+                fields.push(("description".to_string(), crate::json::Json::String(description.clone())));
+            }
+            fields.push(("metadata".to_string(), metadata_json(&metadata)));
+            let payload = crate::json::Json::Object(fields);
+            match synthetic_admit(session_id, "synthetic", payload, delivery) {
+                Some((deep, session, id)) => {
+                    if !staged_revert(&deep, session_id, &session) {
+                        crate::session_deep::set_wake_on_restart(&deep, session_id, &id);
+                        if let Some(wake) = &synthetic_wake {
+                            wake(session_id, &id);
                         }
                     }
-                    {
-                        fn staged_revert(deep: super::RtTodo, session_id: super::RtTodo, session: super::RtTodo) {
-                            ((crate::session_deep::revert_of(deep, session_id) != None) || match session {
-                                Some(session) => (session.revert != None),
-                                None => false,
-                            })
-                        }
-                        /* RT-TODO: record literal type */ { storage: (goal_storage)(db, ()), emit_changed, synthetic: |session_id, text, description, metadata, delivery| {
-                            let payload = crate::json::Json::Object({ let mut v = vec![("text", crate::json::Json::String(text))].clone(); v.extend({ let mut v = match description {
-                                Some(description) => vec![("description", crate::json::Json::String(description))],
-                                None => Vec::new(),
-                            }.clone(); v.extend(vec![("metadata", (metadata_json)(metadata))]); v }); v });
-                            match (admit)(session_id, "synthetic", payload, delivery) {
-                                Some(deep, session, id) => if (!(staged_revert)(deep, session_id, session)) {
-                                    {
-                                        crate::session_deep::set_wake_on_restart(deep, session_id, id);
-                                        match wake {
-                                            Some(wake) => (wake)(session_id, id),
-                                            None => (),
-                                        }
-                                    };
-                                },
-                                None => (append)(session_id, crate::message::synthetic(metadata, description, text)),
-                            }
-                        }, prompt: |session_id, input, text, metadata| {
-                            let payload = crate::json::Json::Object({ let mut v = vec![("text", crate::json::Json::String(text)), ("metadata", (metadata_json)(metadata))].clone(); v.extend({ let mut v = match input.files {
-                                [] => Vec::new(),
-                                files => vec![("files", crate::json::Json::Array(files))],
-                            }.clone(); v.extend({ let mut v = match input.agents {
-                                [] => Vec::new(),
-                                agents => vec![("agents", crate::json::Json::Array(agents))],
-                            }.clone(); v.extend(match input.skills {
-                                [] => Vec::new(),
-                                skills => vec![("skills", crate::json::Json::Array(skills))],
-                            }); v }); v }); v });
-                            {
-                                match deep {
-                                    Some(deep) => { let _ = crate::session_deep::commit_revert(deep, store, session_id); },
-                                    None => (),
-                                };
-                                match (admit)(session_id, "user", payload, input.delivery) {
-                                    Some(_deep, _session, id) => match wake {
-                                        Some(wake) => (wake)(session_id, id),
-                                        None => (),
-                                    },
-                                    None => {
-                                        fn convert(items: super::RtTodo) {
-                                            match items {
-                                                [] => None,
-                                                items => Some(items.iter().cloned().map(crate::runner_provider::message_json_of_json).collect::<Vec<_>>()),
-                                            }
-                                        }
-                                        (append)(session_id, crate::message::user(metadata, (convert)(input.files), (convert)(input.agents), (convert)(input.skills), text))
-                                    },
-                                }
-                            }
-                        }, generate, compact, get_session: |session_id| crate::session_store::get_metadata(store, session_id), update_title: |session_id, title| match crate::session_store::get(store, session_id) {
-                            /* goal.ts session.get returns Session.Info (no history);
-       get_metadata is the same shape here. Session_store.get
-       would hydrate the full history on a cache miss -- the
-       startup sweep calls this per stored goal, so on a large
-       HOME it pulled every goal session's history in.  */
-                            Some(session) => {
-                                { session.title = Some(title); };
-                                {
-                                    crate::session::touch(session);
-                                    {
-                                        (persist)(session);
-                                        match on_title_changed {
-                                            Some(notify) => (notify)(session_id, title),
-                                            None => (),
-                                        }
-                                    }
-                                }
-                            },
-                            None => (),
-                        }, history: |session_id| match crate::session_store::get(store, session_id) {
-                            Some(session) => { let mut v = crate::session::history(session).clone(); v.reverse(); v },
-                            None => Vec::new(),
-                        }, now_ms: |()| (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) * 1000.0), new_id: |()| crate::message::create_id(()), boot: /* RT-TODO: stdlib Lazy.force */ crate::ocaml_std::lazy::force(boot_id), arm_timer, disarm_timer, has_timer, log_warning: |message| eprintln!("{}", message) }
+                }
+                None => synthetic_append(session_id, crate::message::synthetic(Some(metadata), description, text.to_string())),
+            }
+        }),
+        prompt: Box::new(move |session_id: &str, input: &crate::goal_wire::PromptInput, text: &str, metadata: Vec<(String, crate::message::Json)>| {
+            let mut fields = vec![
+                ("text".to_string(), crate::json::Json::String(text.to_string())),
+                ("metadata".to_string(), metadata_json(&metadata)),
+            ];
+            if !input.files.is_empty() {
+                fields.push(("files".to_string(), crate::json::Json::Array(input.files.clone())));
+            }
+            if !input.agents.is_empty() {
+                fields.push(("agents".to_string(), crate::json::Json::Array(input.agents.clone())));
+            }
+            if !input.skills.is_empty() {
+                fields.push(("skills".to_string(), crate::json::Json::Array(input.skills.clone())));
+            }
+            let payload = crate::json::Json::Object(fields);
+            if let Some(deep) = &prompt_deep {
+                let _ = crate::session_deep::commit_revert(deep, &prompt_store, session_id);
+            }
+            match prompt_admit(session_id, "user", payload, input.delivery) {
+                Some((_deep, _session, id)) => {
+                    if let Some(wake) = &prompt_wake {
+                        wake(session_id, &id);
                     }
                 }
+                None => {
+                    fn convert(items: &[crate::json::Json]) -> Option<Vec<crate::message::Json>> {
+                        if items.is_empty() {
+                            None
+                        } else {
+                            Some(items.iter().cloned().map(crate::runner_provider::message_json_of_json).collect())
+                        }
+                    }
+                    prompt_append(session_id, crate::message::user(
+                        None, Some(metadata), convert(&input.files),
+                        convert(&input.agents), convert(&input.skills), None,
+                        text.to_string(),
+                    ));
+                }
             }
-        }
+        }),
+        generate,
+        compact,
+        /* goal.ts session.get returns Session.Info (no history);
+           get_metadata is the same shape here. Session_store.get
+           would hydrate the full history on a cache miss -- the
+           startup sweep calls this per stored goal, so on a large
+           HOME it pulled every goal session's history in. */
+        get_session: Box::new(move |session_id: &str| crate::session_store::get_metadata(&get_store, session_id)),
+        update_title: Box::new(move |session_id: &str, title: &str| {
+            if let Some(mut session) = crate::session_store::get(&title_store, session_id) {
+                session.title = Some(title.to_string());
+                crate::session::touch(&mut session);
+                title_persist(&session);
+                if let Some(notify) = &on_title_changed {
+                    notify(session_id, title);
+                }
+            }
+        }),
+        history: Box::new(move |session_id: &str| {
+            match crate::session_store::get(&history_store, session_id) {
+                Some(mut session) => {
+                    let mut history = crate::session::history(&mut session);
+                    history.reverse();
+                    history
+                }
+                None => Vec::new(),
+            }
+        }),
+        now_ms: Box::new(|| gettimeofday() * 1000.0),
+        new_id: Box::new(crate::message::create_id),
+        boot: boot_id(),
+        arm_timer: Box::new(|session_id: &str, delay_ms: i64, callback: TimerCallback| {
+            arm_timer(session_id.to_string(), delay_ms, callback)
+        }),
+        disarm_timer: Box::new(|session_id: &str| disarm_timer(session_id)),
+        has_timer: Box::new(|session_id: &str| has_timer(session_id)),
+        log_warning: Box::new(|message: &str| eprintln!("{}", message)),
     }
 }
 
-pub fn goal_create(store: super::RtTodo, db: super::RtTodo, generate: super::RtTodo, emit_changed: super::RtTodo, persist: super::RtTodo, compact: super::RtTodo, _unit: (), deep: super::RtTodo, wake: super::RtTodo, on_enqueued: super::RtTodo, on_title_changed: super::RtTodo) {
-    {
-        let goal = crate::goal_wire::create((goal_ops)(deep, wake, on_enqueued, on_title_changed, store, db, generate, emit_changed, persist, compact, ()));
-        {
-            { let _ = stub_thread_create(|()| /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(crate::goal_wire::sweep(goal)) })() {
-                Ok(__v) => __v,
-                Err(__exn) => match __exn {
-                    _ => (),
-                },
-            }, ()); };
-            goal
-        }
-    }
+pub fn goal_create(
+    store: crate::session_store::SessionStore,
+    db: Option<crate::sqlite_store::SqliteStore>,
+    generate: Box<dyn Fn(&str, &str) -> Result<String, String> + Send + Sync + Drop>,
+    emit_changed: Box<dyn Fn(&str, Option<crate::goal::State>) + Send + Sync + Drop>,
+    persist: PersistFn,
+    compact: Box<dyn Fn(&str) + Send + Sync + Drop>,
+    deep: Option<crate::session_deep::State>,
+    wake: Option<WakeFn>,
+    on_enqueued: Option<EnqueuedFn>,
+    on_title_changed: Option<TitleChangedFn>,
+) -> std::sync::Arc<crate::goal_wire::GoalWire> {
+    let goal = crate::goal_wire::create(goal_ops(
+        store, db, generate, emit_changed, persist, compact, deep, wake,
+        on_enqueued, on_title_changed,
+    ));
+    /* goal.ts runs the startup sweep forkScoped: it pauses goals
+       an earlier process left active and drops deleted sessions'
+       goals, but plugin load (and the first TUI frame behind it)
+       never waits on the kv scan. A goal that wakes first is
+       covered by the boot check in the hooks. */
+    let sweep_goal = goal.clone();
+    std::thread::spawn(move || {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            crate::goal_wire::sweep(&sweep_goal)
+        }));
+    });
+    goal
 }
 
 // ---------- plugin transform snapshot merge ----------
+
 /* Seed state for Plugin_js.load: the real agent registry, catalog
    providers/models and command list, in the host state shape, so
    transform callbacks edit the live registries (core/state.ts
-   replay over the seeded state).  */
-pub fn agent_seed_json(agent: crate::agent::Info) {
-    crate::json::Json::Object({ let mut v = vec![("id", crate::json::Json::String(agent.id)), ("name", crate::json::Json::String(agent.name)), ("mode", crate::json::Json::String(crate::agent::mode_to_string(agent.mode))), ("hidden", crate::json::Json::Bool(agent.hidden))].clone(); v.extend({ let mut v = match agent.description {
-        Some(description) => vec![("description", crate::json::Json::String(description))],
-        None => Vec::new(),
-    }.clone(); v.extend({ let mut v = match agent.system {
-        Some(system) => vec![("system", crate::json::Json::String(system))],
-        None => Vec::new(),
-    }.clone(); v.extend(match agent.model {
-        Some(ref_) => vec![("model", crate::json::Json::Object({ let mut v = vec![("id", crate::json::Json::String(ref_.model_id)), ("providerID", crate::json::Json::String(ref_.provider_id))].clone(); v.extend(match ref_.variant {
-            Some(variant) => vec![("variant", crate::json::Json::String(variant))],
-            None => Vec::new(),
-        }); v }))],
-        None => Vec::new(),
-    }); v }); v }); v })
+   replay over the seeded state). */
+pub fn agent_seed_json(agent: &crate::agent::Info) -> crate::json::Json {
+    let mut fields = vec![
+        ("id".to_string(), crate::json::Json::String(agent.id.clone())),
+        ("name".to_string(), crate::json::Json::String(agent.name.clone())),
+        ("mode".to_string(), crate::json::Json::String(crate::agent::mode_to_string(agent.mode).to_string())),
+        ("hidden".to_string(), crate::json::Json::Bool(agent.hidden)),
+    ];
+    if let Some(description) = &agent.description {
+        fields.push(("description".to_string(), crate::json::Json::String(description.clone())));
+    }
+    if let Some(system) = &agent.system {
+        fields.push(("system".to_string(), crate::json::Json::String(system.clone())));
+    }
+    if let Some(model) = &agent.model {
+        let mut model_fields = vec![
+            ("id".to_string(), crate::json::Json::String(model.model_id.clone())),
+            ("providerID".to_string(), crate::json::Json::String(model.provider_id.clone())),
+        ];
+        if let Some(variant) = &model.variant {
+            model_fields.push(("variant".to_string(), crate::json::Json::String(variant.clone())));
+        }
+        fields.push(("model".to_string(), crate::json::Json::Object(model_fields)));
+    }
+    crate::json::Json::Object(fields)
 }
 
 /* Per-domain seed thunks (Plugin_transform.seed_thunks): the
    provider/model slices serialize the whole catalog, so they are
    built only if a plugin actually reads that domain (describe
    needsState) or a transform lands on it. Model JSON is built
-   once and shared between the provider and model slices.  */
-pub fn plugin_seed_thunks(agents: super::RtTodo, catalog: super::RtTodo, commands: super::RtTodo) -> crate::plugin_transform::SeedThunks {
-    {
-        let model_jsons = /* RT-TODO: lazy thunk */ (|| catalog.iter().cloned().map(|snapshot| (snapshot.provider.id, snapshot.models.iter().cloned().map(|model| (model.id, crate::models_catalog::model_to_json(model))).collect::<Vec<_>>())).collect::<Vec<_>>());
-        /* RT-TODO: record literal type */ { agent_seed: |()| crate::json::Json::Object({ let mut v = vec![("agents", crate::json::Json::Object(agents.agents.iter().cloned().map(|agent| (agent.id, (agent_seed_json)(agent))).collect::<Vec<_>>()))]; v.extend(match agents.default {
-            Some(default) => vec![("default", crate::json::Json::String(default))],
-            None => Vec::new(),
-        }); v }), command_seed: |()| crate::json::Json::Object(commands.iter().cloned().map(|__p0| {
-            let (name, description) = __p0;
-            (name, crate::json::Json::Object({ let mut v = vec![("name", crate::json::Json::String(name))]; v.extend(match description {
-                Some(description) => vec![("description", crate::json::Json::String(description))],
-                None => Vec::new(),
-            }); v }))
-        }).collect::<Vec<_>>()), skill_seed: |()| crate::json::Json::Object(Vec::new()), provider_seed: |()| crate::json::Json::Object(catalog.iter().cloned().zip(/* RT-TODO: stdlib Lazy.force */ crate::ocaml_std::lazy::force(model_jsons).iter().cloned()).map(|(a, b)| (|snapshot, __p1| {
-            let (_, models) = __p1;
-            (snapshot.provider.id, crate::json::Json::Object(vec![("provider", crate::models_catalog::provider_to_json(snapshot.provider)), ("models", crate::json::Json::Object(models))]))
-        })(a, b)).collect::<Vec<_>>()), model_seed: |()| crate::json::Json::Object(vec![("models", crate::json::Json::Object(/* RT-TODO: stdlib Lazy.force */ crate::ocaml_std::lazy::force(model_jsons).iter().cloned().map(|__p0| {
-            let (provider_id, models) = __p0;
-            (provider_id, crate::json::Json::Object(models))
-        }).collect::<Vec<_>>()))]) }
+   once and shared between the provider and model slices. */
+pub fn plugin_seed_thunks(
+    agents: crate::agent::Registry,
+    catalog: crate::models_catalog::Catalog,
+    commands: Vec<(String, Option<String>)>,
+) -> crate::plugin_transform::SeedThunks {
+    // Model JSON built once, shared between provider/model slices
+    // (OCaml lazy; OnceLock here).
+    let model_jsons: std::rc::Rc<std::sync::OnceLock<Vec<(String, Vec<(String, crate::json::Json)>)>>> =
+        std::rc::Rc::new(std::sync::OnceLock::new());
+    let catalog_for_models = catalog.clone();
+    let build_model_jsons = move || -> Vec<(String, Vec<(String, crate::json::Json)>)> {
+        catalog_for_models.iter().map(|snapshot| {
+            (snapshot.provider.id.clone(),
+             snapshot.models.iter().map(|model| (model.id.clone(), crate::models_catalog::model_to_json(model.clone()))).collect())
+        }).collect()
+    };
+    let build_model_jsons = std::rc::Rc::new(build_model_jsons);
+    let provider_model_jsons = model_jsons.clone();
+    let provider_build = build_model_jsons.clone();
+    let model_model_jsons = model_jsons.clone();
+    let model_build = build_model_jsons.clone();
+    let provider_catalog = catalog.clone();
+    crate::plugin_transform::SeedThunks {
+        agent_seed: std::rc::Rc::new(move || {
+            let mut fields = vec![("agents".to_string(), crate::json::Json::Object(
+                agents.agents.iter().map(|agent| (agent.id.clone(), agent_seed_json(agent))).collect(),
+            ))];
+            if let Some(default) = &agents.default {
+                fields.push(("default".to_string(), crate::json::Json::String(default.clone())));
+            }
+            crate::json::Json::Object(fields)
+        }),
+        command_seed: std::rc::Rc::new(move || {
+            crate::json::Json::Object(commands.iter().map(|(name, description)| {
+                let mut fields = vec![("name".to_string(), crate::json::Json::String(name.clone()))];
+                if let Some(description) = description {
+                    fields.push(("description".to_string(), crate::json::Json::String(description.clone())));
+                }
+                (name.clone(), crate::json::Json::Object(fields))
+            }).collect())
+        }),
+        skill_seed: std::rc::Rc::new(|| crate::json::Json::Object(Vec::new())),
+        provider_seed: std::rc::Rc::new(move || {
+            let model_jsons = provider_model_jsons.get_or_init(|| provider_build());
+            crate::json::Json::Object(provider_catalog.iter().zip(model_jsons.iter()).map(|(snapshot, (_, models))| {
+                (snapshot.provider.id.clone(), crate::json::Json::Object(vec![
+                    ("provider".to_string(), crate::models_catalog::provider_to_json(snapshot.provider.clone())),
+                    ("models".to_string(), crate::json::Json::Object(models.clone())),
+                ]))
+            }).collect())
+        }),
+        model_seed: std::rc::Rc::new(move || {
+            let model_jsons = model_model_jsons.get_or_init(|| model_build());
+            crate::json::Json::Object(vec![("models".to_string(), crate::json::Json::Object(
+                model_jsons.iter().map(|(provider_id, models)| (provider_id.clone(), crate::json::Json::Object(models.clone()))).collect(),
+            ))])
+        }),
     }
 }
 
-pub fn string_field(name: super::RtTodo, value: super::RtTodo) {
-    crate::json::find(name, value).and_then(crate::json::as_string)
+pub fn string_field(name: &str, value: &crate::json::Json) -> Option<String> {
+    crate::json::find(name, value).and_then(|v| crate::json::as_string(&v))
 }
 
-pub fn bool_field(name: super::RtTodo, value: super::RtTodo) {
+pub fn bool_field(name: &str, value: &crate::json::Json) -> Option<bool> {
     match crate::json::find(name, value) {
         Some(crate::json::Json::Bool(flag)) => Some(flag),
         _ => None,
-    }
-}
-
-/* Merge one plugin's transform snapshot back into the registries.
-   Agents: fields the snapshot carries overlay the existing info
-   (new ids start from Agent.default_info); a snapshot agent list
-   is the full seeded list, so ids missing from it were removed.
-   Providers/models: snapshot records replace by id, missing
-   providers/models were removed. Commands replace by name.
-   Returns (agents, catalog, commands, default_model).  */
-pub fn merge_transforms(agents: super::RtTodo, catalog: super::RtTodo, commands: super::RtTodo, transforms: super::RtTodo) {
-    {
-        let agents = match crate::json::find("agent", transforms) {
-            None => agents,
-            Some(agent_state) => match crate::json::find("agents", agent_state) {
-                Some(crate::json::Json::Array(entries)) => {
-                    let merged = entries.iter().cloned().filter_map(|entry| match (string_field)("id", entry) {
-                        None => None,
-                        Some(id) => {
-                            let base = match crate::agent::get(agents, id) {
-                                Some(existing) => existing,
-                                None => crate::agent::default_info(id),
-                            };
-                            {
-                                let model = match crate::json::find("model", entry) {
-                                    Some(model_json) => match ((string_field)("providerID", model_json), (string_field)("id", model_json)) {
-                                        (Some(provider_id), Some(model_id)) => Some(/* RT-TODO: record literal type */ { provider_id, model_id, variant: (string_field)("variant", model_json) }),
-                                        _ => base.model,
-                                    },
-                                    None => base.model,
-                                };
-                                Some({ name: (string_field)("name", entry).unwrap_or(base.name), description: match (string_field)("description", entry) {
-                                    value @ Some(_) => value,
-                                    None => base.description,
-                                }, system: match (string_field)("system", entry) {
-                                    value @ Some(_) => value,
-                                    None => base.system,
-                                }, mode: match (string_field)("mode", entry) {
-                                    Some("subagent") => crate::agent::Subagent,
-                                    Some("primary") => crate::agent::Primary,
-                                    Some("all") => crate::agent::All,
-                                    _ => base.mode,
-                                }, hidden: (bool_field)("hidden", entry).unwrap_or(base.hidden), model, ..base.clone() })
-                            }
-                        },
-                    }).collect::<Vec<_>>();
-                    /* RT-TODO: record literal type */ { agents: merged, default: match (string_field)("default", agent_state) {
-                        value @ Some(_) => value,
-                        None => agents.default,
-                    } }
-                },
-                _ => agents,
-            },
-        };
-        {
-            let catalog = match crate::json::find("provider", transforms) {
-                Some(crate::json::Json::Array(records)) if (records != Vec::new()) => records.iter().cloned().filter_map(|record| match crate::json::find("provider", record) {
-                    Some(provider_json) => match crate::models_catalog::provider_of_json(provider_json) {
-                        Some(provider) => {
-                            let existing = catalog.iter().cloned().find(|x| (|snapshot| (snapshot.provider.id == provider.id))(x.clone()));
-                            {
-                                let models = match crate::json::find("models", record) {
-                                    Some(crate::json::Json::Array(entries)) => entries.iter().cloned().filter_map(crate::models_catalog::model_of_json).collect::<Vec<_>>(),
-                                    _ => existing.map(|snapshot| snapshot.models).unwrap_or(Vec::new()),
-                                };
-                                Some(/* RT-TODO: record literal type */ { provider, models, environment: existing.map(|snapshot| snapshot.environment).unwrap_or(Vec::new()) })
-                            }
-                        },
-                        None => None,
-                    },
-                    None => None,
-                }).collect::<Vec<_>>(),
-                _ => catalog,
-            };
-            {
-                let (catalog, default_model) = match crate::json::find("model", transforms) {
-                    None => (catalog, None),
-                    Some(model_state) => {
-                        let catalog = match crate::json::find("models", model_state) {
-                            Some(crate::json::Json::Object(by_provider)) => catalog.iter().cloned().map(|snapshot| match by_provider.iter().find(|(k, _)| *k == snapshot.provider.id).map(|(_, v)| v.clone()) {
-                                Some(crate::json::Json::Array(entries)) => { models: entries.iter().cloned().filter_map(crate::models_catalog::model_of_json).collect::<Vec<_>>(), ..snapshot.clone() },
-                                _ => snapshot,
-                            }).collect::<Vec<_>>(),
-                            _ => catalog,
-                        };
-                        {
-                            let default_model = match crate::json::find("defaultModel", model_state) {
-                                Some(value) => match ((string_field)("providerID", value), (string_field)("modelID", value)) {
-                                    (Some(provider_id), Some(model_id)) => Some(/* RT-TODO: record literal type */ { provider_id, model_id, variant: None }),
-                                    _ => None,
-                                },
-                                None => None,
-                            };
-                            (catalog, default_model)
-                        }
-                    },
-                };
-                {
-                    let commands = match crate::json::find("command", transforms) {
-                        Some(crate::json::Json::Array(entries)) => { let mut v = entries.iter().cloned().fold(commands, |acc, x| (|acc, entry| match (string_field)("name", entry) {
-                            None => acc,
-                            Some(name) => { let mut v = vec![(name, (string_field)("description", entry))]; v.extend(acc.iter().cloned().filter(|(k, _)| *k != name).collect::<Vec<_>>()); v },
-                        })(acc, x)).clone(); v.reverse(); v },
-                        _ => commands,
-                    };
-                    (agents, catalog, commands, default_model)
-                }
-            }
-        }
-    }
-}
-
-/* Load configured/discovered plugins with the seeded state and
-   merge each transform snapshot back in plan order. No plugins
-   planned = no host spawned, registries unchanged.  */
-/* RT-TODO: global ref plugin_generation_cache; Mutex cell */ pub static plugin_generation_cache: std::sync::Mutex<Option<super::RtTodo>> = std::sync::Mutex::new(None);
-
-pub fn load_plugins(install: super::RtTodo, config_directories: super::RtTodo, config_directory: super::RtTodo, entries: super::RtTodo, agents: super::RtTodo, catalog: super::RtTodo, commands: super::RtTodo) {
-    {
-        let plan = crate::plugin_wiring::plan(config_directories, config_directory, entries);
-        {
-            /* plugin/module.ts: package specifiers install (Npm.add) and
-     load as installed {directory, name}; local targets resolve
-     in place. An install failure keeps the specifier target so
-     the load reports it failed, never aborting the rest.  */
-            let plan = match install {
-                None => plan,
-                Some(install) => { items: plan.items.iter().cloned().map(|item| if crate::plugin_wiring::is_local_path(item.target) {
-                    item
-                } else {
-                    match (install)(item.target) {
-                        Ok(directory, name) => crate::plugin_wiring::installed(item, directory, name),
-                        Error(_) => item,
-                    }
-                }).collect::<Vec<_>>(), ..plan.clone() },
-            };
-            if (plan.items == Vec::new()) {
-                {
-                    crate::server_gap::clear_push_hook(crate::server_gap::default_state);
-                    (agents, catalog, commands, None, None)
-                }
-            } else {
-                {
-                    /* Feed the seeded registries as the transform registry seed
-       (core/state.ts initial state), so apply_snapshot merges over
-       the real agent/command/provider/model state and later
-       plugins load over the merged registry.  */
-                    /* Generation reuse: an unchanged plan+seed reloads against the
-       retained wiring (unchanged target+revision plugins keep
-       running, no host respawn); a changed plan supersedes and
-       disposes the previous generation. The fingerprint covers
-       the full seeded content, not identity only: a config
-       change under the same agent/command/provider/model ids
-       (description, provider settings, model fields) must
-       miss, or reload serves the previous generation's
-       registry snapshot and transform results computed over
-       the old seed. The fingerprint is only ever compared
-       inside this process (generation cache), so Marshal bytes
-       of the seed inputs are a sound, much cheaper hash input
-       than serializing every provider/model to JSON: any
-       content change changes the bytes, and a sharing-only
-       difference can only cause a safe reload, never a stale
-       reuse. If a value ever becomes unmarshalable, fall back
-       to hashing the JSON form record by record.  */
-                    let fingerprint_started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-                    {
-                        let fingerprint = match /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(Some(stub_digest_to_hex(stub_digest_string(stub_marshal_to_string((agents.agents, agents.default, catalog, commands, plan.items.iter().cloned().map(|item| (item.target, item.name, item.options)).collect::<Vec<_>>()), Vec::new()))))) })() {
-                            Ok(__v) => __v,
-                            Err(__exn) => match __exn {
-                                Invalid_argument(_) => None,
-                            },
-                        } {
-                            Some(fingerprint) => fingerprint,
-                            None => {
-                                let mut buffer = String::with_capacity((4096) as usize);
-                                {
-                                    fn add_json(value: super::RtTodo) {
-                                        {
-                                            { buffer.push_str(&stub_digest_to_hex(stub_digest_string(crate::json::to_string(value)))); };
-                                            { buffer.push(b'\n' as char); }
-                                        }
-                                    }
-                                    {
-                                        { for x in agents.agents.iter().cloned() { (|agent| (add_json)((agent_seed_json)(agent)))(x); } };
-                                        {
-                                            match agents.default {
-                                                Some(default) => {
-                                                    { buffer.push_str(&"default:"); };
-                                                    {
-                                                        { buffer.push_str(&default); };
-                                                        { buffer.push(b'\n' as char); }
-                                                    }
-                                                },
-                                                None => (),
-                                            };
-                                            {
-                                                { for x in catalog.iter().cloned() { (|snapshot| {
-                                                    (add_json)(crate::models_catalog::provider_to_json(snapshot.provider));
-                                                    { for x in snapshot.models.iter().cloned() { (|model| (add_json)(crate::models_catalog::model_to_json(model)))(x); } }
-                                                })(x); } };
-                                                {
-                                                    { for x in commands.iter().cloned() { (|__p0| {
-                                                        let (name, description) = __p0;
-                                                        {
-                                                            { buffer.push_str(&name); };
-                                                            {
-                                                                { buffer.push('\u{0}' as char); };
-                                                                {
-                                                                    match description {
-                                                                        Some(description) => {
-                                                                            { buffer.push(b'1' as char); };
-                                                                            { buffer.push_str(&description); }
-                                                                        },
-                                                                        None => { buffer.push(b'0' as char); },
-                                                                    };
-                                                                    { buffer.push(b'\n' as char); }
-                                                                }
-                                                            }
-                                                        }
-                                                    })(x); } };
-                                                    {
-                                                        { for x in plan.items.iter().cloned() { (|item| {
-                                                            { buffer.push_str(&item.target); };
-                                                            {
-                                                                { buffer.push('\u{0}' as char); };
-                                                                {
-                                                                    { buffer.push_str(&item.name.unwrap_or("")); };
-                                                                    {
-                                                                        { buffer.push_str(&crate::json::to_string(crate::json::Json::Object(item.options))); };
-                                                                        { buffer.push(b'\n' as char); }
-                                                                    }
-                                                                }
-                                                            }
-                                                        })(x); } };
-                                                        stub_digest_to_hex(stub_digest_string(buffer.clone()))
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                        };
-                        {
-                            crate::tui_util::timing_log("plugins.server_fingerprint", fingerprint_started);
-                            {
-                                let wiring_started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-                                {
-                                    let wiring = match (*plugin_generation_cache) {
-                                        Some(cached_fingerprint, previous) if (cached_fingerprint == fingerprint) => {
-                                            let wiring = crate::plugin_wiring::reload(previous, plan);
-                                            {
-                                                { *plugin_generation_cache = Some(fingerprint, wiring); };
-                                                wiring
-                                            }
-                                        },
-                                        previous => {
-                                            match previous {
-                                                Some(_, old) => crate::plugin_wiring::dispose(old),
-                                                None => (),
-                                            };
-                                            {
-                                                let registry_seed = (plugin_seed_thunks)(agents, catalog, commands);
-                                                {
-                                                    let wiring = crate::plugin_wiring::load(registry_seed, plan);
-                                                    {
-                                                        crate::plugin_wiring::retain(wiring);
-                                                        {
-                                                            { *plugin_generation_cache = Some(fingerprint, wiring); };
-                                                            wiring
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        },
-                                    };
-                                    {
-                                        crate::tui_util::timing_log("plugins.server_wiring_load", wiring_started);
-                                        {
-                                            let merge_started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-                                            {
-                                                let (agents, catalog, commands, default_model) = wiring.plugins.iter().cloned().fold((agents, catalog, commands, None), |acc, x| (|__p0, plugin| {
-                                                    let (agents, catalog, commands, default_model) = __p0;
-                                                    match plugin.loaded {
-                                                        None => (agents, catalog, commands, default_model),
-                                                        Some(loaded) => {
-                                                            let (agents, catalog, commands, plugin_default) = (merge_transforms)(agents, catalog, commands, loaded.transforms);
-                                                            (agents, catalog, commands, match plugin_default {
-                                                                value @ Some(_) => value,
-                                                                None => default_model,
-                                                            })
-                                                        },
-                                                    }
-                                                })(acc, x));
-                                                {
-                                                    crate::tui_util::timing_log("plugins.server_merge", merge_started);
-                                                    if crate::plugin_wiring::has_hook_point(wiring, "push", "send") {
-                                                        crate::server_gap::set_push_hook(crate::server_gap::default_state, |notification| {
-                                                            /* Push hook (plugin/host.ts push + push/watcher.ts): when a
-       plugin registered push/send, watcher notifications thread
-       through it; only title/body/attention/data are the hook's to
-       change, skip drops the send. No hook = inline send.  */
-                                                            let event = crate::json::Json::Object(vec![("id", crate::json::Json::String(notification.id)), ("type", crate::json::Json::String(notification.type_)), ("sessionID", crate::json::Json::String(notification.session_id)), ("directory", crate::json::Json::String(notification.directory)), ("time", crate::json::Json::Number((notification.time).to_string())), ("title", crate::json::Json::String(notification.title)), ("body", crate::json::Json::String(notification.body)), ("data", notification.data), ("attention", crate::json::Json::Bool(notification.attention)), ("skip", crate::json::Json::Bool(false))]);
-                                                            match crate::plugin_wiring::trigger(wiring, "push", "send", event) {
-                                                                Error(message) => Error(message),
-                                                                Ok(edited) => match crate::json::find("skip", edited) {
-                                                                    Some(crate::json::Json::Bool(true)) => Ok(None),
-                                                                    _ => {
-                                                                        fn string(name: super::RtTodo, fallback: super::RtTodo) {
-                                                                            match crate::json::find(name, edited) {
-                                                                                Some(crate::json::Json::String(value)) => value,
-                                                                                _ => fallback,
-                                                                            }
-                                                                        }
-                                                                        Ok(Some({ title: (string)("title", notification.title), body: (string)("body", notification.body), attention: match crate::json::find("attention", edited) {
-                                                                            Some(crate::json::Json::Bool(value)) => value,
-                                                                            _ => notification.attention,
-                                                                        }, data: crate::json::find("data", edited).unwrap_or(notification.data), ..notification.clone() }))
-                                                                    },
-                                                                },
-                                                            }
-                                                        })
-                                                    } else {
-                                                        {
-                                                            crate::server_gap::clear_push_hook(crate::server_gap::default_state);
-                                                            (agents, catalog, commands, default_model, Some(wiring))
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ---------- worktree start command (project row commands.start) ----------
-pub fn worktree_project(db: super::RtTodo, id: super::RtTodo, worktree: super::RtTodo) -> crate::worktree::Project {
-    {
-        let start_command = match db {
-            None => None,
-            Some(db) => match crate::sqlite_store::query_one(db, vec!["commands"], format!("{}{}", "FROM project WHERE id = ", crate::sqlite_store::sql_text(id))) {
-                Ok(Some([Some(text)])) => match crate::json::parse(text) {
-                    Ok(value) => (string_field)("start", value),
-                    Error(_) => None,
-                },
-                _ => None,
-            },
-        };
-        /* RT-TODO: record literal type */ { id, worktree, start_command }
-    }
-}
-
-// ---------- v1 migration startup (V1Migration.layer) ----------
-pub fn resolve_directory(directory: super::RtTodo) -> Option<crate::v1_migration::ResolvedDirectory> {
-    if (!(std::path::Path::new(&directory).exists() && std::path::Path::new(&directory).is_dir())) {
-        None
-    } else {
-        {
-            let (canonical, vcs) = match crate::worktree::git_discover(directory) {
-                Some(top, _) => (top, Some("git")),
-                None => (directory, None),
-            };
-            Some(/* RT-TODO: record literal type */ { project_id: crate::project_id::resolve(directory), project_canonical: canonical, project_vcs: vcs, path: directory })
-        }
-    }
-}
-
-pub fn v1_options(data_dir: super::RtTodo) {
-    { resolve_directory, on_warning: |message| eprintln!("{}", format!("{}{}", "V1 migration warning: ", message)), ..crate::v1_migration::default_options(data_dir).clone() }
-}
-
-// Synchronous run (tests, and the forked child below).
-pub fn run_v1_migration(db_path: super::RtTodo, data_dir: super::RtTodo) {
-    if (db_path == ":memory:") {
-        Ok(crate::v1_migration::Completed)
-    } else {
-        match crate::sqlite_store::open_store(false, db_path) {
-            error @ Error(_) => error,
-            Ok(db) => {
-                let result = crate::v1_migration::run_layer(db, (v1_options)(data_dir));
-                {
-                    crate::sqlite_store::close(db);
-                    result
-                }
-            },
-        }
     }
 }

@@ -1,0 +1,762 @@
+// Ported from lib/acp.ml (ococ 0.1.249), round 4: replay, emit
+// seams, attach/config options, session new/load/resume/fork.
+use crate::json::Json;
+use super::*;
+
+pub fn replay_file_chunk(
+    message_id: String,
+    file: &crate::message::Json,
+) -> Option<Json> {
+    let get = |name: &str| match file {
+        crate::message::Json::Object(fields) => {
+            match fields.iter().find(|(key, _)| key == name) {
+                Some((_, crate::message::Json::String(value))) => {
+                    Some(value.clone())
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let source_uri = match file {
+        crate::message::Json::Object(fields) => {
+            match fields.iter().find(|(key, _)| key == "source") {
+                Some((_, crate::message::Json::Object(source)))
+                    if source.iter().any(|(key, value)| {
+                        key == "type"
+                            && *value
+                                == crate::message::Json::String(
+                                    "uri".to_string(),
+                                )
+                    }) =>
+                {
+                    match source.iter().find(|(key, _)| key == "uri") {
+                        Some((_, crate::message::Json::String(uri))) => {
+                            Some(uri.clone())
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let mime = get("mime")
+        .unwrap_or_else(|| "application/octet-stream".to_string());
+    let filename = get("name");
+    let url = match source_uri {
+        Some(uri) => uri,
+        None => format!(
+            "data:{};base64,{}",
+            mime,
+            get("data").unwrap_or_default()
+        ),
+    };
+    let chunk = |content: Json| {
+        obj(vec![
+            (
+                "sessionUpdate".to_string(),
+                str("user_message_chunk".to_string()),
+            ),
+            ("messageId".to_string(), str(message_id.clone())),
+            ("content".to_string(), content),
+        ])
+    };
+    let file_uri = |name: String| {
+        let absolute = if filename_is_relative(name.clone()) {
+            filename_concat(sys_getcwd(), name)
+        } else {
+            name
+        };
+        format!("file://{}", absolute)
+    };
+    if url.starts_with("file://") {
+        Some(chunk(obj(vec![
+            ("type".to_string(), str("resource_link".to_string())),
+            ("uri".to_string(), str(url)),
+            (
+                "name".to_string(),
+                str(filename.unwrap_or_else(|| "file".to_string())),
+            ),
+            ("mimeType".to_string(), str(mime)),
+        ])))
+    } else if url.starts_with("data:") {
+        match url.find(',') {
+            None => None,
+            Some(comma) => {
+                let header = url[5..comma].to_string();
+                let data = url[comma + 1..].to_string();
+                let data_mime = header
+                    .split(';')
+                    .next()
+                    .map(|first| first.to_string())
+                    .unwrap_or_else(|| mime.clone());
+                if data_mime.len() >= 6 && data_mime.starts_with("image/") {
+                    Some(chunk(obj(vec![
+                        ("type".to_string(), str("image".to_string())),
+                        ("mimeType".to_string(), str(data_mime)),
+                        ("data".to_string(), str(data)),
+                        (
+                            "uri".to_string(),
+                            str(file_uri(
+                                filename
+                                    .unwrap_or_else(|| "image".to_string()),
+                            )),
+                        ),
+                    ])))
+                } else {
+                    let resource = if (data_mime.len() >= 5
+                        && data_mime.starts_with("text/"))
+                        || data_mime == "application/json"
+                    {
+                        obj(vec![
+                            (
+                                "uri".to_string(),
+                                str(file_uri(
+                                    filename.clone().unwrap_or_else(|| {
+                                        "file".to_string()
+                                    }),
+                                )),
+                            ),
+                            ("mimeType".to_string(), str(data_mime)),
+                            (
+                                "text".to_string(),
+                                str(crate::catalog_fetch::base64_decode(
+                                    &data,
+                                )
+                                .unwrap_or_default()),
+                            ),
+                        ])
+                    } else {
+                        obj(vec![
+                            (
+                                "uri".to_string(),
+                                str(file_uri(
+                                    filename.unwrap_or_else(|| {
+                                        "file".to_string()
+                                    }),
+                                )),
+                            ),
+                            ("mimeType".to_string(), str(data_mime)),
+                            ("blob".to_string(), str(data)),
+                        ])
+                    };
+                    Some(chunk(obj(vec![
+                        ("type".to_string(), str("resource".to_string())),
+                        ("resource".to_string(), resource),
+                    ])))
+                }
+            }
+        }
+    } else {
+        None
+    }
+}
+
+pub fn replay_compaction(
+    standard: bool,
+    message_id: String,
+    reason: String,
+    status: &crate::message::CompactionStatus,
+) -> Vec<Json> {
+    let marker = |status_name: &str,
+                  error: Option<&crate::message::Error>| {
+        let mut fields = vec![
+            ("status".to_string(), str(status_name.to_string())),
+            ("messageId".to_string(), str(message_id.clone())),
+            ("reason".to_string(), str(reason.clone())),
+        ];
+        if let Some(error) = error {
+            fields.push((
+                "error".to_string(),
+                obj(vec![
+                    ("type".to_string(), str(error.type_.clone())),
+                    ("message".to_string(), str(error.message.clone())),
+                ]),
+            ));
+        }
+        session_info_update(
+            None,
+            Some(obj(vec![(
+                "opencode/compaction".to_string(),
+                obj(fields),
+            )])),
+        )
+    };
+    match status {
+        crate::message::CompactionStatus::Compaction_running { .. } => {
+            Vec::new()
+        }
+        crate::message::CompactionStatus::Compaction_completed {
+            summary,
+            ..
+        } => {
+            if !standard {
+                vec![marker("completed", None)]
+            } else {
+                vec![obj(vec![
+                    (
+                        "sessionUpdate".to_string(),
+                        str("compaction_update".to_string()),
+                    ),
+                    ("compactionId".to_string(), str(message_id.clone())),
+                    ("status".to_string(), str("completed".to_string())),
+                    (
+                        "summary".to_string(),
+                        if summary.is_empty() {
+                            Json::Null
+                        } else {
+                            arr(vec![text_content(summary.clone())])
+                        },
+                    ),
+                ])]
+            }
+        }
+        crate::message::CompactionStatus::Compaction_failed {
+            error,
+            ..
+        } => {
+            if !standard {
+                vec![marker("failed", Some(error))]
+            } else if error.type_ == "aborted"
+                || error.type_ == "compaction.interrupted"
+            {
+                vec![obj(vec![
+                    (
+                        "sessionUpdate".to_string(),
+                        str("compaction_update".to_string()),
+                    ),
+                    ("compactionId".to_string(), str(message_id.clone())),
+                    ("status".to_string(), str("cancelled".to_string())),
+                    ("summary".to_string(), Json::Null),
+                ])]
+            } else {
+                let display = if error.message.is_empty()
+                    || (error.type_ == "compaction.failed"
+                        && error.message.contains('\n'))
+                {
+                    "Compaction failed".to_string()
+                } else {
+                    error.message.clone()
+                };
+                vec![obj(vec![
+                    (
+                        "sessionUpdate".to_string(),
+                        str("compaction_update".to_string()),
+                    ),
+                    ("compactionId".to_string(), str(message_id.clone())),
+                    ("status".to_string(), str("failed".to_string())),
+                    ("summary".to_string(), Json::Null),
+                    ("error".to_string(), str(display)),
+                ])]
+            }
+        }
+    }
+}
+
+pub fn replay_updates(
+    compaction: bool,
+    cwd: String,
+    message: &crate::message::T,
+) -> Vec<Json> {
+    match message {
+        crate::message::T::User { base, text, files, .. } => {
+            let mut out =
+                vec![user_message_chunk(base.id.clone(), text.clone())];
+            for file in files.clone().unwrap_or_default() {
+                if let Some(chunk) =
+                    replay_file_chunk(base.id.clone(), &file)
+                {
+                    out.push(chunk);
+                }
+            }
+            out
+        }
+        crate::message::T::Compaction { base, reason, status } => {
+            replay_compaction(
+                compaction,
+                base.id.clone(),
+                reason.clone(),
+                status,
+            )
+        }
+        crate::message::T::Assistant { base, content, .. } => {
+            let mut ordinal: i64 = -1;
+            let mut out: Vec<Json> = Vec::new();
+            for part in content {
+                match part {
+                    crate::message::AssistantContent::Text {
+                        text,
+                        ..
+                    } => {
+                        out.push(agent_message_chunk(
+                            base.id.clone(),
+                            text.clone(),
+                        ));
+                    }
+                    crate::message::AssistantContent::Reasoning {
+                        text,
+                        ..
+                    } => {
+                        ordinal += 1;
+                        out.push(agent_thought_chunk(
+                            base.id.clone(),
+                            ordinal,
+                            text.clone(),
+                        ));
+                    }
+                    crate::message::AssistantContent::Compaction_part {
+                        ..
+                    } => {}
+                    crate::message::AssistantContent::Tool {
+                        id,
+                        name,
+                        state,
+                        ..
+                    } => {
+                        let (input_fields, metadata) = match state {
+                            crate::message::ToolState::Streaming {
+                                ..
+                            } => (Vec::new(), None),
+                            crate::message::ToolState::Running {
+                                input,
+                                metadata,
+                                ..
+                            } => (input.clone(), Some(metadata.clone())),
+                            crate::message::ToolState::Completed {
+                                input,
+                                metadata,
+                                ..
+                            } => (input.clone(), metadata.clone()),
+                            crate::message::ToolState::Error {
+                                input,
+                                metadata,
+                                ..
+                            } => (input.clone(), metadata.clone()),
+                        };
+                        let input =
+                            crate::message::Json::Object(input_fields);
+                        let call = pending_tool_call(
+                            cwd.clone(),
+                            id.clone(),
+                            name.clone(),
+                            Some(input.clone()),
+                        );
+                        match state {
+                            crate::message::ToolState::Streaming {
+                                ..
+                            } => {
+                                out.push(call);
+                            }
+                            crate::message::ToolState::Running {
+                                ..
+                            } => {
+                                out.push(call);
+                                out.push(running_tool_update(
+                                    cwd.clone(),
+                                    id.clone(),
+                                    name.clone(),
+                                    Some(input),
+                                ));
+                            }
+                            crate::message::ToolState::Completed {
+                                content,
+                                ..
+                            } => {
+                                out.push(call);
+                                out.push(with_completed_diffs(
+                                    cwd.clone(),
+                                    DiffSource {
+                                        tool_name: name.clone(),
+                                        input: Some(input.clone()),
+                                        metadata: metadata.clone(),
+                                    },
+                                    completed_tool_update(
+                                        cwd.clone(),
+                                        id.clone(),
+                                        name.clone(),
+                                        Some(input),
+                                        metadata,
+                                        content.clone(),
+                                    ),
+                                ));
+                            }
+                            crate::message::ToolState::Error {
+                                error,
+                                content,
+                                ..
+                            } => {
+                                out.push(call);
+                                out.push(error_tool_update(
+                                    cwd.clone(),
+                                    id.clone(),
+                                    name.clone(),
+                                    Some(input),
+                                    metadata,
+                                    content.clone().unwrap_or_default(),
+                                    error.message.clone(),
+                                ));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
+}
+
+pub const replay_page_size: i64 = 200;
+
+pub fn replay_pages(
+    compaction: bool,
+    cwd: String,
+    session: &mut crate::session::T,
+) -> Vec<Vec<Json>> {
+    let history = crate::session::history(session);
+    let mut pages: Vec<Vec<Json>> = Vec::new();
+    let mut index = 0usize;
+    while index < history.len() {
+        let end = (index + replay_page_size as usize).min(history.len());
+        let mut page: Vec<Json> = Vec::new();
+        for message in &history[index..end] {
+            page.extend(replay_updates(compaction, cwd.clone(), message));
+        }
+        pages.push(page);
+        index = end;
+    }
+    pages
+}
+
+pub fn replay_history(
+    compaction: bool,
+    cwd: String,
+    session: &mut crate::session::T,
+) -> Vec<Json> {
+    replay_pages(compaction, cwd, session).into_iter().flatten().collect()
+}
+
+pub fn thread_key() -> String {
+    format!("{:?}", std::thread::current().id())
+}
+
+pub fn emit_notification(server: &Server, notification: Json) {
+    let dispatch = server
+        .inner
+        .lock()
+        .dispatches
+        .get(&thread_key())
+        .map(|(emit, _)| emit.clone());
+    match dispatch {
+        Some(emit) => emit(notification),
+        None => {
+            let (background_write, current_emit) = {
+                let inner = server.inner.lock();
+                (
+                    inner.background_write.clone(),
+                    inner.current_emit.clone(),
+                )
+            };
+            match background_write {
+                Some(write) => write(notification),
+                None => {
+                    if let Some(emit) = current_emit {
+                        emit(notification);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn emit_child_live(
+    server: &Server,
+    root_session_id: String,
+    child: ChildSession,
+    event: ChildEvent,
+) {
+    let child_session_updates =
+        server.inner.lock().capabilities.child_session_updates;
+    if child_session_updates {
+        let event = match event {
+            ChildEvent::Child_update(update) => {
+                ChildEvent::Child_update(child_project(&child, update))
+            }
+            status => status,
+        };
+        emit_notification(
+            server,
+            child_update_notification(root_session_id, &child, event),
+        );
+    } else {
+        match event {
+            ChildEvent::Child_update(update) => {
+                emit_notification(
+                    server,
+                    update_notification(
+                        root_session_id,
+                        child_project(&child, update),
+                    ),
+                );
+            }
+            ChildEvent::Child_status { .. } => {}
+        }
+    }
+}
+
+pub fn emit_session_update(
+    server: &Server,
+    session_id: String,
+    update: Json,
+) {
+    emit_notification(server, update_notification(session_id, update));
+}
+
+pub fn emit_title_update(
+    server: &Server,
+    session_id: String,
+    title: String,
+) {
+    let attached = server.inner.lock().attached.contains_key(&session_id);
+    if attached {
+        emit_session_update(
+            server,
+            session_id,
+            session_info_update(Some(title), None),
+        );
+    }
+}
+
+pub fn permission_reply_of_response(
+    response: &Json,
+) -> crate::permission::Reply {
+    match field("outcome", response) {
+        Some(outcome)
+            if string_field("outcome", &outcome)
+                == Some("selected".to_string()) =>
+        {
+            match string_field("optionId", &outcome).as_deref() {
+                Some("once") => crate::permission::Reply::Once,
+                Some("always") => crate::permission::Reply::Always,
+                _ => crate::permission::Reply::Reject,
+            }
+        }
+        _ => crate::permission::Reply::Reject,
+    }
+}
+
+pub fn request_permission(
+    server: &Server,
+    child: Option<ChildSession>,
+    cwd: String,
+    request: &crate::permission::Request,
+) -> Result<crate::permission::Reply, RpcError> {
+    let request_client = server.inner.lock().request_client.clone();
+    match request_client {
+        None => Err(internal_error(
+            None,
+            "no ACP client channel".to_string(),
+        )),
+        Some(request_client) => match request_client(
+            "session/request_permission".to_string(),
+            permission_params(child, cwd, request),
+        ) {
+            Ok(response) => Ok(permission_reply_of_response(&response)),
+            Err(error) => Err(error),
+        },
+    }
+}
+
+pub fn attach(
+    server: &Server,
+    session: crate::session::T,
+    cwd: String,
+    additional_directories: Vec<String>,
+) -> Attached {
+    let attached = Attached {
+        session,
+        cwd,
+        additional_directories,
+        prompted: false,
+        cancelled: false,
+    };
+    server
+        .inner
+        .lock()
+        .attached
+        .insert(attached.session.id.clone(), attached.clone());
+    attached
+}
+
+pub fn require_attached(
+    server: &Server,
+    session_id: String,
+) -> Result<Attached, RpcError> {
+    match server.inner.lock().attached.get(&session_id) {
+        Some(attached) => Ok(attached.clone()),
+        None => Err(session_not_found(session_id)),
+    }
+}
+
+pub fn save_attached(server: &Server, attached: Attached) {
+    server
+        .inner
+        .lock()
+        .attached
+        .insert(attached.session.id.clone(), attached);
+}
+
+pub fn new_session(server: &Server, params: &Json) -> Result<Json, RpcError> {
+    let cwd = string_field("cwd", params).unwrap_or_default();
+    let additional = parse_directories(cwd.clone(), additional_of(params))?;
+    supported_mcp_servers(params)?;
+    let catalog = get_catalog(server, cwd.clone())?;
+    let location = crate::session::Location {
+        directory: cwd.clone(),
+        workspaceID: None,
+    };
+    let store = server.inner.lock().store.clone();
+    let session = match crate::session_store::create(
+        &store,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(location.clone()),
+        None,
+        None,
+        None,
+    ) {
+        Ok(session) => session,
+        Err(_) => crate::session::create_new(
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(location),
+            None,
+            None,
+            None,
+            None,
+        ),
+    };
+    let attached = attach(server, session, cwd, additional);
+    let persist = server.inner.lock().persist.clone();
+    persist(attached.session.clone());
+    queue_attach_updates(server, &attached, &catalog);
+    Ok(obj(vec![
+        ("sessionId".to_string(), str(attached.session.id.clone())),
+        (
+            "configOptions".to_string(),
+            arr(config_options_of(server, &attached, &catalog)),
+        ),
+    ]))
+}
+
+pub fn get_existing(
+    server: &Server,
+    params: &Json,
+    attach_catalog: bool,
+) -> Result<(crate::session::T, Vec<String>, Option<Catalog>), RpcError> {
+    let session_id = string_field("sessionId", params).unwrap_or_default();
+    let cwd = string_field("cwd", params).unwrap_or_default();
+    let additional = parse_directories(cwd.clone(), additional_of(params))?;
+    supported_mcp_servers(params)?;
+    if session_id.len() < 3 || !session_id.starts_with("ses") {
+        return Err(invalid_request(
+            Some("sessionID".to_string()),
+            "Invalid session ID".to_string(),
+        ));
+    }
+    let store = server.inner.lock().store.clone();
+    match crate::session_store::get(&store, &session_id) {
+        None => Err(session_not_found(session_id)),
+        Some(session) => {
+            let known_cwd = match server
+                .inner
+                .lock()
+                .attached
+                .get(&session_id)
+            {
+                Some(attached) => attached.cwd.clone(),
+                None => session.location.directory.clone(),
+            };
+            if resolve_directory(&known_cwd) != resolve_directory(&cwd) {
+                Err(session_directory_mismatch(
+                    session_id,
+                    cwd,
+                    session.location.directory.clone(),
+                ))
+            } else if !attach_catalog {
+                Ok((session, additional, None))
+            } else {
+                let catalog = get_catalog(
+                    server,
+                    session.location.directory.clone(),
+                )?;
+                Ok((session, additional, Some(catalog)))
+            }
+        }
+    }
+}
+
+pub fn load_session(
+    server: &Server,
+    emit: Emit,
+    params: &Json,
+) -> Result<Json, RpcError> {
+    match get_existing(server, params, true)? {
+        (session, additional, Some(catalog)) => {
+            let directory = session.location.directory.clone();
+            let mut attached = attach(server, session, directory, additional);
+            let compaction =
+                server.inner.lock().capabilities.compaction;
+            let pages = replay_pages(
+                compaction,
+                attached.cwd.clone(),
+                &mut attached.session,
+            );
+            for page in pages {
+                for update in page {
+                    emit(update);
+                }
+            }
+            save_attached(server, attached.clone());
+            queue_attach_updates(server, &attached, &catalog);
+            Ok(obj(vec![(
+                "configOptions".to_string(),
+                arr(config_options_of(server, &attached, &catalog)),
+            )]))
+        }
+        _ => Err(from_unknown()),
+    }
+}
+
+pub fn resume_session(
+    server: &Server,
+    params: &Json,
+) -> Result<Json, RpcError> {
+    match get_existing(server, params, true)? {
+        (session, additional, Some(catalog)) => {
+            let directory = session.location.directory.clone();
+            let attached = attach(server, session, directory, additional);
+            queue_attach_updates(server, &attached, &catalog);
+            Ok(obj(vec![(
+                "configOptions".to_string(),
+                arr(config_options_of(server, &attached, &catalog)),
+            )]))
+        }
+        _ => Err(from_unknown()),
+    }
+}
+

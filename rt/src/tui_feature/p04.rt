@@ -1,0 +1,688 @@
+// Ported from lib/tui_feature.ml (ococ 0.1.249), part 4: plugins dialog, stats poster, home update notification
+use super::*;
+
+// ---------- plugins dialog (plugins.tsx) ----------
+
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
+pub enum Runtime {
+    Tui,
+    Server,
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct PluginEntry {
+    pub key: String,
+    pub runtime: Runtime,
+    pub internal: bool,
+    pub id: Option<String>,
+    pub target: String,
+    pub status: String, // active | inactive | failed
+    pub error: Option<String>,
+    pub error_ref: Option<String>, // server failed state.ref
+    pub version: Option<String>,
+    pub outdated: bool,
+    pub updating: bool,
+    pub local: bool,
+    pub package_target: Option<String>,
+}
+
+pub fn plugin_label(entry: &PluginEntry) -> String {
+    match &entry.id {
+        Some(id) => id.clone(),
+        None => entry.target.clone(),
+    }
+}
+
+pub fn plugin_is_local_target(target: &str) -> bool {
+    starts_with(target, "file://")
+        || starts_with(target, "./")
+        || starts_with(target, "../")
+        || target.starts_with('/')
+}
+
+pub fn display_version(version: String) -> String {
+    let is_hex = |c: u8| c.is_ascii_hexdigit();
+    let length = version.len();
+    if (length == 40 || length == 64)
+        && version.bytes().all(is_hex)
+    {
+        version[..7].to_string()
+    } else {
+        version
+    }
+}
+
+// footer(): non-active status, local, package version,
+// update available — joined ", ".
+pub fn plugin_footer(entry: &PluginEntry) -> Option<String> {
+    let mut details: Vec<String> = Vec::new();
+    if entry.status != "active" {
+        details.push(entry.status.clone());
+    }
+    if entry.local {
+        details.push("local".to_string());
+    }
+    if let Some(version) = &entry.version {
+        details.push(display_version(version.clone()));
+    }
+    if entry.outdated {
+        details.push("update available".to_string());
+    }
+    if details.is_empty() {
+        None
+    } else {
+        Some(details.join(", "))
+    }
+}
+
+pub fn plugin_updatable(entry: &PluginEntry) -> bool {
+    entry.runtime == Runtime::Server
+        && entry.package_target.is_some()
+        && entry.outdated
+        && !entry.updating
+}
+
+// entries(): TUI builtins+external sorted by label, then server
+// entries sorted by label, both label.localeCompare (plugins.tsx
+// entries(); cli-rs plugins/manager.rs rows()), not byte order:
+// "apple" precedes "Banana", digits precede letters. Internal
+// entries hide unless shown or failed.
+pub fn sort_plugin_entries(entries: Vec<PluginEntry>) -> Vec<PluginEntry> {
+    // user 2026-12-30: available and failed in separate
+    // sections, so a broken old plugin (codex-skin etc.)
+    // never mixes into the usable list. Order matches the
+    // dialog categories TUI Available / TUI Failed /
+    // Server Available / Server Failed.
+    let group = |runtime: Runtime, failed: bool| -> Vec<PluginEntry> {
+        let mut rows: Vec<PluginEntry> = entries
+            .iter()
+            .filter(|e| {
+                e.runtime == runtime && (e.status == "failed") == failed
+            })
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| {
+            crate::fuzzy::locale_compare(plugin_label(a), plugin_label(b))
+                .cmp(&0)
+        });
+        rows
+    };
+    let mut out = group(Runtime::Tui, false);
+    out.extend(group(Runtime::Tui, true));
+    out.extend(group(Runtime::Server, false));
+    out.extend(group(Runtime::Server, true));
+    out
+}
+
+pub fn visible_plugin_entries(
+    show_internal: bool,
+    entries: Vec<PluginEntry>,
+) -> Vec<PluginEntry> {
+    entries
+        .into_iter()
+        .filter(|entry| {
+            show_internal || !entry.internal || entry.status == "failed"
+        })
+        .collect()
+}
+
+// Entries from Plugin.info inventory (plugins.tsx): a package
+// with a TUI part gets a TUI row (external list), a package with
+// a server part (or failed) gets a Server row; both parts = both
+// rows, as the original TUI registry and plugin.list are separate
+// inventories over the same packages.
+pub fn plugin_entries_of_infos(
+    infos: &[crate::plugin::Info],
+) -> Vec<PluginEntry> {
+    // dedup first: same id via config + discovery (or two
+    // installed copies) is one TUI row + one Server row, never
+    // two identical rows sharing a dialog key
+    let mut out: Vec<PluginEntry> = Vec::new();
+    for info in crate::plugin::dedup_infos(infos) {
+        let (target, version, outdated, updating, package_target, local) =
+            match &info.source {
+                crate::plugin::Source::Package {
+                    target,
+                    version,
+                    outdated,
+                    updating,
+                } => (
+                    target.clone(),
+                    version.clone(),
+                    *outdated,
+                    *updating,
+                    Some(target.clone()),
+                    false,
+                ),
+                crate::plugin::Source::Local(path) => (
+                    // release tarballs carry VERSION/manifest.json:
+                    // show the installed version so an update is
+                    // verifiable in the panel (user 2026-12-30)
+                    path.clone(),
+                    crate::plugin_ocaml::read_version(path),
+                    false,
+                    false,
+                    None,
+                    true,
+                ),
+                crate::plugin::Source::Builtin => {
+                    ("builtin".to_string(), None, false, false, None, false)
+                }
+                crate::plugin::Source::Sdk => {
+                    ("sdk".to_string(), None, false, false, None, false)
+                }
+            };
+        let (status, error, error_ref) = match &info.state {
+            crate::plugin::State::Active => {
+                ("active".to_string(), None, None)
+            }
+            crate::plugin::State::Failed { error, ref_ } => {
+                ("failed".to_string(), Some(error.clone()), ref_.clone())
+            }
+        };
+        let base = PluginEntry {
+            key: String::new(),
+            runtime: Runtime::Server,
+            internal: matches!(info.source, crate::plugin::Source::Builtin),
+            id: info.id.clone(),
+            target: target.clone(),
+            status: status.clone(),
+            error,
+            error_ref,
+            version,
+            outdated,
+            updating,
+            local,
+            package_target,
+        };
+        let label = match &info.id {
+            Some(id) => id.clone(),
+            None => target,
+        };
+        if info.features.tui {
+            out.push(PluginEntry {
+                key: format!("tui:{}", label),
+                runtime: Runtime::Tui,
+                error_ref: None,
+                outdated: false,
+                updating: false,
+                package_target: None,
+                ..base.clone()
+            });
+        }
+        if info.features.server || status == "failed" {
+            out.push(PluginEntry {
+                key: format!("server:{}", label),
+                ..base
+            });
+        }
+    }
+    out
+}
+
+// Built-in TUI plugins in the original's registration (palette)
+// order (tui plugins/host.rs builtins(): the in-crate plugins,
+// then the external renderers supplied by the cli -- mermaid as
+// opencode.merman and latex -- then diffs last).
+// opencode.plugins (the manager) is registered too but excluded
+// from its own list (manager.rs rows()).
+pub fn builtin_tui_plugins() -> Vec<String> {
+    [
+        "opencode.home.footer",
+        "opencode.prompt.footer",
+        "opencode.btw",
+        "opencode.sidebar.context",
+        "opencode.sidebar.limit",
+        "opencode.sidebar.mcp",
+        "opencode.sidebar.todo",
+        "opencode.sidebar.footer",
+        "opencode.notifications",
+        "opencode.plugins",
+        "opencode.stats",
+        "opencode.merman",
+        "opencode.latex",
+        "opencode.diffs",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+pub fn builtin_plugin_entries(active: &[String]) -> Vec<PluginEntry> {
+    builtin_tui_plugins()
+        .into_iter()
+        .filter(|id| id != "opencode.plugins")
+        .map(|id| PluginEntry {
+            key: format!("tui:{}", id),
+            runtime: Runtime::Tui,
+            internal: true,
+            status: if active.contains(&id) {
+                "active".to_string()
+            } else {
+                "inactive".to_string()
+            },
+            id: Some(id.clone()),
+            target: id,
+            error: None,
+            error_ref: None,
+            version: None,
+            outdated: false,
+            updating: false,
+            local: false,
+            package_target: None,
+        })
+        .collect()
+}
+
+// ---------- stats poster (stats.tsx / stats-data.ts) ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct StatsInput {
+    pub tokens: f64,
+    pub streak: i64,
+    pub active_days: i64,
+    pub sessions: i64,
+    pub activity: Vec<crate::stats_debug::Activity>,
+    pub range_from_ms: f64,
+    pub range_to_ms: f64,
+}
+
+// Intl.NumberFormat en-US compact, maximumFractionDigits 1:
+// 999, 1K, 1.2K, 3.4M, 5.6B, 7.8T (uppercase suffixes).
+pub fn stats_number(value: f64) -> String {
+    fn trim_decimal(v: f64) -> String {
+        let s = format!("{:.1}", v);
+        if s.len() >= 2 && s.ends_with(".0") {
+            s[..s.len() - 2].to_string()
+        } else {
+            s
+        }
+    }
+    let abs = value.abs();
+    if abs >= 1e12 {
+        format!("{}T", trim_decimal(value / 1e12))
+    } else if abs >= 1e9 {
+        format!("{}B", trim_decimal(value / 1e9))
+    } else if abs >= 1e6 {
+        format!("{}M", trim_decimal(value / 1e6))
+    } else if abs >= 1e3 {
+        format!("{}K", trim_decimal(value / 1e3))
+    } else {
+        format!("{}", (value + 0.5).floor() as i64)
+    }
+}
+
+pub fn digit_rows(c: u8) -> Option<Vec<&'static str>> {
+    match c {
+        b'0' => Some(vec!["111", "101", "101", "101", "111"]),
+        b'1' => Some(vec!["010", "110", "010", "010", "111"]),
+        b'2' => Some(vec!["111", "001", "111", "100", "111"]),
+        b'3' => Some(vec!["111", "001", "111", "001", "111"]),
+        b'4' => Some(vec!["101", "101", "111", "001", "001"]),
+        b'5' => Some(vec!["111", "100", "111", "001", "111"]),
+        b'6' => Some(vec!["111", "100", "111", "101", "111"]),
+        b'7' => Some(vec!["111", "001", "010", "010", "010"]),
+        b'8' => Some(vec!["111", "101", "111", "101", "111"]),
+        b'9' => Some(vec!["111", "101", "111", "001", "111"]),
+        b'.' => Some(vec!["0", "0", "0", "0", "1"]),
+        b'K' => Some(vec!["101", "110", "100", "110", "101"]),
+        b'M' => Some(vec!["10001", "11011", "10101", "10001", "10001"]),
+        b'B' => Some(vec!["110", "101", "110", "101", "110"]),
+        b'T' => Some(vec!["111", "010", "010", "010", "010"]),
+        _ => None,
+    }
+}
+
+pub fn big_number_lines(number: &str) -> Option<Vec<String>> {
+    let letters: Vec<Option<Vec<&'static str>>> =
+        number.bytes().map(digit_rows).collect();
+    if letters.iter().any(|l| l.is_none()) {
+        return None;
+    }
+    let letters: Vec<Vec<&'static str>> =
+        letters.into_iter().map(|l| l.unwrap()).collect();
+    Some(
+        (0..5)
+            .map(|row| {
+                letters
+                    .iter()
+                    .map(|char_rows| {
+                        char_rows[row]
+                            .bytes()
+                            .map(|cell| if cell == b'1' { "██" } else { "  " })
+                            .collect::<Vec<_>>()
+                            .join("")
+                    })
+                    .collect::<Vec<_>>()
+                    .join("  ")
+            })
+            .collect(),
+    )
+}
+
+pub fn month_short() -> Vec<&'static str> {
+    vec![
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
+        "Oct", "Nov", "Dec",
+    ]
+}
+
+// Unix.localtime leaf: local-time conversion is a C-shim item
+// (rt/C-SHIM.md); loud stub, never a faked UTC date.
+pub struct UnixTm {
+    pub tm_year: i64,
+    pub tm_mon: i64,
+    pub tm_mday: i64,
+}
+
+pub fn unix_localtime(_seconds: f64) -> UnixTm {
+    panic!(
+        "RT-STUB: Unix.localtime not yet ported; needs C shim \
+         rt/cshim/ococ_cshim.c (rt/C-SHIM.md)"
+    );
+}
+
+// Intl.DateTimeFormat en-US {month:short, year:numeric}
+// formatRange: "Jan – Dec 2026" / "Dec 2025 – Jan 2026" /
+// same month "Jan 2026".
+pub fn stats_dates(from_ms: f64, to_ms: f64) -> String {
+    let from = unix_localtime(from_ms / 1000.0);
+    let to = unix_localtime(from_ms.max(to_ms - 1.0) / 1000.0);
+    let months = month_short();
+    let fy = from.tm_year + 1900;
+    let ty = to.tm_year + 1900;
+    if fy == ty && from.tm_mon == to.tm_mon {
+        format!("{} {}", months[from.tm_mon as usize], fy)
+    } else if fy == ty {
+        format!(
+            "{} – {} {}",
+            months[from.tm_mon as usize], months[to.tm_mon as usize], fy
+        )
+    } else {
+        format!(
+            "{} {} – {} {}",
+            months[from.tm_mon as usize],
+            fy,
+            months[to.tm_mon as usize],
+            ty
+        )
+    }
+}
+
+pub fn pad_right(text: &str, width: i64) -> String {
+    let w = crate::tui::text_width(text);
+    if w >= width {
+        text.to_string()
+    } else {
+        format!("{}{}", text, " ".repeat((width - w) as usize))
+    }
+}
+
+pub fn center_line(width: i64, text: &str) -> String {
+    let w = crate::tui::text_width(text);
+    if w >= width {
+        text.to_string()
+    } else {
+        let left = (width - w) / 2;
+        format!(
+            "{}{}{}",
+            " ".repeat(left as usize),
+            text,
+            " ".repeat((width - w - left) as usize)
+        )
+    }
+}
+
+// StatsPoster lines at poster width (max 12, min 110,
+// terminal width - 8); compact when terminal height < 38
+// (logo hidden, gap 1). Logo lines are caller-rendered.
+pub fn stats_poster_lines(
+    terminal_width: i64,
+    terminal_height: i64,
+    logo_lines: Vec<String>,
+    stats: StatsInput,
+) -> Vec<String> {
+    let width = 12.max(110.min(terminal_width - 8));
+    let compact = terminal_height < 38;
+    let gap: Vec<String> = if compact {
+        vec![String::new()]
+    } else {
+        vec![String::new(), String::new()]
+    };
+    let number = stats_number(stats.tokens);
+    let header: Vec<String> = if width < 44 {
+        vec![
+            "opencode / stats".to_string(),
+            stats_dates(stats.range_from_ms, stats.range_to_ms),
+        ]
+    } else {
+        let dates = stats_dates(stats.range_from_ms, stats.range_to_ms);
+        vec![format!(
+            "{}{}",
+            pad_right(
+                "opencode / stats",
+                0.max(width - crate::tui::text_width(&dates))
+            ),
+            dates
+        )]
+    };
+    let large: Vec<String> = match big_number_lines(&number) {
+        Some(lines)
+            if lines
+                .iter()
+                .all(|l| crate::tui::text_width(l) <= width) =>
+        {
+            lines
+        }
+        _ => vec![number],
+    };
+    let calendar = crate::stats_debug::activity_calendar(
+        &stats.activity,
+        stats.range_from_ms,
+        stats.range_to_ms,
+        (width - 4) / 2,
+    );
+    let months_line = format!(
+        "    {}",
+        calendar
+            .months
+            .iter()
+            .map(|(label, span)| {
+                pad_right(
+                    if label.len() as i64 <= span * 2 {
+                        label.as_str()
+                    } else {
+                        ""
+                    },
+                    span * 2,
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("")
+    );
+    let day_rows: Vec<String> = ["M", "T", "W", "T", "F", "S", "S"]
+        .iter()
+        .enumerate()
+        .map(|(day, label)| {
+            format!(
+                "{}   {}",
+                label,
+                calendar
+                    .weeks
+                    .iter()
+                    .map(|week| {
+                        let level = week[day];
+                        if level < 0 {
+                            "  "
+                        } else if level == 0 {
+                            "· "
+                        } else {
+                            "■ "
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("")
+            )
+        })
+        .collect();
+    let metrics: Vec<(String, &str)> = vec![
+        (
+            format!("{} days", stats_number(stats.streak as f64)),
+            "best streak",
+        ),
+        (stats_number(stats.active_days as f64), "active days"),
+        (stats_number(stats.sessions as f64), "sessions"),
+    ];
+    let cell = 1.max(width / 3);
+    let metric_lines = vec![
+        metrics
+            .iter()
+            .map(|(value, _)| center_line(cell, value))
+            .collect::<Vec<_>>()
+            .join(""),
+        metrics
+            .iter()
+            .map(|(_, label)| center_line(cell, label))
+            .collect::<Vec<_>>()
+            .join(""),
+    ];
+    let mut lines = header;
+    lines.extend(gap.clone());
+    if !compact {
+        lines.extend(logo_lines);
+        lines.extend(gap.clone());
+    }
+    lines.extend(large.iter().map(|l| center_line(width, l)));
+    lines.push(center_line(width, "TOKENS"));
+    lines.extend(gap.clone());
+    lines.push(center_line(width, months_line.trim()));
+    lines.extend(day_rows.iter().map(|l| center_line(width, l)));
+    if calendar.clipped {
+        lines.push(center_line(
+            width,
+            &format!("Your last {} weeks", calendar.weeks.len()),
+        ));
+    }
+    lines.extend(gap.clone());
+    lines.extend(metric_lines);
+    lines.extend(gap);
+    lines.push(format!(
+        "{}opencode.ai",
+        pad_right("", 0.max(width - "opencode.ai".len() as i64))
+    ));
+    lines
+}
+
+// Aggregate poster input from stored sessions (experimental
+// session.stats year-to-date shape): tokens from assistant
+// messages, activity steps per local day, streak = longest run
+// of active days, sessions = root sessions in range.
+// [load_history] materializes a listed (possibly metadata-only)
+// session's history for the scan; the rt caller passes the
+// store loader (OCaml default is the session itself).
+pub fn stats_of_sessions(
+    load_history: &dyn Fn(&crate::session::Session) -> Option<crate::session::Session>,
+    from_ms: f64,
+    to_ms: f64,
+    sessions: &[crate::session::Session],
+) -> StatsInput {
+    let mut tokens: f64 = 0.0;
+    let mut activity: std::collections::HashMap<String, i64> =
+        std::collections::HashMap::new();
+    let in_range = |ms: i64| -> bool {
+        let ms = ms as f64;
+        ms >= from_ms && ms < to_ms
+    };
+    let counted_sessions = sessions
+        .iter()
+        .filter(|s| s.parentID.is_none() && in_range(s.time_created))
+        .count() as i64;
+    for listed in sessions {
+        let mut session = load_history(listed).unwrap_or_else(|| listed.clone());
+        for message in crate::session::history(&mut session) {
+            if let crate::message::T::Assistant {
+                base,
+                tokens: message_tokens,
+                ..
+            } = &message
+            {
+                if in_range(base.time_created) {
+                    let lt = unix_localtime(base.time_created as f64 / 1000.0);
+                    let day = format!(
+                        "{:04}-{:02}-{:02}",
+                        lt.tm_year + 1900,
+                        lt.tm_mon + 1,
+                        lt.tm_mday
+                    );
+                    *activity.entry(day).or_insert(0) += 1;
+                    if let Some(t) = message_tokens {
+                        tokens += t.input
+                            + t.output
+                            + t.reasoning
+                            + t.cache_read
+                            + t.cache_write;
+                    }
+                }
+            }
+        }
+    }
+    let mut days: Vec<(String, i64)> = activity.into_iter().collect();
+    days.sort_by(|a, b| a.0.cmp(&b.0));
+    let ordinal_of_day = |day: &str| -> i64 {
+        let y: i64 = day[0..4].parse().unwrap_or(0);
+        let m: i64 = day[5..7].parse().unwrap_or(0);
+        let d: i64 = day[8..10].parse().unwrap_or(0);
+        crate::stats_debug::days_from_civil(y, m, d)
+    };
+    let mut streak: i64 = 0;
+    let mut run: i64 = 0;
+    let mut prev: Option<i64> = None;
+    for (day, _) in &days {
+        let ordinal = ordinal_of_day(day);
+        run = if prev == Some(ordinal - 1) { run + 1 } else { 1 };
+        streak = streak.max(run);
+        prev = Some(ordinal);
+    }
+    StatsInput {
+        tokens,
+        streak,
+        active_days: days.len() as i64,
+        sessions: counted_sessions,
+        activity: days
+            .into_iter()
+            .map(|(date, steps)| crate::stats_debug::Activity { date, steps })
+            .collect(),
+        range_from_ms: from_ms,
+        range_to_ms: to_ms,
+    }
+}
+
+// ---------- home update notification (routes/home.tsx) ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct UpdateNotification {
+    pub kind: String, // "Available" | "Installed"
+    pub version: String,
+    pub remote: bool,
+}
+
+// UpdateNotification text: "/update to install vX",
+// "/exit restart to use vX", remote available shows
+// "remote server update available" (remote installed hidden).
+pub fn update_notification_text(
+    notification: UpdateNotification,
+) -> Option<String> {
+    if notification.remote {
+        match notification.kind.as_str() {
+            "Available" => Some("remote server update available".to_string()),
+            _ => None,
+        }
+    } else {
+        Some(match notification.kind.as_str() {
+            "Available" => {
+                format!("/update to install v{}", notification.version)
+            }
+            _ => format!("/exit restart to use v{}", notification.version),
+        })
+    }
+}

@@ -289,7 +289,7 @@ pub fn decode_transcription_event(
     if trim(frame) == "[DONE]" {
         return Ok(TranscriptionEvent::Ignored);
     }
-    let json = match crate::json::parse(frame.to_string()) {
+    let json = match crate::json::parse(frame) {
         Err(_) => return Ok(TranscriptionEvent::Ignored),
         Ok(json) => json,
     };

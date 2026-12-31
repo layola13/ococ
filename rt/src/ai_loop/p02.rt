@@ -1,0 +1,656 @@
+// Ported from lib/ai_loop.ml (ococ 0.1.249), part 2.
+use super::*;
+// collect: fold a stream/loop event list into steps + messages.
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum Event {
+    Step_start,
+    Text_delta(String),
+    Tool_call_event(ToolCall),
+    Tool_input_error_event(ToolInputError),
+    Tool_result_event {
+        id: String,
+        name: String,
+        namespace: Option<String>,
+        result: crate::json::Json,
+        native: Option<crate::json::Json>,
+    },
+    Step_finish { reason: String, usage: Option<Usage> },
+    Finish { reason: String, usage: Option<Usage> },
+    Other_event,
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Collected {
+    pub message: Message,
+    pub steps: Vec<Response>,
+    pub messages: Vec<Message>,
+    pub usage: Option<Usage>,
+    pub finish_reason: String,
+}
+pub fn collect(events: Vec<Event>) -> Result<Collected, String> {
+    let mut steps: Vec<Response> = Vec::new();
+    let mut messages: Vec<Message> = Vec::new();
+    let mut content: Vec<Part> = Vec::new();
+    let mut invalid: Vec<ToolInputError> = Vec::new();
+    let mut invalid_calls: Vec<ToolCall> = Vec::new();
+    let mut step_usage: Option<Usage> = None;
+    let mut between_steps = false;
+    let mut assistant_index: i64 = -1;
+    let mut finish: Option<(String, Option<Usage>)> = None;
+    // close is inlined as a macro-free block via a helper closure
+    // over mutable state is not expressible, so the two call sites
+    // share this function through explicit state threading below.
+    fn close(
+        reason: String,
+        usage: Option<Usage>,
+        steps: &mut Vec<Response>,
+        messages: &mut Vec<Message>,
+        content: &mut Vec<Part>,
+        invalid: &mut Vec<ToolInputError>,
+        invalid_calls: &mut Vec<ToolCall>,
+        step_usage: &mut Option<Usage>,
+        assistant_index: &mut i64,
+    ) {
+        let parts = std::mem::take(content);
+        let msg = assistant(parts);
+        steps.push(Response {
+            message: msg.clone(),
+            finish_reason: reason,
+            usage: match usage {
+                Some(_) => usage,
+                None => step_usage.clone(),
+            },
+        });
+        messages.push(msg);
+        *assistant_index = messages.len() as i64 - 1;
+        let errors = std::mem::take(invalid);
+        *invalid_calls = errors.into_iter().map(invalid_call).collect();
+        *step_usage = None;
+    }
+    for event in events {
+        match event {
+            Event::Finish { reason, usage } => {
+                if !between_steps {
+                    close(
+                        reason.clone(),
+                        usage.clone(),
+                        &mut steps,
+                        &mut messages,
+                        &mut content,
+                        &mut invalid,
+                        &mut invalid_calls,
+                        &mut step_usage,
+                        &mut assistant_index,
+                    );
+                }
+                finish = Some((reason, usage));
+            }
+            Event::Tool_result_event {
+                id,
+                name,
+                namespace,
+                result,
+                native,
+            } if between_steps => {
+                if let Some(call) =
+                    invalid_calls.iter().find(|c| c.id == id).cloned()
+                {
+                    for (i, msg) in messages.iter_mut().enumerate() {
+                        if i as i64 == assistant_index
+                            && msg.role == "assistant"
+                        {
+                            *msg = with_invalid_calls(
+                                msg.clone(),
+                                vec![call.clone()],
+                            );
+                        }
+                    }
+                }
+                messages.push(tool_message(id, name, result, namespace, native));
+            }
+            Event::Step_start => between_steps = false,
+            Event::Text_delta(text) => content.push(Part::Text(text)),
+            Event::Tool_call_event(call) => {
+                content.push(Part::Tool_call(call))
+            }
+            Event::Tool_input_error_event(event) => invalid.push(event),
+            Event::Step_finish { reason, usage } => {
+                close(
+                    reason,
+                    usage,
+                    &mut steps,
+                    &mut messages,
+                    &mut content,
+                    &mut invalid,
+                    &mut invalid_calls,
+                    &mut step_usage,
+                    &mut assistant_index,
+                );
+                between_steps = true;
+            }
+            Event::Tool_result_event { .. } | Event::Other_event => {}
+        }
+    }
+    match finish {
+        None => Err("The stream ended without a finish event.".to_string()),
+        Some((reason, usage)) => {
+            let last = steps[steps.len() - 1].clone();
+            Ok(Collected {
+                message: last.message,
+                steps,
+                messages,
+                usage,
+                finish_reason: reason,
+            })
+        }
+    }
+}
+// ---- planToolUpdates (tool-updates.ts) ----
+pub fn tools_update(msg: &Message) -> Option<ToolChanges> {
+    if msg.role == "system" {
+        msg.tools.clone()
+    } else {
+        None
+    }
+}
+pub fn adds_tools(req: &Request) -> bool {
+    req.messages.iter().any(|msg| match tools_update(msg) {
+        Some(changes) => !changes.add.is_empty(),
+        None => false,
+    })
+}
+/* The changes this route sends in place: the model's tools.updates
+   that the protocol's encoding covers.  */
+pub fn tool_update_kinds(req: &Request) -> Vec<String> {
+    match (&req.tool_updates, &req.encoding_kinds) {
+        (Some(updates), Some(kinds)) => updates
+            .iter()
+            .filter(|kind| kinds.contains(kind))
+            .cloned()
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct PlanStep {
+    pub index: i64,
+    pub native: bool,
+    pub tools: Vec<crate::tool_updates::Entry>,
+    pub changes: ToolChanges,
+}
+/* Fold the declarations up to the last one this route can't send in
+   place into the leading one (the request's tools), and keep later
+   markers in place, trimmed to their effective changes. A marker is
+   sent in place only after the conversation starts, when the
+   model's tools.updates and the protocol's encoding both cover what
+   it does: add a new name, replace a name declared before (even if
+   removed since), remove a current tool. Removing a name that
+   matches no current tool does nothing. Returns the request itself
+   (physically) when there are no markers.  */
+pub fn plan(req: Request, supported: Vec<String>) -> Request {
+    let changes: Vec<(i64, ToolChanges)> = req
+        .messages
+        .iter()
+        .enumerate()
+        .filter_map(|(index, msg)| {
+            if msg.role == "system" {
+                msg.tools.clone().map(|changes| (index as i64, changes))
+            } else {
+                None
+            }
+        })
+        .collect();
+    if changes.is_empty() {
+        return req;
+    }
+    let first_turn = req
+        .messages
+        .iter()
+        .position(|msg| msg.role != "system")
+        .map(|i| i as i64)
+        .unwrap_or(-1);
+    let mut tools = req.tools.clone();
+    let mut declared: Vec<String> = req
+        .tools
+        .iter()
+        .map(crate::tool_updates::entry_name)
+        .collect();
+    let mut steps: Vec<PlanStep> = Vec::new();
+    for (index, change) in changes {
+        let added: Vec<String> = change
+            .add
+            .iter()
+            .map(crate::tool_updates::entry_name)
+            .collect();
+        let removed: Vec<crate::tool_updates::Entry> = tools
+            .iter()
+            .filter(|tool| {
+                let name = crate::tool_updates::entry_name(tool);
+                change.remove.contains(&name) && !added.contains(&name)
+            })
+            .cloned()
+            .collect();
+        let next_tools = crate::tool_updates::fold_tools(
+            tools.clone(),
+            change.add.clone(),
+            change.remove.clone(),
+        );
+        let mut kinds: Vec<String> = Vec::new();
+        if !removed.is_empty()
+            || !crate::tool_updates::withdrawn_tools(
+                tools.clone(),
+                next_tools.clone(),
+            )
+            .is_empty()
+        {
+            kinds.push("remove".to_string());
+        }
+        kinds.extend(added.iter().map(|name| {
+            if declared.contains(name) {
+                "replace".to_string()
+            } else {
+                "add".to_string()
+            }
+        }));
+        let declarable = |tool: &crate::tool_updates::Entry| -> bool {
+            match req.declarable {
+                Some(f) => f(tool.clone()),
+                None => true,
+            }
+        };
+        let native = first_turn != -1
+            && index > first_turn
+            && kinds.iter().all(|kind| supported.contains(kind))
+            && change.add.iter().chain(removed.iter()).all(declarable)
+            && match req.placeable {
+                Some(placeable) => placeable(req.clone(), index),
+                None => true,
+            };
+        steps.push(PlanStep {
+            index,
+            native,
+            tools: next_tools.clone(),
+            changes: ToolChanges {
+                add: change.add,
+                remove: removed
+                    .iter()
+                    .map(crate::tool_updates::entry_name)
+                    .collect(),
+            },
+        });
+        tools = next_tools;
+        declared.extend(added);
+    }
+    let cut = steps
+        .iter()
+        .enumerate()
+        .fold(-1i64, |acc, (i, step)| {
+            if step.native {
+                acc
+            } else {
+                i as i64
+            }
+        });
+    let kept: Vec<(i64, ToolChanges)> = steps
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i as i64 > cut)
+        .map(|(_, step)| (step.index, step.changes.clone()))
+        .collect();
+    let tools = if cut >= 0 {
+        steps[cut as usize].tools.clone()
+    } else {
+        req.tools.clone()
+    };
+    let mut messages: Vec<Message> = Vec::new();
+    for (index, msg) in req.messages.iter().enumerate() {
+        if msg.role != "system" || msg.tools.is_none() {
+            messages.push(msg.clone());
+        } else {
+            match kept.iter().find(|(k, _)| *k == index as i64) {
+                Some((_, changes))
+                    if !changes.add.is_empty()
+                        || !changes.remove.is_empty() =>
+                {
+                    let mut msg = msg.clone();
+                    msg.tools = Some(changes.clone());
+                    messages.push(msg);
+                }
+                _ => {
+                    if !msg.content.is_empty() {
+                        let mut msg = msg.clone();
+                        msg.tools = None;
+                        msg.tool_id = None;
+                        messages.push(msg);
+                    }
+                }
+            }
+        }
+    }
+    let mut req = req;
+    req.tools = tools;
+    req.messages = messages;
+    req
+}
+pub fn plan_tool_updates(req: Request) -> Request {
+    let kinds = tool_update_kinds(&req);
+    plan(req, kinds)
+}
+// Fold every marker into the top-level tools.
+pub fn fold_tool_updates(req: Request) -> Request {
+    plan(req, Vec::new())
+}
+/* Rewrite the tools each marker adds, keeping the request identity
+   when there are no markers.  */
+pub fn map_tool_updates(
+    req: Request,
+    f: fn(Vec<crate::tool_updates::Entry>) -> Vec<crate::tool_updates::Entry>,
+) -> Request {
+    if !req.messages.iter().any(|msg| tools_update(msg).is_some()) {
+        return req;
+    }
+    let mut req = req;
+    req.messages = req
+        .messages
+        .into_iter()
+        .map(|msg| {
+            if msg.role == "system" {
+                match msg.tools.clone() {
+                    Some(mut changes) => {
+                        changes.add = f(changes.add);
+                        let mut msg = msg;
+                        msg.tools = Some(changes);
+                        msg
+                    }
+                    None => msg,
+                }
+            } else {
+                msg
+            }
+        })
+        .collect();
+    req
+}
+// ---- ai.loop / ai.text pure runner (loop.ts) ----
+#[derive(Clone, Debug, Drop)]
+pub struct LoopTool {
+    pub tool_name: String,
+    pub namespace: Option<String>,
+    pub execute: fn(crate::json::Json) -> Result<crate::json::Json, String>,
+    // toModelOutput projection; None = result as-is
+    pub to_model_output: Option<fn(crate::json::Json) -> crate::json::Json>,
+    pub output_valid: Option<fn(crate::json::Json) -> bool>,
+}
+// OCaml: loop_tool ?namespace ?to_model_output ?output_valid name execute.
+pub fn loop_tool(
+    name: String,
+    execute: fn(crate::json::Json) -> Result<crate::json::Json, String>,
+    namespace: Option<String>,
+    to_model_output: Option<fn(crate::json::Json) -> crate::json::Json>,
+    output_valid: Option<fn(crate::json::Json) -> bool>,
+) -> LoopTool {
+    LoopTool {
+        tool_name: name,
+        namespace,
+        execute,
+        to_model_output,
+        output_valid,
+    }
+}
+/* Duplicate tool names fail the request; a top-level tool and a
+   namespace may share a name, duplicates inside a namespace may not.  */
+pub fn validate_tools(
+    tools: Vec<crate::tool_updates::Entry>,
+) -> Result<(), String> {
+    fn check_names(
+        prefix: String,
+        mut seen: Vec<String>,
+        tools: Vec<crate::tool_updates::Entry>,
+    ) -> Result<(), String> {
+        for tool in tools {
+            match tool {
+                crate::tool_updates::Entry::Definition(definition) => {
+                    let name = format!("{}{}", prefix, definition.name);
+                    if seen.contains(&name) {
+                        return Err(format!("Duplicate tool name: {}", name));
+                    }
+                    seen.push(name);
+                }
+                crate::tool_updates::Entry::Namespace { name, tools } => {
+                    check_names(format!("{}{}.", prefix, name), Vec::new(), tools)?;
+                }
+            }
+        }
+        Ok(())
+    }
+    check_names(String::new(), Vec::new(), tools)
+}
+pub fn validate_prompt_messages<A: Clone + Drop, B: Clone + Drop>(
+    prompt: Option<A>,
+    messages: Option<B>,
+) -> Result<(), String> {
+    match (prompt, messages) {
+        (Some(_), None) | (None, Some(_)) => Ok(()),
+        _ => Err(
+            "Pass exactly one of `prompt` or `messages`, not both or neither"
+                .to_string(),
+        ),
+    }
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct StepInput {
+    pub events: Vec<Event>,
+    pub finish_reason: String,
+    pub usage: Option<Usage>,
+    pub invalid: Vec<ToolInputError>,
+    pub stream_error: Option<String>,
+}
+#[derive(Clone, Debug, Drop)]
+pub struct LoopOutcome {
+    pub events_out: Vec<Event>,
+    pub requests: Vec<Request>,
+    pub finish_reason: String,
+    pub total_usage: Option<Usage>,
+    pub steps_done: Vec<Response>,
+}
+fn error_result(message: String) -> DispatchResult {
+    DispatchResult {
+        result: crate::json::Json::Object(vec![
+            (
+                "type".to_string(),
+                crate::json::Json::String("error".to_string()),
+            ),
+            ("value".to_string(), crate::json::Json::String(message)),
+        ]),
+        events: Vec::new(),
+    }
+}
+/* Run scripted steps: tool calls execute and their results go back
+   in the next request; until stops before running that step's
+   tools; length stops without running tools; a stream failure
+   fails without running tools. One final Finish carries the final
+   reason and usage summed across steps.  */
+pub fn run_loop(
+    initial: Request,
+    tools: Vec<LoopTool>,
+    steps: Vec<StepInput>,
+    until: Option<fn(Vec<Response>) -> bool>,
+) -> Result<LoopOutcome, String> {
+    let mut req = initial;
+    let mut events_out: Vec<Event> = Vec::new();
+    let mut requests: Vec<Request> = Vec::new();
+    let mut total_usage: Option<Usage> = None;
+    let mut steps_done: Vec<Response> = Vec::new();
+    for step in steps {
+        if let Some(message) = step.stream_error.clone() {
+            return Err(message);
+        }
+        let content: Vec<Part> = step
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Text_delta(text) => Some(Part::Text(text.clone())),
+                Event::Tool_call_event(call) => {
+                    Some(Part::Tool_call(call.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        let response = Response {
+            message: assistant(content),
+            finish_reason: step.finish_reason.clone(),
+            usage: step.usage.clone(),
+        };
+        total_usage = add_usage(total_usage, step.usage.clone());
+        steps_done.push(response.clone());
+        events_out.push(Event::Step_start);
+        events_out.extend(step.events.iter().cloned());
+        events_out.push(Event::Step_finish {
+            reason: step.finish_reason.clone(),
+            usage: step.usage.clone(),
+        });
+        requests.push(req.clone());
+        let calls = pending_calls(response.clone(), step.invalid.clone());
+        let stop = step.finish_reason == "length"
+            || calls.is_empty()
+            || match until {
+                Some(f) => f(steps_done.clone()),
+                None => false,
+            };
+        if stop {
+            events_out.push(Event::Finish {
+                reason: step.finish_reason.clone(),
+                usage: total_usage.clone(),
+            });
+            return Ok(LoopOutcome {
+                events_out,
+                requests,
+                finish_reason: step.finish_reason,
+                total_usage,
+                steps_done,
+            });
+        }
+        // execute pending calls
+        let mut results: Vec<DispatchResult> = Vec::new();
+        let mut failure: Option<String> = None;
+        for item in &calls {
+            if failure.is_some() {
+                break;
+            }
+            match &item.error {
+                Some(message) => results.push(error_result(message.clone())),
+                None => {
+                    let qualified_of =
+                        |namespace: &Option<String>, name: &str| -> String {
+                            match namespace {
+                                Some(namespace) => {
+                                    format!("{}.{}", namespace, name)
+                                }
+                                None => name.to_string(),
+                            }
+                        };
+                    let call_qualified =
+                        qualified_of(&item.call.namespace, &item.call.name);
+                    let tool = tools.iter().find(|tool| {
+                        qualified_of(&tool.namespace, &tool.tool_name)
+                            == call_qualified
+                            || tool.tool_name == call_qualified
+                    });
+                    match tool {
+                        None => results.push(error_result(format!(
+                            "No tool named \"{}\" is currently available. Please use a tool from the available tool list.",
+                            call_qualified
+                        ))),
+                        Some(tool) => match (tool.execute)(
+                            item.call.input.clone(),
+                        ) {
+                            Err(message) => {
+                                results.push(error_result(message))
+                            }
+                            Ok(value) => {
+                                if match tool.output_valid {
+                                    Some(valid) => !valid(value.clone()),
+                                    None => false,
+                                } {
+                                    failure = Some(format!(
+                                        "Tool {} returned a value that doesn't match its output schema",
+                                        tool.tool_name
+                                    ));
+                                } else {
+                                    let projected = match tool.to_model_output
+                                    {
+                                        Some(f) => f(value),
+                                        None => value,
+                                    };
+                                    let result =
+                                        if crate::ai_http_runtime::is_tool_result_value(
+                                            projected.clone(),
+                                        ) {
+                                            projected
+                                        } else {
+                                            crate::ai_http_runtime::default_tool_result_value(
+                                                projected,
+                                            )
+                                        };
+                                    results.push(DispatchResult {
+                                        result,
+                                        events: Vec::new(),
+                                    });
+                                }
+                            }
+                        },
+                    }
+                }
+            }
+        }
+        if let Some(message) = failure {
+            return Err(message);
+        }
+        let result_events: Vec<Event> = calls
+            .iter()
+            .zip(results.iter())
+            .map(|(item, result)| Event::Tool_result_event {
+                id: item.call.id.clone(),
+                name: item.call.name.clone(),
+                namespace: item.call.namespace.clone(),
+                result: result.result.clone(),
+                native: None,
+            })
+            .collect();
+        events_out.extend(result_events);
+        req = next_request(req, response, calls, results);
+    }
+    Err("The stream ended without a finish event.".to_string())
+}
+/* ai.text: only a complete (stop) answer, even empty; any other
+   finish is Incomplete with partial text. Built requests / tools /
+   toolChoice are rejected without sending.  */
+pub fn text_answer(
+    finish_reason: String,
+    partial: String,
+    built: Option<bool>,
+    has_tools: Option<bool>,
+    has_tool_choice: Option<bool>,
+    has_tool_messages: Option<bool>,
+    raw: Option<String>,
+) -> Result<String, (String, String)> {
+    if built.unwrap_or(false)
+        || has_tools.unwrap_or(false)
+        || has_tool_choice.unwrap_or(false)
+        || has_tool_messages.unwrap_or(false)
+    {
+        Err((
+            "InvalidRequest".to_string(),
+            "ai.text does not accept tools; use ai.generate instead"
+                .to_string(),
+        ))
+    } else if finish_reason == "stop" {
+        Ok(partial)
+    } else {
+        let message = if raw.as_deref() == Some("refusal") {
+            "The model refused".to_string()
+        } else {
+            format!("Incomplete response: {}", finish_reason)
+        };
+        Err(("Incomplete".to_string(), message))
+    }
+}

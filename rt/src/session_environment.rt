@@ -26,7 +26,7 @@ pub fn clear(t: &mut SessionEnvironment, session_id: &str) {
 pub static GLOBAL: std::sync::Mutex<Option<SessionEnvironment>> =
     std::sync::Mutex::new(None);
 pub fn global() -> std::sync::MutexGuard<'static, Option<SessionEnvironment>> {
-    let mut guard = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = GLOBAL.lock();
     if guard.is_none() {
         *guard = Some(create());
     }

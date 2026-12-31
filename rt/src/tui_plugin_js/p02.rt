@@ -34,7 +34,7 @@ pub fn load(version: &str,
                        in the child. Spawn + ready-line handshake
                        (setup dialog/panel/toast queueing) is a
                        loud RT-STUB until the C shim lands. */
-                    panic!("RT-STUB: Unix.pipe/create_process_env plugin spawn (C shim)")
+                    panic!("RT-STUB: plugin spawn + ready handshake (crate::cshim::spawn available; handshake not yet wired)")
                 }
                 crate::plugin_ocaml::EntryKind::OcamlSource =>
                     Err(crate::plugin_ocaml::source_error(&resolved)),
@@ -50,7 +50,7 @@ pub fn load(version: &str,
    answered through [on_dialog] (None answers undefined) and the
    run continues until its result line. */
 pub fn send_dialog_result(loaded: &mut Loaded, seq: i64, answer: Json) {
-    let text = format!("{}\n", crate::json::to_string(Json::Object(vec![
+    let text = format!("{}\n", crate::json::to_string(&Json::Object(vec![
         ("type".to_string(), Json::String("dialog_result".to_string())),
         ("seq".to_string(), Json::Number(seq.to_string())),
         ("value".to_string(), answer),
@@ -131,7 +131,7 @@ pub fn request_unlocked(on_dialog: OnDialog, on_toast: OnToast,
         }
         other => other,
     };
-    let text = format!("{}\n", crate::json::to_string(payload));
+    let text = format!("{}\n", crate::json::to_string(&payload));
     write_line(loaded, &text);
     loop {
         match host_read_line_status(timeout_s, loaded) {
@@ -145,7 +145,7 @@ pub fn request_unlocked(on_dialog: OnDialog, on_toast: OnToast,
                 if service_reverse_line(loaded, &line) {
                     continue;
                 }
-                let fields = match crate::json::parse(line) {
+                let fields = match crate::json::parse(&line) {
                     Ok(Json::Object(fields)) => fields,
                     _ => return Err("TUI plugin protocol error".to_string()),
                 };
@@ -448,25 +448,68 @@ pub fn deactivate(loaded: &mut Loaded) {
         loaded.alive = false;
         /* A plugin that ignores cleanup (hung command, broken
            loop) must not wedge toggle-off in waitpid forever:
-           grace, SIGTERM, grace, SIGKILL, then reap. The
-           waitpid/kill reap is a loud RT-STUB until the C
-           shim lands. */
-        panic!("RT-STUB: Unix.waitpid/kill plugin reap (C shim)")
+           grace, SIGTERM, grace, SIGKILL, then reap, through
+           crate::cshim wait_pid/kill_pid. */
+        fn reap_grace(pid: i64, seconds: f64) -> bool {
+            let deadline = std::time::Instant::now()
+                + std::time::Duration::from_secs_f64(seconds);
+            loop {
+                match crate::cshim::wait_pid(pid as i32, 1) {
+                    Ok(Some(_)) => return true,
+                    Ok(None) => {
+                        if std::time::Instant::now() >= deadline {
+                            return false;
+                        }
+                        std::thread::sleep(
+                            std::time::Duration::from_millis(50));
+                    }
+                    // Unix_error in the original counts as reaped.
+                    Err(_) => return true,
+                }
+            }
+        }
+        if !reap_grace(loaded.pid, 1.0) {
+            let _ = crate::cshim::kill_pid(loaded.pid as i32, 15);
+            if !reap_grace(loaded.pid, 1.0) {
+                let _ = crate::cshim::kill_pid(loaded.pid as i32, 9);
+                let _ = reap_grace(loaded.pid, 2.0);
+            }
+        }
     }
 }
 
-// RT-STUB: Unix.pipe ~cloexec / Unix.read / Unix.close raw fds;
-// Platform.Process.create_process_env/select
-pub fn rt_unix_pipe() -> (i64, i64) { panic!("RT-STUB: Unix.pipe") }
-pub fn rt_unix_read(_fd: i64, _buf: &mut Vec<u8>) -> i64 {
-    panic!("RT-STUB: Unix.read")
+// Raw-fd helpers through crate::cshim; select/create_process_env
+// have no shim surface yet and stay loud RT-STUBs naming it.
+pub fn rt_unix_pipe() -> (i64, i64) {
+    match crate::cshim::pipe() {
+        Ok((read_fd, write_fd)) => (read_fd as i64, write_fd as i64),
+        Err(error) => panic!("Unix.pipe: {}", error.message()),
+    }
 }
-pub fn rt_unix_close(_fd: i64) { panic!("RT-STUB: Unix.close") }
+pub fn rt_unix_read(fd: i64, buf: &mut Vec<u8>) -> i64 {
+    use std::io::Read as _;
+    use std::os::unix::io::FromRawFd as _;
+    let mut file = std::mem::ManuallyDrop::new(
+        unsafe { std::fs::File::from_raw_fd(fd as i32) });
+    let mut chunk = [0u8; 4096];
+    match file.read(&mut chunk) {
+        Ok(count) => {
+            buf.extend_from_slice(&chunk[..count]);
+            count as i64
+        }
+        Err(error) => panic!("Unix.read: {}", error),
+    }
+}
+pub fn rt_unix_close(fd: i64) {
+    if let Err(error) = crate::cshim::close(fd as i32) {
+        panic!("Unix.close: {}", error.message());
+    }
+}
 pub fn rt_process_select() -> Vec<i64> {
-    panic!("RT-STUB: Platform.Process.select")
+    panic!("RT-STUB: Platform.Process.select (no crate::cshim select yet)")
 }
 pub fn rt_create_process_env() -> i64 {
-    panic!("RT-STUB: Platform.Process.create_process_env")
+    panic!("RT-STUB: Platform.Process.create_process_env (use crate::cshim::spawn)")
 }
-// RT-STUB: Thread.create detached stderr drain
+// RT-STUB: Thread.create detached stderr drain (spawn site in load)
 pub fn rt_thread_create() { panic!("RT-STUB: Thread.create") }

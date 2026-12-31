@@ -249,32 +249,45 @@ pub fn answer_server_request(client: &Arc<Client>, timeout_ms: i64, message: &Js
 
 // ---------- streaming engine ----------
 
-// RT-STUB: Platform.Process.kill pid Kill (no std equivalent)
-pub fn platform_process_kill(_pid: i64) {
-    panic!("RT-STUB: Platform.Process.kill")
+// Platform.Process.kill pid Kill is SIGKILL, through crate::cshim.
+pub fn platform_process_kill(pid: i64) {
+    if let Err(error) = crate::cshim::kill_pid(pid as i32, 9) {
+        panic!("Platform.Process.kill: {}", error.message());
+    }
 }
 
-// RT-STUB: Unix.waitpid [] pid (no std equivalent for a bare pid)
-pub fn unix_waitpid(_pid: i64) {
-    panic!("RT-STUB: Unix.waitpid")
+// Unix.waitpid [] pid, through crate::cshim.
+pub fn unix_waitpid(pid: i64) {
+    if let Err(error) = crate::cshim::wait_pid(pid as i32, 0) {
+        panic!("Unix.waitpid: {}", error.message());
+    }
 }
 
-// RT-STUB: Unix.close fd (raw fd, no std equivalent)
-pub fn unix_close(_fd: i64) {
-    panic!("RT-STUB: Unix.close")
+// Unix.close fd, through crate::cshim.
+pub fn unix_close(fd: i64) {
+    if let Err(error) = crate::cshim::close(fd as i32) {
+        panic!("Unix.close: {}", error.message());
+    }
 }
 
-// RT-STUB: Unix.read fd buf 0 len (raw fd, no std equivalent)
-pub fn unix_read(_fd: i64, _buf: &mut [u8]) -> Result<usize, String> {
-    panic!("RT-STUB: Unix.read")
+// Unix.read fd buf 0 len, through a borrowed File over the fd.
+pub fn unix_read(fd: i64, buf: &mut [u8]) -> Result<usize, String> {
+    use std::io::Read as _;
+    use std::os::unix::io::FromRawFd as _;
+    let mut file = std::mem::ManuallyDrop::new(
+        unsafe { std::fs::File::from_raw_fd(fd as i32) });
+    match file.read(buf) {
+        Ok(count) => Ok(count),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
-// RT-STUB: Platform.Process.select [fd] [] [] timeout (no std equivalent)
+// RT-STUB: Platform.Process.select [fd] [] [] timeout (no crate::cshim select yet)
 pub fn platform_process_select_readable(
     _fd: i64,
     _timeout_secs: f64,
 ) -> Result<bool, String> {
-    panic!("RT-STUB: Platform.Process.select")
+    panic!("RT-STUB: Platform.Process.select (no crate::cshim select yet)")
 }
 
 #[derive(Clone, Copy, Debug, Drop)]
@@ -318,24 +331,25 @@ pub fn spawn_stream(
             argv
         }
     };
-    match crate::http_engine::spawn(crate::http_engine::SpawnOptions {
-        method_: method_name.to_string(),
-        url: client_url(client),
-        headers,
-        body: Some(body.to_string()),
-        redirects: 0,
-        curl_argv: Box::new(curl_argv),
-        ..Default::default()
-    }) {
+    match crate::http_engine::spawn(
+        None,
+        None,
+        method_name,
+        &client_url(client),
+        &headers,
+        Some(body),
+        0,
+        &curl_argv,
+    ) {
         Err(message) => Err(McpRemoteError::Transport(message)),
         Ok(spawned) => {
             // stderr is discarded on the streaming path (was /dev/null):
             // close our end; the child's writes go to the unlinked temp
             // file and are never read back.
-            unix_close(spawned.err_fd);
+            unix_close(spawned.err_fd as i64);
             Ok(Stream {
                 pid: spawned.pid,
-                out: spawned.out,
+                out: spawned.out as i64,
             })
         }
     }

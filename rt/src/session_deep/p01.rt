@@ -148,6 +148,18 @@ pub fn call_hook(slot: HookSlot, arg: &str) {
     }
 }
 
+pub fn set_repl_forget_hook(hook: StringHook) {
+    REPL_FORGET_HOOK.with(|slot| *slot.borrow_mut() = Some(hook));
+}
+pub fn set_repl_cancel_hook(hook: StringHook) {
+    REPL_CANCEL_HOOK.with(|slot| *slot.borrow_mut() = Some(hook));
+}
+pub fn set_prompt_hook(hook: StringHook) {
+    PROMPT_HOOK.with(|slot| *slot.borrow_mut() = Some(hook));
+}
+pub fn set_moved_hook(hook: StringHook) {
+    MOVED_HOOK.with(|slot| *slot.borrow_mut() = Some(hook));
+}
 pub fn repl_cancel(session_id: &str) { call_hook(HookSlot::ReplCancel, session_id) }
 pub fn repl_forget(session_id: &str) { call_hook(HookSlot::ReplForget, session_id) }
 

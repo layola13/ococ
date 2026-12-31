@@ -92,7 +92,7 @@ pub fn make(data_dir: String, resolve_project: std::sync::Arc<dyn Fn(String) -> 
            inventory change, no envelope location.  */
         crate::server_gap::record_event(&mut *crate::server_gap::default_state.lock(), "worktree.updated", crate::json::Json::Object(vec![("projectID".to_string(), crate::json::Json::String(project_id))]))
     }) as std::sync::Arc<dyn Fn(String) + Send + Sync + Drop>);
-    let store = store.unwrap_or_else(|| crate::worktree::store_create(()));
+    let store = store.unwrap_or_else(|| crate::worktree::store_create());
     let service = crate::worktree::Service { store, local, load_settings: std::sync::Arc::new(move |primary_checkout: String| {
         /* project id is recovered from the checkout the same way
              the CLI derives it; settings are per-location  */
@@ -121,7 +121,7 @@ pub fn seed_root(wiring: &Wiring, project: &crate::worktree::Project) {
      moves canonical elsewhere, the stored rows still name the
      old checkout and no new root appears (list keeps the old
      root, create fails source-not-found on the new canonical).  */
-            Some((top, _)) if top == project.worktree => { let _: () = crate::worktree::store_create_row(wiring.service.store.clone(), project.id.clone(), project.worktree.clone(), ()); },
+            Some((top, _)) if top == project.worktree => { let _: () = crate::worktree::store_create_row(&wiring.service.store, &project.id, &project.worktree, None, false); },
             _ => (),
         };
     }
@@ -158,7 +158,7 @@ pub fn with_project<F: FnOnce(crate::worktree::Project) -> crate::http_server::R
          source). A plain project gets no root row: list is []
          and create fails source-not-found, as in the original.  */
 pub fn parse_body(request: &crate::http_server::Request) -> Option<crate::json::Json> {
-    match { let parsed: Result<crate::json::Json, String> = crate::json::parse_strict(request.body.clone()); parsed } {
+    match { let parsed: Result<crate::json::Json, String> = crate::json::parse_strict(&request.body); parsed } {
         Ok(json) => Some(json),
         Err(_) => None,
     }
@@ -201,7 +201,7 @@ pub fn handle_remove(wiring: &Wiring, request: crate::http_server::Request) -> c
 pub fn handle_refresh(wiring: &Wiring, request: crate::http_server::Request) -> crate::http_server::Response {
     match parse_body(&request) {
         None => project_not_found("".to_string()),
-        Some(json) => match crate::json::find("projectID", json) {
+        Some(json) => match crate::json::find("projectID", &json) {
             Some(crate::json::Json::String(project_id)) => with_project(wiring, project_id, |project| match { let refreshed: Result<(), crate::worktree::Error> = crate::worktree::refresh(&wiring.service, project); refreshed } {
                 Ok(()) => no_content(),
                 Err(error) => worktree_error(error),
@@ -296,7 +296,7 @@ pub fn filtered(state: &DialogState) -> Vec<crate::worktree::DialogOption> {
         state.options.clone()
     } else {
         let options = state.options.clone();
-        crate::fuzzy::go(|option: &crate::worktree::DialogOption| vec![Some(option.title.clone()), Some(option.category.clone()), None], |scores: Vec<f64>, _combined: f64, _index: i64| match scores.as_slice() {
+        crate::fuzzy::go(None, None, |option: crate::worktree::DialogOption| vec![Some(option.title.clone()), Some(option.category.clone()), None], |scores: Vec<f64>, _combined: f64, _index: i64| match scores.as_slice() {
             [title, category, search_text] => ((title * 2.0) + category) + search_text,
             _ => 0.0,
         }, state.query.to_ascii_lowercase(), state.options.clone()).iter().map(|index| options[*index as usize].clone()).collect::<Vec<_>>()
@@ -407,7 +407,7 @@ pub fn name_submit(state: &NameState) -> String {
 }
 
 pub fn name_generate(_state: &NameState) -> NameState {
-    NameState { input: crate::worktree::slug_create(()) }
+    NameState { input: crate::worktree::slug_create() }
 }
 
 pub fn name_render(new_designs: bool, state: &NameState) -> Vec<String> {

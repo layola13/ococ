@@ -1,228 +1,232 @@
 // Ported from lib/proxy_flag.ml (ococ 0.1.249)
 // part 01 of proxy_flag
 
-// --proxy: opencode-fast addition (the original v2.5.1 CLI has no
-// --proxy flag; proxy there is environment-only, see
+use super::*;
+
+// --proxy: opencode-fast addition (the original v2.5.1 CLI has
+// no --proxy flag; proxy there is environment-only, see
 // docs/PROXY.md). Static proxy selection only: no polling, no
 // failover, the chosen proxy stays for the whole run.
 //
-// occ --proxy <url>   explicit proxy URL (http/https/socks5/
-// socks5h, or bare host:port as http)
-// occ --proxy         local sing-box_ mixed inbound: reuse the
-// saved config when present; otherwise
-// prompt for a node link (skippable --
-// skipping keeps the system proxy
-// environment), save a generated config
-// under the user config directory, start
-// sing-box_, and point the proxy
-// environment at its mixed port.
-// occ                 untouched: system proxy environment,
-// exactly as before.
+//   occ --proxy <url>   explicit proxy URL (http/https/socks5/
+//                       socks5h, or bare host:port as http)
+//   occ --proxy         local sing-box mixed inbound: reuse the
+//                       saved config when present; otherwise
+//                       prompt for a node link (skippable --
+//                       skipping keeps the system proxy
+//                       environment), save a generated config
+//                       under the user config directory, start
+//                       sing-box, and point the proxy
+//                       environment at its mixed port.
+//   occ                 untouched: system proxy environment,
+//                       exactly as before.
 //
 // Node links carry credentials: they are read with terminal
 // echo off, written only to the user config file (0600), and
-// never echoed to stdout()/stderr()/logs.
-
-
-use super::*;
+// never echoed to stdout/stderr/logs.
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub enum Mode {
     Explicit(String),
     Auto,
 }
 
-
 pub fn proxy_schemes() -> Vec<String> {
- vec![ "http".to_string(), "https".to_string(), "socks5".to_string(), "socks5h" ]
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn starts_with(s: String, prefix: String) -> bool {
-  rt_string_length(s) >= rt_string_length(prefix)
-  && rt_string_sub(s, 0, (rt_string_length(prefix))) == prefix
+    vec!["http".to_string(), "https".to_string(),
+         "socks5".to_string(), "socks5h".to_string()]
 }
 
+pub fn starts_with(s: &str, prefix: &str) -> bool {
+    s.len() >= prefix.len() && &s[..prefix.len()] == prefix
+}
 
-pub fn scheme_of(url: String) -> Option<RtTodo> {
-  match rt_string_index_opt(url, b':') {
-  | Some(i)
-    if /*RT-TODO guard*/ i + 2 < rt_string_length(url)
-         && url.as_bytes()[(i + 1) as usize] == b'/' && url.as_bytes()[(i + 2) as usize] == b'/' =>
-      Some(rt_string_lowercase_ascii((rt_string_sub(url, 0, i))))
-  _ => None
+pub fn scheme_of(url: &str) -> Option<String> {
+    match url.find(':') {
+        Some(i) if i + 2 < url.len()
+            && url.as_bytes()[i + 1] == b'/'
+            && url.as_bytes()[i + 2] == b'/' => {
+            Some(url[..i].to_ascii_lowercase())
+        }
+        _ => None,
+    }
+}
 
 // Bare host:port (curl convention, sqrequest treats it as http).
-}}
+pub fn bare_host_port(value: &str) -> bool {
+    !value.contains('/') && !value.contains(' ')
+        && match value.rfind(':') {
+            Some(i) if i > 0 && i + 1 < value.len() => {
+                value[i + 1..].bytes().all(|c| c.is_ascii_digit())
+            }
+            _ => false,
+        }
+}
 
+pub fn looks_like_proxy_url(value: &str) -> bool {
+    match scheme_of(value) {
+        Some(scheme) => proxy_schemes().contains(&scheme),
+        None => bare_host_port(value),
+    }
+}
 
-pub fn bare_host_port(value: String) -> bool {
-  (!(rt_string_contains(value, b'/')))
-  && (!(rt_string_contains(value, b' ')))
-  &&
-  match rt_string_rindex_opt(value, b':') {
-  Some(i) if i > 0 && i + 1 < rt_string_length(value) =>
-      let port = rt_string_sub(value((i + 1), (rt_string_length(value) - i - 1)) ;
-      rt_string_for_all((|c| c >= b'0' && c <= b'9'), port),
-  _ => false,
-}}
-
-
-pub fn looks_like_proxy_url(value: RtTodo) -> bool {
-  match scheme_of( value) {
-  Some(scheme) => rt_list_mem(scheme, proxy_schemes()),
-  None => bare_host_port( value),
-}}
-
-
-pub fn validate_explicit(value: String) -> Result<RtTodo, RtTodo> {
-  if value == "" { Err("--proxy: missing proxy URL".to_string())
-  } else { if rt_string_contains(value, b' ') || rt_string_contains(value, b'\t') {
-    Err("--proxy: invalid proxy URL".to_string())
-  } else {
-    match scheme_of( value) {
-    Some(scheme) if rt_list_mem(scheme, proxy_schemes()) => Ok(value),
-    Some(_) =>
-        Err("--proxy: unsupported proxy URL scheme (use http://, https://, socks5:// or socks5h://)".to_string()),
-    None if bare_host_port( value) => Ok(rt_str_concat("http://".to_string(), value)),
-    None => Err("--proxy: invalid proxy URL".to_string())
+pub fn validate_explicit(value: &str) -> Result<String, String> {
+    if value.is_empty() {
+        Err("--proxy: missing proxy URL".to_string())
+    } else if value.contains(' ') || value.contains('\t') {
+        Err("--proxy: invalid proxy URL".to_string())
+    } else {
+        match scheme_of(value) {
+            Some(scheme) if proxy_schemes().contains(&scheme) =>
+                Ok(value.to_string()),
+            Some(_) => Err(
+                "--proxy: unsupported proxy URL scheme (use http://, https://, socks5:// or socks5h://)"
+                    .to_string()),
+            None if bare_host_port(value) =>
+                Ok(format!("http://{}", value)),
+            None => Err("--proxy: invalid proxy URL".to_string()),
+        }
+    }
+}
 
 // Take --proxy out of argv (before a literal --), like --mem in
 // bin/main.ml. "--proxy <url>" consumes the next argument only
 // when it looks like a proxy URL, so "--proxy run hi" stays the
 // bare form followed by the run subcommand. Last one wins.
-}}
-
-
-}}
-pub fn extract(args: Vec<RtTodo>) -> Result<RtTodo, RtTodo> {
-  let mut go = |acc, mode| match arg0 {
-    Vec::new() => Ok(rt_list_rev(acc), mode),
-    ["--", rest @ ..] => Ok(rt_list_rev_append(acc, (rt_cons("--".to_string(), rest))), mode),
-    ["--proxy", [next, rest @ ..] @ ..] if looks_like_proxy_url( next) =>
-        go( acc (Some(Explicit next)), rest),
-    ["--proxy", rest @ ..] => go( acc (Some Auto), rest),
-    rt_cons(arg, rest) if starts_with( arg, "--proxy=".to_string()) =>
-        let value = rt_string_sub(arg, 8, (rt_string_length(arg) - 8)) ;
-        if value == "" {
-          Err("--proxy: missing proxy URL (use --proxy <url>, --proxy=<url>, or bare --proxy for sing-box_)".to_string())
-        } else { go( acc (Some(Explicit value)), rest),
-    [arg, rest @ ..] => go (rt_cons(arg, acc)) mode rest,
-  }
-  ;
-  go( Vec::new(), None, args)
+pub fn extract(args: Vec<String>)
+    -> Result<(Vec<String>, Option<Mode>), String> {
+    let mut acc: Vec<String> = Vec::new();
+    let mut mode: Option<Mode> = None;
+    let mut i = 0usize;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == "--" {
+            acc.extend(args[i..].iter().cloned());
+            return Ok((acc, mode));
+        } else if arg == "--proxy" && i + 1 < args.len()
+            && looks_like_proxy_url(&args[i + 1]) {
+            mode = Some(Mode::Explicit(args[i + 1].clone()));
+            i += 2;
+        } else if arg == "--proxy" {
+            mode = Some(Mode::Auto);
+            i += 1;
+        } else if starts_with(arg, "--proxy=") {
+            let value = &arg[8..];
+            if value.is_empty() {
+                return Err(
+                    "--proxy: missing proxy URL (use --proxy <url>, --proxy=<url>, or bare --proxy for sing-box)"
+                        .to_string());
+            }
+            mode = Some(Mode::Explicit(value.to_string()));
+            i += 1;
+        } else {
+            acc.push(arg.clone());
+            i += 1;
+        }
+    }
+    Ok((acc, mode))
 }
 
-
+pub fn unset_env(name: &str) {
+    let _ = std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| {
+            crate::pty::unsetenv(name);
+        }));
 }
-pub fn unset_env(name: String) -> bool {
- match rt_try(|| { crate::pty::unsetenv(name) }) { Ok(__v) => __v, Err(_) => { () } }}
 
+pub fn set_proxy_env(url: &str) {
+    for name in ["http_proxy", "https_proxy", "all_proxy",
+                 "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+        unset_env(name);
+    }
+    match scheme_of(url).as_deref() {
+        Some("socks5") | Some("socks5h") => {
+            rt_unix_putenv("ALL_PROXY", url);
+            rt_unix_putenv("all_proxy", url);
+        }
+        _ => {
+            rt_unix_putenv("HTTP_PROXY", url);
+            rt_unix_putenv("http_proxy", url);
+            rt_unix_putenv("HTTPS_PROXY", url);
+            rt_unix_putenv("https_proxy", url);
+        }
+    }
+}
 
-pub fn set_proxy_env(url: String) -> RtTodo {
-  rt_list_iter(unset_env)
-    [ "http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY",
-      "HTTPS_PROXY", "ALL_PROXY" ];
-  match scheme_of( url) {
-  Some("socks5" | "socks5h") =>
-      rt_unix_putenv("ALL_PROXY".to_string(), url);
-      rt_unix_putenv("all_proxy".to_string(), url),
-  _ =>
-      rt_unix_putenv("HTTP_PROXY".to_string(), url);
-      rt_unix_putenv("http_proxy".to_string(), url);
-      rt_unix_putenv("HTTPS_PROXY".to_string(), url);
-      rt_unix_putenv("https_proxy".to_string(), url),
-}}
+pub fn apply_explicit(value: &str) -> Result<(), String> {
+    let url = validate_explicit(value)?;
+    set_proxy_env(&url);
+    Ok(())
+}
 
-
-pub fn apply_explicit(value: RtTodo) -> Result<RtTodo, RtTodo> {
-  match validate_explicit( value) {
-  e @ Err( _) => e,
-  Ok(url) =>
-      set_proxy_env( url);
-      Ok()
-
-// ---------- node link -> sing-box_ outbound ----------
-}}
-
+// ---------- node link -> sing-box outbound ----------
 
 pub fn hex_val(c: u8) -> i64 {
-  match c {
-  b'0' .. b'9' => rt_char_code(c) - rt_char_code(b'0'),
-  b'a' .. b'f' => rt_char_code(c) - rt_char_code(b'a') + 10,
-  b'A' .. b'F' => rt_char_code(c) - rt_char_code(b'A') + 10,
-  _ => -1,
-}}
-
-
-pub fn percent_decode(s: String) -> String {
-  let mut buf = rt_buffer_create((rt_string_length(s))) ;
-  let mut go = |i|
-    if i < rt_string_length(s) {
-      if
-        s.as_bytes()[(i) as usize] == b'%' && i + 2 < rt_string_length(s)
-        && hex_val( s.as_bytes()[(i + 1) as usize]) >= 0 && hex_val( s.as_bytes()[(i + 2) as usize]) >= 0
-      { {
-        rt_buffer_add_char(buf)
-          (rt_char_chr((hex_val( s.as_bytes()[(i + 1) as usize]) * 16 + hex_val( s.as_bytes()[(i + 2) as usize]))));
-        go (i + 3)
-      }
-      } else { {
-        rt_buffer_add_char(&mut buf, s.as_bytes()[(i) as usize]);
-        go (i + 1)
-      }
-  ;
-  go( 0);
-  rt_buffer_contents(&buf)
-}
-
-
-}}
-pub fn base64_decode(s: String) -> String {
-  let mut value = |c|
     match c {
-    b'A' .. b'Z' => rt_char_code(c) - rt_char_code(b'A'),
-    b'a' .. b'z' => rt_char_code(c) - rt_char_code(b'a') + 26,
-    b'0' .. b'9' => rt_char_code(c) - rt_char_code(b'0') + 52,
-    b'+' | b'-' => 62,
-    b'/' | b'_' => 63,
-    _ => -1,
+        b'0'..=b'9' => (c - b'0') as i64,
+        b'a'..=b'f' => (c - b'a') as i64 + 10,
+        b'A'..=b'F' => (c - b'A') as i64 + 10,
+        _ => -1,
     }
-  ;
-  let s =
-    rt_string_map((|c| if c == b'\n' || c == b'\r' { b' ' } else { c), rt_string_trim(s))
-  ;
-  let chars =
-    rt_list_filter((|c| c != b' ' && c != b'='), rt_list_init((rt_string_length(s)), (rt_string_get(s))))
-  ;
-  if rt_list_exists((|c| value c < 0), chars) { None
-  } else {
-    let mut buf = rt_buffer_create((rt_list_length(&chars) * 3 / 4 + 3)) ;
-    let /*RT-TODO rec*/ go = match arg0 {
-      [a, [b, [c, [d, rest @ ..] @ ..] @ ..] @ ..] =>
-          let n =
-            (value( a) << 18) | (value( b) << 12) | (value( c) << 6)
-            | value d
-          ;
-          rt_buffer_add_char(&mut buf, (rt_char_chr(((n >> 16) & 0xff))));
-          rt_buffer_add_char(&mut buf, (rt_char_chr(((n >> 8) & 0xff))));
-          rt_buffer_add_char(&mut buf, (rt_char_chr((n( & 0, xff)))));
-          go( rest),
-      [ a, b, c ] =>
-          let n = (value( a) << 18) | (value( b) << 12) | (value( c) << 6) ;
-          rt_buffer_add_char(&mut buf, (rt_char_chr(((n >> 16) & 0xff))));
-          rt_buffer_add_char(&mut buf, (rt_char_chr(((n >> 8) & 0xff)))),
-      [ a, b ] =>
-          let n = (value( a) << 18) | (value( b) << 12) ;
-          rt_buffer_add_char(&mut buf, (rt_char_chr(((n >> 16) & 0xff)))),
-      _ => (),
-    }
-    ;
-    go( chars);
-    Some(rt_buffer_contents(&buf))
 }
 
+pub fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut buf = String::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len()
+            && hex_val(bytes[i + 1]) >= 0 && hex_val(bytes[i + 2]) >= 0 {
+            buf.push(((hex_val(bytes[i + 1]) * 16
+                + hex_val(bytes[i + 2])) as u8) as char);
+            i += 3;
+        } else {
+            buf.push(bytes[i] as char);
+            i += 1;
+        }
+    }
+    buf
+}
 
-}}
+pub fn base64_decode(s: &str) -> Option<String> {
+    let value = |c: u8| -> i64 {
+        match c {
+            b'A'..=b'Z' => (c - b'A') as i64,
+            b'a'..=b'z' => (c - b'a') as i64 + 26,
+            b'0'..=b'9' => (c - b'0') as i64 + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => -1,
+        }
+    };
+    let cleaned: String = s.trim().chars()
+        .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
+        .collect();
+    let chars: Vec<u8> = cleaned.bytes()
+        .filter(|c| *c != b' ' && *c != b'=').collect();
+    if chars.iter().any(|c| value(*c) < 0) {
+        return None;
+    }
+    let mut buf = String::new();
+    let mut chunks = chars.chunks_exact(4);
+    for chunk in &mut chunks {
+        let n = (value(chunk[0]) << 18) | (value(chunk[1]) << 12)
+            | (value(chunk[2]) << 6) | value(chunk[3]);
+        buf.push(((n >> 16) & 0xff) as u8 as char);
+        buf.push(((n >> 8) & 0xff) as u8 as char);
+        buf.push((n & 0xff) as u8 as char);
+    }
+    let rest = chunks.remainder();
+    if rest.len() == 3 {
+        let n = (value(rest[0]) << 18) | (value(rest[1]) << 12)
+            | (value(rest[2]) << 6);
+        buf.push(((n >> 16) & 0xff) as u8 as char);
+        buf.push(((n >> 8) & 0xff) as u8 as char);
+    } else if rest.len() == 2 {
+        let n = (value(rest[0]) << 18) | (value(rest[1]) << 12);
+        buf.push(((n >> 16) & 0xff) as u8 as char);
+    }
+    Some(buf)
+}
+
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub struct NodeUrl {
     pub userinfo: String,
@@ -231,692 +235,709 @@ pub struct NodeUrl {
     pub query: Vec<(String, String)>,
 }
 
-
-pub fn parse_node_url(rest: String) -> (RtTodo, RtTodo) {
-  let rest =
-    match rt_string_index_opt(rest, b'#') {
-    Some(i) => rt_string_sub(rest, 0, i),
-    None => rest,
-    }
-  ;
-  let (authority, query) =
-    match rt_string_index_opt(rest, b'?') {
-    Some(i) =>
-        ( rt_string_sub(rest, 0, i),
-          rt_string_sub(rest, (i + 1), (rt_string_length(rest) - i - 1)) ),
-    None => (rest, "".to_string()),
-    }
-  ;
-  let authority =
-    match rt_string_index_opt(authority, b'/') {
-    Some(i) => rt_string_sub(authority, 0, i),
-    None => authority,
-    }
-  ;
-  let query =
-    if query == "" { Vec::new()
+pub fn parse_node_url(rest: &str) -> Option<NodeUrl> {
+    let rest = match rest.find('#') {
+        Some(i) => &rest[..i],
+        None => rest,
+    };
+    let (authority, query) = match rest.find('?') {
+        Some(i) => (&rest[..i], &rest[i + 1..]),
+        None => (rest, ""),
+    };
+    let authority = match authority.find('/') {
+        Some(i) => &authority[..i],
+        None => authority,
+    };
+    let query: Vec<(String, String)> = if query.is_empty() {
+        Vec::new()
     } else {
-      rt_list_filter_map(|pair|
-             match rt_string_index_opt(pair, b'=') {
-             Some(i) =>
-                 Some
-                   ( percent_decode (rt_string_sub(pair, 0, i)),
-                     percent_decode
-                       (rt_string_sub(pair, (i + 1))
-                          (rt_string_length(pair) - i - 1)) ),
-             None => Some(percent_decode( pair), "".to_string()), rt_string_split_on_char(b'&', query)),
-             }
-  ;
-  match rt_string_rindex_opt(authority, b'@') {
-  None => None,
-  Some(at) => {
-      let userinfo = percent_decode (rt_string_sub(authority, 0, at)) ;
-      let hostport =
-        rt_string_sub(authority, (at + 1), (rt_string_length(authority) - at - 1))
-      ;
-      let (host, port) =
-        if starts_with( hostport, "[".to_string()) {
-          match rt_string_index_opt(hostport, b']') {
-          | Some(close)
-            if /*RT-TODO guard*/ close + 2 < rt_string_length(hostport)
-                 && hostport.as_bytes()[(close + 1) as usize] == b':' =>
-              ( rt_string_sub(hostport, 1, (close - 1)),
-                rt_string_sub(hostport, (close + 2))
-                  (rt_string_length(hostport) - close - 2) )
-          _ => ("".to_string(), "".to_string()),
-          }
-        } else {
-          match rt_string_rindex_opt(hostport, b':') {
-          Some(i) =>
-              ( rt_string_sub(hostport, 0, i),
-                rt_string_sub(hostport, (i + 1))
-                  (rt_string_length(hostport) - i - 1) ),
-          None => (hostport, "".to_string()),
-          }
-      ;
-      match int_of_string_opt( port) {
-      Some(port) if host != "" && port > 0 && port <= 65535 =>
-          Some NodeUrl { userinfo, host:  percent_decode( host), port, query },
-      _ => None},
-      },
-}}
-
-
-}}
-pub fn q(node: NodeUrl, key: String) -> Option<RtTodo> {
- rt_list_assoc_opt(key, node.query)
+        query.split('&').map(|pair| {
+            match pair.find('=') {
+                Some(i) => (percent_decode(&pair[..i]),
+                            percent_decode(&pair[i + 1..])),
+                None => (percent_decode(pair), String::new()),
+            }
+        }).collect()
+    };
+    let at = authority.rfind('@')?;
+    let userinfo = percent_decode(&authority[..at]);
+    let hostport = &authority[at + 1..];
+    let (host, port_text) = if starts_with(hostport, "[") {
+        match hostport.find(']') {
+            Some(close) if close + 2 < hostport.len()
+                && hostport.as_bytes()[close + 1] == b':' => {
+                (hostport[1..close].to_string(),
+                 hostport[close + 2..].to_string())
+            }
+            _ => (String::new(), String::new()),
+        }
+    } else {
+        match hostport.rfind(':') {
+            Some(i) => (hostport[..i].to_string(),
+                        hostport[i + 1..].to_string()),
+            None => (hostport.to_string(), String::new()),
+        }
+    };
+    match port_text.trim().parse::<i64>() {
+        Ok(port) if !host.is_empty() && port > 0 && port <= 65535 => {
+            Some(NodeUrl { userinfo, host: percent_decode(&host),
+                           port, query })
+        }
+        _ => None,
+    }
 }
 
-
-pub fn json_string(s: RtTodo) -> crate::json::Json {
- crate::json::Json::String(s)
+pub fn q(node: &NodeUrl, key: &str) -> Option<String> {
+    node.query.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
 }
 
+pub fn json_string(s: &str) -> crate::json::Json {
+    crate::json::Json::String(s.to_string())
+}
 
 pub fn json_int(n: i64) -> crate::json::Json {
- crate::json::Json::Number((string_of_int( n)))
+    crate::json::Json::Number(n.to_string())
 }
 
-
-pub fn json_bool(b: RtTodo) -> crate::json::Json {
- crate::json::Json::Bool(b)
+pub fn json_bool(b: bool) -> crate::json::Json {
+    crate::json::Json::Bool(b)
 }
 
+type Fields = Vec<(String, crate::json::Json)>;
 
-pub fn tls_object(node: RtTodo, default_enabled: RtTodo) -> Option<RtTodo> {
-  let security =
-    rt_option_value(q( node, "security".to_string()), rt_string_lowercase_ascii(""));
-  let enabled =
-    if security == "tls" || security == "reality" { true
-    } else { if security == "none" { false
-    } else { default_enabled
-  ;
-  if !enabled { None
-  } else {
-    let fields = vec![ ("enabled".to_string(), json_bool( true)) ] ;
-    let fields =
-      match q( node, "sni".to_string()) {
-      Some(sni) if sni != "" => rt_append(fields, vec![ ("server_name".to_string(), json_string( sni)) ]),
-      _ => fields,
-      }
-    ;
-    let fields =
-      match q( node, "alpn".to_string()) {
-      Some(alpn) if alpn != "" =>
-          rt_append(fields, vec![ ("alpn".to_string(),
-                crate::json::Json::Array
-                  (rt_list_map(json_string(rt_string_split_on_char(b',', alpn))) )
-            ]),
-      _ => fields,
-      }
-    ;
-    let fields =
-      match q( node, "fp".to_string()) {
-      Some(fp) if fp != "" =>
-          rt_append(fields, vec![ ("utls".to_string(),
-                crate::json::Json::Object(vec![ ("enabled".to_string(), json_bool( true)),
-                    ("fingerprint".to_string(), json_string( fp)) ]) ) ]),
-      _ => fields,
-      }
-    ;
-    let fields =
-      if security == "reality" {
-        let reality =
-          vec!rt_append(rt_append([ ("enabled".to_string(), json_bool( true)) ], (match q( node, "pbk".to_string()) {
-             Some(pbk) => vec![ ("public_key".to_string(), json_string( pbk)) ],
-             None => Vec::new())),
-          }, (match q( node, "sid".to_string()) {
-             Some(sid) => vec![ ("short_id".to_string(), json_string( sid)) ],
-             None => Vec::new())),
-          }
-        ;
-        rt_append(fields, vec![ ("reality".to_string(), crate::json::Json::Object(reality)) ])
-      } else { fields
-    ;
-    let fields =
-      match q( node, "insecure".to_string()) {
-      Some("1" | "true") => rt_append(fields, vec![ ("insecure".to_string(), json_bool( true)) ]),
-      _ => fields,
-      }
-    ;
+pub fn tls_object(node: &NodeUrl, default_enabled: bool)
+    -> Option<crate::json::Json> {
+    let security = q(node, "security").unwrap_or_default()
+        .to_ascii_lowercase();
+    let enabled = if security == "tls" || security == "reality" {
+        true
+    } else if security == "none" {
+        false
+    } else {
+        default_enabled
+    };
+    if !enabled {
+        return None;
+    }
+    let mut fields: Fields =
+        vec![("enabled".to_string(), json_bool(true))];
+    if let Some(sni) = q(node, "sni") {
+        if !sni.is_empty() {
+            fields.push(("server_name".to_string(), json_string(&sni)));
+        }
+    }
+    if let Some(alpn) = q(node, "alpn") {
+        if !alpn.is_empty() {
+            fields.push(("alpn".to_string(), crate::json::Json::Array(
+                alpn.split(',').map(|s| json_string(s)).collect())));
+        }
+    }
+    if let Some(fp) = q(node, "fp") {
+        if !fp.is_empty() {
+            fields.push(("utls".to_string(),
+                crate::json::Json::Object(vec![
+                    ("enabled".to_string(), json_bool(true)),
+                    ("fingerprint".to_string(), json_string(&fp)),
+                ])));
+        }
+    }
+    if security == "reality" {
+        let mut reality: Fields =
+            vec![("enabled".to_string(), json_bool(true))];
+        if let Some(pbk) = q(node, "pbk") {
+            reality.push(("public_key".to_string(), json_string(&pbk)));
+        }
+        if let Some(sid) = q(node, "sid") {
+            reality.push(("short_id".to_string(), json_string(&sid)));
+        }
+        fields.push(("reality".to_string(),
+                     crate::json::Json::Object(reality)));
+    }
+    if let Some(insecure) = q(node, "insecure") {
+        if insecure == "1" || insecure == "true" {
+            fields.push(("insecure".to_string(), json_bool(true)));
+        }
+    }
     Some(crate::json::Json::Object(fields))
 }
 
-
-}}}}
-pub fn transport_object(node: RtTodo) -> Option<RtTodo> {
-  let kind =
-    rt_option_value(q( node, "type_".to_string()), rt_string_lowercase_ascii("tcp"));
-  match kind {
-  "tcp" | "raw" | "" => None,
-  "ws" =>
-      let fields = vec![ ("type_".to_string(), json_string( "ws")) ] ;
-      let fields =
-        match q( node, "path".to_string()) {
-        Some(path) if path != "" => rt_append(fields, vec![ ("path".to_string(), json_string( path)) ]),
-        _ => fields,
-        }
-      ;
-      let fields =
-        match q( node, "host".to_string()) {
-        Some(host) if host != "" =>
-            rt_append(fields, vec![ ("headers".to_string(), crate::json::Json::Object(vec![ ("Host".to_string(), json_string( host)) ])) ]),
-        _ => fields,
-        }
-      ;
-      Some(crate::json::Json::Object(fields)),
-  "grpc" =>
-      let fields = vec![ ("type_".to_string(), json_string( "grpc")) ] ;
-      let fields =
-        match q( node, "serviceName".to_string()) {
-        Some(name) if name != "" =>
-            rt_append(fields, vec![ ("service_name".to_string(), json_string( name)) ]),
-        _ => fields,
-        }
-      ;
-      Some(crate::json::Json::Object(fields)),
-  "httpupgrade" =>
-      let fields = vec![ ("type_".to_string(), json_string( "httpupgrade")) ] ;
-      let fields =
-        match q( node, "host".to_string()) {
-        Some(host) if host != "" => rt_append(fields, vec![ ("host".to_string(), json_string( host)) ]),
-        _ => fields,
-        }
-      ;
-      let fields =
-        match q( node, "path".to_string()) {
-        Some(path) if path != "" => rt_append(fields, vec![ ("path".to_string(), json_string( path)) ]),
-        _ => fields,
-        }
-      ;
-      Some(crate::json::Json::Object(fields)),
-  "http" | "h2" =>
-      let fields = vec![ ("type_".to_string(), json_string( "http")) ] ;
-      let fields =
-        match q( node, "host".to_string()) {
-        Some(host) if host != "" =>
-            rt_append(fields, vec![ ("host".to_string(),
-                  crate::json::Json::Array
-                    (rt_list_map(json_string(rt_string_split_on_char(b',', host))) )
-              ]),
-        _ => fields,
-        }
-      ;
-      let fields =
-        match q( node, "path".to_string()) {
-        Some(path) if path != "" => rt_append(fields, vec![ ("path".to_string(), json_string( path)) ]),
-        _ => fields,
-        }
-      ;
-      Some(crate::json::Json::Object(fields)),
-  _ => None,
-}}
-
-
-pub fn with_tls_transport(node: RtTodo, default_tls: RtTodo, fields: RtTodo) -> Option<RtTodo> {
-  let fields =
-    match tls_object( node) , default_tls {
-    Some(tls) => rt_append(fields, vec![ ("tls".to_string(), tls) ]),
-    None => fields,
-    }
-  ;
-  match transport_object( node) {
-  Some(transport) => rt_append(fields, vec![ ("transport".to_string(), transport) ]),
-  None => fields,
-}}
-
-
-pub fn base_outbound(kind: String, node: NodeUrl) -> Vec<String> {
-  vec![ ("type_".to_string(), json_string( kind)), ("tag".to_string(), json_string( "proxy")),
-    ("server".to_string(), json_string( node.host)), ("server_port".to_string(), json_int( node.port)) ]
-}
-
-
-pub fn outbound_of_node(raw: String) -> Result<RtTodo, RtTodo> {
-  let raw = rt_string_trim(raw) ;
-  if raw == "" { Err("empty node".to_string())
-  } else { if starts_with( raw, "{".to_string()) {
-    // A pasted sing-box_ outbound object, used as-is (tag forced).
-    match crate::json::parse(raw) {
-    Ok(crate::json::Json::Object(fields)) => (
-        match rt_json_find("type_".to_string(), (crate::json::Json::Object(fields))) {
-        Some(crate::json::Json::String(_)) =>
-            let fields =
-              rt_append(rt_list_filter((|(k, _)| k != "tag"), fields), vec![ ("tag".to_string(), json_string( "proxy")) ])
-            ;
-            Ok(crate::json::Json::Object(fields)),
-        _ => Err("outbound JSON needs a \"type_\" field".to_string())),
-        },
-    _ => Err("invalid outbound JSON".to_string()),
-    }
-  } else {
-    match scheme_of( raw) {
-    None => Err("unrecognized node format".to_string()),
-    Some(scheme) => {
-        let rest =
-          rt_string_sub(raw)
-            (rt_string_length(scheme) + 3)
-            (rt_string_length(raw) - rt_string_length(scheme) - 3)
-        ;
-        match scheme {
-        "vless" => (
-            match parse_node_url( rest) {
-            None => Err("invalid vless node link".to_string()),
-            Some(node) =>
-                let fields =
-                  rt_append(base_outbound("vless".to_string(), node), vec![ ("uuid".to_string(), json_string( node.userinfo)) ])
-                ;
-                let fields =
-                  match q( node, "flow".to_string()) {
-                  Some(flow) if flow != "" =>
-                      rt_append(fields, vec![ ("flow".to_string(), json_string( flow)) ]),
-                  _ => fields,
-                  }
-                ;
-                Ok
-                  (crate::json::Json::Object
-                     (with_tls_transport( node) , false fields))),
-            },
-        "trojan" => (
-            match parse_node_url( rest) {
-            None => Err("invalid trojan node link".to_string()),
-            Some(node) =>
-                let fields =
-                  rt_append(base_outbound("trojan".to_string(), node), vec![ ("password".to_string(), json_string( node.userinfo)) ])
-                ;
-                Ok
-                  (crate::json::Json::Object
-                     (with_tls_transport( node) , true fields))),
-            },
-        "hysteria2" | "hy2" => (
-            match parse_node_url( rest) {
-            None => Err("invalid hysteria2 node link".to_string()),
-            Some(node) =>
-                let fields =
-                  rt_append(base_outbound("hysteria2".to_string(), node), vec![ ("password".to_string(), json_string( node.userinfo)) ])
-                ;
-                let fields =
-                  match (q( node, "obfs".to_string()), q( node, "obfs-password".to_string())) {
-                  Some(obfs), Some( password, if, obfs) != "" =>
-                      rt_append(fields, vec![ ("obfs".to_string(),
-                            crate::json::Json::Object(vec![ ("type_".to_string(), json_string( obfs)),
-                                ("password".to_string(), json_string( password)) ]) ) ]),
-                  _ => fields,
-                  }
-                ;
-                let fields =
-                  match tls_object( node) , true {
-                  Some(tls) => rt_append(fields, vec![ ("tls".to_string(), tls) ]),
-                  None => fields,
-                  }
-                ;
-                Ok(crate::json::Json::Object(fields))),
-            },
-        "ss" => {
-            // ss://base64(method:password)@host:port or the legacy
-// ss://base64(method:password@host:port) form.
-            let parsed =
-              match parse_node_url( rest) {
-              Some(node) => {
-                  let credentials =
-                    if rt_string_contains(node.userinfo, b':') {
-                      Some(node.userinfo)
-                    } else { base64_decode( node.userinfo)
-                  ;
-                  match credentials {
-                  Some(credentials) => (
-                      match rt_string_index_opt(credentials, b':') {
-                      Some(i) =>
-                          Some
-                            ( rt_string_sub(credentials, 0, i),
-                              rt_string_sub(credentials, (i + 1))
-                                (rt_string_length(credentials) - i - 1),
-                              node ),
-                      None => None,
-                      },
-                  None => None},
-                  },
-              None => {
-                  let body =
-                    match rt_string_index_opt(rest, b'#') {
-                    Some(i) => rt_string_sub(rest, 0, i),
-                    None => rest,
-                    }
-                  ;
-                  match base64_decode( body) {
-                  Some(decoded) => (
-                      match parse_node_url( decoded) {
-                      Some(node) => (
-                          match rt_string_index_opt(node.userinfo, b':') {
-                          Some(i) =>
-                              Some
-                                ( rt_string_sub(node.userinfo, 0, i),
-                                  rt_string_sub(node.userinfo, (i + 1))
-                                    (rt_string_length(node.userinfo) - i - 1),
-                                  node ),
-                          None => None,
-                          },
-                      None => None,
-                      },
-                  None => None},
-                  },
-              }
-            ;
-            match parsed {
-            None => Err("invalid shadowsocks node link".to_string()),
-            Some((method_, password, node)) =>
-                Ok
-                  (crate::json::Json::Object
-                     (rt_append(base_outbound("shadowsocks".to_string(), node), vec![ ("method".to_string(), json_string( method_)),
-                         ("password".to_string(), json_string( password)) ])))},
-            },
-        "vmess" => {
-            let body =
-              match rt_string_index_opt(rest, b'#') {
-              Some(i) => rt_string_sub(rest, 0, i),
-              None => rest,
-              }
-            ;
-            match base64_decode( body) {
-            None => Err("invalid vmess node link".to_string()),
-            Some(decoded) => (
-                match crate::json::parse(decoded) {
-                Ok(obj @ crate::json::Json::Object(_)) =>
-                    let mut get = |key|
-                      match rt_json_find(key, &obj) {
-                      Some(crate::json::Json::String(s)) => s,
-                      Some(crate::json::Json::Number(n)) => n,
-                      _ => "",
-                      }
-                    ;
-                    let host = get( "add") ;
-                    let port = int_of_string_opt (get( "port")) ;
-                    let uuid = get( "id") ;
-                    if host == "" || uuid == "" || port == None {
-                      Err("invalid vmess node link".to_string())
-                    } else {
-                      let node =
-                        NodeUrl { userinfo:  uuid, host, port:  rt_option_get(port), query: 
-                            vec![ ("type_".to_string(), get( "net")), ("host".to_string(), get( "host")),
-                              ("path".to_string(), get( "path")),
-                              ("security".to_string(), get( "tls")),
-                              ("sni".to_string(), get( "sni")) ] }
-                      ;
-                      let fields =
-                        rt_append(base_outbound("vmess".to_string(), node), vec![ ("uuid".to_string(), json_string( uuid)),
-                            ("security".to_string(),
-                              json_string
-                                {let scy = get( "scy") ,
-                                 if scy == "" { "auto" } else { scy} ),
-                            ("alter_id".to_string(),
-                              json_int
-                                (rt_option_value
-                                   (int_of_string_opt (get( "aid")))
-                                   , 0) ) ])
-                      ;
-                      Ok
-                        (crate::json::Json::Object
-                           (with_tls_transport( node) , false
-                              fields)),
-                _ => Err("invalid vmess node link".to_string()))},
-                },
-            },
-        _ =>
-            Err("unsupported node link (use vless://, vmess://, trojan://, ss://, hysteria2://, or a sing-box_ outbound JSON object)".to_string())},
-        },
-}}
-
-
-}}}}}
-pub fn config_of_outbound(port: i64, outbound: RtTodo) -> crate::json::Json {
-  crate::json::Json::Object(vec![ ("log".to_string(), crate::json::Json::Object(vec![ ("level".to_string(), json_string( "warn")) ])),
-      ("inbounds".to_string(),
-        crate::json::Json::Array(vec![ crate::json::Json::Object(vec![ ("type_".to_string(), json_string( "mixed")),
-                ("tag".to_string(), json_string( "mixed-in")),
-                ("listen".to_string(), json_string( "127.0.0.1")),
-                ("listen_port".to_string(), json_int( port)) ]) ]) ),
-      ("outbounds".to_string(),
-        crate::json::Json::Array(vec![ outbound,
-            crate::json::Json::Object(vec![ ("type_".to_string(), json_string( "direct")),
-                ("tag".to_string(), json_string( "direct")) ]) ]) ),
-      ("route".to_string(), crate::json::Json::Object(vec![ ("final".to_string(), json_string( "proxy")) ])) ])
-
-// ---------- sing-box_ discovery / start ----------
-}
-
-
-pub fn find_sing_box() -> Option<RtTodo> {
-  let candidates =
-    rt_append((match rt_sys_getenv_opt("SINGBOX_BIN") {
-     Some(path) if path != "" => vec![ path ],
-     _ => Vec::new(),
-    }, rt_append((match rt_sys_getenv_opt("PATH") {
-       Some(path) =>
-           rt_list_map(|dir|
-                  if dir == "" { "sing-box_" } else { rt_str_concat(dir, "/sing-box_".to_string()), rt_string_split_on_char(b':', path)),
-       None => Vec::new())),
-    }, vec![ "/usr/local/bin/sing-box_".to_string(), "/usr/bin/sing-box_" ])
-  ;
-  rt_list_find_opt
-    match rt_try(|| { rt_unix_access(path, vec![ rt_unix_x__o_k ]); true }) { Ok(__v) => __v, Err(_) => { false } }
-    candidates
-}
-
-
-}
-pub fn config_target() -> bool {
-  match rt_sys_getenv_opt("SINGBOX_CONFIG") {
-  Some(path) if path != "" => path,
-  _ =>
-      rt_filename_concat((crate::platform::paths::current(()))).paths::config
-        "sing-box_.json",
-}}
-
-
-pub fn existing_config() -> bool {
-  let target = config_target () ;
-  if rt_sys_file_exists(target) { Some(target)
-  } else { if
-    rt_sys_getenv_opt("SINGBOX_CONFIG") == None
-    && rt_sys_file_exists("/etc/sing-box_/config.json")
-  { Some("/etc/sing-box_/config.json".to_string())
-  } else { None
-}
-
-
-}}
-pub fn port_of_config(path: String) -> Result<RtTodo, RtTodo> {
-  
-    let ic = open_in( path) ;
-    let text =
-      rt_fun_protect((|| close_in_noerr ic)
-        (|| crate::in_channel::input_all(ic))
-    ;
-    match crate::json::parse(text) {
-    Ok(obj) => (
-        match rt_json_find("inbounds".to_string(), &obj) {
-        Some(crate::json::Json::Array(inbounds)) =>
-            rt_list_find_map
-              (|inbound|
-                match rt_json_find("listen_port".to_string(), &inbound) {
-                Some(value) => crate::json::as_int(value),
-                None => None,
+pub fn transport_object(node: &NodeUrl) -> Option<crate::json::Json> {
+    let kind = q(node, "type").unwrap_or_else(|| "tcp".to_string())
+        .to_ascii_lowercase();
+    let mut fields: Fields = Vec::new();
+    match kind.as_str() {
+        "tcp" | "raw" | "" => return None,
+        "ws" => {
+            fields.push(("type".to_string(), json_string("ws")));
+            if let Some(path) = q(node, "path") {
+                if !path.is_empty() {
+                    fields.push(("path".to_string(), json_string(&path)));
                 }
-              inbounds,
-        _ => None,
-        },
-    Err(_) => None,
+            }
+            if let Some(host) = q(node, "host") {
+                if !host.is_empty() {
+                    fields.push(("headers".to_string(),
+                        crate::json::Json::Object(vec![
+                            ("Host".to_string(), json_string(&host))])));
+                }
+            }
+        }
+        "grpc" => {
+            fields.push(("type".to_string(), json_string("grpc")));
+            if let Some(name) = q(node, "serviceName") {
+                if !name.is_empty() {
+                    fields.push(("service_name".to_string(),
+                                 json_string(&name)));
+                }
+            }
+        }
+        "httpupgrade" => {
+            fields.push(("type".to_string(),
+                         json_string("httpupgrade")));
+            if let Some(host) = q(node, "host") {
+                if !host.is_empty() {
+                    fields.push(("host".to_string(), json_string(&host)));
+                }
+            }
+            if let Some(path) = q(node, "path") {
+                if !path.is_empty() {
+                    fields.push(("path".to_string(), json_string(&path)));
+                }
+            }
+        }
+        "http" | "h2" => {
+            fields.push(("type".to_string(), json_string("http")));
+            if let Some(host) = q(node, "host") {
+                if !host.is_empty() {
+                    fields.push(("host".to_string(),
+                        crate::json::Json::Array(
+                            host.split(',')
+                                .map(|s| json_string(s)).collect())));
+                }
+            }
+            if let Some(path) = q(node, "path") {
+                if !path.is_empty() {
+                    fields.push(("path".to_string(), json_string(&path)));
+                }
+            }
+        }
+        _ => return None,
     }
-  /*RT-TODO with*/ _ => None
+    Some(crate::json::Json::Object(fields))
+}
+
+pub fn with_tls_transport(node: &NodeUrl, default_tls: bool,
+                          mut fields: Fields) -> Fields {
+    if let Some(tls) = tls_object(node, default_tls) {
+        fields.push(("tls".to_string(), tls));
+    }
+    if let Some(transport) = transport_object(node) {
+        fields.push(("transport".to_string(), transport));
+    }
+    fields
+}
+
+pub fn base_outbound(kind: &str, node: &NodeUrl) -> Fields {
+    vec![
+        ("type".to_string(), json_string(kind)),
+        ("tag".to_string(), json_string("proxy")),
+        ("server".to_string(), json_string(&node.host)),
+        ("server_port".to_string(), json_int(node.port)),
+    ]
+}
+
+pub fn outbound_of_node(raw: &str) -> Result<crate::json::Json, String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err("empty node".to_string());
+    }
+    if starts_with(raw, "{") {
+        // A pasted sing-box outbound object, used as-is (tag forced).
+        return match crate::json::parse(raw) {
+            Ok(crate::json::Json::Object(fields)) => {
+                match rt_json_find(
+                    "type", &crate::json::Json::Object(fields.clone())) {
+                    Some(crate::json::Json::String(_)) => {
+                        let mut kept: Fields = fields.into_iter()
+                            .filter(|(k, _)| k != "tag").collect();
+                        kept.push(("tag".to_string(),
+                                   json_string("proxy")));
+                        Ok(crate::json::Json::Object(kept))
+                    }
+                    _ => Err(
+                        "outbound JSON needs a \"type\" field".to_string()),
+                }
+            }
+            _ => Err("invalid outbound JSON".to_string()),
+        };
+    }
+    let scheme = match scheme_of(raw) {
+        None => return Err("unrecognized node format".to_string()),
+        Some(s) => s,
+    };
+    let rest = &raw[scheme.len() + 3..];
+    match scheme.as_str() {
+        "vless" => {
+            let node = parse_node_url(rest)
+                .ok_or_else(|| "invalid vless node link".to_string())?;
+            let mut fields = base_outbound("vless", &node);
+            fields.push(("uuid".to_string(),
+                         json_string(&node.userinfo)));
+            if let Some(flow) = q(&node, "flow") {
+                if !flow.is_empty() {
+                    fields.push(("flow".to_string(),
+                                 json_string(&flow)));
+                }
+            }
+            Ok(crate::json::Json::Object(
+                with_tls_transport(&node, false, fields)))
+        }
+        "trojan" => {
+            let node = parse_node_url(rest)
+                .ok_or_else(|| "invalid trojan node link".to_string())?;
+            let mut fields = base_outbound("trojan", &node);
+            fields.push(("password".to_string(),
+                         json_string(&node.userinfo)));
+            Ok(crate::json::Json::Object(
+                with_tls_transport(&node, true, fields)))
+        }
+        "hysteria2" | "hy2" => {
+            let node = parse_node_url(rest).ok_or_else(|| {
+                "invalid hysteria2 node link".to_string()
+            })?;
+            let mut fields = base_outbound("hysteria2", &node);
+            fields.push(("password".to_string(),
+                         json_string(&node.userinfo)));
+            if let (Some(obfs), Some(password)) =
+                (q(&node, "obfs"), q(&node, "obfs-password")) {
+                if !obfs.is_empty() {
+                    fields.push(("obfs".to_string(),
+                        crate::json::Json::Object(vec![
+                            ("type".to_string(), json_string(&obfs)),
+                            ("password".to_string(),
+                             json_string(&password)),
+                        ])));
+                }
+            }
+            if let Some(tls) = tls_object(&node, true) {
+                fields.push(("tls".to_string(), tls));
+            }
+            Ok(crate::json::Json::Object(fields))
+        }
+        "ss" => {
+            // ss://base64(method:password)@host:port or the
+            // legacy ss://base64(method:password@host:port) form.
+            let parsed: Option<(String, String, NodeUrl)> =
+                match parse_node_url(rest) {
+                    Some(node) => {
+                        let credentials =
+                            if node.userinfo.contains(':') {
+                                Some(node.userinfo.clone())
+                            } else {
+                                base64_decode(&node.userinfo)
+                            };
+                        match credentials {
+                            Some(credentials) => {
+                                match credentials.find(':') {
+                                    Some(i) => Some((
+                                        credentials[..i].to_string(),
+                                        credentials[i + 1..].to_string(),
+                                        node)),
+                                    None => None,
+                                }
+                            }
+                            None => None,
+                        }
+                    }
+                    None => {
+                        let body = match rest.find('#') {
+                            Some(i) => &rest[..i],
+                            None => rest,
+                        };
+                        match base64_decode(body) {
+                            Some(decoded) => {
+                                match parse_node_url(&decoded) {
+                                    Some(node) => {
+                                        match node.userinfo.find(':') {
+                                            Some(i) => Some((
+                                                node.userinfo[..i]
+                                                    .to_string(),
+                                                node.userinfo[i + 1..]
+                                                    .to_string(),
+                                                node)),
+                                            None => None,
+                                        }
+                                    }
+                                    None => None,
+                                }
+                            }
+                            None => None,
+                        }
+                    }
+                };
+            match parsed {
+                None => Err(
+                    "invalid shadowsocks node link".to_string()),
+                Some((method_, password, node)) => {
+                    let mut fields = base_outbound("shadowsocks", &node);
+                    fields.push(("method".to_string(),
+                                 json_string(&method_)));
+                    fields.push(("password".to_string(),
+                                 json_string(&password)));
+                    Ok(crate::json::Json::Object(fields))
+                }
+            }
+        }
+        "vmess" => {
+            let body = match rest.find('#') {
+                Some(i) => &rest[..i],
+                None => rest,
+            };
+            let decoded = base64_decode(body).ok_or_else(|| {
+                "invalid vmess node link".to_string()
+            })?;
+            match crate::json::parse(&decoded) {
+                Ok(obj @ crate::json::Json::Object(_)) => {
+                    let get = |key: &str| -> String {
+                        match rt_json_find(key, &obj) {
+                            Some(crate::json::Json::String(s)) => s,
+                            Some(crate::json::Json::Number(n)) => n,
+                            _ => String::new(),
+                        }
+                    };
+                    let host = get("add");
+                    let port = get("port").trim().parse::<i64>().ok();
+                    let uuid = get("id");
+                    if host.is_empty() || uuid.is_empty()
+                        || port.is_none() {
+                        return Err(
+                            "invalid vmess node link".to_string());
+                    }
+                    let node = NodeUrl {
+                        userinfo: uuid.clone(),
+                        host,
+                        port: port.unwrap_or(0),
+                        query: vec![
+                            ("type".to_string(), get("net")),
+                            ("host".to_string(), get("host")),
+                            ("path".to_string(), get("path")),
+                            ("security".to_string(), get("tls")),
+                            ("sni".to_string(), get("sni")),
+                        ],
+                    };
+                    let scy = get("scy");
+                    let mut fields = base_outbound("vmess", &node);
+                    fields.push(("uuid".to_string(),
+                                 json_string(&uuid)));
+                    fields.push(("security".to_string(), json_string(
+                        if scy.is_empty() { "auto" } else { &scy })));
+                    fields.push(("alter_id".to_string(), json_int(
+                        get("aid").trim().parse::<i64>().unwrap_or(0))));
+                    Ok(crate::json::Json::Object(
+                        with_tls_transport(&node, false, fields)))
+                }
+                _ => Err("invalid vmess node link".to_string()),
+            }
+        }
+        _ => Err(
+            "unsupported node link (use vless://, vmess://, trojan://, ss://, hysteria2://, or a sing-box outbound JSON object)"
+                .to_string()),
+    }
+}
+
+pub fn config_of_outbound(port: i64, outbound: crate::json::Json)
+    -> crate::json::Json {
+    crate::json::Json::Object(vec![
+        ("log".to_string(), crate::json::Json::Object(vec![
+            ("level".to_string(), json_string("warn"))])),
+        ("inbounds".to_string(), crate::json::Json::Array(vec![
+            crate::json::Json::Object(vec![
+                ("type".to_string(), json_string("mixed")),
+                ("tag".to_string(), json_string("mixed-in")),
+                ("listen".to_string(), json_string("127.0.0.1")),
+                ("listen_port".to_string(), json_int(port)),
+            ])])),
+        ("outbounds".to_string(), crate::json::Json::Array(vec![
+            outbound,
+            crate::json::Json::Object(vec![
+                ("type".to_string(), json_string("direct")),
+                ("tag".to_string(), json_string("direct")),
+            ]),
+        ])),
+        ("route".to_string(), crate::json::Json::Object(vec![
+            ("final".to_string(), json_string("proxy"))])),
+    ])
+}
+
+// ---------- sing-box discovery / start ----------
+
+pub fn find_sing_box() -> Option<String> {
+    let mut candidates: Vec<String> = Vec::new();
+    if let Ok(path) = std::env::var("SINGBOX_BIN") {
+        if !path.is_empty() {
+            candidates.push(path);
+        }
+    }
+    if let Ok(path) = std::env::var("PATH") {
+        for dir in path.split(':') {
+            candidates.push(if dir.is_empty() {
+                "sing-box".to_string()
+            } else {
+                format!("{}/sing-box", dir)
+            });
+        }
+    }
+    candidates.push("/usr/local/bin/sing-box".to_string());
+    candidates.push("/usr/bin/sing-box".to_string());
+    candidates.into_iter().find(|path| {
+        use std::os::unix::fs::PermissionsExt;
+        match std::fs::metadata(path) {
+            Ok(metadata) => metadata.permissions().mode() & 0o111 != 0,
+            Err(_) => false,
+        }
+    })
+}
+
+pub fn config_target() -> String {
+    match std::env::var("SINGBOX_CONFIG") {
+        Ok(path) if !path.is_empty() => path,
+        _ => rt_filename_concat(
+            &crate::platform::paths::current().config, "sing-box.json"),
+    }
+}
+
+pub fn existing_config() -> Option<String> {
+    let target = config_target();
+    if rt_sys_file_exists(&target) {
+        Some(target)
+    } else if std::env::var("SINGBOX_CONFIG").is_err()
+        && rt_sys_file_exists("/etc/sing-box/config.json") {
+        Some("/etc/sing-box/config.json".to_string())
+    } else {
+        None
+    }
+}
+
+pub fn port_of_config(path: &str) -> Option<i64> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let obj = crate::json::parse(&text).ok()?;
+    match rt_json_find("inbounds", &obj) {
+        Some(crate::json::Json::Array(inbounds)) => {
+            inbounds.iter().find_map(|inbound| {
+                match rt_json_find("listen_port", inbound) {
+                    Some(value) => crate::json::as_int(&value),
+                    None => None,
+                }
+            })
+        }
+        _ => None,
+    }
+}
 
 // Random free port for a generated config: never a fixed
 // well-known proxy port (10808/8080/1080/...).
-}
-
-
-pub fn free_port() -> bool {
-  let mut attempt = ||
-    let sock = rt_unix_socket(crate::unix::p_f__i_n_e_t rt_unix_s_o_c_k__s_t_r_e_a_m(0) ;
-    let port =
-      rt_fun_protect((|| rt_unix_close(sock))
-        (|| rt_unix_bind(sock, (rt_unix_a_d_d_r__i_n_e_t((rt_unix_inet_addr_loopback(0))));
-          match rt_unix_getsockname(sock) {
-          rt_unix_a_d_d_r__i_n_e_t((_, port)) => port,
-          _ => 0,
-          }
-    ;
-    if port <= 1024 || rt_list_mem(port, vec![ 1080, 3128, 7890, 8080, 10808 ])
-    { attempt ()
-    } else { port
-  ;
-  attempt ()
-}
-
-
-}
-pub fn port_listening(port: i64) -> Option<RtTodo> {
-  let sock = rt_unix_socket(crate::unix::p_f__i_n_e_t rt_unix_s_o_c_k__s_t_r_e_a_m(0) ;
-  rt_fun_protect
-    , match rt_try(|| { rt_unix_close(sock) }) { Ok(__v) => __v, Err(_) => { () } }
-    (|| rt_unix_set_nonblock(sock);
-      match rt_try(|| { rt_unix_connect(sock, (rt_unix_a_d_d_r__i_n_e_t((rt_unix_inet_addr_loopback, port))));
-        true }) { Ok(__v) => __v, Err(_) => { (
-          match crate::platform::process::select Vec::new() [ sock ] Vec::new() 0.3 {
-          _, rt_cons(_, _), _ => (
-              match rt_unix_getsockopt_error(sock) {
-              None => true,
-              Some(_) => false,
-              },
-          _ => false,
-          }
-      rt_unix_unix_error(_) => false } })
-}
-
-
-pub fn set_mixed_env(port: i64) -> RtTodo {
-  let http = format!("http://127.0.0.1:{{}}", port) ;
-  let socks = format!("socks5h://127.0.0.1:{{}}", port) ;
-  rt_unix_putenv("HTTP_PROXY".to_string(), http);
-  rt_unix_putenv("http_proxy".to_string(), http);
-  rt_unix_putenv("HTTPS_PROXY".to_string(), http);
-  rt_unix_putenv("https_proxy".to_string(), http);
-  rt_unix_putenv("ALL_PROXY".to_string(), socks);
-  rt_unix_putenv("all_proxy".to_string(), socks)
-}
-
-
-pub fn start_sing_box(bin: RtTodo, config: RtTodo, port: i64) -> Result<RtTodo, RtTodo> {
-  if port_listening( port, { {
-    set_mixed_env port;
-    Ok()
-  }
-  }) else {
-    let log_path =
-      rt_filename_concat((crate::platform::paths::current(()))).paths::state
-        "sing-box_.log"
-    ;
-    match rt_try(|| { crate::platform::paths::mkdir_p((rt_filename_dirname(log_path)));
-      let log_fd =
-        rt_unix_openfile(log_path)
-          [ rt_unix_o__w_r_o_n_l_y, rt_unix_o__c_r_e_a_t, rt_unix_o__a_p_p_e_n_d ]
-          0o600
-      ;
-      let devnull = rt_unix_openfile(crate::platform::process::devnull_path [ rt_unix_o__r_d_o_n_l_y ] 0 ;
-      let pid =
-        crate::platform::process::create_process(bin, vec)!vec![ bin, "run".to_string(), "-c".to_string(), config ] devnull
-          log_fd log_fd
-      ;
-      rt_unix_close(log_fd);
-      rt_unix_close(devnull);
-      let mut wait = |tries|
-        if port_listening( port, { {
-          set_mixed_env port;
-          Ok()
+pub fn free_port() -> i64 {
+    loop {
+        // RT-STUB: Unix.socket/bind/getsockname are C-shim
+        // territory (rt/C-SHIM.md); loud panic, never fake
+        // success.
+        let sock = rt_unix_socket_fd(crate::unix::p_f__i_n_e_t,
+                                     rt_unix_s_o_c_k__s_t_r_e_a_m, 0);
+        let port = {
+            rt_unix_bind_fd(sock, &rt_unix_inet_addr_loopback(), 0);
+            match rt_unix_getsockname(sock) {
+                RtSockaddr::AddrInet(_, port) => port,
+                RtSockaddr::AddrUnix(_) => 0,
+            }
+        };
+        rt_unix_close_fd(sock);
+        if port > 1024
+            && ![1080, 3128, 7890, 8080, 10808].contains(&port) {
+            return port;
         }
-        }) else { if tries <= 0 {
-          Err
-            (crate::printf::sprintf
-               "--proxy: sing-box_ did not start listening on 127.0.0.1:{} (see {})"
-               port log_path)
-        } else {
-          match rt_unix_waitpid( vec![ rt_unix_w_n_o_h_a_n_g ], pid) {
-          0, _ =>
-              rt_unix_sleepf(0.1);
-              wait (tries - 1),
-          _, _ =>
-              Err
-                (crate::printf::sprintf
-                   "--proxy: sing-box_ exited during startup (see {})"
-                   log_path),
-          }
-      ;
-      wait( 50) }) { Ok(__v) => __v, Err(_) => { Err
-        (format!("--proxy: cannot start sing-box: {{}}")
-           (rt_unix_error_message(err))) } }}
-
-
-}}}
-pub fn write_config(path: String, config: String) -> Result<RtTodo, RtTodo> {
-  
-    crate::platform::paths::mkdir_p((rt_filename_dirname(path)));
-    let fd =
-      rt_unix_openfile(path)
-        [ rt_unix_o__w_r_o_n_l_y, rt_unix_o__c_r_e_a_t, rt_unix_o__t_r_u_n_c ]
-        0o600
-    ;
-    rt_fun_protect((|| rt_unix_close(fd))
-      (|| match rt_try(|| { rt_unix_fchmod(fd, 0)o600 }) { Ok(__v) => __v, Err(_) => { () } };
-        let text = rt_str_concat(crate::json::to_string_pretty(config), "\n".to_string()) ;
-        let mut write_all = |off|
-          if off < rt_string_length(text) {
-            let n =
-              rt_unix_write_substring(fd, text, off, (rt_string_length(text) - off))
-            ;
-            write_all (off + n)
-        ;
-        write_all( 0));
-    Ok()
-  /*RT-TODO with*/ rt_unix_unix_error((err, _, _)) =>
-    Err
-      (format!("--proxy: cannot write sing-box_ config: {{}}")
-         (rt_unix_error_message(err)))
+    }
 }
 
-
+pub fn port_listening(port: i64) -> bool {
+    // RT-STUB: Unix.socket/connect/select/getsockopt_error are
+    // C-shim territory (rt/C-SHIM.md); loud panic, never fake
+    // success.
+    let sock = rt_unix_socket_fd(crate::unix::p_f__i_n_e_t,
+                                 rt_unix_s_o_c_k__s_t_r_e_a_m, 0);
+    rt_unix_set_nonblock(sock);
+    let result = match rt_unix_connect_fd(
+        sock, &rt_unix_inet_addr_loopback(), port) {
+        Ok(()) => true,
+        Err(code) if code == rt_unix_e_i_n_p_r_o_g_r_e_s_s => {
+            let (_, writable, _) = crate::platform::process::select(
+                &[], &[sock], &[], 0.3);
+            if !writable.is_empty() {
+                rt_unix_getsockopt_error(sock).is_none()
+            } else {
+                false
+            }
+        }
+        Err(_) => false,
+    };
+    let _ = std::panic::catch_unwind(|| rt_unix_close_fd(sock));
+    result
 }
-pub fn print_install_guidance() -> RtTodo {
-  prerr_endline( "[proxy] sing-box_ 未安装 (sing-box_ is not installed).");
-  prerr_endline(
-    "  安装 (Debian/Ubuntu): sudo apt-get install -y sing-box_");
-  prerr_endline(
-    "  或从 https://sing-box_.sagernet.org/ 下载官方二进制放到 PATH。")
+
+pub fn set_mixed_env(port: i64) {
+    let http = format!("http://127.0.0.1:{}", port);
+    let socks = format!("socks5h://127.0.0.1:{}", port);
+    rt_unix_putenv("HTTP_PROXY", &http);
+    rt_unix_putenv("http_proxy", &http);
+    rt_unix_putenv("HTTPS_PROXY", &http);
+    rt_unix_putenv("https_proxy", &http);
+    rt_unix_putenv("ALL_PROXY", &socks);
+    rt_unix_putenv("all_proxy", &socks);
+}
+
+pub fn start_sing_box(bin: &str, config: &str, port: i64)
+    -> Result<(), String> {
+    if port_listening(port) {
+        set_mixed_env(port);
+        return Ok(());
+    }
+    let log_path = rt_filename_concat(
+        &crate::platform::paths::current().state, "sing-box.log");
+    let result = std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| -> Result<(), String> {
+            let _ = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    crate::platform::paths::mkdir_p(
+                        &rt_filename_dirname(&log_path));
+                }));
+            use std::os::unix::io::AsRawFd;
+            let log_fd = rt_unix_openfile(
+                &log_path,
+                vec![rt_unix_o__w_r_o_n_l_y, rt_unix_o__c_r_e_a_t,
+                     rt_unix_o__a_p_p_e_n_d],
+                0o600);
+            let devnull = rt_unix_openfile(
+                crate::platform::process::devnull_path(),
+                vec![rt_unix_o__r_d_o_n_l_y], 0);
+            let pid = crate::platform::process::create_process(
+                bin,
+                &[bin.to_string(), "run".to_string(),
+                  "-c".to_string(), config.to_string()],
+                devnull.as_raw_fd(), log_fd.as_raw_fd(),
+                log_fd.as_raw_fd());
+            drop(log_fd);
+            drop(devnull);
+            let mut tries = 50;
+            loop {
+                if port_listening(port) {
+                    set_mixed_env(port);
+                    return Ok(());
+                }
+                if tries <= 0 {
+                    return Err(format!(
+                        "--proxy: sing-box did not start listening on 127.0.0.1:{} (see {})",
+                        port, log_path));
+                }
+                match rt_unix_waitpid(vec![rt_unix_w_n_o_h_a_n_g], pid) {
+                    (0, _) => {
+                        rt_unix_sleepf(0.1);
+                        tries -= 1;
+                    }
+                    _ => {
+                        return Err(format!(
+                            "--proxy: sing-box exited during startup (see {})",
+                            log_path));
+                    }
+                }
+            }
+        }));
+    match result {
+        Ok(r) => r,
+        Err(payload) => {
+            let message = if let Some(s) =
+                payload.downcast_ref::<&str>() {
+                s.to_string()
+            } else if let Some(s) = payload.downcast_ref::<String>() {
+                s.clone()
+            } else {
+                "Unix_error".to_string()
+            };
+            Err(format!("--proxy: cannot start sing-box: {}", message))
+        }
+    }
+}
+
+pub fn write_config(path: &str, config: &crate::json::Json)
+    -> Result<(), String> {
+    let result = std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| {
+            crate::platform::paths::mkdir_p(&rt_filename_dirname(path));
+            let mut fd = rt_unix_openfile(
+                path,
+                vec![rt_unix_o__w_r_o_n_l_y, rt_unix_o__c_r_e_a_t,
+                     rt_unix_o__t_r_u_n_c],
+                0o600);
+            let _ = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    rt_unix_fchmod(&fd, 0o600);
+                }));
+            let text = format!("{}\n",
+                crate::json::to_string_pretty(config));
+            let mut off = 0i64;
+            while off < text.len() as i64 {
+                let n = rt_unix_write_substring(
+                    &mut fd, &text, off, text.len() as i64 - off);
+                off += n;
+            }
+            drop(fd);
+        }));
+    match result {
+        Ok(()) => Ok(()),
+        Err(payload) => {
+            let message = if let Some(s) =
+                payload.downcast_ref::<&str>() {
+                s.to_string()
+            } else if let Some(s) = payload.downcast_ref::<String>() {
+                s.clone()
+            } else {
+                "Unix_error".to_string()
+            };
+            Err(format!(
+                "--proxy: cannot write sing-box config: {}", message))
+        }
+    }
+}
+
+pub fn print_install_guidance() {
+    prerr_endline("[proxy] sing-box 未安装 (sing-box is not installed).");
+    prerr_endline(
+        "  安装 (Debian/Ubuntu): sudo apt-get install -y sing-box");
+    prerr_endline(
+        "  或从 https://sing-box.sagernet.org/ 下载官方二进制放到 PATH。");
+}
 
 // System proxy configuration: the environment sqrequest would
-// use for an https target (scheme variable first(ALL_PROXY
+// use for an https target (scheme variable first, ALL_PROXY
 // fallback, lowercase first). The value may carry credentials;
 // only its host:port is ever printed.
+pub fn system_proxy_value() -> Option<String> {
+    let first = |names: &[&str]| -> Option<String> {
+        names.iter().find_map(|name| {
+            match std::env::var(name) {
+                Ok(value) if !value.trim().is_empty() =>
+                    Some(value.trim().to_string()),
+                _ => None,
+            }
+        })
+    };
+    match first(&["https_proxy", "HTTPS_PROXY"]) {
+        Some(value) => Some(value),
+        None => match first(&["http_proxy", "HTTP_PROXY"]) {
+            Some(value) => Some(value),
+            None => first(&["all_proxy", "ALL_PROXY"]),
+        },
+    }
 }
-
-
-pub fn system_proxy_value() -> (RtTodo, RtTodo) {
-  let mut first = |names|
-    rt_list_find_map
-      (|name|
-        match rt_sys_getenv_opt(name) {
-        Some(value) if rt_string_trim(value) != "" => Some(rt_string_trim(value)),
-        _ => None,
-        }
-      names
-  ;
-  match first( vec![ "https_proxy".to_string(), "HTTPS_PROXY" ]) {
-  value @ Some( _) => value(None => (
-      match first( vec![ "http_proxy".to_string(), "HTTP_PROXY" ]) {
-      value @ Some( _) => value(None => first( vec![ "all_proxy".to_string(), "ALL_PROXY" ])),
-      },
-}}
-
 
 pub fn system_proxy_present() -> bool {
- system_proxy_value () != None
+    system_proxy_value().is_some()
 }
-

@@ -1,854 +1,793 @@
-// Ported from lib/acp.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// Ported from lib/acp.ml (ococ 0.1.249), round 4: prepare_prompt,
+// session/update constructors, usage/prompt response, server state,
+// catalog loading, elicitation.
+use crate::json::Json;
 use super::*;
-pub fn with_state<T1: Clone + Drop>(server: Server, f: T1) {
-mutex_lock( server.state_mutex);
-  fun::protect( (|()| MutexUnlock Server.state_mutex),  F)
 
-/* catalog.ts read: no enabled models (or no default among them)
-   is NotReady(models); no primary agents is NotReady(agents).
-   Models are checked first. The host returns the location's raw
-   lists; readiness is decided here, once. */
+pub fn prepare_prompt(blocks: Vec<Json>) -> Result<PromptContent, RpcError> {
+    fn nonempty(value: Option<String>) -> Option<String> {
+        match value {
+            Some(value) if !value.is_empty() => Some(value),
+            _ => None,
+        }
+    }
+    fn basename(path: &str) -> String {
+        match path.rfind('/') {
+            Some(index) => path[index + 1..].to_string(),
+            None => path.to_string(),
+        }
+    }
+    fn filename_from_uri(uri: Option<String>) -> Option<String> {
+        match uri {
+            None => None,
+            Some(uri) if uri.starts_with("data:") => None,
+            Some(uri) => {
+                let path = match uri.find('?') {
+                    Some(index) => uri[..index].to_string(),
+                    None => uri,
+                };
+                let path = match path.find('#') {
+                    Some(index) => path[..index].to_string(),
+                    None => path,
+                };
+                let name = basename(&path);
+                if name.is_empty() { None } else { Some(name) }
+            }
+        }
+    }
+    fn link_reference(name: Option<String>, uri: &str) -> String {
+        match name {
+            Some(name) if !name.is_empty() => format!("[{}]({})", name, uri),
+            _ => uri.to_string(),
+        }
+    }
+    let image_without_data = blocks.iter().any(|block| {
+        string_field("type", block) == Some("image".to_string())
+            && nonempty(string_field("data", block)).is_none()
+            && nonempty(string_field("uri", block)).is_none()
+    });
+    if image_without_data {
+        return Err(invalid_request(
+            Some("prompt".to_string()),
+            "image content has no data or uri".to_string(),
+        ));
+    }
+    let mut texts: Vec<String> = Vec::new();
+    let mut files: Vec<(String, Option<String>)> = Vec::new();
+    let mut synthetic: Vec<String> = Vec::new();
+    for block in &blocks {
+        match string_field("type", block).as_deref() {
+            Some("text") => {
+                if let Some(text) = string_field("text", block) {
+                    let audience = field("annotations", block)
+                        .and_then(|a| array_field("audience", &a));
+                    match audience {
+                        Some(items)
+                            if items
+                                == vec![Json::String(
+                                    "assistant".to_string(),
+                                )] =>
+                        {
+                            synthetic.push(text)
+                        }
+                        Some(items)
+                            if items
+                                == vec![Json::String("user".to_string())] =>
+                        {
+                        }
+                        _ => texts.push(text),
+                    }
+                }
+            }
+            Some("image") => {
+                let mime = string_field("mimeType", block)
+                    .unwrap_or_else(|| "image/png".to_string());
+                match nonempty(string_field("data", block)) {
+                    Some(data) => {
+                        files.push((
+                            format!("data:{};base64,{}", mime, data),
+                            Some(
+                                filename_from_uri(string_field("uri", block))
+                                    .unwrap_or_else(|| "image".to_string()),
+                            ),
+                        ));
+                    }
+                    None => {
+                        if let Some(uri) =
+                            nonempty(string_field("uri", block))
+                        {
+                            let name = Some(
+                                filename_from_uri(Some(uri.clone()))
+                                    .unwrap_or_else(|| "image".to_string()),
+                            );
+                            resource_link(
+                                uri,
+                                name,
+                                &mut texts,
+                                &mut files,
+                            );
+                        }
+                    }
+                }
+            }
+            Some("resource_link") => {
+                if let Some(uri) = string_field("uri", block) {
+                    resource_link(
+                        uri,
+                        string_field("name", block),
+                        &mut texts,
+                        &mut files,
+                    );
+                }
+            }
+            Some("resource") => {
+                if let Some(resource) = field("resource", block) {
+                    let uri = string_field("uri", &resource)
+                        .unwrap_or_default();
+                    match string_field("text", &resource) {
+                        Some(text) => {
+                            let label = if uri.starts_with("file://") {
+                                let rest = &uri[7..];
+                                let (path, line) = match rest.find('#') {
+                                    Some(index) => {
+                                        let frag = &rest[index + 1..];
+                                        let line = if frag.starts_with('L') {
+                                            let digits: String = frag[1..]
+                                                .chars()
+                                                .take_while(|c| {
+                                                    c.is_ascii_digit()
+                                                })
+                                                .collect();
+                                            if digits.is_empty() {
+                                                None
+                                            } else {
+                                                Some(digits)
+                                            }
+                                        } else {
+                                            None
+                                        };
+                                        (rest[..index].to_string(), line)
+                                    }
+                                    None => (rest.to_string(), None),
+                                };
+                                match line {
+                                    Some(line) => format!("{}:{}", path, line),
+                                    None => path,
+                                }
+                            } else {
+                                uri.clone()
+                            };
+                            texts.push(format!("[{}]\n{}", label, text));
+                        }
+                        None => {
+                            if let Some(blob) =
+                                string_field("blob", &resource)
+                            {
+                                let filename = filename_from_uri(Some(
+                                    uri.clone(),
+                                ))
+                                .unwrap_or_else(|| "file".to_string());
+                                let mime = nonempty(string_field(
+                                    "mimeType",
+                                    &resource,
+                                ))
+                                .unwrap_or_else(|| {
+                                    "application/octet-stream".to_string()
+                                });
+                                let url = if uri.starts_with("data:") {
+                                    uri.clone()
+                                } else {
+                                    format!("data:{};base64,{}", mime, blob)
+                                };
+                                files.push((url, Some(filename)));
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let text = texts.join("\n");
+    Ok(PromptContent {
+        slash: detect_slash(&text),
+        text,
+        files,
+        synthetic,
+    })
 }
-pub fn catalog_ready(catalog: Catalog) {
-if catalog.models.is_empty() { Err (catalog_not_ready( Models))
-  } else { if catalog.modes.is_empty() { Err (catalog_not_ready( Agents))
-  } else { Ok(catalog) }
 
-/* catalog.ts load: poll while NotReady (a cold location lists no
-   plugins/models until activation finishes), 25ms spaced for up
-   to 5s. Other load failures surface immediately. */
-}}
-pub fn load_catalog<T1: Clone + Drop>(server: Server, cwd: T1) {
-match server.catalog_for { /* RT-TODO: match arms/close */
-  None => Ok (server.catalog ()),
-  Some(catalog_for) =>{        let deadline = unix_gettimeofday () + server.catalog_poll_budget;
-      fn attempt() { { 
-        let result =
-          match catalog_for( cwd) { /* RT-TODO: match arms/close */
-          Ok(catalog) => catalog_ready( catalog),
-          Err( _) as error => error;
-        match result { /* RT-TODO: match arms/close */
-        Err(error)
-          if is_catalog_not_ready( error)
-               && unix_gettimeofday () < deadline =>             unix_sleepf( server.catalog_poll_spacing);
-            attempt( (), 
-        result) => result;
-      attempt ()
-
-/* catalog.ts entry/get: one cached entry per resolved cwd; a
-   failed first load is not cached, so the next request retries
-   the whole load. The load runs under the catalog mutex (the
-   original coalesces concurrent loads of one location behind a
-   single Deferred; serializing all locations is the simple
-   equivalent at ACP request rates). */
-}}} } } }}
-pub fn get_catalog<T1: Clone + Drop>(server: Server, cwd: T1) {
-match server.catalog_for { /* RT-TODO: match arms/close */
-  None => Ok (server.catalog ()),
-  Some(_) =>{        let key = resolve_directory( cwd);
-      mutex_lock( server.catalog_mutex);
-      fun::protect(
-        (|()| mutex_unlock( server.catalog_mutex)), 
-        (|()|           match hashtbl_find_opt( server.catalog_entries,  key,  { /* RT-TODO: match arms/close */
-          Some(catalog) => Ok(catalog),
-          None => (
-              match load_catalog( server,  cwd,  { /* RT-TODO: match arms/close */
-              Ok(catalog) =>                   hashtbl_replace( server.catalog_entries,  key,  catalog);
-                  Ok((catalog), 
-              Err,  _) as error => error}))
-
-/* catalog.ts reload (service.ts withReload): re-read the location
-   after an invalid model/mode/effort selection. A failed reload
-   keeps the previous entry and is ignored, so the retried
-   selection fails against the old catalog exactly as the
-   original; with no previous entry the load error propagates. */
-})))}}}
-pub fn reload_catalog<T1: Clone + Drop>(server: Server, cwd: T1) {
-match server.catalog_for { /* RT-TODO: match arms/close */
-  None => Ok (server.catalog ()),
-  Some(_) =>{        let key = resolve_directory( cwd);
-      mutex_lock( server.catalog_mutex);
-      fun::protect(
-        (|()| mutex_unlock( server.catalog_mutex)), 
-        (|()|           match load_catalog( server,  cwd,  { /* RT-TODO: match arms/close */
-          Ok(catalog) =>               hashtbl_replace( server.catalog_entries,  key,  catalog);
-              Ok((catalog), 
-          Err,  _) as error => (
-              match hashtbl_find_opt( server.catalog_entries,  key,  { /* RT-TODO: match arms/close */
-              Some(catalog) => Ok(catalog),
-              None => error}))
-
-/* elicitation/create round trip (acp/elicitation.ts ask): only
-   when the client advertised form elicitation and a stdio channel
-   is installed. */
-})))}}}
-pub fn elicit<T1: Clone + Drop>(server: Server, params: T1) {
-if !server.capabilities.form_elicitation {
-    Err (internal_error(crate::json::Json::Null, "form elicitation not supported by client".to_string()))
-  } else {
-    match server.request_client { /* RT-TODO: match arms/close */
-    None => Err (internal_error(crate::json::Json::Null, "no ACP client channel".to_string())),
-    Some(request) => request( "elicitation/create",  params)
-
-/* session/request_permission round trip (acp/permission.ts ask +
-   acp/tool.ts pendingToolCall/toLocations): options
-   once/always/reject (always only when the ask carries save
-   patterns); the toolCall is pending with kind/title/locations/
-   rawInput derived from the invoking tool call, and diff content
-   previews for edit/write/patch (permissionPreviews: patch hunks
-   derived from disk, edit/write from the input against disk).
-   Without a tool call the action stands in as the tool name and
-   rawInput/name are omitted, locations fall back to the ask
-   resources for path actions. Preview failures drop the preview,
-   never the ask (Effect.orElseSucceed []). */
-}}}
-pub fn canonical_name(name: String) {
-match string_lowercase_ascii( name,  { /* RT-TODO: match arms/close */
-  "bash" => "shell",
-  "task" => "subagent",
-  "apply_patch" => "patch", name => name
-})}
-pub fn permission_kind<T0: Clone + Drop>(action: T0) -> String {
-match canonical_name( action,  { /* RT-TODO: match arms/close */
-  "shell" => "execute",
-  "webfetch" => "fetch",
-  "edit" | "patch" | "write" => "edit"
-  "grep" | "glob" | "context" | "context7_resolve_library_id"
-  "context7_get_library_docs" =>       "search",
-  "read" => "read",
-  "subagent" => "think", _ => "other"
-})}
-pub fn json_of_message<T0: Clone + Drop>(_arg: T0) {
-match _arg { /* RT-TODO: function arms/close */
-  crate::message::Json::Null => crate::json::Json::Null,
-  crate::message::bool value => crate::json::bool value,
-  crate::message::Json::Int( value) => crate::json::Json::Number (string_of_int( value)),
-  crate::message::f64 value =>       crate::json::Json::Number
-        (if float_is_integer( value) && float_abs( value) < 1e15 {
-           format!("{:.0f}", value)
-         } else { format!("{}", value) }
-  crate::message::Json::String( value) => crate::json::Json::String( value),
-  crate::message::Json::Array( items) => crate::json::Json::Array (list_map( json_of_message,  items)),
-  crate::message::Json::Object( fields) =>       crate::json::Json::Object
-        (list_map( (|(key, value)| (key, json_of_message( value))),  fields))
-)}}
-pub fn input_string<T1: Clone + Drop>(input: crate::tool_patch::Input, name: T1) {
-match input { /* RT-TODO: match arms/close */
-  Some (crate::message::Json::Object( fields)) => (
-      match list_assoc_opt( name,  fields,  { /* RT-TODO: match arms/close */
-      Some (crate::message::Json::String( value)) => Some(value), _ => None}), _ => None
-)}}
-pub fn absolute_path<T0: Clone + Drop, T1: Clone + Drop>(cwd: T0, path: T1) /* RT-TODO: labelled/optional params */ {
-if filename_is_relative(path) { filename_concat( cwd,  path)  } else { path
-}}
-pub fn read_file_opt<T0: Clone + Drop>(path: T0) {
-/* RT-TODO: try/exception => Result match */ {
-    let channel = open_in_bin( path);
-    let contents =
-      really_input_string( channel (in_channel_length( channel)));
-    close_in( channel);
-    Some(contents)
-  with Sys_error _ , End_of_file => None
-}}
-#[derive(Clone, Debug, PartialEq, Drop)]
-pub struct Preview {
-    pub path: String,
-    pub old_text: Option<String>,
-    pub new_text: String,
-}
-pub fn diff_json(preview: Preview) {
-obj(
-    vec![
-      ("type", str( "diff")),
-      ("path", str( preview.path)),
-      ( "oldText",
-        match preview.old_text { /* RT-TODO: match arms/close */
-        Some(text) => str( text),
-        None => crate::json::Json::Null }),
-      ("newText", str( preview.new_text)),
-    ]
-
-/* diff package parsePatch/applyPatch/reversePatch, as far as
-   acp/permission.ts uses them: unified hunks applied exactly
-   (context and removed lines must match), "\ No newline at end
-   of file" honoured. A patch with no hunks does not parse. */
-)}
-#[derive(Clone, Debug, PartialEq, Drop)]
-pub struct PatchLine {
-    pub sign: u8,
-    pub line_text: String,
-    pub newline: bool,
-}
-#[derive(Clone, Debug, PartialEq, Drop)]
-pub struct PatchHunk {
-    pub old_start: i64,
-    pub old_lines: i64,
-    pub new_start: i64,
-    pub new_lines: i64,
-    pub lines: Vec<PatchLine>,
-}
-pub fn split_text_lines<T1: Clone + Drop>(text: String, _arg: T1) -> Vec<String> {
-if text == "" { Vec::new()
-  } else {
-    let parts = string_split_on_char( '\n',  text);
-    fn go<T0: Clone + Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-      [] => Vec::new(),
-      vec![ last ] => if last ==  "" { Vec::new() } else { vec![ (last, false) ],
-      [part, rest @ ..] => list_append(vec![(part, true)], go( rest));
-    go( parts)
-}} }}}
-pub fn join_text_lines<T0: Clone + Drop>(lines: T0) -> String {
-string_concat( "", 
-    (list_map( (|(text, newline)| text + if newline { "\n" } else { ""}) lines )))}
-
-pub fn parse_patch<T1: Clone + Drop>(patch: String, _arg: T1) {
-let raw_lines = string_split_on_char( '\n',  patch);
-  let parse_range = |text|
-    match string_split_on_char( ',',  text,  { /* RT-TODO: match arms/close */
-    vec![ start ] =>         option_map( (|start, (start, 1)) (int_of_string_opt( start)),
-    vec![ start, count ] => (
-        match (int_of_string_opt( start), int_of_string_opt( count)) { /* RT-TODO: match arms/close */
-        Some(start), Some(count) => Some (start, count), _ => None}), _ => None;
-  let parse_header = |line(|
-    /* @@ -old[,count] +new[,count] @@ */
-    if string_length( line) < 4 || string_sub( line,  0,  3) != "@@ ",  { None
-    }) else {
-      match string_split_on_char( ' ',  line,  { /* RT-TODO: match arms/close */
-      list_append(vec![list_append(vec!["@@"], old)], new_)  /* RT-TODO: cons */ +  list_append(vec!["@@"], _)
-        if string_length( old) > 1
-             && old[0] ==  '-'
-             && string_length( new_) > 1
-             && new_[0] ==  '+' => (
-          match
-            ( parse_range (string_sub( old,  1,  (string_length( old,  - 1)))),
-              parse_range (string_sub( new_,  1,  (string_length( new_,  - 1)))) )
-          with
-          Some (old_start, old_lines), Some (new_start, new_lines) =>               Some (old_start, old_lines, new_start, new_lines), _ => None), _ => None;
-  fn collect<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(hunks: T0, current: T1, _arg: T2) { match _arg { /* RT-TODO: function arms/close */
-    [] =>         list_rev
-          (match current { /* RT-TODO: match arms/close */
-           Some (header, lines) => (header, list_rev( lines))  /* RT-TODO: cons */ +  hunks,
-           None => hunks}),
-    [line, rest @ ..] => (
-        match parse_header( line) { /* RT-TODO: match arms/close */
-        Some(header) =>{              let hunks =
-              match current { /* RT-TODO: match arms/close */
-              Some (previous, lines) => (previous, list_rev( lines))  /* RT-TODO: cons */ +  hunks,
-              None => hunks;
-            collect hunks (Some (header, Vec::new())) rest
-        None => (
-            match current { /* RT-TODO: match arms/close */
-            None => collect( hunks,  None,  rest),
-            Some (header, lines) =>                 if line ==  "\\ No newline at end of file" {
-                  match lines { /* RT-TODO: match arms/close */
-                  [last, earlier @ ..] =>                       collect( hunks
-                        (Some (header, { last with newline = false }  /* RT-TODO: cons */ +  earlier)), 
-                        rest, 
-                  Vec::new()) => collect( hunks,  current,  rest)
-                } else { if line ==  "" {
-                  /* A bare empty line is a context line for "" in
-                     patches that strip the leading space; the final
-                     split artefact after a trailing newline is not. */
-                  if rest.is_empty() { collect( hunks,  current,  rest)
-                  } else {
-                    collect( hunks
-                      (Some
-                         ( header,
-                           { sign: ' ', line_text: "", newline: true }  /* RT-TODO: cons */ +  lines )), 
-                      rest)
-                } else {
-                  let sign = line(vec![0]);
-                  if sign == ' ' || sign ==  '+' || sign ==  '-' {
-                    collect( hunks
-                      (Some
-                         ( header,
-                           {
-                             sign;
-                             line_text =
-                               string_sub( line,  1,  (string_length( line,  - 1)));
-                             newline = true;
-}
-                            /* RT-TODO: cons */ +  lines )), 
-                      rest)
-                  } else { collect( hunks,  current,  rest)}}}}}})}}});
-  match collect( Vec::new(),  None,  raw_lines,  { /* RT-TODO: match arms/close */
-  [] => None, hunks =>       Some
-        (list_map(
-           (|((old_start, old_lines, new_start, new_lines), lines)|              { old_start; old_lines; new_start; new_lines; lines }), 
-           hunks))
-})} }})})})}
-pub fn reverse_patch<T0: Clone + Drop>(hunks: T0) {
-list_map(
-    (|hunk|       {
-        old_start = hunk.new_start;
-        old_lines = hunk.new_lines;
-        new_start = hunk.old_start;
-        new_lines = hunk.old_lines;
-        lines =
-          list_map(
-            (|line|               {
-                line with
-                sign =
-                  (match line.sign { /* RT-TODO: match arms/close */
-                   '+' => '-',
-                   '-' => '+', sign => sign});
-              })
-            hunk.lines;
-      )})
-    hunks
-)}
-pub fn apply_patch<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(text: T0, hunks: T1, _arg: T2) {
-let source = array_of_list (split_text_lines( text));
-  let total = array_length( source);
-  fn go<T1: Clone + Drop, T2: Clone + Drop>(cursor: bool, offset: T1, _arg: T2) { match _arg { /* RT-TODO: function arms/close */
-    [] =>         Some(
-          (join_text_lines
-             (list_init( (total( - cursor)),  (|i| source(vec![cursor + i]))))), 
-    hunk)  /* RT-TODO: cons */ +  rest =>{          let index =
-          (if hunk.old_lines == 0 { hunk.old_start
-           } else { hunk.old_start - 1 }
-          + offset;
-        if index < cursor || index > total { None
+pub fn resource_link(
+    uri: String,
+    name: Option<String>,
+    texts: &mut Vec<String>,
+    files: &mut Vec<(String, Option<String>)>,
+) {
+    fn basename(path: &str) -> String {
+        match path.rfind('/') {
+            Some(index) => path[index + 1..].to_string(),
+            None => path.to_string(),
+        }
+    }
+    fn filename_from_uri(uri: &str) -> Option<String> {
+        if uri.starts_with("data:") {
+            return None;
+        }
+        let path = match uri.find('?') {
+            Some(index) => &uri[..index],
+            None => uri,
+        };
+        let path = match path.find('#') {
+            Some(index) => &path[..index],
+            None => path,
+        };
+        let name = basename(path);
+        if name.is_empty() { None } else { Some(name) }
+    }
+    fn link_reference(name: Option<String>, uri: &str) -> String {
+        match name {
+            Some(name) if !name.is_empty() => format!("[{}]({})", name, uri),
+            _ => uri.to_string(),
+        }
+    }
+    if uri.starts_with("file:") {
+        let normalized = if uri.starts_with("file://") {
+            uri.clone()
         } else {
-          let expected =
-            list_filter( (|line| line.sign != '+'),  hunk.lines);
-          if list_length( expected) != hunk.old_lines { None
-          } else { if index + hunk.old_lines > total { None
-          } else { if
-            (list_for_all2(
-                 (|line (source_text, _)| line.line_text = source_text), 
-                 expected
-                 (list_init( hunk.old_lines (|i| source(vec![index + i]))))))
-          { None }
-          else {
-            let produced =
-              list_filter_map
-                (|line|                   if line.sign ==  '-' { None
-                  } else { Some (line.line_text, line.newline) }
-                hunk.lines;
-            if list_length( produced) != hunk.new_lines { None
-            } else {
-              let before =
-                list_init( (index( - cursor)),  (|i| source(vec![cursor + i])));
-              match
-                go( (index + hunk.old_lines), 
-                  (offset + hunk.new_lines - hunk.old_lines), 
-                  rest)
-              with
-              None => None,
-              Some(tail) =>                   Some (join_text_lines (before + produced) + tail);
-  go( 0,  0,  hunks)
-})}}}})}
-} }
+            format!("file://{}", &uri[5..])
+        };
+        let path = normalized[7..].to_string();
+        let readable = std::fs::metadata(&path).is_ok()
+            && std::fs::File::open(&path).is_ok();
+        if readable {
+            let file_name = match name.clone() {
+                Some(name) if !name.is_empty() => name,
+                _ => filename_from_uri(&uri)
+                    .unwrap_or_else(|| "file".to_string()),
+            };
+            files.push((normalized, Some(file_name)));
+        } else {
+            texts.push(link_reference(name, &uri));
+        }
+    } else if uri.starts_with("zed:") {
+        let query = match uri.find('?') {
+            Some(index) => uri[index + 1..].to_string(),
+            None => String::new(),
+        };
+        let path = query.split('&').find_map(|pair| match pair.find('=') {
+            Some(index) if &pair[..index] == "path" => {
+                Some(pair[index + 1..].to_string())
+            }
+            _ => None,
+        });
+        match path {
+            Some(path) if !path.is_empty() => {
+                let file_name = match name.clone() {
+                    Some(name) if !name.is_empty() => name,
+                    _ => {
+                        let base = basename(&path);
+                        if base.is_empty() {
+                            "file".to_string()
+                        } else {
+                            base
+                        }
+                    }
+                };
+                files.push((format!("file://{}", path), Some(file_name)));
+            }
+            _ => texts.push(link_reference(name, &uri)),
+        }
+    } else {
+        texts.push(link_reference(name, &uri));
+    }
 }
-pub fn patch_ranges(hunks: Vec<String>) -> String{
-string_concat( " ", 
-    (list_map(
-       (|hunk|          format!("{},{},{},{}", hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines)), 
-       hunks)))
 
-/* FileDiff.Info[] decode (schema/file-diff.ts): the whole array
-   must decode or there are no files. */
-}
-#[derive(Clone, Debug, PartialEq, Drop)]
-pub struct FileDiff {
-    pub file: String,
-    pub patch: String,
-    pub additions: i64,
-    pub deletions: i64,
-    pub status: String,
-}
-pub fn decode_file_diffs<T0: Clone + Drop, T1: Clone + Drop>(value: T0, _arg: T1) {
-match value { /* RT-TODO: match arms/close */
-  Some (crate::message::Json::Array( items)) =>{        let decode = match _arg { /* RT-TODO: function arms/close */,
-        crate::message::Json::Object( fields) => (
-            let string = |key|
-              match list_assoc_opt( key,  fields,  { /* RT-TODO: match arms/close */
-              Some (crate::message::Json::String( value)) => Some(value), _ => None;
-            let count = |key|
-              match list_assoc_opt( key,  fields,  { /* RT-TODO: match arms/close */
-              Some (crate::message::Json::Int( n)) if n >= 0 => Some(n), _ => None;
-            match
-              ( string( "file"),
-                string( "patch"),
-                count( "additions"),
-                count( "deletions"),
-                string( "status") )
-            with
-            Some(file), Some(patch), Some(additions), Some(deletions),
-              Some (("added" | "deleted" | "modified") as status) =>                 Some { file; patch; additions; deletions; status }, _ => None}), _ => None;
-      let decoded = list_map( decode,  items);
-      if list_exists( option_is_none,  decoded,  { Vec::new()
-      }) else { list_filter_map( fun::id,  decoded, 
-  _) => Vec::new()
-}}))}}}}
-pub fn patch_previews<T0: Clone + Drop>(cwd: T0, input: crate::tool_patch::Input)                                         {
-match input_string( input,  "patchText",  { /* RT-TODO: match arms/close */
-  None => Vec::new(),
-  Some(patch_text) => (
-      match crate::tool_patch::parse( patch_text,  { /* RT-TODO: match arms/close */
-      Err(_) => Vec::new(),
-      Ok(hunks) =>           list_filter_map(
-            (|hunk|               match hunk { /* RT-TODO: match arms/close */
-              crate::tool_patch::Hunk::Add { path; contents } =>                   Some
-                    Preview Preview Preview Preview Preview Preview { path: absolute_path( cwd,  path), old_text: None, new_text: contents }
-              crate::tool_patch::Hunk::Delete { path } =>{                    let absolute = absolute_path( cwd,  path);
-                  option_map(
-                    (|old_text|                       { path: absolute, old_text: Some(old_text), new_text: "" }), 
-                    (read_file_opt( absolute)), 
-              crate::tool_patch::Hunk::Update,  { path; move_path; chunks }) =>                   let absolute = absolute_path( cwd,  path);
-                  (match read_file_opt(( absolute,  { /* RT-TODO: match arms/close */
-                   None => None,
-                   Some(old_text) => (
-                       match crate::tool_patch::derive( path,  chunks,  old_text,  { /* RT-TODO: match arms/close */
-                       Err(_) => None,
-                       Ok (new_text, _) =>                            Some
-                             {
-                               path =
-                                 (match move_path { /* RT-TODO: match arms/close */
-                                  Some(move) => absolute_path( cwd),  move,
-                                  None => absolute});
-                               old_text = Some(old_text);
-                               new_text;
-                             }}))})
-            hunks))
-
-/* acp/permission.ts permissionPreviews: patch previews come from
-   its hunks; every other tool's previews come from the ask's
-   metadata.files applied to what is on disk (added: oldText null;
-   a file that cannot be read or a patch that does not apply
-   drops that preview, never the ask). */
-}}))}))})}
-pub fn permission_previews<T0: Clone + Drop, T1: Clone + Drop, T3: Clone + Drop>(cwd: T0, tool_name: T1, input: crate::tool_patch::Input, files: T3) -> String {
-if canonical_name( tool_name) == "patch" { patch_previews( cwd,  input)
-  } else {
-    decode_file_diffs( files, 
-    list_filter_map (|diff|{             let path = absolute_path( cwd,  diff.file);
-           let old_text =
-             if diff.status == "added" { Some(None)
-             } else { option_map( option_some (read_file_opt( path)));
-           match old_text { /* RT-TODO: match arms/close */
-           None => None,
-           Some(old_text) => (
-               match parse_patch( diff.patch,  { /* RT-TODO: match arms/close */
-               None => None,
-               Some(hunks) => (
-                   match apply_patch( (option_value( old_text,  "")),  hunks,  { /* RT-TODO: match arms/close */
-                   None => None,
-                   Some(new_text) => Some { path; old_text; new_text }}))})
-)}}}))}}
-pub fn permission_title<T0: Clone + Drop>(tool_name: T0, input: crate::tool_patch::Input, previews: Vec<String>) -> String {
-if list_length( previews) > 1 {
-    Some (format!("{} files", (list_length( previews))))
-  } else {
-    match canonical_name( tool_name,  { /* RT-TODO: match arms/close */
-    "external_directory" => (
-        match input_string( input,  "description",  { /* RT-TODO: match arms/close */
-        Some( _) as value => value,
-        None => (
-            match input_string( input,  "command",  { /* RT-TODO: match arms/close */
-            Some( _) as value => value,
-            None => input_string( input,  "parentDir")})),
-    "webfetch" => input_string( input,  "url"),
-    "websearch" => input_string( input,  "query"),
-    "grep" | "glob" => input_string( input,  "pattern"),
-    "read" | "edit" | "write" | "patch" => (
-        match input_string( input,  "path",  { /* RT-TODO: match arms/close */
-        Some( _) as value => value,
-        None => (
-            match input_string( input,  "filePath",  { /* RT-TODO: match arms/close */
-            Some( _) as value => value,
-            None =>                 option_map( (|preview| preview.path), 
-                  (list_nth_opt( previews,  0)))}))
-    _ => None
-}))}))})}}
-pub fn locations_of_paths<T0: Clone + Drop>(cwd: T0, paths: crate::platform::Paths) -> bool {
-paths(
-  list_filter_map( (|path|          match path { /* RT-TODO: match arms/close */
-         Some(path) if path != "" => Some (absolute_path( cwd,  path)), _ => None}), 
-  list_sort_uniq,  string_compare, 
-  list_map (|path| obj( vec![ ("path", str( path)) ])))
-)}
-pub fn permission_locations<T0: Clone + Drop, T1: Clone + Drop>(cwd: T0, tool_name: T1, input: crate::tool_patch::Input, request: crate::permission::Request)                                         {
-let from_input =
-    match canonical_name( tool_name,  { /* RT-TODO: match arms/close */
-    "shell" =>         let workdir =
-          match input_string( input,  "workdir",  { /* RT-TODO: match arms/close */
-          Some( _) as value => value,
-          None => (
-              match input_string( input,  "cwd",  { /* RT-TODO: match arms/close */
-              Some( _) as value => value,
-              None => Some(cwd)});
-        locations_of_paths( cwd( vec![ workdir ]), 
-    "read",  | "edit" | "write") =>         let path =
-          match input_string( input,  "path",  { /* RT-TODO: match arms/close */
-          Some( _) as value => value,
-          None => input_string( input,  "filePath");
-        locations_of_paths( cwd( vec![ path ]), 
-    "patch") => (
-        match input_string( input,  "patchText",  { /* RT-TODO: match arms/close */
-        None => Vec::new(),
-        Some(patch_text) => (
-            match crate::tool_patch::parse( patch_text,  { /* RT-TODO: match arms/close */
-            Err(_) => Vec::new(),
-            Ok(hunks) =>                 locations_of_paths(( cwd
-                  (list_concat_map(
-                     (|hunk|                        match hunk { /* RT-TODO: match arms/close */
-                       crate::tool_patch::Hunk::Add { path; _ } => vec![ Some(path) ],
-                       crate::tool_patch::Hunk::Delete { path } => vec![ Some(path) ],
-                       crate::tool_patch::Hunk::Update { path; move_path; _ } =>                            vec![ Some(path), move_path ]})
-                     hunks))), 
-    "external_directory") =>         locations_of_paths( cwd( vec![ input_string( input,  "filepath") ]), 
-    "grep",  | "glob" | "context" | "context7_resolve_library_id", 
-    "context7_get_library_docs") =>         locations_of_paths( cwd( vec![ input_string( input,  "path") ])), _ => Vec::new();
-  if
-    !from_input.is_empty()
-    || (list_mem( request.action [ "read", "edit", "external_directory" ]))
-  { from_input }
-  else {
-    request.resources
-    list_filter_map (|resource|{             let path =
-             if
-               string_length( resource) >= 2
-               && string_sub( resource (string_length( resource,  - 2)),  2) ==  "/*"
-             { string_sub( resource,  0,  (string_length( resource,  - 2))) }
-             else { resource;
-           if path ==  ""
-             || string_contains( path,  '*')
-             || string_contains( path,  '?', 
-           { None })
-           else { Some(path) }
-    list_map( option_some, 
-    locations_of_paths,  cwd)
-
-/* --- child sessions (acp/child.ts) --- */
-} })}}))}))}))})}
-)}
-pub fn child_update_method() -> String {
-"opencode/session/child_update".to_string()
-}
-pub fn child_meta_key() -> String {
-"opencode/child-session".to_string()
-}
-#[derive(Clone, Debug, PartialEq, Drop)]
-pub struct ChildSession {
-    pub child_id: String,
-    pub parent_id: String,
-    pub depth: i64,
-    pub child_title: Option<String>,
-}
-pub fn child_meta(child: ChildSession) {
-obj(
-    vec![
-      ( child_meta_key(),
-        obj
-          (vec![
-             ("id", str( child.child_id)),
-             ("parentID", str( child.parent_id)),
-             ("depth", int( child.depth)),
-           ]
-          opt_field( "title",  (option_map( str,  child.child_title)))) ),
+pub fn text_content(text: String) -> Json {
+    obj(vec![
+        ("type".to_string(), str("text".to_string())),
+        ("text".to_string(), str(text)),
     ])
 }
-pub fn child_tool_call_id<T1: Clone + Drop>(child: ChildSession, id: T1) {
-match child { /* RT-TODO: match arms/close */ Some(child) => child.child_id + ":" + id , None => id
-}}
-pub fn child_prefix_title<T0: Clone + Drop, T1: Clone + Drop>(child: T0, value: T1) {
-match child { /* RT-TODO: match arms/close */
-  Some { child_title: Some(title), _ } => title + ": " + value, _ => value
 
-/* child.ts project: _meta gains the child identity; tool calls get
-   the child-scoped id and title prefix. */
-}}
-pub fn child_project<T0: Clone + Drop, T1: Clone + Drop>(child: T0, update: T1) {
-match update { /* RT-TODO: match arms/close */
-  crate::json::Json::Object( fields) =>{        let meta =
-        match list_assoc_opt( "_meta",  fields,  { /* RT-TODO: match arms/close */
-        Some (crate::json::Json::Object( existing)) =>             crate::json::Json::Object
-              (existing
-              + (match child_meta( child,  { /* RT-TODO: match arms/close */
-                 crate::json::Json::Object( extra) => extra, _ => Vec::new()})), _ => child_meta( child);
-      let is_tool =
-        match list_assoc_opt( "sessionUpdate",  fields,  { /* RT-TODO: match arms/close */
-        Some (crate::json::Json::String ("tool_call" | "tool_call_update")) => true, _ => false;
-      crate::json::Json::Object
-        (list_map(
-           (|(key, value)|              match (key, value) { /* RT-TODO: match arms/close */
-             "_meta", _ => (key, meta),
-             "toolCallId", crate::json::Json::String( id) if is_tool =>                  (key, str (child_tool_call_id( (Some(child)),  id))),
-             "title", crate::json::Json::String( title) if is_tool =>                  (key, str (child_prefix_title( (Some(child)),  title))), _ => (key, value)})
-           fields
-        + if list_mem_assoc( "_meta",  fields,  { Vec::new() }) else { vec![ ("_meta", meta) ] }
-  other => other
-))}))})}}}
-pub fn permission_params<T0: Clone + Drop, T1: Clone + Drop>(child: T0, cwd: T1, request: crate::permission::Request)                                         {
-let option = |option_id, kind, name|
-    obj(
-      vec![
-        ("optionId", str( option_id)),
-        ("kind", str( kind)),
-        ("name", str( name)),
-      ]);
-  let options =
-    option( "once",  "allow_once",  "Allow once")
-     /* RT-TODO: cons */ +  (match request.save { /* RT-TODO: match arms/close */
-        Some (list_append(vec![_], _)) =>             vec![ option( "always",  "allow_always",  "Always allow") ], _ => Vec::new()})
-    + vec![ option( "reject",  "reject_once",  "Reject") ];
-  let tool_call_id =
-    child_tool_call_id( child
-      (match request.source { /* RT-TODO: match arms/close */
-       Some(source) => source.id,
-       None => request.id}));
-  let tool_name = option_value( request.tool_name,  request.action);
-  let input = request.tool_input;
-  let previews = permission_previews( cwd,  tool_name,  input,  request.files);
-  /* tool.ts toolTitle: shell titles are the command; otherwise the
-     permission title, else the tool name. */
-  let title =
-    if canonical_name( tool_name) == "shell" {
-      match input_string( input,  "command",  { /* RT-TODO: match arms/close */
-      Some( _) as value => value,
-      None => (
-          match input_string( input,  "cmd",  { /* RT-TODO: match arms/close */
-          Some( _) as value => value,
-          None => Some(tool_name)})
-    )}) else {
-      match permission_title( tool_name,  input,  previews,  { /* RT-TODO: match arms/close */
-      Some( _) as value => value,
-      None => Some(tool_name);
-  let raw_input =
-    match input { /* RT-TODO: match arms/close */
-    None => None,
-    Some (crate::message::Json::Object( fields)) =>         if
-          canonical_name( tool_name) ==  "shell"
-          && list_assoc_opt( "cwd",  fields) == None
-          && list_assoc_opt( "workdir",  fields) == None
-        {
-          Some
-            (json_of_message
-               (crate::message::Json::Object (fields + vec![ ("cwd", crate::message::Json::String( cwd)) ])))
-        } else { Some (json_of_message (crate::message::Json::Object( fields)) )}, 
-    Some(other) => Some (json_of_message( other));
-  obj(
-    vec![
-      ("sessionId", str( request.session_id)),
-      ( "toolCall",
-        obj
-          (vec![ ("toolCallId", str( tool_call_id)) ]
-          + (match request.tool_name { /* RT-TODO: match arms/close */
-             Some(name) => vec![ ("name", str( name)) ],
-             None => Vec::new()})
-          + (match title { /* RT-TODO: match arms/close */
-             Some(title) =>                  vec![ ("title", str (child_prefix_title( child,  title))) ],
-             None => (match child { /* RT-TODO: match arms/close */,
-                        Some { child_title: Some(title), _ } =>                             vec![ ("title", str( title)) ], _ => Vec::new()})})
-          + vec![
-              ("kind", str (permission_kind( tool_name))),
-              ("status", str( "pending")),
-              ( "locations",
-                arr (permission_locations( cwd,  tool_name,  input,  request)) ),
-            ]
-          + (if previews.is_empty() { Vec::new()
-             } else { vec![ ("content", arr (list_map( diff_json,  previews))) ] }
-          +           (match (request.tool_name, raw_input) { /* RT-TODO: match arms/close */
-           Some(_), Some(raw) => vec![ ("rawInput", raw) ], _ => Vec::new()})
-          +           match child { /* RT-TODO: match arms/close */
-          Some(child) => vec![ ("_meta", child_meta( child)) ],
-          None => Vec::new()}) ),
-      ("options", arr( options)),
-    )]
-
-/* acp/tool.ts pending/running/completed/error tool updates. */
-)}})}}}
-pub fn tool_title<T0: Clone + Drop>(tool_name: T0, input: crate::tool_patch::Input) -> Option<String> {
-if canonical_name( tool_name) == "shell" {
-    match input_string( input,  "command",  { /* RT-TODO: match arms/close */
-    Some( _) as value => value,
-    None => (
-        match input_string( input,  "cmd",  { /* RT-TODO: match arms/close */
-        Some( _) as value => value,
-        None => Some(tool_name)})
-  )}) else { Some(tool_name) }
-}}
-pub fn tool_locations<T0: Clone + Drop, T1: Clone + Drop>(cwd: T0, tool_name: T1, input: crate::tool_patch::Input)                                         {
-let request =
-    crate::permission::make_request( "",  ToolName,  Vec::new((), 
-      ()));
-  permission_locations( cwd,  tool_name,  input,  request)
+pub fn update_notification(session_id: String, update: Json) -> Json {
+    obj(vec![
+        ("jsonrpc".to_string(), str("2.0".to_string())),
+        ("method".to_string(), str("session/update".to_string())),
+        (
+            "params".to_string(),
+            obj(vec![
+                ("sessionId".to_string(), str(session_id)),
+                ("update".to_string(), update),
+            ]),
+        ),
+    ])
 }
-pub fn raw_input_json<T0: Clone + Drop, T1: Clone + Drop>(cwd: T0, tool_name: T1, input: crate::tool_patch::Input) -> bool {
-match input { /* RT-TODO: match arms/close */
-  Some (crate::message::Json::Object( fields)) =>       if
-        canonical_name( tool_name) ==  "shell"
-        && list_assoc_opt( "cwd",  fields) == None
-        && list_assoc_opt( "workdir",  fields) == None
-      {
-        json_of_message
-          (crate::message::Json::Object (fields + vec![ ("cwd", crate::message::Json::String( cwd)) ]))
-      } else { json_of_message (crate::message::Json::Object( fields) )}, 
-  Some(other) => json_of_message( other),
-  None => obj( Vec::new())
-}}
-pub fn pending_tool_call<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(cwd: T0, tool_call_id: T1, tool_name: T2, input: crate::tool_patch::Input)                                         {
-obj
-    (vec![ ("sessionUpdate", str( "tool_call")),
-       ("toolCallId", str( tool_call_id)),
-       ("name", str( tool_name)) ]
-    + (match tool_title( tool_name,  input,  { /* RT-TODO: match arms/close */
-       Some(title) => vec![ ("title", str( title)) ],
-       None => Vec::new()})
-    + vec![
-        ("kind", str (permission_kind( tool_name))),
-        ("status", str( "pending")),
-        ("locations", arr (tool_locations( cwd,  tool_name,  input))),
-        ("rawInput", raw_input_json( cwd,  tool_name,  input)),
-      ])
-)}
-pub fn running_tool_update<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(cwd: T0, tool_call_id: T1, tool_name: T2, input: crate::tool_patch::Input)                                         {
-obj
-    (vec![ ("sessionUpdate", str( "tool_call_update")),
-       ("toolCallId", str( tool_call_id)),
-       ("status", str( "in_progress")),
-       ("kind", str (permission_kind( tool_name))) ]
-    + (match tool_title( tool_name,  input,  { /* RT-TODO: match arms/close */
-       Some(title) => vec![ ("title", str( title)) ],
-       None => Vec::new()})
-    + vec![
-        ("locations", arr (tool_locations( cwd,  tool_name,  input))),
-        ("rawInput", raw_input_json( cwd,  tool_name,  input)),
-      ])
 
-/* mini/tool.ts readDisplayText. */
-)}
-pub fn read_display_text<T1: Clone + Drop>(text: String, _arg: T1) -> Option<String> {
-if text == "" || text(vec![0]) != '{' { None
-  } else {
-    match crate::json::parse( text,  { /* RT-TODO: match arms/close */
-    Err(_) => None,
-    Ok(envelope) => (
-        match (crate::json::find( "content",  envelope), crate::json::find( "type",  envelope), crate::json::find( "encoding",  envelope)) { /* RT-TODO: match arms/close */
-        Some (crate::json::Json::String( content)), Some (crate::json::Json::String( "text-page")), _
-        Some (crate::json::Json::String( content)), _, Some (crate::json::Json::String( "utf8")) =>             Some(content), _ => (
-            match crate::json::find( "entries",  envelope,  { /* RT-TODO: match arms/close */
-            Some (crate::json::Json::Array( entries)) =>                 Some(
-                  (entries(
-                  list_filter_map( (match _arg { /* RT-TODO: function arms/close */
-                       crate::json::Json::String( entry) => Some(entry),
-                       crate::json::Json::Object( _) as entry => (
-                           match crate::json::find( "path",  entry,  { /* RT-TODO: match arms/close */
-                           Some (crate::json::Json::String( path)) => Some(path), _ => None}), _ => None), 
-                  string_concat( "\n")})
-            _ => None))
-
-/* tool.ts toolContent: text parts and data-URI images. */
-))}))})})}}
-pub fn tool_content_json<T0: Clone + Drop>(content: T0) {
-list_filter_map
-    (|part|       match part { /* RT-TODO: match arms/close */
-      crate::message::ToolContent::ToolText { text } =>           Some(
-            (obj(
-               vec![
-                 ("type", str( "content")),
-                 ("content", text_content( text)),
-               ]))
-      crate::message::ToolContent::ToolFile,  { uri; mime; _ }) =>{            let prefix = "data:";
-          if
-            string_length( uri) > string_length( prefix)
-            && string_sub( uri,  0,  (string_length( prefix))) == prefix
-            && string_length( mime) >= 6
-            && string_sub( mime,  0,  6) ==  "image/"
-          {
-            match string_index_opt( uri,  ',',  { /* RT-TODO: match arms/close */
-            Some(comma) =>                 Some(
-                  (obj(
-                     vec![
-                       ("type", str( "content")),
-                       ( "content",
-                         obj(
-                           vec![
-                             ("type", str( "image")),
-                             ("mimeType", str( mime)),
-                             ( "data",
-                               str
-                                 (string_sub( uri( (comma + 1), 
-                                    (string_length( uri,  - comma,  - 1))))) ),
-                           ]) )
-                     ]))
-            None) => None
-          }) else { None }
-    content
-} }})}
-pub fn metadata_json<T0: Clone + Drop>(metadata: T0) {
-option_map(
-    (|fields| json_of_message (crate::message::Json::Object( fields))), 
-    metadata)
+pub fn agent_message_chunk(message_id: String, text: String) -> Json {
+    obj(vec![
+        (
+            "sessionUpdate".to_string(),
+            str("agent_message_chunk".to_string()),
+        ),
+        ("messageId".to_string(), str(message_id)),
+        ("content".to_string(), text_content(text)),
+    ])
 }
-pub fn completed_tool_update<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop>(cwd: T0, tool_call_id: T1, tool_name: T2, input: crate::tool_patch::Input, metadata: T4, content: T5)                                         {
-let normalized = tool_content_json( content);
-  let first_text =
-    list_find_map(
-      */) pub crate: :message::ToolText { text } => Some(text) , _ => None,
-      content;
-  let read =
-    if canonical_name( tool_name) == "read" {
-      option_bind( first_text,  read_display_text)
-    } else { None;
-  let is_image = |part|
-    match crate::json::find( "content",  part,  { /* RT-TODO: match arms/close */
-    Some(content) => crate::json::find( "type",  content) == Some (crate::json::Json::String( "image")),
-    None => false;
-  let images = list_filter( is_image,  normalized);
-  let primary =
-    match read { /* RT-TODO: match arms/close */
-    Some(text) =>         vec![
-          obj(
-            vec![ ("type", str( "content")), ("content", text_content( text)) ]),
-        ]
-    None => list_filter( (|part| (is_image( part))),  normalized);
-  obj
-    [
-      ("sessionUpdate", str( "tool_call_update")),
-      ("toolCallId", str( tool_call_id)),
-      ("status", str( "completed")),
-      ("locations", arr (tool_locations( cwd,  tool_name,  input))),
-      ("content", arr (primary + images)),
-      ( "rawOutput",
-        obj
-          (match metadata_json( metadata,  { /* RT-TODO: match arms/close */
-           Some(metadata) => vec![ ("metadata", metadata) ],
-           None => Vec::new()}) ),
-    )]
-}})}}
-pub fn error_tool_update<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop>(cwd: T0, tool_call_id: T1, tool_name: T2, input: crate::tool_patch::Input, metadata: T4, content: T5, error: crate::message::Error)                                         {
-obj
-    (vec![ ("sessionUpdate", str( "tool_call_update")),
-       ("toolCallId", str( tool_call_id)),
-       ("status", str( "failed")),
-       ("kind", str (permission_kind( tool_name))) ]
-    + (match tool_title( tool_name,  input,  { /* RT-TODO: match arms/close */
-       Some(title) => vec![ ("title", str( title)) ],
-       None => Vec::new()})
-    + vec![
-        ("locations", arr (tool_locations( cwd,  tool_name,  input))),
-        ("rawInput", raw_input_json( cwd,  tool_name,  input)),
-        ( "content",
-          arr
-            (tool_content_json( content)
-            + vec![
-                obj(
-                  vec![
-                    ("type", str( "content")),
-                    ("content", text_content( error)),
-                  ])
-              ]) )
-        ( "rawOutput",
-          obj
-            ((match metadata_json( metadata,  { /* RT-TODO: match arms/close */
-              Some(metadata) => vec![ ("metadata", metadata) ],
-              None => Vec::new()})
-            + vec![ ("error", str( error)) ]) ),
-      )])
-)}
 
-        
+pub fn user_message_chunk(message_id: String, text: String) -> Json {
+    obj(vec![
+        (
+            "sessionUpdate".to_string(),
+            str("user_message_chunk".to_string()),
+        ),
+        ("messageId".to_string(), str(message_id)),
+        ("content".to_string(), text_content(text)),
+    ])
+}
+
+pub fn reasoning_message_id(message_id: String, ordinal: i64) -> String {
+    format!("{}:reasoning:{}", message_id, ordinal)
+}
+
+pub fn agent_thought_chunk(
+    message_id: String,
+    ordinal: i64,
+    text: String,
+) -> Json {
+    obj(vec![
+        (
+            "sessionUpdate".to_string(),
+            str("agent_thought_chunk".to_string()),
+        ),
+        (
+            "messageId".to_string(),
+            str(reasoning_message_id(message_id, ordinal)),
+        ),
+        ("content".to_string(), text_content(text)),
+    ])
+}
+
+pub fn tool_call(
+    tool_call_id: String,
+    title: String,
+    kind: Option<String>,
+    status: Option<String>,
+    raw_input: Option<Json>,
+) -> Json {
+    let fields = vec![
+        ("sessionUpdate".to_string(), str("tool_call".to_string())),
+        ("toolCallId".to_string(), str(tool_call_id)),
+        ("title".to_string(), str(title)),
+    ];
+    let fields = opt_field("kind", kind.map(str), fields);
+    let fields = opt_field("status", status.map(str), fields);
+    obj(opt_field("rawInput", raw_input, fields))
+}
+
+pub fn tool_call_update(
+    tool_call_id: String,
+    status: Option<String>,
+    content: Option<Json>,
+    raw_output: Option<Json>,
+) -> Json {
+    let fields = vec![
+        (
+            "sessionUpdate".to_string(),
+            str("tool_call_update".to_string()),
+        ),
+        ("toolCallId".to_string(), str(tool_call_id)),
+    ];
+    let fields = opt_field("status", status.map(str), fields);
+    let fields = opt_field("content", content, fields);
+    obj(opt_field("rawOutput", raw_output, fields))
+}
+
+pub fn session_info_update(title: Option<String>, meta: Option<Json>) -> Json {
+    let fields = vec![(
+        "sessionUpdate".to_string(),
+        str("session_info_update".to_string()),
+    )];
+    let fields = opt_field("title", title.map(str), fields);
+    obj(opt_field("_meta", meta, fields))
+}
+
+pub fn usage_update(used: i64, size: i64, cost: f64) -> Json {
+    obj(vec![
+        ("sessionUpdate".to_string(), str("usage_update".to_string())),
+        ("used".to_string(), int(used)),
+        ("size".to_string(), int(size)),
+        (
+            "cost".to_string(),
+            obj(vec![
+                (
+                    "amount".to_string(),
+                    Json::Number(format_g(cost)),
+                ),
+                ("currency".to_string(), str("USD".to_string())),
+            ]),
+        ),
+    ])
+}
+
+pub fn tokens_total(tokens: &crate::message::Tokens) -> f64 {
+    tokens.input
+        + tokens.output
+        + tokens.reasoning
+        + tokens.cache_read
+        + tokens.cache_write
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop, Default)]
+pub struct Usage {
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub reasoning_tokens: i64,
+    pub cache_read_tokens: i64,
+    pub cache_write_tokens: i64,
+}
+
+pub fn usage_json(usage: Usage) -> Json {
+    let total = usage.input_tokens
+        + usage.output_tokens
+        + usage.reasoning_tokens
+        + usage.cache_read_tokens
+        + usage.cache_write_tokens;
+    let fields = vec![
+        ("inputTokens".to_string(), int(usage.input_tokens)),
+        ("outputTokens".to_string(), int(usage.output_tokens)),
+        ("totalTokens".to_string(), int(total)),
+    ];
+    let fields = opt_field(
+        "thoughtTokens",
+        if usage.reasoning_tokens > 0 {
+            Some(int(usage.reasoning_tokens))
+        } else {
+            None
+        },
+        fields,
+    );
+    let fields = opt_field(
+        "cachedReadTokens",
+        if usage.cache_read_tokens > 0 {
+            Some(int(usage.cache_read_tokens))
+        } else {
+            None
+        },
+        fields,
+    );
+    obj(opt_field(
+        "cachedWriteTokens",
+        if usage.cache_write_tokens > 0 {
+            Some(int(usage.cache_write_tokens))
+        } else {
+            None
+        },
+        fields,
+    ))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub enum Terminal {
+    Succeeded,
+    Interrupted,
+    Failed,
+}
+
+pub fn stop_reason(
+    terminal: Terminal,
+    finish: Option<String>,
+    error: Option<String>,
+) -> String {
+    if terminal == Terminal::Interrupted
+        || error.as_deref() == Some("aborted")
+    {
+        "cancelled".to_string()
+    } else if finish.as_deref() == Some("length") {
+        "max_tokens".to_string()
+    } else if finish.as_deref() == Some("content-filter")
+        || error.as_deref() == Some("provider.content-filter")
+    {
+        "refusal".to_string()
+    } else {
+        "end_turn".to_string()
+    }
+}
+
+pub fn prompt_response(
+    terminal: Terminal,
+    finish: Option<String>,
+    error: Option<String>,
+    usage: Option<Usage>,
+) -> Json {
+    let fields = vec![(
+        "stopReason".to_string(),
+        str(stop_reason(terminal, finish, error)),
+    )];
+    let mut fields = opt_field("usage", usage.map(usage_json), fields);
+    fields.push(("_meta".to_string(), obj(vec![])));
+    obj(fields)
+}
+
+#[derive(Clone, Drop)]
+pub struct Attached {
+    pub session: crate::session::T,
+    pub cwd: String,
+    pub additional_directories: Vec<String>,
+    pub prompted: bool,
+    pub cancelled: bool,
+}
+
+pub type Turn = std::sync::Arc<
+    dyn Fn(String, PromptContent, Emit) -> Result<Json, RpcError>
+        + Send
+        + Sync
+        + Drop,
+>;
+pub type Emit =
+    std::sync::Arc<dyn Fn(Json) + Send + Sync + Drop>;
+
+#[derive(Clone, Debug, PartialEq, Drop, Default)]
+pub struct CatalogModel {
+    pub provider_id: String,
+    pub provider_name: String,
+    pub model_id: String,
+    pub model_name: String,
+    pub variants: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Drop, Default)]
+pub struct CatalogMode {
+    pub mode_id: String,
+    pub mode_name: String,
+    pub mode_description: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Drop, Default)]
+pub struct Catalog {
+    pub models: Vec<CatalogModel>,
+    pub modes: Vec<CatalogMode>,
+    pub default_model: Option<(String, String)>,
+    pub default_mode: Option<String>,
+    pub commands: Vec<(String, String)>,
+    pub skills: Vec<(String, String)>,
+}
+
+pub fn empty_catalog() -> Catalog { Catalog::default() }
+
+pub type CatalogFn =
+    std::sync::Arc<dyn Fn() -> Catalog + Send + Sync + Drop>;
+pub type CatalogFor = std::sync::Arc<
+    dyn Fn(String) -> Result<Catalog, RpcError> + Send + Sync + Drop,
+>;
+pub type ConfigOptionsFn =
+    std::sync::Arc<dyn Fn(Attached) -> Vec<Json> + Send + Sync + Drop>;
+pub type RequestClient = std::sync::Arc<
+    dyn Fn(String, Json) -> Result<Json, RpcError> + Send + Sync + Drop,
+>;
+pub type SteerHandler = std::sync::Arc<
+    dyn Fn(String, PromptContent) -> bool + Send + Sync + Drop,
+>;
+pub type PersistFn =
+    std::sync::Arc<dyn Fn(crate::session::T) + Send + Sync + Drop>;
+pub type CancelHandler =
+    std::sync::Arc<dyn Fn(String) + Send + Sync + Drop>;
+
+#[derive(Clone, Drop)]
+pub struct ServerInner {
+    pub version: String,
+    pub catalog: CatalogFn,
+    pub catalog_for: Option<CatalogFor>,
+    pub catalog_entries: std::collections::HashMap<String, Catalog>,
+    pub catalog_poll_spacing: f64,
+    pub catalog_poll_budget: f64,
+    pub store: crate::session_store::SessionStore,
+    pub attached: std::collections::HashMap<String, Attached>,
+    pub capabilities: Capabilities,
+    pub config_options: ConfigOptionsFn,
+    pub turn: Turn,
+    pub request_client: Option<RequestClient>,
+    pub current_emit: Option<Emit>,
+    pub background_write: Option<Emit>,
+    pub next_request_id: i64,
+    pub after_response: Vec<Json>,
+    pub steer_handler: Option<SteerHandler>,
+    pub persist: PersistFn,
+    pub db: Option<crate::sqlite_store::SqliteStore>,
+    pub cancel_handler: Option<CancelHandler>,
+    pub active_prompts: std::collections::HashSet<String>,
+    pub dispatches:
+        std::collections::HashMap<String, (Emit, Vec<Json>)>,
+}
+
+// The OCaml server record is shared mutable state (Hashtbls and
+// mutable fields under mutexes); the port keeps one mutex around
+// the whole record. Long operations (catalog load, turn) run
+// outside the lock on cloned seams, matching the OCaml locking.
+#[derive(Clone, Drop)]
+pub struct Server {
+    pub inner: std::sync::Arc<std::sync::Mutex<ServerInner>>,
+}
+
+#[derive(Clone, Drop, Default)]
+pub struct CreateServer {
+    pub version: Option<String>,
+    pub config_options: Option<ConfigOptionsFn>,
+    pub catalog: Option<CatalogFn>,
+    pub catalog_for: Option<CatalogFor>,
+    pub catalog_poll: Option<(f64, f64)>,
+    pub store: Option<crate::session_store::SessionStore>,
+    pub persist: Option<PersistFn>,
+    pub db: Option<crate::sqlite_store::SqliteStore>,
+    pub turn: Option<Turn>,
+}
+
+pub fn create_server(args: CreateServer) -> Server {
+    let (spacing, budget) = args.catalog_poll.unwrap_or((0.025, 5.0));
+    Server {
+        inner: std::sync::Arc::new(std::sync::Mutex::new(ServerInner {
+            version: args
+                .version
+                .unwrap_or_else(|| default_version().to_string()),
+            catalog: args.catalog.unwrap_or_else(|| {
+                std::sync::Arc::new(|| empty_catalog())
+            }),
+            catalog_for: args.catalog_for,
+            catalog_entries: std::collections::HashMap::new(),
+            catalog_poll_spacing: spacing,
+            catalog_poll_budget: budget,
+            store: args
+                .store
+                .unwrap_or_else(crate::session_store::create_store),
+            attached: std::collections::HashMap::new(),
+            capabilities: no_capabilities(),
+            config_options: args.config_options.unwrap_or_else(|| {
+                std::sync::Arc::new(|_| Vec::new())
+            }),
+            turn: args.turn.unwrap_or_else(|| {
+                std::sync::Arc::new(|_, _, _| {
+                    Err(from_unknown())
+                })
+            }),
+            request_client: None,
+            current_emit: None,
+            background_write: None,
+            next_request_id: 1,
+            after_response: Vec::new(),
+            steer_handler: None,
+            persist: args
+                .persist
+                .unwrap_or_else(|| std::sync::Arc::new(|_| {})),
+            db: args.db,
+            cancel_handler: None,
+            active_prompts: std::collections::HashSet::new(),
+            dispatches: std::collections::HashMap::new(),
+        })),
+    }
+}
+
+pub fn catalog_ready(catalog: Catalog) -> Result<Catalog, RpcError> {
+    if catalog.models.is_empty() {
+        Err(catalog_not_ready(CatalogNotReadyReason::Models))
+    } else if catalog.modes.is_empty() {
+        Err(catalog_not_ready(CatalogNotReadyReason::Agents))
+    } else {
+        Ok(catalog)
+    }
+}
+
+pub fn load_catalog(
+    server: &Server,
+    cwd: String,
+) -> Result<Catalog, RpcError> {
+    let (catalog_for, catalog, spacing, budget) = {
+        let inner = server.inner.lock();
+        (
+            inner.catalog_for.clone(),
+            inner.catalog.clone(),
+            inner.catalog_poll_spacing,
+            inner.catalog_poll_budget,
+        )
+    };
+    match catalog_for {
+        None => Ok(catalog()),
+        Some(catalog_for) => {
+            let deadline = unix_gettimeofday() + budget;
+            loop {
+                let result = match catalog_for(cwd.clone()) {
+                    Ok(catalog) => catalog_ready(catalog),
+                    Err(error) => Err(error),
+                };
+                match result {
+                    Err(error)
+                        if is_catalog_not_ready(&error)
+                            && unix_gettimeofday() < deadline =>
+                    {
+                        unix_sleepf(spacing);
+                    }
+                    result => return result,
+                }
+            }
+        }
+    }
+}
+
+pub fn get_catalog(server: &Server, cwd: String) -> Result<Catalog, RpcError> {
+    let (has_for, catalog) = {
+        let inner = server.inner.lock();
+        (inner.catalog_for.is_some(), inner.catalog.clone())
+    };
+    if !has_for {
+        return Ok(catalog());
+    }
+    let key = resolve_directory(&cwd);
+    if let Some(catalog) = server.inner.lock().catalog_entries.get(&key) {
+        return Ok(catalog.clone());
+    }
+    // OCaml holds the catalog mutex across the load; holding the
+    // server mutex across a polling load would block cancel/steer,
+    // so the load runs unlocked and the entry is stored after.
+    match load_catalog(server, cwd) {
+        Ok(catalog) => {
+            server
+                .inner
+                .lock()
+                .catalog_entries
+                .insert(key, catalog.clone());
+            Ok(catalog)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub fn reload_catalog(
+    server: &Server,
+    cwd: String,
+) -> Result<Catalog, RpcError> {
+    let (has_for, catalog) = {
+        let inner = server.inner.lock();
+        (inner.catalog_for.is_some(), inner.catalog.clone())
+    };
+    if !has_for {
+        return Ok(catalog());
+    }
+    let key = resolve_directory(&cwd);
+    match load_catalog(server, cwd) {
+        Ok(catalog) => {
+            server
+                .inner
+                .lock()
+                .catalog_entries
+                .insert(key, catalog.clone());
+            Ok(catalog)
+        }
+        Err(error) => {
+            match server.inner.lock().catalog_entries.get(&key) {
+                Some(catalog) => Ok(catalog.clone()),
+                None => Err(error),
+            }
+        }
+    }
+}
+
+pub fn elicit(server: &Server, params: Json) -> Result<Json, RpcError> {
+    let (capabilities, request_client) = {
+        let inner = server.inner.lock();
+        (inner.capabilities, inner.request_client.clone())
+    };
+    if !capabilities.form_elicitation {
+        Err(internal_error(
+            None,
+            "form elicitation not supported by client".to_string(),
+        ))
+    } else {
+        match request_client {
+            None => Err(internal_error(
+                None,
+                "no ACP client channel".to_string(),
+            )),
+            Some(request) => {
+                request("elicitation/create".to_string(), params)
+            }
+        }
+    }
+}

@@ -114,9 +114,9 @@ pub fn prune_empty_object_path(
     root_key: &str,
     child_key: &str,
 ) -> Result<String, String> {
-    // RT-TODO: exact Err type of crate::json::parse from that port;
-    // any parse failure / non-object root returns the text, as in
-    // OCaml.
+    // json::parse(&str) -> Result<Json, json::Error> (settled
+    // round 4); any parse failure / non-object root returns the
+    // text, as in OCaml.
     let parsed = match crate::json::parse(text) {
         Ok(parsed @ Json::Object(_)) => parsed,
         _ => return Ok(text.to_string()),

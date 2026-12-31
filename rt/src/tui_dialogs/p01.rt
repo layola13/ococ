@@ -56,14 +56,22 @@ pub struct MakeItem {
     pub detail: Option<String>,
 }
 pub fn make_item(args: MakeItem) -> Item {
-    crate::tui_dialog::make_item(
-        args.description, None, false, false, None, args.footer, None,
-        args.category, args.search_text.unwrap_or_default(), false, false,
-        false, None, args.footer_danger, args.footer_selected_only, vec![],
-        args.detail, None, args.footer_warning, args.footer_success, false,
-        false, args.footer_overhang, None, None, None, false, false, None,
-        None, vec![], None, None, None, false, None, false, None, false,
-        None, args.choice_footer, args.value, args.title)
+    crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
+        value: args.value,
+        title: args.title,
+        category: args.category,
+        description: args.description,
+        footer: args.footer,
+        footer_success: args.footer_success,
+        footer_danger: args.footer_danger,
+        footer_warning: args.footer_warning,
+        footer_selected_only: args.footer_selected_only,
+        search_text: args.search_text,
+        choice_footer: args.choice_footer,
+        footer_overhang: args.footer_overhang,
+        detail: args.detail,
+        ..Default::default()
+    })
 }
 
 #[derive(Default, Drop)]
@@ -90,19 +98,29 @@ pub struct CreateDialog {
     pub options: Vec<Item>,
 }
 pub fn create_dialog(args: CreateDialog) -> Dialog {
-    crate::tui_dialog::create(
-        args.flat, false, args.filter_threshold.unwrap_or(0.0), args.current,
-        None, args.size.unwrap_or(Size::Medium), false, args.footer_actions,
-        0, args.description, args.search_in_title,
-        args.render_filter.unwrap_or(true), true, args.empty_view,
-        args.no_match_view, false, false, true, args.focus_target,
-        args.preserve_selection, false, args.locked, false, false, vec![],
-        None, false, false, false, false,
-        args.new_designs.unwrap_or(true), vec![], false, None, None, false,
-        vec![], args.theme.unwrap_or_else(crate::tui_theme::default), None,
-        false, args.color_enabled.unwrap_or(true),
-        args.kind.unwrap_or(Kind::Commands), args.title,
-        args.title_placeholder, args.options)
+    crate::tui_dialog::create(crate::tui_dialog::CreateDialog {
+        theme: args.theme,
+        color_enabled: args.color_enabled,
+        current: args.current,
+        focus_target: args.focus_target,
+        preserve_selection: args.preserve_selection,
+        new_designs: args.new_designs,
+        kind: args.kind,
+        title: args.title,
+        title_placeholder: args.title_placeholder,
+        flat: args.flat,
+        render_filter: args.render_filter,
+        size: args.size,
+        empty_view: args.empty_view,
+        no_match_view: args.no_match_view,
+        locked: args.locked,
+        search_in_title: args.search_in_title,
+        footer_actions: args.footer_actions,
+        filter_threshold: args.filter_threshold,
+        description: args.description,
+        options: args.options,
+        ..Default::default()
+    })
 }
 
 #[derive(Drop)]
@@ -251,7 +269,7 @@ pub fn help_text(palette_shortcut: &str) -> String {
     )
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Drop)]
 pub enum HelpStep {
     Close,
     Continue,
@@ -448,7 +466,7 @@ pub fn debug_lines(entries: &[DebugEntry]) -> Vec<String> {
         .collect()
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Drop)]
 pub enum DebugStep {
     Close,
     Copy(bool),

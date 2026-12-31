@@ -129,6 +129,7 @@ pub fn rt_unix_write(fd: &mut std::fs::File, buf: &Vec<u8>, off: i64, len: i64) 
     fd.write(&buf[start..end]).map(|n| n as i64)
         .unwrap_or_else(|e| panic!("Unix_error: {}", e))
 }
+#[derive(Clone, Copy, Drop, Debug, PartialEq)]
 pub struct RtChannel { pub is_err: bool }
 pub fn stdout() -> RtChannel { RtChannel { is_err: false } }
 pub fn stderr() -> RtChannel { RtChannel { is_err: true } }
@@ -136,10 +137,20 @@ pub fn output_string<S: AsRef<str> + Drop>(f: RtChannel, s: S) {
     let is_err = f.is_err; let _ = f;
     if is_err { eprint!("{}", s.as_ref()); } else { print!("{}", s.as_ref()); }
 }
-pub fn flush(_f: RtChannel) { let _ = _f;
+pub fn flush(f: RtChannel) { let _ = f.is_err;
     use std::io::Write;
     let _ = std::io::stdout().flush();
     let _ = std::io::stderr().flush();
 }
 pub fn trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
 
+
+pub fn rt_input_line() -> Option<String> {
+    use std::io::BufRead;
+    let mut line = String::new();
+    match std::io::stdin().lock().read_line(&mut line) {
+        Ok(0) => None,
+        Ok(_) => { while line.ends_with('\n') || line.ends_with('\r') { line.pop(); } Some(line) }
+        Err(_) => None,
+    }
+}

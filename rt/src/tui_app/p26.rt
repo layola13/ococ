@@ -9,38 +9,38 @@
 // RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
 //   ?max_rows = 10
 pub fn autocomplete_lines(color: Option<bool>, max_rows: i64, width: i64, state: super::State) -> Vec<String> {
-    match state.input.autocomplete {
+    match state.input.autocomplete.clone() {
         None => vec![],
         Some(ac) => {
-            let theme = super::tui(state).theme;
+            let theme = super::tui(state.clone()).theme.clone();
             // autocomplete.tsx rowBackground (new designs) /
             //         autocomplete/mod.rs row_bg: background.raised.high
-            let bg = theme.background_raised_high;
+            let bg = theme.background_raised_high.clone();
             if ac.options == vec![] {
                 // render(): rail, padding 1 each side, right border;
                 //           under new designs the message is Locale.truncate to
                 //           width - 4 (ellipsis inside the budget), and only a
                 //           failed reference search is an error
                 let message = {
-                let raw = crate::tui_input::autocomplete_empty_message(ac.failed, ac.query, ac.mode);
-                if super::new_designs(state) {
-                    crate::tui_screens::truncate_locale((1).max(width - 4), raw)
+                let raw = crate::tui_input::autocomplete_empty_message(Some(ac.failed), Some(ac.query.clone()), &ac.mode);
+                if super::new_designs(state.clone()) {
+                    crate::tui_screens::truncate_locale(super::rt_max(1, width - 4), raw.clone())
                 } else {
-                    crate::tui::truncate((1).max(width - 4), raw)
+                    crate::tui::truncate(super::rt_max(1, width - 4), &raw)
                 }
             };
                 vec![
-                    format!("{}{}{}{}", super::styled(color, state, theme.border_base, bg, "┃ ".to_string()), super::styled(
+                    format!("{}{}{}{}", super::styled(color, state.clone(), theme.border_base.clone(), bg.clone(), "┃ ".to_string()), super::styled(
                         color,
-                        state,
-                        if ac.mode == crate::tui_input::Reference && ac.failed {
-                        theme.text_feedback_error.base
+                        state.clone(),
+                        if ac.mode == crate::tui_input::AutocompleteMode::Reference && ac.failed {
+                        theme.text_feedback_error.base.clone()
                     } else {
-                        theme.text_muted
+                        theme.text_muted.clone()
                     },
-                        bg,
-                        message,
-                    ), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take((0).max(width - 4 - crate::tui::text_width(message)) + 1 as usize).collect::<String>()), super::styled(color, state, theme.border_base, bg, "┃".to_string())),
+                        bg.clone(),
+                        message.clone(),
+                    ), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), std::iter::repeat(b' ' as char).take((super::rt_max(0, width - 4 - crate::tui::text_width(&message)) + 1) as usize).collect::<String>()), super::styled(color, state.clone(), theme.border_base.clone(), bg.clone(), "┃".to_string())),
                 ]
             } else {
                 // autocomplete.tsx scrollbox: height
@@ -48,34 +48,39 @@ pub fn autocomplete_lines(color: Option<bool>, max_rows: i64, width: i64, state:
                 //           always revealed (window follows it); max_rows is the
                 //           rows available above the prompt
                 let total = (ac.options.len() as i64);
-                let size = (1).max((10).min(max_rows));
+                let size = super::rt_max(1, super::rt_min(10, max_rows));
                 // scrollbox offset (wheel) with moveTo reveal: the
                 //           selected row is always inside the window
-                let start = super::autocomplete_window_start(state, ac, total, size);
-                ac.options.clone()
-        .into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i >= start && i < start + size)(*__rt_i as i64, __rt_x.clone()))
+                let start = super::autocomplete_window_start(state.clone(), ac.clone(), total, size);
+                {
+                    let ac = ac.clone();
+                    let theme = theme.clone();
+                    let bg = bg.clone();
+                    let state = state.clone();
+                    ac.options.clone()
+        .into_iter().enumerate().filter(move |(__rt_i, __rt_x)| (|i, _| i >= start && i < start + size)(*__rt_i as i64, __rt_x.clone()))
             .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>()
-                .into_iter().enumerate().map(|(offset, option)| { let offset = offset as i64; {
+                .into_iter().enumerate().map(move |(offset, option)| { let offset = offset as i64; {
                     let i = start + offset;
                     let selected = i == ac.selected;
                     // autocomplete.tsx confirming row: the destructive
                     //                  confirm text replaces display+description+label,
                     //                  on the destructive focused background
-                    let confirming = selected && ac.confirming != None && ac.confirming == option.server_path;
+                    let confirming = selected && ac.confirming != None && ac.confirming == option.server_path.clone();
                     // split_whitespace().join(" ")
-                    let collapse = crate::tui_input::collapse_whitespace;
+                    let collapse = |text: String| crate::tui_input::collapse_whitespace(&text);
                     let description = if confirming {
                         "".to_string()
                     } else {
-                        match option.description {
-                            Some(description) if description != "" => format!("{}{}", " ", collapse(description)),
+                        match option.description.clone() {
+                            Some(description) if description != "" => format!("{}{}", " ", collapse(description.clone())),
                             _ => "".to_string(),
                         }
                     };
                     let kind = if confirming {
                         "".to_string()
                     } else {
-                        match option.kind {
+                        match option.kind.clone() {
                             crate::tui_input::OptionKind::OSkill => "skill".to_string(),
                             crate::tui_input::OptionKind::OAgent => "agent".to_string(),
                             crate::tui_input::OptionKind::OReference => "reference".to_string(),
@@ -87,14 +92,14 @@ pub fn autocomplete_lines(color: Option<bool>, max_rows: i64, width: i64, state:
                     //                  contentWidth = width - 4 - (label + 2), so a long
                     //                  @file path keeps its tail instead of only its head
                     let content_width =
-                        (1).max(width - 4 - (if kind == "" { 0 } else { crate::tui::text_width(&kind) + 2 }));
+                        super::rt_max(1, width - 4 - (if kind == "" { 0 } else { crate::tui::text_width(&kind) + 2 }));
                     let display = crate::tui_util::truncate_middle(
-                        if confirming { "Press ctrl+d to confirm".to_string() } else { option.display },
+                        &if confirming { "Press ctrl+d to confirm".to_string() } else { option.display.clone() },
                         content_width,
                     );
                     let bg = if confirming {
-                        theme.background_action_destructive.focused
-                    } else if selected { theme.background_action_primary.focused } else { bg };
+                        theme.background_action_destructive.focused.clone()
+                    } else if selected { theme.background_action_primary.focused.clone() } else { bg.clone() };
                     // Row geometry (autocomplete.tsx / mod.rs):
                     //                  rail, paddingLeft 1, content width - 4,
                     //                  paddingRight 1, right border. The description
@@ -106,40 +111,41 @@ pub fn autocomplete_lines(color: Option<bool>, max_rows: i64, width: i64, state:
                     //                  and label text.muted (selected: primary
                     //                  focused), rail border.base (selected:
                     //                  text.formfield.focused, confirming: error).
-                    let content_room = (0).max(width - 4);
+                    let content_room = super::rt_max(0, width - 4);
                     let label_room = if kind == "" { 0 } else { crate::tui::text_width(&kind) + 2 };
                     let description = crate::tui::truncate(
-                        (0).max(content_room - crate::tui::text_width(display) - label_room),
+                        super::rt_max(0, content_room - crate::tui::text_width(&display) - label_room),
                         &description,
                     );
                     let spacer = if kind == "" {
                         "".to_string()
                     } else {
-                        std::iter::repeat(b' ' as char).take((2).max(content_room - crate::tui::text_width(display) - crate::tui::text_width(&description) - crate::tui::text_width(&kind)) as usize).collect::<String>()
+                        std::iter::repeat(b' ' as char).take(super::rt_max(2, content_room - crate::tui::text_width(&display) - crate::tui::text_width(&description) - crate::tui::text_width(&kind)) as usize).collect::<String>()
                     };
                     let visible_width =
-                        2 + crate::tui::text_width(display) + crate::tui::text_width(&description) + crate::tui::text_width(&spacer) + crate::tui::text_width(&kind);
+                        2 + crate::tui::text_width(&display) + crate::tui::text_width(&description) + crate::tui::text_width(&spacer) + crate::tui::text_width(&kind);
                     let fg = if confirming {
-                        theme.text_action_destructive.focused
-                    } else if selected { theme.text_action_primary.focused } else { theme.text_base };
-                    let muted = if selected { theme.text_action_primary.focused } else { theme.text_muted };
+                        theme.text_action_destructive.focused.clone()
+                    } else if selected { theme.text_action_primary.focused.clone() } else { theme.text_base.clone() };
+                    let muted = if selected { theme.text_action_primary.focused.clone() } else { theme.text_muted.clone() };
                     format!("{}{}{}{}{}{}{}{}", super::styled(
                         color,
-                        state,
+                        state.clone(),
                         if confirming {
-                        theme.text_feedback_error.base
-                    } else if selected { theme.text_formfield.focused } else { theme.border_base },
-                        bg,
+                        theme.text_feedback_error.base.clone()
+                    } else if selected { theme.text_formfield.focused.clone() } else { theme.border_base.clone() },
+                        bg.clone(),
                         "┃".to_string(),
-                    ), super::styled(color, state, None::<String>, bg, " ".to_string()), super::styled(color, state, fg, bg, display), super::styled(color, state, muted, bg, description), super::styled(color, state, None::<String>, bg, spacer), super::styled(color, state, muted, bg, kind), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take((0).max(width - 2 - visible_width) + 1 as usize).collect::<String>()), super::styled(
+                    ), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), " ".to_string()), super::styled(color, state.clone(), fg.clone(), bg.clone(), display.clone()), super::styled(color, state.clone(), muted.clone(), bg.clone(), description.clone()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), spacer.clone()), super::styled(color, state.clone(), muted.clone(), bg.clone(), kind.clone()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), std::iter::repeat(b' ' as char).take((super::rt_max(0, width - 2 - visible_width) + 1) as usize).collect::<String>()), super::styled(
                         color,
-                        state,
-                        if confirming { theme.text_feedback_error.base } else { theme.border_base },
-                        bg,
+                        state.clone(),
+                        if confirming { theme.text_feedback_error.base.clone() } else { theme.border_base.clone() },
+                        bg.clone(),
                         "┃".to_string(),
                     ))
                 } })
                     .collect::<Vec<_>>()
+                }
             }
         }
     }
@@ -150,76 +156,81 @@ pub fn autocomplete_lines(color: Option<bool>, max_rows: i64, width: i64, state:
 //   bottomLeft ╹. Same border/padding/background as Tui.prompt_lines.
 pub fn prompt_lines(color: Option<bool>, width: i64, _height: i64, state: super::State) -> Vec<String> {
     let state = super::State {
-        input: crate::tui_input::TuiInput {
-            tips: crate::tui::tips_enabled(()),
-            hint_state: super::rt_append(match state.goal_view {
+        input: crate::tui_input::State {
+            tips: crate::tui::tips_enabled(),
+            hint_state: super::rt_append(match state.goal_view.clone() {
                 Some(g) =>
                     match g.goal_status {
                         crate::tui_screens::GoalStatus::Goal_paused => vec!["goal:paused".to_string()],
-                        Goal_active => vec!["goal:active".to_string()],
-                        Goal_complete => vec![],
+                        crate::tui_screens::GoalStatus::Goal_active => vec!["goal:active".to_string()],
+                        crate::tui_screens::GoalStatus::Goal_complete => vec![],
                     },
                 None => vec![],
             }, if super::memory_indicator_is_enabled() { vec!["memory:on".to_string()] } else { vec![] }),
-            ..state.input
+            ..state.input.clone()
         },
-        ..state
+        ..state.clone()
     };
-    let tui = super::tui(state);
-    let theme = tui.theme;
+    let tui = super::tui(state.clone());
+    let theme = tui.theme.clone();
     let padding = super::narrow_pad(state.live.app.width);
-    let inner = (0).max(width - 1 - 2 * padding);
-    let bg = crate::tui_theme::decrease(theme, theme.background_raised_base, 1);
+    let inner = super::rt_max(0, width - 1 - 2 * padding);
+    let bg = crate::tui_theme::decrease(&theme, &theme.background_raised_base, 1);
     // prompt/index.tsx muted: leader pending or a focused right
     //     pane (session-frame promptMuted) mutes border + text; with
     //     no agent resolved yet agentColor is undefined and the
     //     border highlight stays border.base
-    let leader_muted = super::leader_pending(state) || super::right_pane_focused(state);
+    let leader_muted = super::leader_pending(state.clone()) || super::right_pane_focused(state.clone());
     let border_color = if leader_muted {
-        theme.border_base
+        theme.border_base.clone()
     } else {
-        match state.input.mode {
-            crate::tui_input::Mode::Shell => crate::tui::shell_color(tui),
-            crate::tui_input::Mode::Normal if tui.agent == "" => theme.border_base,
-            crate::tui_input::Mode::Normal => crate::tui::agent_color(tui),
+        match state.input.mode.clone() {
+            crate::tui_input::Mode::Shell => crate::tui::shell_color(&tui),
+            crate::tui_input::Mode::Normal if tui.agent == "" => theme.border_base.clone(),
+            crate::tui_input::Mode::Normal => crate::tui::agent_color(&tui),
         }
     };
-    let line = |visible, rendered| format!("{}{}", super::styled(color, state, border_color, bg, "┃".to_string()), super::styled(color, state, None::<String>, bg, format!("{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), rendered, std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(visible)) + padding as usize).collect::<String>())));
+    let line = {
+        let state = state.clone();
+        let border_color = border_color.clone();
+        let bg = bg.clone();
+        move |visible: &String, rendered: String| format!("{}{}", super::styled(color, state.clone(), border_color.clone(), bg.clone(), "┃".to_string()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), format!("{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), rendered.clone(), std::iter::repeat(b' ' as char).take((super::rt_max(0, inner - crate::tui::text_width(visible)) + padding) as usize).collect::<String>())))
+    };
     let text_lines = if state.input.text == "" {
         // placeholders are passed only by routes/home.tsx; the
         //         session prompt has none
         let placeholder =
-            if super::is_home(state) { crate::tui::placeholder_visible(state.live.app.width, tui) } else { "".to_string() };
+            if super::is_home(state.clone()) { crate::tui::placeholder_visible(state.live.app.width, &tui) } else { "".to_string() };
         vec![
             line(
                 &crate::tui::truncate(inner, &placeholder),
-                super::styled(color, state, theme.text_muted, bg, crate::tui::truncate(inner, &placeholder)),
+                super::styled(color, state.clone(), theme.text_muted.clone(), bg.clone(), crate::tui::truncate(inner, &placeholder)),
             ),
         ]
     } else {
         // maxHeight counts terminal rows (dimensions().height/3),
         //         not the content column height
-        let visual = super::prompt_visual(state.live.app.width, width, state.live.app.height, state);
-        let ranges = crate::tui_util::wrap_rows(super::input_width_of(state.live.app.width, width), state.input.text);
+        let visual = super::prompt_visual(state.live.app.width, width, state.live.app.height, state.clone());
+        let ranges = crate::tui_util::wrap_rows(super::input_width_of(state.live.app.width, width), &state.input.text);
         visual.pv_rows.clone()
         .into_iter().enumerate().map(|(i, visible)| { let i = i as i64; (visual.pv_start + i, visible) })
             .collect::<Vec<_>>().into_iter().map(|(i, visible)| {
             // textarea selection highlight (opentui editor
             //                selection): reverse-video the selected cells of
             //                this visual row
-            let visible = match (crate::tui_input::selection_range(state.input), ranges.get(i as usize).cloned()) {
+            let visible = match (crate::tui_input::selection_range(&state.input), ranges.get(i as usize).cloned()) {
                 (Some((sel_lo, sel_hi)), Some((row_lo, row_hi))) if sel_hi > row_lo && sel_lo < row_hi => {
                     let col_of = |offset| crate::tui::text_width(
-                            &state.input.text[row_lo as usize..(row_lo + (row_lo).max((offset).min(row_hi)) - row_lo) as usize].to_string(),
+                            &state.input.text[row_lo as usize..(row_lo + super::rt_max(row_lo, super::rt_min(offset, row_hi)) - row_lo) as usize].to_string(),
                         );
-                    super::highlight_selection_line(visible, col_of(sel_lo), col_of(sel_hi))
+                    super::highlight_selection_line(visible.clone(), col_of(sel_lo), col_of(sel_hi))
                 }
-                _ => visible,
+                _ => visible.clone(),
             };
             // /cxu-tips ghost suffix on the last row, muted;
             //                Tab accepts (Tui_input.step)
             let ghost_suffix = if i == visual.pv_total - 1 {
-                crate::tui_input::ghost_suggestion(state.input)
+                crate::tui_input::ghost_suggestion(&state.input)
                 .map(|__rt_a0| __rt_a0.0.clone())
             } else {
                 None
@@ -230,23 +241,23 @@ pub fn prompt_lines(color: Option<bool>, width: i64, _height: i64, state: super:
                         &visible,
                         super::styled(
                         color,
-                        state,
-                        if leader_muted { theme.text_muted } else { theme.text_base },
-                        bg,
-                        visible,
+                        state.clone(),
+                        if leader_muted { theme.text_muted.clone() } else { theme.text_base.clone() },
+                        bg.clone(),
+                        visible.clone(),
                     ),
                     ),
                 Some(suffix) => {
-                    let suffix = crate::tui::truncate((0).max(inner - crate::tui::text_width(&visible)), suffix);
+                    let suffix = crate::tui::truncate(super::rt_max(0, inner - crate::tui::text_width(&visible)), &suffix);
                     line(
                         &format!("{}{}", visible, suffix),
                         format!("{}{}", super::styled(
                         color,
-                        state,
-                        if leader_muted { theme.text_muted } else { theme.text_base },
-                        bg,
-                        visible,
-                    ), super::styled(color, state, theme.text_muted, bg, suffix)),
+                        state.clone(),
+                        if leader_muted { theme.text_muted.clone() } else { theme.text_base.clone() },
+                        bg.clone(),
+                        visible.clone(),
+                    ), super::styled(color, state.clone(), theme.text_muted.clone(), bg.clone(), suffix.clone())),
                     )
                 }
             }
@@ -256,7 +267,7 @@ pub fn prompt_lines(color: Option<bool>, width: i64, _height: i64, state: super:
     // cxu ReplyTargetCard: "Replying to <author>" + one-line
     //     preview + close glyph, above the input inside the prompt
     //     box; the quoted text itself folds in only at send
-    let reply_card_lines = match state.reply_target {
+    let reply_card_lines = match state.reply_target.clone() {
         None => vec![],
         Some((author, quoted)) => {
             let preview =
@@ -265,10 +276,10 @@ pub fn prompt_lines(color: Option<bool>, width: i64, _height: i64, state: super:
             .into_iter().map(|__rt_a0| __rt_a0.trim().to_string())
                 .collect::<Vec<_>>().into_iter().filter(|__rt_x| { let l = __rt_x.clone(); l != "" })
                     .collect::<Vec<_>>().join(" ");
-            let header = format!("{}{}", "↩ Replying to ", author);
+            let header = format!("{}{}", "↩ Replying to ", author.clone());
             let close = "✕".to_string();
-            let header_visible = crate::tui::truncate((0).max(inner - 2), &header);
-            let header_line = format!("{}{}", super::styled(color, state, border_color, bg, "┃".to_string()), super::styled(color, state, None::<String>, bg, format!("{}{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), super::styled(color, state, theme.text_muted, bg, header_visible), std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(&header_visible) - crate::tui::text_width(&close)) as usize).collect::<String>(), super::styled(color, state, theme.text_muted, bg, close))));
+            let header_visible = crate::tui::truncate(super::rt_max(0, inner - 2), &header);
+            let header_line = format!("{}{}", super::styled(color, state.clone(), border_color.clone(), bg.clone(), "┃".to_string()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), format!("{}{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), super::styled(color, state.clone(), theme.text_muted.clone(), bg.clone(), header_visible.clone()), std::iter::repeat(b' ' as char).take(super::rt_max(0, inner - crate::tui::text_width(&header_visible) - crate::tui::text_width(&close)) as usize).collect::<String>(), super::styled(color, state.clone(), theme.text_muted.clone(), bg.clone(), close.clone()))));
             vec![
                 header_line,
                 line(
@@ -288,22 +299,22 @@ pub fn prompt_lines(color: Option<bool>, width: i64, _height: i64, state: super:
     //     model, read off the usage snapshot rows so a model switch
     //     re-labels without waiting for the next data refresh
     let tui = {
-    let label = match state.usage_view {
+    let label = match state.usage_view.clone() {
         crate::tui_dialogs::UsageView::Usage_limits_view { rows, .. } => {
-            let value = format!("{}{}{}", tui.provider, "/", tui.model);
+            let value = format!("{}{}{}", tui.provider.clone(), "/", tui.model.clone());
             rows.clone()
-        .into_iter().find_map(|row: crate::tui_dialogs::UsageRow| if row.usage_value == value { row.usage_label } else { None })
+        .into_iter().find_map(|row: crate::tui_dialogs::UsageRow| if row.usage_value == value.clone() { row.usage_label.clone() } else { None })
         }
         _ => None,
     };
-    crate::tui::Tui { limit_label: label, ..tui }
+    crate::tui::State { limit_label: label.clone(), ..tui.clone() }
 };
-    let metadata_layout = crate::tui::metadata_layout(inner, state.live.app.width, tui);
-    let metadata_visible = crate::tui::truncate(inner, &crate::tui::metadata_layout_text(metadata_layout));
+    let metadata_layout = crate::tui::metadata_layout(inner, state.live.app.width, &tui);
+    let metadata_visible = crate::tui::truncate(inner, &crate::tui::metadata_layout_text(&metadata_layout));
     // prompt/attach.rs Previews: draft media tiles above the
     //     textarea; the text layer reserves the rows and paints the
     //     "+N more" label, the pixel overlay draws the tiles
-    let strip_lines = match super::draft_strip(state, inner, state.live.app.height) {
+    let strip_lines = match super::draft_strip(state.clone(), inner, state.live.app.height) {
         None => vec![],
         Some(strip) =>
             (0..strip.strip_height + 1)
@@ -312,18 +323,20 @@ pub fn prompt_lines(color: Option<bool>, width: i64, _height: i64, state: super:
                 } else {
                     let mut cells = vec![b' '; inner as usize];
                     if row == strip.strip_height / 2 {
-                        for __rt_item in strip.strip_tiles.clone() { (|tile| match tile.strip_more {
+                        for __rt_item in strip.strip_tiles.clone() { (|tile: super::DraftStripTile| match tile.strip_more.clone() {
                                 None => (),
                                 Some(label) => {
-                                    let label = crate::tui::truncate(tile.strip_width, label);
+                                    let label = crate::tui::truncate(tile.strip_width, &label);
                                     let start =
-                                        tile.strip_x + (0).max((tile.strip_width - crate::tui::text_width(&label)) / 2);
+                                        tile.strip_x + super::rt_max(0, (tile.strip_width - crate::tui::text_width(&label)) / 2);
                                     for (__rt_i, __rt_c) in label.bytes()
-            .enumerate() { (|i, c| if start + i < inner { cells[start + i as usize] = c; })(__rt_i as i64, __rt_c); }
+            .enumerate() { (|i, c| if start + i < inner { cells[(start + i) as usize] = c; })(__rt_i as i64, __rt_c); }
                                 }
                             })(__rt_item); }
                         let visible = String::from_utf8_lossy(&cells).into_owned();
-                        line(&visible, super::styled(color, state, theme.text_muted, bg, visible))
+                        line(&visible, super::styled(color, state.clone(), theme.text_muted.clone(), bg.clone(), visible.clone()))
+                    } else {
+                        line(&"".to_string(), "".to_string())
                     }
                 })
                 .collect::<Vec<_>>(),
@@ -335,13 +348,13 @@ pub fn prompt_lines(color: Option<bool>, width: i64, _height: i64, state: super:
         line(&"".to_string(), "".to_string()),
         line(
             &metadata_visible,
-            if metadata_visible == crate::tui::metadata_layout_text(metadata_layout) {
-            crate::tui::metadata_segments_layout(color, leader_muted, tui, metadata_layout)
+            if metadata_visible == crate::tui::metadata_layout_text(&metadata_layout) {
+            crate::tui::metadata_segments_layout(color, Some(leader_muted), &tui, &metadata_layout)
         } else {
-            super::styled(color, state, theme.text_muted, bg, metadata_visible)
+            super::styled(color, state.clone(), theme.text_muted.clone(), bg.clone(), metadata_visible.clone())
         },
         ),
-        super::styled(color, state, None::<String>, bg, format!("{}{}", "╹", (0..(0).max(width - 1))
+        super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), format!("{}{}", "╹", (0..super::rt_max(0, width - 1))
         .map(|_| "▀").collect::<Vec<_>>().join(""))),
     ])))
 }
@@ -352,52 +365,55 @@ pub fn prompt_lines(color: Option<bool>, width: i64, _height: i64, state: super:
 //   No matches" where the agent and model go, keys in the footer.
 //   Border is border.base, background one step below raised.
 pub fn find_bar_lines(color: Option<bool>, width: i64, state: super::State) -> Vec<String> {
-    let tui = super::tui(state);
-    let theme = tui.theme;
+    let tui = super::tui(state.clone());
+    let theme = tui.theme.clone();
     let padding = super::narrow_pad(state.live.app.width);
-    let inner = (0).max(width - 1 - 2 * padding);
-    let bg = crate::tui_theme::decrease(theme, theme.background_raised_base, 1);
-    let line = |visible, rendered| format!("{}{}", super::styled(color, state, theme.border_base, bg, "┃".to_string()), super::styled(color, state, None::<String>, bg, format!("{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), rendered, std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(visible)) + padding as usize).collect::<String>())));
-    let query = state.find_query;
+    let inner = super::rt_max(0, width - 1 - 2 * padding);
+    let bg = crate::tui_theme::decrease(&theme, &theme.background_raised_base, 1);
+    let line = {
+        let state = state.clone();
+        let theme = theme.clone();
+        let bg = bg.clone();
+        move |visible: String, rendered: String| format!("{}{}", super::styled(color, state.clone(), theme.border_base.clone(), bg.clone(), "┃".to_string()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), format!("{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), rendered.clone(), std::iter::repeat(b' ' as char).take((super::rt_max(0, inner - crate::tui::text_width(&visible)) + padding) as usize).collect::<String>())))
+    };
+    let query = state.find_query.clone();
     let (query_visible, query_rendered) = if query == "" {
         let placeholder = crate::tui::truncate(inner, &"Find in session...".to_string());
-        (placeholder, super::styled(color, state, theme.text_muted, bg, placeholder))
+        (placeholder.clone(), super::styled(color, state.clone(), theme.text_muted.clone(), bg.clone(), placeholder.clone()))
     } else {
         // the input scrolls horizontally to keep the cursor in
         //         view; show the tail window ending at the cursor
-        let cursor = (0).max((state.find_cursor).min((query.len() as i64)));
+        let cursor = super::rt_max(0, (state.find_cursor).min((query.len() as i64)));
         let before = query[0 as usize..(0 + cursor) as usize].to_string();
         let after = query[cursor as usize..(cursor + (query.len() as i64) - cursor) as usize].to_string();
-        let shown_before = if crate::tui::text_width(before) <= inner {
-            before
+        let shown_before = if crate::tui::text_width(&before) <= inner {
+            before.clone()
         } else {
-            // RT-TODO: recursive local fn drop as closure; recursion needs a fn item or fixpoint in compile phase
-            let drop = |text| if crate::tui::text_width(text) <= inner {
-                    text
-                } else {
-                    let head = crate::tui::truncate(1, text);
-                    let step = if head == "" { 1 } else { (head.len() as i64) };
-                    drop(text[step as usize..(step + (text.len() as i64) - step) as usize].to_string())
-                };
-            drop(before)
+            let mut text = before.clone();
+            while crate::tui::text_width(&text) > inner {
+                let head = crate::tui::truncate(1, &text);
+                let step = if head == "" { 1 } else { (head.len() as i64) };
+                text = text[step as usize..(step + (text.len() as i64) - step) as usize].to_string();
+            }
+            text.clone()
         };
-        let room = (0).max(inner - crate::tui::text_width(shown_before));
-        let shown = format!("{}{}", shown_before, crate::tui::truncate(room, after));
-        (shown, super::styled(color, state, theme.text_base, bg, shown))
+        let room = super::rt_max(0, inner - crate::tui::text_width(&shown_before));
+        let shown = format!("{}{}", shown_before.clone(), crate::tui::truncate(room, &after));
+        (shown.clone(), super::styled(color, state.clone(), theme.text_base.clone(), bg.clone(), shown.clone()))
     };
     let counter = if query == "" {
         "Find".to_string()
     } else {
-        let count = (super::find_matches_of(state).len() as i64);
+        let count = (super::find_matches_of(state.clone()).len() as i64);
         if count == 0 {
             "Find · No matches".to_string()
         } else {
-            format!("Find · {} of {}", super::find_index_of(state) + 1, count)
+            format!("Find · {} of {}", super::find_index_of(state.clone()) + 1, count)
         }
     };
-    let counter_visible = crate::tui::truncate(inner, counter);
+    let counter_visible = crate::tui::truncate(inner, &counter);
     let counter_rendered = if query == "" {
-        super::styled(color, state, theme.text_base, bg, counter_visible)
+        super::styled(color, state.clone(), theme.text_base.clone(), bg.clone(), counter_visible.clone())
     } else {
         let head = "Find".to_string();
         let rest = if (counter_visible.len() as i64) > (head.len() as i64) {
@@ -405,14 +421,14 @@ pub fn find_bar_lines(color: Option<bool>, width: i64, state: super::State) -> V
         } else {
             "".to_string()
         };
-        format!("{}{}", super::styled(color, state, theme.text_base, bg, head), super::styled(color, state, theme.text_muted, bg, rest))
+        format!("{}{}", super::styled(color, state.clone(), theme.text_base.clone(), bg.clone(), head.clone()), super::styled(color, state.clone(), theme.text_muted.clone(), bg.clone(), rest.clone()))
     };
     vec![
         line("".to_string(), "".to_string()),
-        line(query_visible, query_rendered),
+        line(query_visible.clone(), query_rendered.clone()),
         line("".to_string(), "".to_string()),
-        line(counter_visible, counter_rendered),
-        super::styled(color, state, None::<String>, bg, format!("{}{}", "╹", (0..(0).max(width - 1))
+        line(counter_visible.clone(), counter_rendered.clone()),
+        super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), format!("{}{}", "╹", (0..super::rt_max(0, width - 1))
         .map(|_| "▀").collect::<Vec<_>>().join(""))),
     ]
 }
@@ -421,8 +437,12 @@ pub fn find_bar_lines(color: Option<bool>, width: i64, state: super::State) -> V
 //   50) / esc close, right-aligned where the prompt footer shows
 //   its shortcuts.
 pub fn find_footer_lines(color: Option<bool>, width: i64, state: super::State) -> Vec<String> {
-    let theme = super::tui(state).theme;
-    let hint = |key, label| format!("{}{}", super::styled(color, state, None::<String>, theme.text_base, key), super::styled(color, state, None::<String>, theme.text_muted, format!("{}{}", " ", label)));
+    let theme = super::tui(state.clone()).theme.clone();
+    let hint = {
+        let state = state.clone();
+        let theme = theme.clone();
+        move |key: String, label: String| format!("{}{}", super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_base.clone(), key.clone()), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, theme.text_muted.clone(), format!("{}{}", " ", label.clone())))
+    };
     let parts = super::rt_append(if width >= 50 {
         vec![hint("enter".to_string(), "next".to_string()), hint("shift+enter".to_string(), "previous".to_string())]
     } else {
@@ -431,7 +451,7 @@ pub fn find_footer_lines(color: Option<bool>, width: i64, state: super::State) -
     let visible =
         format!("{}{}", if width >= 50 { "enter next  shift+enter previous  ".to_string() } else { "".to_string() }, "esc close");
     vec![
-        format!("{}{}", std::iter::repeat(b' ' as char).take((0).max(width - crate::tui::text_width(visible)) as usize).collect::<String>(), parts.join("  ")),
+        format!("{}{}", std::iter::repeat(b' ' as char).take(super::rt_max(0, width - crate::tui::text_width(&visible)) as usize).collect::<String>(), parts.join("  ")),
     ]
 }
 
@@ -482,23 +502,18 @@ pub fn sidebar_plugin_order() -> Vec<String> {
         *super::sidebar_order_checked.lock() = now;
         match super::rt_try(|| {
             let path =
-                std::path::Path::new(crate::i18n::config_dir(())).join("sidebar.json").to_string_lossy().into_owned();
-            let stat = std::fs::metadata(path).unwrap();
+                std::path::Path::new(&crate::i18n::config_dir()).join("sidebar.json").to_string_lossy().into_owned();
+            let stat = std::fs::metadata(path.clone()).unwrap();
             match (*super::sidebar_order_cache.lock()).clone() {
-                Some((cached_path, mtime, size, order)) if cached_path == path
+                Some((cached_path, mtime, size, order)) if cached_path == path.clone()
                     && mtime == (stat.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64())
                     && size == (stat.len() as i64) => {
-                    *super::sidebar_order_last.lock() = order;
-                    order
+                    *super::sidebar_order_last.lock() = order.clone();
+                    order.clone()
                 }
                 _ => {
-                    let ic = open_in(path);
-                    let text = {
-                        let __rt_result = super::rt_try(|| really_input_string(ic, in_channel_length(ic)));
-                        close_in(ic);
-                        match __rt_result { Ok(__rt_v) => __rt_v, Err(__rt_e) => panic!("{}", __rt_e) }
-                    };
-                    let order = match crate::json::parse(text) {
+                    let text = std::fs::read_to_string(path.clone()).unwrap();
+                    let order = match crate::json::parse(&text) {
                         Ok(crate::json::Json::Object(fields)) =>
                             match fields.iter()
         .find(|(__k, _)| *__k == "plugins").map(|(_, __v)| __v.clone()) {
@@ -514,11 +529,11 @@ pub fn sidebar_plugin_order() -> Vec<String> {
                         path,
                         (stat.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64()),
                         (stat.len() as i64),
-                        order,
+                        order.clone(),
                     ),
                     );
-                    *super::sidebar_order_last.lock() = order;
-                    order
+                    *super::sidebar_order_last.lock() = order.clone();
+                    order.clone()
                 }
             }
         }) {
@@ -538,7 +553,7 @@ pub fn slot_resolved(state: super::State) -> crate::tui_slot::Resolved {
     //     (after ANSI styling), never a substring of the body: a
     //     worker/model row mentioning Relay inside the Swarm
     //     section must not re-rank the whole section.
-    let section_name = |text| {
+    let section_name = |text: String| {
         // headers carry ANSI styling inside the name itself
         //       ("\027[1mSwarm\027[0m ▼ ..."), so strip every CSI
         //       sequence from the first line before comparing
@@ -546,7 +561,7 @@ pub fn slot_resolved(state: super::State) -> crate::tui_slot::Resolved {
         let line = match text.as_bytes().iter().position(|__rt_b| *__rt_b == b'\n')
         .map(|__rt_i| __rt_i as i64) {
             Some(i) => text[0 as usize..(0 + i) as usize].to_string(),
-            None => text,
+            None => text.clone(),
         };
         let mut buf = String::new();
         let bytes = line.as_bytes();
@@ -575,27 +590,23 @@ pub fn slot_resolved(state: super::State) -> crate::tui_slot::Resolved {
             "cxu-relay".to_string()
         } else if head.starts_with("cxu-lang:") { "cxu-lang".to_string() } else { "".to_string() }
     };
-    let rank = |(_placement, path, text)| if path != "sidebar.content" {
-            (order.len() as i64) + 100
-        } else {
-            let name = section_name(text);
-            match {
-            // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
-            let find = |i| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                    [] => None,
-                    [n, rest @ ..] => if n == name { Some(i) } else { find(i + 1, rest) },
-                };
-            find(0, order)
-        } {
-                Some(i) => i,
-                // unlisted sections after every listed one, however
-                //         long the order list is
-                None => (order.len() as i64) + 50,
+    let rank = {
+        let order = order.clone();
+        move |claim: (String, String, String)| {
+            let (_placement, path, text) = claim.clone();
+            if path != "sidebar.content".to_string() {
+                (order.len() as i64) + 100
+            } else {
+                let name = section_name(text.clone());
+                match order.clone().into_iter().position(|n| n == name.clone()).map(|i| i as i64) {
+                    Some(i) => i,
+                    None => (order.len() as i64) + 50,
+                }
             }
-        };
+        }
+    };
     let texts = if order == vec![] {
-        state.screens.plugin_slot_texts
+        state.screens.plugin_slot_texts.clone()
     } else {
         // Reorder only the append sidebar.content section
         //         claims among their own positions: sorting the whole
@@ -604,46 +615,42 @@ match __rt_arg.clone().as_slice() {
         //         replace wins the sidebar (last-enabled wins in
         //         Tui_slot.resolve) -- replace/prepend/before/after
         //         claims keep their exact positions.
-        let is_section = |(placement, path, _)| placement == "append" && path == "sidebar.content";
+        let is_section = |claim: (String, String, String)| claim.0 == "append".to_string() && claim.1 == "sidebar.content".to_string();
         let sidebar_claims =
             { let mut __rt_v = state.screens.plugin_slot_texts.clone()
         .into_iter().filter(|__rt_x| is_section(__rt_x.clone()))
             .collect::<Vec<_>>(); __rt_v.sort_by(|__a, __b| match (|a, b| super::rt_compare(rank(a), rank(b)))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v };
         let remaining = super::rt_ref(sidebar_claims);
         state.screens.plugin_slot_texts.clone()
-                .into_iter().map(|claim| if !is_section(claim) {
-                claim
+                .into_iter().map(|claim| if !is_section(claim.clone()) {
+                claim.clone()
+            } else if (*remaining.lock()).clone().is_empty() {
+                claim.clone()
             } else {
-                match (*remaining.lock()).clone() {
-                    [next, rest @ ..] => {
-                        *remaining.lock() = rest;
-                        next
-                    }
-                    [] => claim,
-                }
+                (*remaining.lock()).remove(0)
             })
                     .collect::<Vec<_>>()
     };
     crate::tui_slot::resolve(
         crate::tui_slot::mounted_paths(
-        super::is_home(state),
+        super::is_home(state.clone()),
         {
-    let layout = super::layout(state);
+    let layout = super::layout(state.clone());
     layout.sidebar_width > 0 || layout.sidebar_overlay
 },
     ),
         texts.clone()
-        .into_iter().map(|(placement, path, text)| crate::tui_slot::TuiSlot { placement: placement, path: path, text: text })
+        .into_iter().map(|(placement, path, text)| crate::tui_slot::TuiSlot { placement: placement.clone(), path: path.clone(), text: text.clone() })
             .collect::<Vec<_>>(),
     )
 }
 
 pub fn slot_compose(state: super::State, path: String, children: Vec<String>) -> Vec<String> {
-    crate::tui_slot::compose_lines(super::slot_resolved(state), path, children)
+    crate::tui_slot::compose_lines(super::slot_resolved(state.clone()), path, children)
 }
 
 pub fn slot_compose_inline(state: super::State, path: String, children: Vec<String>) -> String {
-    crate::tui_slot::compose_inline(super::slot_resolved(state), path, children)
+    crate::tui_slot::compose_inline(super::slot_resolved(state.clone()), path, children)
 }
 
 // app.tsx: <Slot path="app" /> has no host children and mounts
@@ -653,7 +660,7 @@ pub fn slot_compose_inline(state: super::State, path: String, children: Vec<Stri
 //   a replace claim takes over the empty slot, never the whole
 //   frame.
 pub fn app_slot_lines(state: super::State) -> Vec<String> {
-    super::slot_compose(state, "app".to_string(), vec![])
+    super::slot_compose(state.clone(), "app".to_string(), vec![])
 }
 
 // panel-host.tsx Slot input for the current frame: panel
@@ -666,15 +673,15 @@ pub fn app_slot_lines(state: super::State) -> Vec<String> {
 //   open and the full terminal width otherwise -- never the
 //   sidebar width, which misplaced middle/right claims.
 pub fn plugin_slot_input(state: super::State) -> crate::tui_plugin_js::TuiPluginJs {
-    let (name, presentation) = match state.screens.plugin_panel {
-        Some((_, name, _)) => (name, super::panel_presentation_at(super::width(state), state).unwrap_or("panel".to_string())),
+    let (name, presentation) = match state.screens.plugin_panel.clone() {
+        Some((_, name, _)) => (name.clone(), super::panel_presentation_at(super::width(state.clone()), state.clone()).unwrap_or("panel".to_string())),
         None => ("".to_string(), "panel".to_string()),
     };
     crate::tui_plugin_js::TuiPluginJs {
-        session_id: if super::is_home(state) { "".to_string() } else { super::tui(state).session.id },
-        name: name,
-        width: match state.screens.plugin_panel { Some(_) => super::layout(state).sidebar_width, None => super::width(state) },
-        presentation: presentation,
+        session_id: if super::is_home(state.clone()) { "".to_string() } else { super::tui(state.clone()).session.id },
+        name: name.clone(),
+        width: match state.screens.plugin_panel.clone() { Some(_) => super::layout(state.clone()).sidebar_width, None => super::width(state.clone()) },
+        presentation: presentation.clone(),
         focused: state.plugin_panel_focused,
     }
 }
@@ -688,41 +695,41 @@ pub fn plugin_slot_input(state: super::State) -> crate::tui_plugin_js::TuiPlugin
 //   input callbacks (focus/close/toggleFullscreen).
 pub fn apply_plugin_slots(state: super::State, texts: Vec<(String, String, String)>, events: Vec<crate::tui_plugin_js::PanelEvent>) -> super::State {
     let state =
-        super::State { screens: crate::tui_screens::Data { plugin_slot_texts: texts, ..state.screens }, ..state };
-    events.clone().into_iter().fold(state, |state, event| match event {
+        super::State { screens: crate::tui_screens::Data { plugin_slot_texts: texts.clone(), ..state.screens.clone() }, ..state.clone() };
+    events.clone().into_iter().fold(state.clone(), |state, event| match event.clone() {
             crate::tui_plugin_js::PanelEvent::Panel_focus =>
                 if state.screens.plugin_panel != None {
-                    super::State { plugin_panel_focused: true, ..state }
+                    super::State { plugin_panel_focused: true, ..state.clone() }
                 } else {
                     state
                 },
             crate::tui_plugin_js::PanelEvent::Panel_close =>
                 super::State {
-                    screens: crate::tui_screens::Data { plugin_panel: None, ..state.screens },
+                    screens: crate::tui_screens::Data { plugin_panel: None, ..state.screens.clone() },
                     plugin_panel_focused: false,
-                    ..state
+                    ..state.clone()
                 },
             crate::tui_plugin_js::PanelEvent::Panel_toggle(presentation) => {
                 // context/panel.tsx toggleFullscreen: no-op when the
                 //             frame cannot split
-                let rail = if super::tabs_available(state) && super::tabs_vertical(state) {
-                    crate::tui_sidebar::clamp_tabs_width(state.tab_rail_width, super::width(state))
+                let rail = if super::tabs_available(state.clone()) && super::tabs_vertical(state.clone()) {
+                    crate::tui_sidebar::clamp_tabs_width(state.tab_rail_width, super::width(state.clone()))
                 } else {
                     0
                 };
-                if super::width(state) - rail < crate::tui_sidebar::panel_split_min_width {
+                if super::width(state.clone()) - rail < crate::tui_sidebar::panel_split_min_width() {
                     state
                 } else {
                     match state.screens.plugin_panel {
                         Some((plugin, name, _)) =>
                             super::State {
                                 screens: crate::tui_screens::Data {
-                                    plugin_panel: Some((plugin, name, presentation)),
-                                    ..state.screens
+                                    plugin_panel: Some((plugin.clone(), name.clone(), presentation.clone())),
+                                    ..state.screens.clone()
                                 },
-                                ..state
+                                ..state.clone()
                             },
-                        None => state,
+                        None => state.clone(),
                     }
                 }
             }
@@ -739,14 +746,14 @@ pub fn overlay_autocomplete(prompt_start: i64, autocomplete: Vec<String>, lines:
     if n == 0 {
         lines
     } else {
-        let shown = (n).min(prompt_start);
+        let shown = super::rt_min(n, prompt_start);
         let rows =
             autocomplete.clone()
         .into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i >= n - shown)(*__rt_i as i64, __rt_x.clone()))
             .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>();
         lines.clone()
                 .into_iter().enumerate().map(|(i, line)| { let i = i as i64; if i >= prompt_start - shown && i < prompt_start {
-                rows[i - (prompt_start - shown) as usize].clone()
+                rows[(i - (prompt_start - shown)) as usize].clone()
             } else {
                 line
             } })

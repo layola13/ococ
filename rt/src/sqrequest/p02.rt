@@ -1,91 +1,142 @@
 // Ported from lib/sqrequest.ml (ococ 0.1.249)
-// part 02 of sqrequest
+// part 02 of sqrequest: host-mode frame codec (pure).
 
-use super::*;
-pub fn request_frame_gen(redirects: i64, id: Box<dyn Fn(RtTodo) -> RtTodo + Drop>, url: String, method_: String, headers: Vec<RtTodo>, body: String) -> bool {
-  crate::printf::sprintf
-    "{\"id\":{},\"url\":\"{}\",\"method\":\"{}\",\"headers\":{{}}{},\"body_len\":{}}\n{}"
-    id (json_escape( url)) (json_escape( method_)) (headers_json( headers))
-    (if redirects == 20 { ""
-     } else { format!(",\"redirects\":{{}}", redirects))
-    (rt_string_length(body)) body
+
+pub fn request_frame_gen(redirects: i64, id: i64, url: &str,
+        method_: &str, headers: &[(String, String)], body: &str)
+        -> String {
+    format!("{{\"id\":{},\"url\":\"{}\",\"method\":\"{}\",\"headers\":{{{}}}{},\"body_len\":{}}}\n{}",
+        id,
+        json_escape(url),
+        json_escape(method_),
+        headers_json(headers),
+        if redirects == 20 {
+            String::new()
+        } else {
+            format!(",\"redirects\":{}", redirects)
+        },
+        body.len(),
+        body)
 }
 
-
-}
-pub fn request_frame(id: String, url: String, method_: String, headers: Vec<RtTodo>, body: String) -> RtTodo {
-  request_frame_gen(20 id url method_ headers body
-}
-
-
-pub fn cancel_frame(id: String) -> RtTodo {
- format!("{{\"id\":{{}},\"cancel\":true}}\n", id)
+pub fn request_frame(id: i64, url: &str, method_: &str,
+        headers: &[(String, String)], body: &str) -> String {
+    request_frame_gen(20, id, url, method_, headers, body)
 }
 
+pub fn cancel_frame(id: i64) -> String {
+    format!("{{\"id\":{},\"cancel\":true}}\n", id)
+}
 
-#[derive(Clone, Drop, Debug, PartialEq)]
+// OCaml type response_frame; Error_frame spelled ErrorFrame to
+// match fixed callers (provider_transport).
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ResponseFrame {
     Head { id: i64, status: i64, headers: Vec<(String, String)> },
     Chunk { id: i64, len: i64 },
     End { id: i64 },
-    Error_frame { id: i64, message: String, code: Option<String> },
+    ErrorFrame { id: i64, message: String, code: Option<String> },
 }
 
-
-pub fn parse_response_frame(line: String) -> Option<RtTodo> {
-  match crate::json::parse(line) {
-  Ok(crate::json::Json::Object(fields)) => {
-      let mut int_field = |name|
-        match rt_list_assoc_opt(name, fields) {
-        Some(crate::json::Json::Number(n)) => (
-            match int_of_string_opt( n) { Some(i) => i, None => 0 }),
-        _ => 0,
+// Parse one host->OCaml JSON line. Chunk payload bytes follow
+// the line on the wire and are read by the caller using len; a
+// per-request queue bound keeps RSS well under the 1G red line.
+pub fn parse_response_frame(line: &str) -> Option<ResponseFrame> {
+    use crate::json::Json;
+    let fields = match crate::json::parse(line) {
+        Ok(Json::Object(fields)) => fields,
+        _ => return None,
+    };
+    let assoc = |name: &str| -> Option<Json> {
+        fields.iter().find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
+    };
+    let int_field = |name: &str| -> i64 {
+        match assoc(name) {
+            Some(Json::Number(n)) => n.trim().parse::<i64>().unwrap_or(0),
+            _ => 0,
         }
-      ;
-      let mut string_field = |name|
-        match rt_list_assoc_opt(name, fields) {
-        Some(crate::json::Json::String(s)) => Some(s),
+    };
+    let string_field = |name: &str| -> Option<String> {
+        match assoc(name) {
+            Some(Json::String(s)) => Some(s),
+            _ => None,
+        }
+    };
+    let id = int_field("id");
+    match string_field("type").as_deref() {
+        Some("head") => {
+            let headers: Vec<(String, String)> = match assoc("headers") {
+                // sqrequest emits [[k,v],..] pairs (a header may
+                // repeat); accept the object form too.
+                Some(Json::Array(pairs)) => pairs.into_iter()
+                    .filter_map(|pair| match pair {
+                        Json::Array(items) if items.len() == 2 => {
+                            match (&items[0], &items[1]) {
+                                (Json::String(name), Json::String(value)) =>
+                                    Some((name.clone(), value.clone())),
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+                Some(Json::Object(pairs)) => pairs.into_iter()
+                    .filter_map(|(name, value)| match value {
+                        Json::String(value) => Some((name, value)),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            Some(ResponseFrame::Head {
+                id,
+                status: int_field("status"),
+                headers,
+            })
+        }
+        Some("chunk") => Some(ResponseFrame::Chunk {
+            id,
+            len: int_field("len"),
+        }),
+        Some("end") => Some(ResponseFrame::End { id }),
+        Some("error") => Some(ResponseFrame::ErrorFrame {
+            id,
+            message: string_field("message").unwrap_or_default(),
+            code: string_field("code"),
+        }),
         _ => None,
-        }
-      ;
-      let id = int_field( "id") ;
-      match string_field( "type_") {
-      Some("head".to_string()) =>
-          let headers =
-            // sqrequest emits [[k,v],..] pairs (a header may
-// repeat); accept the object form too.
-            match rt_list_assoc_opt("headers".to_string(), fields) {
-            Some(crate::json::Json::Array(pairs)) =>
-                rt_list_filter_map
-                  (match arg0 {
-                    crate::json::Json::Array(vec![ crate::json::Json::String(name), crate::json::Json::String(value) ]) =>
-                        Some((name, value)),
-                    _ => None,
-                  }
-                  pairs,
-            Some(crate::json::Json::Object(pairs)) =>
-                rt_list_filter_map
-                  (match arg0 {
-                    name, crate::json::Json::String(value) => Some((name, value)),
-                    _ => None,
-                  }
-                  pairs,
-            _ => Vec::new(),
+    }
+}
+
+// --- host-mode frame codec (pure) ---
+
+pub fn json_escape(value: &str) -> String {
+    // OCaml iterates bytes and copies non-special bytes verbatim;
+    // keep that (pushing byte-as-char would re-encode >= 0x80).
+    let mut buf: Vec<u8> = Vec::with_capacity(value.len() + 8);
+    for c in value.bytes() {
+        match c {
+            b'"' => buf.extend_from_slice(b"\\\""),
+            b'\\' => buf.extend_from_slice(b"\\\\"),
+            b'\n' => buf.extend_from_slice(b"\\n"),
+            b'\r' => buf.extend_from_slice(b"\\r"),
+            b'\t' => buf.extend_from_slice(b"\\t"),
+            c if c < 0x20 => {
+                buf.extend_from_slice(
+                    format!("\\u{:04x}", c).as_bytes());
             }
-          ;
-          Some(Head { id; status:  int_field( "status"); headers }),
-      Some("chunk".to_string()) => Some(Chunk { id; len:  int_field( "len") }),
-      Some("end".to_string()) => Some(End { id }),
-      Some("error".to_string()) =>
-          Some
-            (Error_frame
-               {
-                 id;
-                 message: 
-                   rt_option_value(string_field( "message"), "".to_string());
-                 code = string_field( "code");
-               }),
-      _ => None},
-      },
-  _ => None,
-}}
+            c => buf.push(c),
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+pub fn headers_json(headers: &[(String, String)]) -> String {
+    headers.iter()
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(name, value)| format!("\"{}\":\"{}\"",
+            json_escape(name), json_escape(value)))
+        .collect::<Vec<String>>()
+        .join(",")
+}

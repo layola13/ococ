@@ -237,7 +237,7 @@ pub fn json_to_string(value: &Json) -> String {
             }
         }
         Json::String(s) => {
-            crate::json::to_string(crate::json::Json::String(s.clone()))
+            crate::json::to_string(&crate::json::Json::String(s.clone()))
         }
         Json::Array(items) => {
             let parts: Vec<String> =
@@ -250,7 +250,7 @@ pub fn json_to_string(value: &Json) -> String {
                 .map(|(k, v)| {
                     format!(
                         "{}:{}",
-                        crate::json::to_string(crate::json::Json::String(
+                        crate::json::to_string(&crate::json::Json::String(
                             k.clone()
                         )),
                         json_to_string(v)

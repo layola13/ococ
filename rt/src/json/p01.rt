@@ -188,7 +188,7 @@ pub fn rt_ksprintf<A: Drop, F: Fn(String) -> A + Drop>(f: F, s: String) -> A { f
 // them (see parse_string in p02). The printer's WTF-8 check below
 // is kept for shape but cannot trigger on a valid UTF-8 String.
 
-#[derive(Clone, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Json {
     Null,
     Bool(bool),
@@ -198,7 +198,7 @@ pub enum Json {
     Object(Vec<(String, Json)>),
 }
 
-#[derive(Clone, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Error {
     pub message: String,
     pub offset: i64,
@@ -206,14 +206,14 @@ pub struct Error {
     pub column: i64,
 }
 
-pub fn error_to_string(e: Error) -> String {
+pub fn error_to_string(e: &Error) -> String {
     format!("{} at line {} column {}", e.message, e.line, e.column)
 }
 
 // Bun JSON.parse SyntaxError wording (the original runtime):
 // "SyntaxError: JSON Parse error: <detail>". Detail classes
 // verified against Bun 1.4.4 for the common malformations.
-pub fn syntax_error_string(text: String, e: Error) -> String {
+pub fn syntax_error_string(text: &str, e: &Error) -> String {
     let trimmed = text.trim().to_string();
     let detail = if trimmed == "" {
         "Unexpected EOF".to_string()
@@ -276,53 +276,56 @@ pub fn syntax_error_string(text: String, e: Error) -> String {
     "SyntaxError: JSON Parse error: ".to_string() + &detail
 }
 
-pub fn find(key: String, value: Json) -> Option<Json> {
+// Borrowed convention (settled round 4, one shape crate-wide):
+// parse(&str), find(&str, &Json), as_*(&Json), equal(&Json, &Json),
+// to_string(&Json). Callers never clone a Json just to read it.
+pub fn find(key: &str, value: &Json) -> Option<Json> {
     match value {
         Json::Object(fields) => fields
-            .into_iter()
-            .find_map(|(k, v)| if k == key { Some(v) } else { None }),
+            .iter()
+            .find_map(|(k, v)| if k == key { Some(v.clone()) } else { None }),
         _ => None,
     }
 }
 
-pub fn as_string(value: Json) -> Option<String> {
+pub fn as_string(value: &Json) -> Option<String> {
     match value {
-        Json::String(s) => Some(s),
+        Json::String(s) => Some(s.clone()),
         _ => None,
     }
 }
-pub fn as_bool(value: Json) -> Option<bool> {
+pub fn as_bool(value: &Json) -> Option<bool> {
     match value {
-        Json::Bool(b) => Some(b),
+        Json::Bool(b) => Some(*b),
         _ => None,
     }
 }
-pub fn as_array(value: Json) -> Option<Vec<Json>> {
+pub fn as_array(value: &Json) -> Option<Vec<Json>> {
     match value {
-        Json::Array(items) => Some(items),
+        Json::Array(items) => Some(items.clone()),
         _ => None,
     }
 }
-pub fn as_object(value: Json) -> Option<Vec<(String, Json)>> {
+pub fn as_object(value: &Json) -> Option<Vec<(String, Json)>> {
     match value {
-        Json::Object(fields) => Some(fields),
+        Json::Object(fields) => Some(fields.clone()),
         _ => None,
     }
 }
-pub fn as_float(value: Json) -> Option<f64> {
+pub fn as_float(value: &Json) -> Option<f64> {
     match value {
         Json::Number(raw) => raw.parse::<f64>().ok(),
         _ => None,
     }
 }
-pub fn as_int(value: Json) -> Option<i64> {
+pub fn as_int(value: &Json) -> Option<i64> {
     match as_float(value) {
         Some(f) if f.fract() == 0.0 && f.abs() < 9.007199254740992e15 => Some(f as i64),
         _ => None,
     }
 }
 
-pub fn equal(a: Json, b: Json) -> bool {
+pub fn equal(a: &Json, b: &Json) -> bool {
     match (a, b) {
         (Json::Null, Json::Null) => true,
         (Json::Bool(x), Json::Bool(y)) => x == y,
@@ -335,13 +338,13 @@ pub fn equal(a: Json, b: Json) -> bool {
         (Json::String(x), Json::String(y)) => x == y,
         (Json::Array(xs), Json::Array(ys)) => {
             xs.len() == ys.len()
-                && xs.into_iter().zip(ys.into_iter()).all(|(x, y)| equal(x, y))
+                && xs.iter().zip(ys.iter()).all(|(x, y)| equal(x, y))
         }
         (Json::Object(xs), Json::Object(ys)) => {
             xs.len() == ys.len()
-                && xs.into_iter().all(|(key, value)| {
-                    match find(key, Json::Object(ys.clone())) {
-                        Some(other) => equal(value, other),
+                && xs.iter().all(|(key, value)| {
+                    match find(key, b) {
+                        Some(other) => equal(value, &other),
                         None => false,
                     }
                 })
@@ -352,7 +355,7 @@ pub fn equal(a: Json, b: Json) -> bool {
 
 // --- printing ---
 
-pub fn wtf8_surrogate_at(s: String, i: i64) -> Option<i64> {
+pub fn wtf8_surrogate_at(s: &str, i: i64) -> Option<i64> {
     let n = s.len() as i64;
     let byte = |k: i64| s.as_bytes()[k as usize] as i64;
     if i + 2 < n
@@ -368,11 +371,11 @@ pub fn wtf8_surrogate_at(s: String, i: i64) -> Option<i64> {
     }
 }
 
-pub fn has_lone_surrogate(s: String) -> bool {
+pub fn has_lone_surrogate(s: &str) -> bool {
     let mut i = 0i64;
     let mut found = false;
     while i < (s.len() as i64) && !found {
-        if wtf8_surrogate_at(s.clone(), i).is_some() {
+        if wtf8_surrogate_at(s, i).is_some() {
             found = true;
         }
         i += 1;
@@ -380,13 +383,13 @@ pub fn has_lone_surrogate(s: String) -> bool {
     found
 }
 
-pub fn escape_into(buf: &mut String, s: String) {
+pub fn escape_into(buf: &mut String, s: &str) {
     buf.push('"');
     let n = s.len() as i64;
     let byte = |k: i64| s.as_bytes()[k as usize] as i64;
     let mut i = 0i64;
     while i < n {
-        match wtf8_surrogate_at(s.clone(), i) {
+        match wtf8_surrogate_at(s, i) {
             Some(code) => {
                 buf.push_str(&format!("\\u{:04x}", code));
                 i += 3;
@@ -484,16 +487,16 @@ pub fn escape_into(buf: &mut String, s: String) {
     buf.push('"');
 }
 
-pub fn to_buffer(buf: &mut String, value: Json) {
+pub fn to_buffer(buf: &mut String, value: &Json) {
     match value {
         Json::Null => buf.push_str("null"),
         Json::Bool(true) => buf.push_str("true"),
         Json::Bool(false) => buf.push_str("false"),
-        Json::Number(raw) => buf.push_str(&raw),
+        Json::Number(raw) => buf.push_str(raw),
         Json::String(s) => escape_into(buf, s),
         Json::Array(items) => {
             buf.push('[');
-            for (i, item) in items.into_iter().enumerate() {
+            for (i, item) in items.iter().enumerate() {
                 if i > 0 {
                     buf.push(',');
                 }
@@ -503,7 +506,7 @@ pub fn to_buffer(buf: &mut String, value: Json) {
         }
         Json::Object(fields) => {
             buf.push('{');
-            for (i, (key, item)) in fields.into_iter().enumerate() {
+            for (i, (key, item)) in fields.iter().enumerate() {
                 if i > 0 {
                     buf.push(',');
                 }
@@ -516,21 +519,21 @@ pub fn to_buffer(buf: &mut String, value: Json) {
     }
 }
 
-pub fn to_string(value: Json) -> String {
+pub fn to_string(value: &Json) -> String {
     let mut buf = String::with_capacity(256);
     to_buffer(&mut buf, value);
     buf
 }
 
-pub fn to_string_pretty(value: Json) -> String {
-    fn go(buf: &mut String, indent: i64, value: Json) {
+pub fn to_string_pretty(value: &Json) -> String {
+    fn go(buf: &mut String, indent: i64, value: &Json) {
         match value {
             Json::Array(items) if items.is_empty() => buf.push_str("[]"),
             Json::Object(fields) if fields.is_empty() => buf.push_str("{}"),
             Json::Array(items) => {
                 buf.push_str("[\n");
                 let count = items.len();
-                for (i, item) in items.into_iter().enumerate() {
+                for (i, item) in items.iter().enumerate() {
                     buf.push_str(&" ".repeat((indent + 2) as usize));
                     go(buf, indent + 2, item);
                     if i + 1 < count {
@@ -544,7 +547,7 @@ pub fn to_string_pretty(value: Json) -> String {
             Json::Object(fields) => {
                 buf.push_str("{\n");
                 let count = fields.len();
-                for (i, (key, item)) in fields.into_iter().enumerate() {
+                for (i, (key, item)) in fields.iter().enumerate() {
                     buf.push_str(&" ".repeat((indent + 2) as usize));
                     escape_into(buf, key);
                     buf.push_str(": ");

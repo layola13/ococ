@@ -107,7 +107,7 @@ pub fn sanitize_text(mut s: String)  -> String {
 
 pub fn text(mut fg: Option<crate::tui_theme::Color>, mut bg: Option<crate::tui_theme::Color>, mut bold: Option<bool>, mut width: i64, mut s: String)  -> notty_image::Image {
     {
-        let mut shown = crate::tui::truncate((std::cmp::max(0, width)), (sanitize_line(s)));
+        let mut shown = crate::tui::truncate((std::cmp::max(0, width)), &sanitize_line(s));
         if (shown == "".to_string()) {
             blank(0, 1)
         }
@@ -198,7 +198,7 @@ pub fn scrollbar_geometry(mut height: i64, mut total: i64, mut view: i64, mut of
                     }}}}}}
 
 pub fn scrollbar_image(mut theme: crate::tui_theme::T, mut height: i64, mut total: i64, mut view: i64, mut offset: i64) -> notty_image::Image {
-    let track: crate::tui_theme::Color = crate::tui_theme::decrease(theme.clone(), theme.background_raised_base.clone(), 1);
+    let track: crate::tui_theme::Color = crate::tui_theme::decrease(&theme, &theme.background_raised_base, 1);
     let (start, thumb) = scrollbar_geometry(height, total, view, offset);
     let thumb_img = notty_image::vcat((0..thumb).map(|_| text(Some(theme.border_base.clone()), Some(track.clone()), None, 1, "\u{2588}".to_string())).collect::<Vec<_>>());
     exact(Some(track.clone()), 1, height, notty_image::vcat(vec![fill(1, start, track.clone()), thumb_img, fill(1, std::cmp::max(0, height - start - thumb), track.clone())]))
@@ -230,11 +230,11 @@ pub fn hard_wrap(mut width: i64, mut s: String) -> Vec<String> {
     }
     let mut acc: Vec<String> = vec![];
     loop {
-        if crate::tui::text_width(s.clone()) <= width {
+        if crate::tui::text_width(&s) <= width {
             acc.push(s);
             break;
         }
-        let mut head = crate::tui::truncate(width, s.clone());
+        let mut head = crate::tui::truncate(width, &s);
         if head == "".to_string() {
             /* truncate may stop short on a wide glyph; still progress */
             head = first_codepoint(s.clone());
@@ -280,23 +280,23 @@ mut title: String) -> notty_image::Image {
     {
         let mut bg = theme.dialog_background_base.clone();
         {
-            let mut close_w = crate::tui::text_width(close_label.clone());
+            let mut close_w = crate::tui::text_width(&close_label);
             {
                 let mut extra_w = match extra.clone() {
-                    Some((label, _)) => { (crate::tui::text_width(label.clone()) + gap) },
+                    Some((label, _)) => { (crate::tui::text_width(&label) + gap) },
                     None => {
                         0
                     },};
                 {
                     let mut prefix_w = match title_prefix.clone() {
-                        Some(p) => { crate::tui::text_width(p) },
+                        Some(p) => { crate::tui::text_width(&p) },
                         None => {
                             0
                         },};
                     {
-                        let mut shown = crate::tui::truncate((std::cmp::max(0, (((((width - close_w) - extra_w) - gap) - prefix_w)))), title);
+                        let mut shown = crate::tui::truncate((std::cmp::max(0, (((((width - close_w) - extra_w) - gap) - prefix_w)))), &title);
                         {
-                            let mut title_w = (prefix_w + crate::tui::text_width(shown.clone()));
+                            let mut title_w = (prefix_w + crate::tui::text_width(&shown));
                             {
                                 let mut fill_w = std::cmp::max(gap, ((((width - title_w) - extra_w) - close_w)));
                                 {
@@ -309,9 +309,9 @@ mut title: String) -> notty_image::Image {
                                             None => {
                                                 vec![]
                                             },}),
-                                        concat_vec(vec![text(Some(theme.text_base.clone()), Some(bg.clone()), Some(bold), (crate::tui::text_width(shown.clone())), shown), fill(fill_w, 1, bg.clone())], concat_vec((match extra {
+                                        concat_vec(vec![text(Some(theme.text_base.clone()), Some(bg.clone()), Some(bold), (crate::tui::text_width(&shown)), shown), fill(fill_w, 1, bg.clone())], concat_vec((match extra {
                                             Some((label, fg)) => {
-                                                vec![text(Some(fg), Some(bg.clone()), None, crate::tui::text_width(label.clone()), label), fill(gap, 1, bg.clone())]
+                                                vec![text(Some(fg), Some(bg.clone()), None, crate::tui::text_width(&label), label), fill(gap, 1, bg.clone())]
                                             },
                                             None => {
                                                 vec![]
@@ -336,18 +336,18 @@ pub fn buttons_image(mut theme: crate::tui_theme::T, mut width: i64, mut hints: 
         let mut bg = theme.dialog_background_base.clone();
         {
             let button = |index: i64, label: String| {
-                let mut w = (crate::tui::text_width(label.clone()) + 2);
+                let mut w = (crate::tui::text_width(&label) + 2);
                 if (index == active) {
-                    row(Some(theme.background_action_primary.focused.clone()), w, (notty_image::hcat(vec![fill(1, 1, theme.background_action_primary.focused.clone()), text(Some(theme.background_action_primary.focused.clone()), Some(theme.background_action_primary.focused.clone()), None, (crate::tui::text_width(label.clone())), label), fill(1, 1, theme.background_action_primary.focused.clone())])))
+                    row(Some(theme.background_action_primary.focused.clone()), w, (notty_image::hcat(vec![fill(1, 1, theme.background_action_primary.focused.clone()), text(Some(theme.background_action_primary.focused.clone()), Some(theme.background_action_primary.focused.clone()), None, (crate::tui::text_width(&label)), label), fill(1, 1, theme.background_action_primary.focused.clone())])))
                 }
                 else {
-                    row(Some(bg.clone()), w, (notty_image::hcat(vec![fill(1, 1, bg.clone()), text(Some(theme.text_muted.clone()), Some(bg.clone()), None, (crate::tui::text_width(label.clone())), label), fill(1, 1, bg.clone())])))
+                    row(Some(bg.clone()), w, (notty_image::hcat(vec![fill(1, 1, bg.clone()), text(Some(theme.text_muted.clone()), Some(bg.clone()), None, (crate::tui::text_width(&label)), label), fill(1, 1, bg.clone())])))
                 }};
             {
                 let mut buttons = notty_image::hcat((labels.into_iter().enumerate().map(|(__i, __x)| (button)(__i as i64, __x)).collect::<Vec<_>>()));
                 {
                     let hints_empty = hints.is_empty();
-                    let mut hints_img = notty_image::hcat(hints.into_iter().map(|(title, key)| notty_image::hcat(vec![fill(1, 1, bg.clone()), text(Some(theme.text_base.clone()), Some(bg.clone()), None, crate::tui::text_width(title.clone()), title), text(Some(theme.text_muted.clone()), Some(bg.clone()), None, 1 + crate::tui::text_width(key.clone()), format!(" {}", key)), fill(1, 1, bg.clone())])).collect::<Vec<_>>());
+                    let mut hints_img = notty_image::hcat(hints.into_iter().map(|(title, key)| notty_image::hcat(vec![fill(1, 1, bg.clone()), text(Some(theme.text_base.clone()), Some(bg.clone()), None, crate::tui::text_width(&title), title), text(Some(theme.text_muted.clone()), Some(bg.clone()), None, 1 + crate::tui::text_width(&key), format!(" {}", key)), fill(1, 1, bg.clone())])).collect::<Vec<_>>());
                     {
                         let mut left = if (/* hints pull back one cell (marginLeft -1) to line up with body */ hints_empty) {
                             blank(0, 1)
@@ -400,11 +400,11 @@ mut primary: Option<Vec<FooterAction>>, mut hovered: Option<i64>, mut band_inset
             let key_fg = action.action_color.clone().unwrap_or(theme.text_muted.clone());
             let item = notty_image::hcat(vec![
                 fill(1, 1, item_band.clone()),
-                text(Some(title_fg), Some(item_band.clone()), None, crate::tui::text_width(title.clone()), title),
+                text(Some(title_fg), Some(item_band.clone()), None, crate::tui::text_width(&title), title),
                 if key == "".to_string() {
                     blank(0, 1)
                 } else {
-                    text(Some(key_fg), Some(item_band.clone()), None, 1 + crate::tui::text_width(key.clone()), format!(" {}", key))
+                    text(Some(key_fg), Some(item_band.clone()), None, 1 + crate::tui::text_width(&key), format!(" {}", key))
                 },
                 fill(1, 1, item_band.clone()),
             ]);
@@ -459,11 +459,11 @@ mut primary: Option<Vec<FooterAction>>) -> notty_image::Image {
                     let mut title_fg = action.action_color.clone().unwrap_or(theme.text_base.clone());
                     {
                         let mut key_fg = action.action_color.clone().unwrap_or(theme.text_muted.clone());
-                        notty_image::hcat(vec![text(Some(title_fg), Some(bg.clone()), None, (crate::tui::text_width(title.clone())), title), (if (key == "".to_string()) {
+                        notty_image::hcat(vec![text(Some(title_fg), Some(bg.clone()), None, (crate::tui::text_width(&title)), title), (if (key == "".to_string()) {
                             blank(0, 1)
                         }
                         else {
-                            text(Some(key_fg), Some(bg.clone()), None, ((1 + crate::tui::text_width(key.clone()))), (format!("{}{}", " ".to_string(), key)))
+                            text(Some(key_fg), Some(bg.clone()), None, ((1 + crate::tui::text_width(&key))), (format!("{}{}", " ".to_string(), key)))
                         })])}}};
             {
                 let group = |actions: Vec<FooterAction>| notty_image::hcat(actions.into_iter().enumerate().map(|(i, action)| if i == 0 { item(action) } else { notty_image::hcat(vec![fill(2, 1, bg.clone()), item(action)]) }).collect::<Vec<_>>());
@@ -518,8 +518,8 @@ mut label: String) -> notty_image::Image {
                     inactive_fg.unwrap_or(theme.text_muted.clone())
                 };
                 {
-                    let mut w = (crate::tui::text_width(label.clone()) + ((2 * padding)));
-                    row(Some(button_bg.clone()), w, (notty_image::hcat(vec![fill(padding, 1, button_bg.clone()), text(Some(fg.clone()), Some(button_bg.clone()), Some(bold), (crate::tui::text_width(label.clone())), label), fill(padding, 1, button_bg.clone())])))
+                    let mut w = (crate::tui::text_width(&label) + ((2 * padding)));
+                    row(Some(button_bg.clone()), w, (notty_image::hcat(vec![fill(padding, 1, button_bg.clone()), text(Some(fg.clone()), Some(button_bg.clone()), Some(bold), (crate::tui::text_width(&label)), label), fill(padding, 1, button_bg.clone())])))
                 }}}}}
 
 // Right-aligned legacy button row (justifyContent flex-end,
@@ -659,12 +659,12 @@ pub fn pair_body_image(mut theme: crate::tui_theme::T, mut width: i64, mut heigh
     let bg = theme.dialog_background_base.clone();
     match load {
         crate::tui_screens::PairLoad::Pair_loading => {
-            let msg: String = crate::tui_screens::pair_loading.to_string();
+            let msg: String = crate::tui_screens::pair_loading();
             paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, width, msg)
         }
         crate::tui_screens::PairLoad::Pair_failed(message) => {
-            let title: String = crate::tui_screens::pair_error_title.to_string();
-            let hint: String = crate::tui_screens::pair_error_hint.to_string();
+            let title: String = crate::tui_screens::pair_error_title();
+            let hint: String = crate::tui_screens::pair_error_hint();
             notty_image::vcat(vec![
                 row(Some(bg.clone()), width, text(Some(theme.text_base.clone()), Some(bg.clone()), Some(true), width, title)),
                 paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, width, message),

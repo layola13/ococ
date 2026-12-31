@@ -1,22 +1,4 @@
 // Ported from lib/priten_auto.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
-fn list_exists<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.into_iter().any(|x| f(&x)) }
-fn list_find_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Option<U> { xs.into_iter().find_map(|x| f(x)) }
-fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-fn list_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool { xs.into_iter().any(|y| y == x) }
-fn list_rev<T: Drop>(xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.reverse(); v }
-fn string_concat<S: AsRef<str> + Drop>(sep: &str, parts: Vec<S>) -> String { parts.iter().map(|p| p.as_ref()).collect::<Vec<_>>().join(sep) }
-fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
-fn string_split_on_char<S: AsRef<str> + Drop>(c: char, s: S) -> Vec<String> { s.as_ref().split(c).map(|p| p.to_string()).collect() }
-fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
-fn string_trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
-
-fn buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
-fn buffer_contents(b: &str) -> String { b.to_string() }
-fn buffer_create(_n: i64) -> String { String::new() }
-fn buffer_length(b: &str) -> i64 { b.len() as i64 }
-
 /* priten auto-follow-up （自动追问， user 2026-12-29, after
    0.1.214): every [interval] completed assistant rounds
    (default 5) a custom model the user picks generates one
@@ -42,284 +24,335 @@ fn buffer_length(b: &str) -> i64 { b.len() as i64 }
    ([accept] refuses), and consecutive auto follow-ups
    without a manual round are capped ([Capped]). Every
    guardrail resets the cycle count so the next trigger is
-   a full interval away -- no retry burn every round. */
-#[derive(Drop)]
+   a full interval away -- no retry burn every round.
+
+   Lengths and clips are byte-based, as in the OCaml original. */
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum TurnKind {
     Manual,
     Auto,
     Synthetic,
 }
-#[derive(Drop)]
+pub use TurnKind::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Decision {
     Off,
     Counted,
     Due,
     Capped,
 }
-#[derive(Drop)]
+pub use Decision::*;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct State {
     pub enabled: bool,
-    pub model: Option<(String , String)>,
-    /* RT-TODO: field / * provider, model */
-  pub interval: i64,
+    /* provider, model */
+    pub model: Option<(String, String)>,
+    pub interval: i64,
     pub max_consecutive: i64,
+    /* completed rounds in this cycle */
     pub count: i64,
-    /* RT-TODO: field / * completed rounds in this cycle */
-  pub consecutive: i64,
-    /* RT-TODO: field / * auto follow-ups since last manual */
-  pub generating: bool,
-    /* RT-TODO: field / * a due round is claimed */
-  pub questions: Vec<String>,
-    /* RT-TODO: field / * sent, newest first, capped */
-  pub note: String,
-    /* RT-TODO: field / * last guardrail/status note */
+    /* auto follow-ups since last manual */
+    pub consecutive: i64,
+    /* a due round is claimed */
+    pub generating: bool,
+    /* sent, newest first, capped */
+    pub questions: Vec<String>,
+    /* last guardrail/status note */
+    pub note: String,
 }
-pub fn default_interval() {
-5
+
+pub const default_interval: i64 = 5;
+pub const default_max_consecutive: i64 = 3;
+pub const label: &str = "[priten 自动追问]";
+
+pub fn create() -> State {
+    State {
+        enabled: false,
+        model: None,
+        interval: default_interval,
+        max_consecutive: default_max_consecutive,
+        count: 0,
+        consecutive: 0,
+        generating: false,
+        questions: Vec::new(),
+        note: String::new(),
+    }
 }
-pub fn default_max_consecutive() {
-3
+
+pub fn valid_interval(n: i64) -> bool {
+    (1..=100).contains(&n)
 }
-pub fn label() {
-"[priten 自动追问]"
+pub fn valid_max_consecutive(n: i64) -> bool {
+    (1..=20).contains(&n)
 }
-pub fn create() {
-State { enabled: false, model: None, interval: default_interval(), max_consecutive: default_max_consecutive(), count: 0, consecutive: 0, generating: false, questions: Vec::new(), note: "" }}
-pub fn valid_interval<T0: Drop>(n: T0) {
-n >= 1 && n <= 100
+
+pub fn enable<P: AsRef<str> + Drop, M: AsRef<str> + Drop>(
+    state: &mut State,
+    provider: P,
+    model: M,
+    interval: i64,
+    max_consecutive: i64,
+) {
+    state.enabled = true;
+    state.model = Some((
+        provider.as_ref().to_string(),
+        model.as_ref().to_string(),
+    ));
+    if valid_interval(interval) {
+        state.interval = interval;
+    }
+    if valid_max_consecutive(max_consecutive) {
+        state.max_consecutive = max_consecutive;
+    }
+    state.count = 0;
+    state.consecutive = 0;
+    state.generating = false;
+    state.note = String::new();
 }
-pub fn valid_max_consecutive<T0: Drop>(n: T0) {
-n >= 1 && n <= 20
+
+pub fn disable(state: &mut State) {
+    state.enabled = false;
+    state.model = None;
+    state.count = 0;
+    state.consecutive = 0;
+    state.generating = false;
+    state.questions = Vec::new();
+    state.note = String::new();
 }
-pub fn enable<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop>(state: T0, provider: T1, model: T2, interval: T3, max_consecutive: T4) /* RT-TODO: labelled/optional params */ {
-state.enabled = true;
-  state.model = Some((provider, model));
-  if valid_interval(interval) { state.interval == interval;
-  if valid_max_consecutive(max_consecutive) {
-    state.max_consecutive = max_consecutive;
-  state.count = 0;
-  state.consecutive = 0;
-  state.generating = false;
-  state.note = ""
-}}}
-pub fn disable<T0: Drop>(state: T0) {
-state.enabled = false;
-  state.model = None;
-  state.count = 0;
-  state.consecutive = 0;
-  state.generating = false;
-  state.questions = Vec::new();
-  state.note = ""
+
+pub fn set_interval(state: &mut State, n: i64) {
+    if valid_interval(n) {
+        state.interval = n;
+        if state.count > n {
+            state.count = n;
+        }
+    }
 }
-pub fn set_interval<T0: Drop, T1: Drop>(state: T0, n: T1) {
-if valid_interval(n) { {
-    state.interval = n;
-    if state.count > n { state.count == n
-}}}}
-pub fn set_max_consecutive<T0: Drop, T1: Drop>(state: T0, n: T1) {
-if valid_max_consecutive(n) { state.max_consecutive == n
+
+pub fn set_max_consecutive(state: &mut State, n: i64) {
+    if valid_max_consecutive(n) {
+        state.max_consecutive = n;
+    }
+}
 
 /* One completed assistant round. A manual round resets the
    consecutive-auto streak; auto and synthetic rounds count
    toward the next interval without resetting it. */
-}}
-pub fn record_turn<T0: Drop, T1: Drop>(state: T0, kind: T1) {
-if !state.enabled { Decision::Off
-  } else { {
-    (match kind { /* RT-TODO: match arms/close */ TurnKind::Manual => state.consecutive = 0, _ => ());
-    state.count = state.count + 1;
-    if state.count < state.interval { Decision::Counted
-    } else { if state.consecutive >= state.max_consecutive { {
-      state.count = 0;
-      state.note =
-        format!("consecutive auto follow-up cap reached ({}); waiting \
-           for a manual round")
-          state.max_consecutive;
-      Decision::Capped
-}
-    else { Decision::Due
+pub fn record_turn(state: &mut State, kind: TurnKind) -> Decision {
+    if !state.enabled {
+        return Decision::Off;
+    }
+    if kind == TurnKind::Manual {
+        state.consecutive = 0;
+    }
+    state.count += 1;
+    if state.count < state.interval {
+        Decision::Counted
+    } else if state.consecutive >= state.max_consecutive {
+        state.count = 0;
+        state.note = format!(
+            "consecutive auto follow-up cap reached ({}); waiting for a manual round",
+            state.max_consecutive
+        );
+        Decision::Capped
+    } else {
+        Decision::Due
+    }
 }
 
 /* Claim a due round for generation; exactly one claimant.
    The claim is released by [accept]/[fail]/[pause]. */
-}}}}}
+pub fn claim_due(state: &mut State) -> bool {
+    if state.enabled && !state.generating && state.count >= state.interval {
+        state.generating = true;
+        true
+    } else {
+        false
+    }
 }
-pub fn claim_due<T0: Drop>(state: T0) {
-if
-    state.enabled && (!state.generating)
-    && state.count >= state.interval
-  { { }
-    state.generating = true;
-    true
+
+pub fn end_cycle(state: &mut State, note: String) {
+    state.count = 0;
+    state.generating = false;
+    state.note = note;
 }
-  else { false
-}}
-pub fn end_cycle<T0: Drop, T1: Drop>(state: T0, note: T1) {
-state.count = 0;
-  state.generating = false;
-  state.note = note
 
 /* Manual input pending / user interrupt: pause this round. */
+pub fn pause(state: &mut State, reason: &str) {
+    end_cycle(state, format!("paused: {}", reason));
 }
-pub fn pause<T0: Drop, T1: Drop>(state: T0, reason: T1) {
-end_cycle(state, ("paused: " + reason))
 
 /* Generation failed: send nothing. */
+pub fn fail(state: &mut State, reason: &str) {
+    end_cycle(state, format!("generation failed: {}", reason));
 }
-pub fn fail<T0: Drop, T1: Drop>(state: T0, reason: T1) {
-end_cycle(state, ("generation failed: " + reason))
 
 /* Normalization for duplicate detection: trim, collapse
    whitespace, ASCII-lowercase, strip trailing question
    punctuation (ASCII and full-width). */
+pub fn normalize(question: &str) -> String {
+    let mut buf: Vec<u8> = Vec::with_capacity(question.len());
+    let mut pending_space = false;
+    for c in question.bytes() {
+        if matches!(c, b' ' | b'\t' | b'\n' | b'\r') {
+            pending_space = !buf.is_empty();
+        } else {
+            if pending_space {
+                buf.push(b' ');
+            }
+            pending_space = false;
+            buf.push(c.to_ascii_lowercase());
+        }
+    }
+    let mut text = String::from_utf8_lossy(&buf).into_owned();
+    loop {
+        let bytes = text.as_bytes();
+        let n = bytes.len();
+        if n == 0 {
+            break;
+        }
+        if matches!(bytes[n - 1], b'?' | b'.' | b'!' | b' ') {
+            text = String::from_utf8_lossy(&bytes[..n - 1]).into_owned();
+        } else if n >= 3
+            && ["？", "。", "！"].contains(
+                &String::from_utf8_lossy(&bytes[n - 3..]).as_ref(),
+            )
+        {
+            text = String::from_utf8_lossy(&bytes[..n - 3]).into_owned();
+        } else {
+            break;
+        }
+    }
+    text
 }
-pub fn normalize<T0: Drop>(question: T0) {
-let buf = buffer_create((string_length(question)));
-  let mut pending_space = false;
-  string_iter
-    (|c|       if c = ' ' || c = '\t' || c = '\n' || c = '\r' {
-        pending_space = buffer_length(buf) > 0
-      } else { {
-        if pending_space { buffer_add_char(buf, ' ');
-        pending_space = false;
-        buffer_add_char(buf, (char_lowercase_ascii c))
-      })
-    question;
-  let text = buffer_contents(buf);
-  let /* RT-TODO: local rec fn */ strip text =
-    let n = string_length(text);
-    if n == 0 { text
-    } else { if list_mem(text[n - 1], [ '?', '.', '!', ' ' ]) {
-      strip (string_sub(text, 0, (n - 1)))
-    } else { if
-      n >= 3
-      && (string_sub(text, (n - 3), 3) = "？"
-         || string_sub(text, (n - 3), 3) = "。"
-         || string_sub(text, (n - 3), 3) = "！")
-    { strip (string_sub(text, 0, (n - 3))) }
-    else { text;
-  strip text
-}}}}}
+
+pub fn is_duplicate(state: &State, question: &str) -> bool {
+    let normalized = normalize(question);
+    normalized.is_empty()
+        || state
+            .questions
+            .iter()
+            .any(|sent| normalize(sent) == normalized)
 }
-pub fn is_duplicate<T0: Drop, T1: Drop>(state: T0, question: T1) {
-let normalized = normalize(question);
-  normalized = ""
-  || list_exists
-       (|sent| normalize(sent) = normalized)
-       state.questions
 
 /* Accept a generated question for sending. A duplicate is
    refused (nothing sent) and ends the cycle. */
+pub fn accept(state: &mut State, question: &str) -> bool {
+    if is_duplicate(state, question) {
+        end_cycle(state, "duplicate question not sent".to_string());
+        false
+    } else {
+        let mut questions = vec![question.to_string()];
+        questions.extend(state.questions.iter().take(19).cloned());
+        state.questions = questions;
+        state.consecutive += 1;
+        end_cycle(state, String::new());
+        true
+    }
 }
-pub fn accept<T0: Drop, T1: Drop>(state: T0, question: T1) {
-if is_duplicate(state, question) { {
-    end_cycle(state, "duplicate question not sent");
-    false
+
+pub fn wrap(question: &str) -> String {
+    format!("{} {}", label, question)
 }
-  else { {
-    state.questions =
-      question
-       /* cons */ +  (let /* RT-TODO: local rec fn */ take n = match _arg { /* RT-TODO: function arms/close */
-            Vec::new() => Vec::new(),
-            { let mut __v = vec![_]; __v.extend(_); __v } if n <= 0 => Vec::new(),
-            [x, rest @ ..] => { let mut __v = vec![x]; __v.extend(take); __v } (n - 1) rest;
-          take 19 state.questions);
-    state.consecutive = state.consecutive + 1;
-    end_cycle(state, "");
-    true
-}}}}
+
+pub fn is_auto_text(text: &str) -> bool {
+    text.trim().starts_with(label)
 }
-pub fn wrap<T0: Drop>(question: T0) {
-label + " " + question
-}
-pub fn is_auto_text<T0: Drop>(text: T0) {
-let text = string_trim(text);
-  string_length(text) >= string_length(label())
-  && string_sub(text, 0, (string_length(label))) = label()
 
 /* Recent-context excerpt for the generation side call:
    newest turns last, each turn clipped, whole excerpt
    capped -- the cheap model never receives the full
    history. [turns] is oldest-first (role, text). */
+pub fn excerpt_of_turns(turns: Vec<(String, String)>) -> String {
+    fn clip(text: &str, limit: usize) -> String {
+        if text.len() <= limit {
+            text.to_string()
+        } else {
+            format!(
+                "{}…",
+                String::from_utf8_lossy(&text.as_bytes()[..limit])
+            )
+        }
+    }
+    let recent: Vec<&(String, String)> =
+        turns.iter().rev().take(12).collect::<Vec<_>>().into_iter().rev().collect();
+    let lines: Vec<String> = recent
+        .iter()
+        .map(|(role, text)| format!("{}: {}", role, clip(text.trim(), 800)))
+        .collect();
+    let excerpt = lines.join("\n");
+    if excerpt.len() <= 6000 {
+        excerpt
+    } else {
+        /* keep the tail: the newest context matters most */
+        format!(
+            "…{}",
+            String::from_utf8_lossy(
+                &excerpt.as_bytes()[excerpt.len() - 5997..],
+            )
+        )
+    }
 }
-pub fn excerpt_of_turns<T0: Drop>(turns: T0) {
-let clip = |text, limit|
-    if string_length(text) <= limit { text
-    } else { string_sub(text, 0, limit) + "…";
-  let recent =
-    let /* RT-TODO: local rec fn */ take n acc = match _arg { /* RT-TODO: function arms/close */
-      Vec::new() => acc,
-      _ if n <= 0 => acc,
-      [turn, rest @ ..] => take (n - 1) ({ let mut __v = vec![turn]; __v.extend(acc); __v }) rest;
-    take 12 Vec::new() (list_rev(turns));
-  let lines =
-    list_map
-      (|(role, text)| role + ": " + clip (string_trim(text)) 800)
-      recent;
-  let excerpt = string_concat("\n", lines);
-  if string_length(excerpt) <= 6000 { excerpt
-  } else {
-    /* keep the tail: the newest context matters most */
-    "…"
-    + string_sub excerpt
-        (string_length(excerpt) - 5997)
-        5997
-}}}}
-pub fn generation_prompt<T0: Drop>(context: T0) /* RT-TODO: labelled/optional params */ {
-"priten auto-follow-up: based on the recent conversation \
-   below, write exactly one follow-up question the user \
-   would plausibly ask next to move the work forward. Ask \
-   about the most useful next step, an unverified assumption, \
-   or an edge case -- whichever matters most. Reply with the \
-   question only, in the same language as the conversation, \
-   one line, no preamble, no numbering, no quotes.\n\n\
-   Recent conversation:\n" + context
+
+pub fn generation_prompt(context: &str) -> String {
+    format!(
+        "priten auto-follow-up: based on the recent conversation below, write exactly one follow-up question the user would plausibly ask next to move the work forward. Ask about the most useful next step, an unverified assumption, or an edge case -- whichever matters most. Reply with the question only, in the same language as the conversation, one line, no preamble, no numbering, no quotes.\n\nRecent conversation:\n{}",
+        context
+    )
+}
 
 /* Clean a generated reply into one question line: first
    non-empty line, label/quotes/numbering stripped. [None]
    when nothing usable remains (treated as failure). */
+pub fn clean_question(raw: &str) -> Option<String> {
+    let first = raw
+        .split('\n')
+        .map(|line| line.trim())
+        .find(|line| !line.is_empty())?;
+    let line = if is_auto_text(first) {
+        first.trim_start()[label.len()..].trim().to_string()
+    } else {
+        first.to_string()
+    };
+    let line = {
+        let bytes = line.as_bytes();
+        let mut at = 0usize;
+        while at < bytes.len() && bytes[at].is_ascii_digit() {
+            at += 1;
+        }
+        if at > 0
+            && at + 1 < bytes.len()
+            && (bytes[at] == b'.' || bytes[at] == b')')
+        {
+            String::from_utf8_lossy(&bytes[at + 1..])
+                .trim()
+                .to_string()
+        } else {
+            line
+        }
+    };
+    let line = {
+        let bytes = line.as_bytes();
+        let n = bytes.len();
+        if n >= 2
+            && ((bytes[0] == b'"' && bytes[n - 1] == b'"')
+                || (bytes[0] == b'\'' && bytes[n - 1] == b'\''))
+        {
+            String::from_utf8_lossy(&bytes[1..n - 1])
+                .trim()
+                .to_string()
+        } else {
+            line
+        }
+    };
+    if line.is_empty() {
+        None
+    } else if line.len() > 500 {
+        Some(String::from_utf8_lossy(&line.as_bytes()[..500]).into_owned())
+    } else {
+        Some(line)
+    }
 }
-pub fn clean_question<T0: Drop>(raw: T0) {
-let lines = string_split_on_char('\n', raw);
-  let first =
-    list_find_map
-      (|line|         let line = string_trim(line);
-        if line == "" { None } else { Some(line) }
-      lines;
-  match first { /* RT-TODO: match arms/close */
-  None => None,
-  Some(line) =>       let line =
-        if is_auto_text(line) {
-          string_trim((string_sub line (string_length(label))
-               (string_length(line) - string_length(label))))
-        } else { line;
-      let strip_prefix_numbering = |line|
-        let n = string_length(line);
-        let /* RT-TODO: local rec fn */ digits i =
-          if i < n && line[i] >= '0' && line[i] <= '9' {
-            digits (i + 1)
-          } else { i;
-        let at = digits 0;
-        if
-          at > 0 && at + 1 < n
-          && (line[at] = '.' || line[at] = ')')
-        { string_trim((string_sub(line, (at + 1), (n - at - 1)))) }
-        else { line;
-      let line = strip_prefix_numbering line;
-      let unquote = |line|
-        let n = string_length(line);
-        if
-          n >= 2
-          && ((line[0] = '"' && line.[n - 1] = '"')
-             || (line[0] = '\'' && line[n - 1] = '\''))
-        { string_trim((string_sub(line, 1, (n - 2)))) }
-        else { line;
-      let line = unquote line;
-      if line == "" { None
-      } else { if string_length(line) > 500 {
-        Some((string_sub(line, 0, 500)))
-      } else { Some(line) }
-}
-
-}}}}
-}}

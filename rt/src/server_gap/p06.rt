@@ -10,46 +10,40 @@ use super::*;
 // already active, and vice versa. The original emits them
 // asynchronously as each registry finishes loading; the set
 // and order match.
-pub fn activation_branch(directory: String) -> RtValue {
-match crate::project_id::git_dir_of(directory) { 
+pub fn activation_branch(directory: String) -> Option<String> {
+match crate::project_id::git_dir_of(&directory) { 
     None => { None } 
     Some((_, git_dir)) => { (
 
         match (match rt_try(|| { 
-               let ic = rt_open_in((rt_filename_concat(git_dir, "HEAD"))); 
-               let line = rt_input_line(&mut (ic)); 
+               let mut ic = rt_open_in((rt_filename_concat(git_dir.clone(), "HEAD".to_string()))); 
+               let line = rt_input_line(&mut ic); 
            rt_close_in(ic); 
            Some((rt_string_trim(line))) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { 
                    None }  } }) { 
 
         Some(head) if 
 
-             ((rt_string_length(head) > 16) && (rt_string_sub(head, 0, 16) == "ref: refs/heads/")) => { 
-              let branch = rt_string_sub(head, 16, ((rt_string_length(head) - 16))); 
+             ((rt_string_length(head.clone()) > 16) && (rt_string_sub(head.clone(), 0, 16) == "ref: refs/heads/")) => { 
+              let branch = rt_string_sub(head.clone(), 16, ((rt_string_length(head.clone()) - 16))); 
           if (branch == "") { None } else { Some(branch) } } 
         _ => { None }  }) }  }
 }
 
 pub fn record_activation_cascade(state: &mut State, directory: String) -> () {
-let emit = std::sync::Arc::new(move |type_, data| { record_event_loc(state, directory, type_, data) }); 
-  rt_list_iter(
-    (std::sync::Arc::new(move |type_| { emit(type_, (crate::json::Json::Object(vec![]))) })), 
-    vec!["integration.updated", "provider.updated", "model.updated"]); 
-  (match activation_branch(directory) { 
-     Some(branch) => { 
-       emit("vcs.branch.updated", 
-         (crate::json::Json::Object(vec![("branch", crate::json::Json::String(branch))]))) } 
-     None => { () }  }); 
-  rt_list_iter(
-    (std::sync::Arc::new(move |type_| { emit(type_, (crate::json::Json::Object(vec![]))) })), 
-    vec![
-      "agent.updated", 
-      "command.updated", 
-      "skill.updated", 
-      "artifact.updated", 
-      "websearch.updated", 
-      "reference.updated", 
-      "plugin.updated"])
+  for type_ in vec!["integration.updated", "provider.updated", "model.updated"] {
+    record_event_loc(state, directory.clone(), type_.to_string(), crate::json::Json::Object(vec![]));
+  }
+  match activation_branch(directory.clone()) {
+     Some(branch) => {
+       record_event_loc(state, directory.clone(), "vcs.branch.updated".to_string(),
+         crate::json::Json::Object(vec![("branch".to_string(), crate::json::Json::String(branch))])) }
+     None => { () }  }
+  for type_ in vec!["agent.updated", "command.updated", "skill.updated",
+      "artifact.updated", "websearch.updated", "reference.updated",
+      "plugin.updated"] {
+    record_event_loc(state, directory.clone(), type_.to_string(), crate::json::Json::Object(vec![]));
+  }
 }
 
 pub fn record_location(events: bool, state: &mut State, directory: String) -> () {
@@ -57,17 +51,16 @@ let directory = normalize_directory(directory);
       let now = (rt_gettimeofday(()) * 1000.0); 
       let first = 
     !(
-      (rt_list_exists((std::sync::Arc::new(move |_rt_arg0| { let (dir, _, _) = _rt_arg0; (dir == directory) })), state.opened_locations))); 
+      (rt_list_exists((|_rt_arg0: &(String, f64, f64)| { let (dir, _, _) = _rt_arg0; (dir.as_str() == directory.as_str()) }), state.opened_locations.clone()))); 
 
   if !(first) { 
-    state.opened_locations = 
+    state.opened_locations =
       rt_list_map(
-        (std::sync::Arc::new(move |_rt_arg0| { let (dir, created, active) = _rt_arg0; 
-          if (dir == directory) { (dir, created, now) } else { (dir, created, active) } })), 
-        state.opened_locations) } else { 
-
-    state.opened_locations = 
-                             rt_list_append(state.opened_locations, vec![(directory, now, now)]) }; 
+        (|_rt_arg0: (String, f64, f64)| { let (dir, created, active) = _rt_arg0;
+          if (dir == directory) { (dir, created, now) } else { (dir, created, active) } }),
+        state.opened_locations.clone()) } else {
+    state.opened_locations =
+                             rt_list_append(state.opened_locations.clone(), vec![(directory.clone(), now, now)]) }; 
   // ProjectTable.time_active is touched once, on first
 // activation in this process (activation_project_hook);
 // re-opening an already-activated location does not bump it
@@ -77,12 +70,12 @@ let directory = normalize_directory(directory);
 // directory first named by a non-location request still
 // activates on its first location-scoped request.
 { let _ = first; }; 
-  if (events && !((rt_hashtbl_mem(&(state.activation_seen), directory)))) { { 
-    rt_hashtbl_replace(&(state.activation_seen), directory, ()); 
-    (match take_resolved_event(state, directory) { 
-       Some(data) => { record_event(state, "worktree.resolved", data) } 
+  if (events && !((rt_hashtbl_mem(&(state.activation_seen), directory.clone())))) { { 
+    rt_hashtbl_replace(&(state.activation_seen), directory.clone(), ()); 
+    (match take_resolved_event(state, directory.clone()) { 
+       Some(data) => { record_event(state, "worktree.resolved".to_string(), data) } 
        None => { () }  }); 
-    ((*activation_project_hook.lock()).clone())(state, directory); 
+    ((*activation_project_hook.lock()).clone())(state, directory.clone()); 
     record_activation_cascade(state, directory) } }
 }
 
@@ -93,152 +86,133 @@ let directory = normalize_directory(directory);
 // those gates are per project/process), evict drops it so the
 // next activation cascades again. Reloading or evicting a
 // location that was never opened is a silent 204.
-pub fn location_is_open(state: &mut State, directory: String) -> RtValue {
-rt_list_exists((std::sync::Arc::new(move |_rt_arg0| { let (dir, _, _) = _rt_arg0; (dir == directory) })), state.opened_locations)
+pub fn location_is_open(state: &mut State, directory: String) -> bool {
+rt_list_exists((|_rt_arg0: &(String, f64, f64)| { let (dir, _, _) = _rt_arg0; (dir.as_str() == directory.as_str()) }), state.opened_locations.clone())
 }
 
 pub fn reload_location(state: &mut State, directory: String) -> () {
 let directory = normalize_directory(directory); 
-  if location_is_open(state, directory) { { 
-    record_event_loc(state, directory, "location.shutdown", 
+  if location_is_open(state, directory.clone()) { { 
+    record_event_loc(state, directory.clone(), "location.shutdown".to_string(), 
       (crate::json::Json::Object(vec![]))); 
-    rt_hashtbl_remove(&(state.activation_seen), directory); 
-    record_location(true, state, directory) } }
+    rt_hashtbl_remove(&(state.activation_seen), directory.clone()); 
+    record_location(true, state, directory.clone()) } }
 }
 
 pub fn evict_location(state: &mut State, directory: String) -> () {
 let directory = normalize_directory(directory); 
-  if location_is_open(state, directory) { { 
-    record_event_loc(state, directory, "location.shutdown", 
+  if location_is_open(state, directory.clone()) { { 
+    record_event_loc(state, directory.clone(), "location.shutdown".to_string(), 
       (crate::json::Json::Object(vec![]))); 
-    rt_hashtbl_remove(&(state.activation_seen), directory); 
+    rt_hashtbl_remove(&(state.activation_seen), directory.clone()); 
     state.opened_locations = 
       rt_list_filter(
-        (std::sync::Arc::new(move |_rt_arg0| { let (dir, _, _) = _rt_arg0; (dir != directory) })), 
-        state.opened_locations) } }
+        (|_rt_arg0: &(String, f64, f64)| { let (dir, _, _) = _rt_arg0; (dir.as_str() != directory.as_str()) }),
+        state.opened_locations.clone()) } }
 }
 
 // debug.location lists activated locations only; the serve
 // directory appears once a location-scoped request resolves it
 // (dual-serve par127: fresh serve answers []).
-pub fn opened_locations(state: &mut State) -> RtValue {
-state.opened_locations
+pub fn opened_locations(state: &mut State) -> Vec<(String, f64, f64)> {
+state.opened_locations.clone()
 }
 
 pub fn location_data_at(directory: String, value: crate::json::Json) -> crate::http_server::Response {
 json(None, 
     (crate::json::Json::Object(
        vec![
-         ("location", crate::json::Json::Object(vec![("directory", crate::json::Json::String(directory))])), 
-         ("data", value)])))
+         ("location".to_string(), crate::json::Json::Object(vec![("directory".to_string(), crate::json::Json::String(directory))])), 
+         ("data".to_string(), value)])))
 }
 
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:3420)
-pub fn normalize_path(path: String) -> RtValue {
-let absolute = ((rt_string_length(path) > 0) && (rt_byte_at(&(path), 0) == b'/')); 
-      let parts = 
-
-       rt_list_rev(rt_list_fold_left((std::sync::Arc::new(move |acc, part| { 
-              match (part).as_str() { 
-          "" | "." => { acc } 
-          ".." => { (match (acc).as_slice() { [_, rest @ ..] => { rest } [] => { acc }  }) } 
-          part => { rt_cons(part, acc) }  } })), 
-      vec![], (rt_split_on_char(b'/', path)))); 
-
-                                rt_concat(&(
-  (if absolute { "/" } else { "" })), &(rt_string_concat("/", parts)))
+pub fn normalize_path(path: String) -> String {
+let absolute = ((rt_string_length(path.clone()) > 0) && (rt_byte_at(&(path.clone()), 0) == b'/'));
+      let mut acc: Vec<String> = vec![];
+      for part in rt_split_on_char(b'/', path) {
+        match part.as_str() {
+          "" | "." => { }
+          ".." => { acc.pop(); }
+          _ => { acc.push(part.clone()) }  }
+      }
+      rt_concat(&(if absolute { "/".to_string() } else { "".to_string() }),
+        &(rt_string_concat("/".to_string(), acc)))
 }
 
 // Node path.resolve(directory, path): an absolute path wins, a
 // relative directory resolves against the cwd first.
-pub fn resolve_path(directory: String, path: String) -> RtValue {
-if ((rt_string_length(path) > 0) && (rt_byte_at(&(path), 0) == b'/')) { normalize_path(path) } else { 
-       if ((rt_string_length(directory) > 0) && (rt_byte_at(&(directory), 0) == b'/')) { 
-    normalize_path((rt_concat(&(directory), &(rt_concat(&("/"), &(path)))))) } else { 
-       normalize_path((rt_concat(&(rt_getcwd(())), &(rt_concat(&("/"), &(rt_concat(&(directory), &(rt_concat(&("/"), &(path)))))))))) } }
+pub fn resolve_path(directory: String, path: String) -> String {
+if ((rt_string_length(path.clone()) > 0) && (rt_byte_at(&(path.clone()), 0) == b'/')) { normalize_path(path.clone()) } else { 
+       if ((rt_string_length(directory.clone()) > 0) && (rt_byte_at(&(directory.clone()), 0) == b'/')) { 
+    normalize_path((rt_concat(&(directory.clone()), &(rt_concat(&("/".to_string()), &(path.clone())))))) } else { 
+       normalize_path((rt_concat(&(rt_getcwd()), &(rt_concat(&("/".to_string()), &(rt_concat(&(directory.clone()), &(rt_concat(&("/".to_string()), &(path.clone())))))))))) } }
 }
 
-pub fn path_contains(root: String, path: String) -> RtValue {
-let root = normalize_path(root); 
+pub fn path_contains(root: String, path: String) -> bool {
+let root = normalize_path(root.clone()); 
 
-  ((path == root) || (
+  ((path.clone() == root.clone()) || (
 
-     (((rt_string_length(path) > rt_string_length(root)) && (rt_string_sub(path, 0, (rt_string_length(root))) == root)) && (((root == "/") || (rt_byte_at(&(path), rt_string_length(root)) == b'/'))))))
+     (((rt_string_length(path.clone()) > rt_string_length(root.clone())) && (rt_string_sub(path.clone(), 0, (rt_string_length(root.clone()))) == root.clone())) && (((root.clone() == "/") || (rt_byte_at(&(path.clone()), rt_string_length(root.clone())) == b'/'))))))
 }
 
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:3456)
-pub fn relative_path(directory: String, path: String) -> RtValue {
-let directory = normalize_path(directory); 
-  if (path == directory) { "." } else { 
-       if path_contains(directory, path) { 
-        let skip = if (directory == "/") { 1 } else { (rt_string_length(directory) + 1) }; 
-    rt_string_sub(path, skip, ((rt_string_length(path) - skip))) } else { 
-    // ../ segments back to the common prefix, like path.relative.
-
-        let dir_parts = 
-      rt_list_filter((std::sync::Arc::new(move |p| { (p != "") })), (rt_split_on_char(b'/', directory))); 
-
-        let path_parts = 
-      rt_list_filter((std::sync::Arc::new(move |p| { (p != "") })), (rt_split_on_char(b'/', path))); 
-
-            fn common(a: RtValue, b: RtValue) -> RtValue { 
-            match (a, b) { (
-          [x, xs @ ..], [y, ys @ ..]) if (x == y) => { common(xs, ys) } 
-        _ => { (a, b) }  } } 
-
-        let (up, rest) = common(dir_parts, path_parts); 
-    rt_string_concat("/", (rt_list_append(rt_list_map((std::sync::Arc::new(move |_| { ".." })), up), rest))) } }
+pub fn relative_path(directory: String, path: String) -> String {
+let directory = normalize_path(directory.clone());
+  if (path.clone() == directory.clone()) { ".".to_string() } else {
+       if path_contains(directory.clone(), path.clone()) {
+        let skip = if (directory.clone() == "/") { 1 } else { (rt_string_length(directory.clone()) + 1) };
+    rt_string_sub(path.clone(), skip, ((rt_string_length(path.clone()) - skip))) } else {
+        let mut dir_parts =
+      rt_list_filter((|p: &String| { (p.as_str() != "") }), (rt_split_on_char(b'/', directory.clone())));
+        let mut path_parts =
+      rt_list_filter((|p: &String| { (p.as_str() != "") }), (rt_split_on_char(b'/', path.clone())));
+        while (!dir_parts.is_empty() && !path_parts.is_empty()
+            && dir_parts[0] == path_parts[0]) {
+          dir_parts.remove(0);
+          path_parts.remove(0);
+        }
+    rt_string_concat("/".to_string(), (rt_list_append(
+      rt_list_map((|_| { "..".to_string() }), dir_parts), path_parts))) } }
 }
 
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:3469)
 // RT-TODO: exception payload binding from rt_exn string (Sys_error) (lib/server_gap.ml:3479)
-pub fn read_file_bytes(path: String) -> RtValue {
-match rt_try(|| { 
-        let ic = rt_open_in_bin(path); 
-        let buf = rt_buffer_create(4096); 
-        let chunk = rt_bytes_create(8192); 
-            fn loop_(_rt_unit: ()) -> RtValue { match 
-            input(ic, chunk, 0, (rt_bytes_length(chunk))) { 
-        0 => { () } 
-        n => { 
-          rt_buffer_add_subbytes(&mut (buf), chunk, 0, n); 
-          loop_(()) }  } } 
-
-    loop_(()); 
-    rt_close_in(ic); 
-    Some((rt_buffer_contents(buf))) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Sys_error") => { 
-                      None }  } }
+pub fn read_file_bytes(path: String) -> Option<String> {
+match std::fs::read(&path) {
+    Ok(bytes) => { Some(String::from_utf8_lossy(&bytes).into_owned()) }
+    Err(_) => { None }  }
 }
 
 pub fn file_not_found(path: String) -> crate::http_server::Response {
-error("FileNotFoundError", 
-    vec![("path", crate::json::Json::String(path))], 
-    (rt_concat(&("File not found: "), &(path))))
+error("FileNotFoundError",
+    vec![("path".to_string(), crate::json::Json::String(path.clone()))],
+    (rt_concat(&("File not found: ".to_string()), &(path.clone()))))
 }
 
 // RT-TODO: Printf with non-literal format (lib/server_gap.ml:3506)
 // server/src/content-headers.ts download/disposition.
-pub fn content_disposition(name: String) -> RtValue {
-if (name == "") { "attachment" } else { 
+pub fn content_disposition(name: String) -> String {
+if (name.clone() == "") { "attachment".to_string() } else { 
 
-        let fallback = 
+        let fallback =
       rt_string_map(
-        (std::sync::Arc::new(move |c| { 
+        (|c| { 
           if (((((c < b'\x20') || (c > b'\x7e')) || (c == b'"')) || (c == b'\\')) || (c == b'%')) { 
                b'_' } else { 
-               c } })), 
-        name); 
+               c } }),
+        name.clone()); 
 
         let encoded = 
-      { let buf = rt_buffer_create((rt_string_length(name))); 
-      rt_string_iter(
-        (std::sync::Arc::new(move |c| { 
-                match c { 
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | 
-            b'!' | b'$' | b'&' | b'+' | b',' | b'/' | b':' | b';' | b'=' | b'@' => { 
-              rt_buffer_add_char(&mut (buf), c) } 
-            c => { rt_printf(buf, "%%%02X", ((c as i64))) }  } })), 
-        name); 
+      { let mut buf = rt_buffer_create((rt_string_length(name.clone())));
+      for c in name.clone().bytes() {
+                match c {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' |
+            b'!' | b'$' | b'&' | b'+' | b',' | b'/' | b':' | b';' | b'=' | b'@' => {
+              rt_buffer_add_char(&mut buf, c) }
+            c => { buf.push_str(&format!("%{:02X}", (c as i64))) }  }
+      }
       rt_buffer_contents(buf) }; 
 
     format!("attachment; filename=\"{}\"; filename*=UTF-8''{}", 
@@ -246,37 +220,26 @@ if (name == "") { "attachment" } else {
 }
 
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:3520)
-pub fn download_headers(path: String, mime: String) -> RtValue {
-let lower = rt_lowercase_ascii(mime); 
-      let starts = std::sync::Arc::new(move |prefix| { 
-
-    ((rt_string_length(lower) >= rt_string_length(prefix)) && (rt_string_sub(lower, 0, (rt_string_length(prefix))) == prefix)) }); 
-
-      let contains = std::sync::Arc::new(move |needle| { 
-            fn go(i: RtValue) -> RtValue { 
-
-      (((i + rt_string_length(needle)) <= rt_string_length(lower)) && (((rt_string_sub(lower, i, (rt_string_length(needle))) == needle) || go(((i + 1)))))) } 
-
-    go(0) }); 
-
-      let content_type = 
-    if 
-
-                         (
-      ((((starts("text/html") || starts("text/javascript")) || starts("application/javascript")) || starts("application/x-javascript")) || contains("/xml")) || contains("+xml")) { 
-         "text/plain; charset=utf-8" } else { 
-         mime }; 
-
+pub fn download_headers(path: String, mime: String) -> Vec<(String, String)> {
+let lower = rt_lowercase_ascii(mime.clone());
+      let starts = |prefix: &str| -> bool {
+    ((rt_string_length(lower.clone()) >= rt_string_length(prefix.to_string()))
+      && (rt_string_sub(lower.clone(), 0, (rt_string_length(prefix.to_string()))) == prefix)) };
+      let contains = |needle: &str| -> bool { lower.contains(needle) };
+      let content_type =
+    if starts("text/html") || starts("text/javascript") || starts("application/javascript") || starts("application/x-javascript") || contains("/xml") || contains("+xml") {
+         "text/plain; charset=utf-8".to_string() } else {
+         mime.clone() };
   vec![
-    ("content-type", content_type), 
-    ("content-disposition", content_disposition((rt_filename_basename(path)))), 
-    ("content-security-policy", 
-      "default-src 'none'; img-src 'self'; media-src 'self'; sandbox"), 
-    ("referrer-policy", "no-referrer"), 
-    ("x-content-type-options", "nosniff")]
+    ("content-type".to_string(), content_type),
+    ("content-disposition".to_string(), content_disposition((rt_filename_basename(path.clone())))),
+    ("content-security-policy".to_string(),
+      "default-src 'none'; img-src 'self'; media-src 'self'; sandbox".to_string()),
+    ("referrer-policy".to_string(), "no-referrer".to_string()),
+    ("x-content-type-options".to_string(), "nosniff".to_string())]
 }
 
-pub fn http_date(time: f64) -> RtValue {
+pub fn http_date(time: f64) -> String {
 let tm = rt_gmtime(time); 
       let days = vec!["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]; 
       let months = 
@@ -292,118 +255,107 @@ let tm = rt_gmtime(time);
 
 // range.ts Number(): huge digit strings saturate instead of
 // overflowing int_of_string into a 500.
-pub fn range_int(text: String) -> RtValue {
-match rt_int_of_string_opt(text) { 
-    Some(n) => { n } 
-    None => { max_int }  }
+pub fn range_int(text: String) -> i64 {
+match rt_int_of_string_opt(text.clone()) {
+    Some(n) => { n }
+    None => { i64::MAX }  }
 }
 
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:3578)
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:3612)
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:3618)
 // Date.parse for HTTP dates (IMF-fixdate + RFC850 + asctime).
-pub fn parse_http_date(text: String) -> RtValue {
-let months = 
+pub fn parse_http_date(text: String) -> Option<f64> {
+let months: Vec<(String, i64)> =
     vec![
-      ("Jan", 0), ("Feb", 1), ("Mar", 2), ("Apr", 3), ("May", 4), 
-      ("Jun", 5), ("Jul", 6), ("Aug", 7), ("Sep", 8), ("Oct", 9), 
-      ("Nov", 10), ("Dec", 11)]; 
-
-      let parts = 
-
+      ("Jan".to_string(), 0), ("Feb".to_string(), 1), ("Mar".to_string(), 2), ("Apr".to_string(), 3),
+      ("May".to_string(), 4), ("Jun".to_string(), 5), ("Jul".to_string(), 6), ("Aug".to_string(), 7),
+      ("Sep".to_string(), 8), ("Oct".to_string(), 9), ("Nov".to_string(), 10), ("Dec".to_string(), 11)];
+      let parts =
        rt_list_filter(
-                   (std::sync::Arc::new(move |part| { (part != "") })), rt_split_on_char(b' ', (crate::http_server::trim(text)))); 
-
-      let to_epoch = std::sync::Arc::new(move |day, month, year, time| { match (
-          rt_split_on_char(b':', time)).as_slice() { 
+                   (|part: &String| { (part.as_str() != "") }),
+                   rt_split_on_char(b' ', (crate::http_server::trim(&text))));
+      let to_epoch = |day: &str, month: &str, year: &str, time: &str| -> Option<f64> {
+        match (rt_split_on_char(b':', time.to_string())).as_slice() {
       [h, m, sec] => { (
-
-          match (rt_int_of_string_opt(day), 
-            rt_list_assoc_opt(month, months), 
-            rt_int_of_string_opt(year), 
-            rt_int_of_string_opt(h), 
-            rt_int_of_string_opt(m), 
-            rt_int_of_string_opt(sec)) { (
-
-          Some(d), Some(mon), Some(y), Some(hh), Some(mm), Some(ss)) => { 
-                let y = if (y < 100) { (y + 1900) } else { y }; 
-                let tm = 
-              RtTm { 
-                              tm_sec: ss, 
-                         tm_min: mm, 
-                          tm_hour: hh, 
-                          tm_mday: d, 
-                         tm_mon: mon, 
-                            tm_year: (y - 1900), 
-                          tm_wday: 0, 
-                          tm_yday: 0, 
-                           tm_isdst: false }; 
-            // mktime is local; correct by the local offset
-
-
-                let (local, _) = rt_mktime(tm); 
-                let utc_tm = rt_gmtime(local); 
-                let (as_utc, _) = 
-              rt_mktime({ let mut rt_rec = (utc_tm).clone(); rt_rec.tm_isdst = false; rt_rec }); 
-
-            Some(((local + ((local - as_utc))))) } 
-          _ => { None }  }) } 
-      _ => { None }  } }); 
-
-        match (parts).as_slice() { 
-    [_weekday, day, month, year, time, _zone] => { 
-      to_epoch(day, month, year, time) } 
-    [_weekday, rest, time, _zone] if 
-         rt_string_contains(rest, b'-') => { (match (
-            rt_split_on_char(b'-', rest)).as_slice() { 
-        [day, month, year] => { to_epoch(day, month, year, time) } 
-        _ => { None }  }) } 
-    [_weekday, month, day, time, year] => { 
-      to_epoch(day, month, year, time) } 
+          match (rt_int_of_string_opt(day.to_string()),
+            rt_list_assoc_opt(month, months.clone()),
+            rt_int_of_string_opt(year.to_string()),
+            rt_int_of_string_opt(h.clone()),
+            rt_int_of_string_opt(m.clone()),
+            rt_int_of_string_opt(sec.clone())) { (
+          Some(d), Some(mon), Some(y), Some(hh), Some(mm), Some(ss)) => {
+                let y = if (y < 100) { (y + 1900) } else { y };
+                let tm =
+              RtTm {
+                              tm_sec: ss,
+                         tm_min: mm,
+                          tm_hour: hh,
+                          tm_mday: d,
+                         tm_mon: mon,
+                            tm_year: (y - 1900),
+                          tm_wday: 0,
+                          tm_yday: 0,
+                           tm_isdst: false };
+                let (local, _) = rt_mktime(tm);
+                let utc_tm = rt_gmtime(local);
+                let (as_utc, _) =
+              rt_mktime({ let mut rt_rec = (utc_tm).clone(); rt_rec.tm_isdst = false; rt_rec });
+            Some(((local + ((local - as_utc))))) }
+          _ => { None }  }) }
+      _ => { None }  } };
+        match (parts).as_slice() {
+    [_weekday, day, month, year, time, _zone] => {
+      to_epoch(day, month, year, time) }
+    [_weekday, rest, time, _zone] if
+         rt_string_contains(rest.clone(), b'-') => { (match (
+            rt_split_on_char(b'-', rest.clone())).as_slice() {
+        [day, month, year] => { to_epoch(day, month, year, time) }
+        _ => { None }  }) }
+    [_weekday, month, day, time, year] => {
+      to_epoch(day, month, year, time) }
     _ => { None }  }
 }
 
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:3712)
 // handlers/fs.ts serveFile: ETag/Last-Modified validators, 304,
 // single-range 206/416 (server/src/range.ts).
-pub fn serve_file_bytes(request: &crate::http_server::Request, path: String, mime: String, mtime: f64, body: String) -> () {
-let size = rt_string_length(body); 
+pub fn serve_file_bytes(request: &crate::http_server::Request, path: String, mime: String, mtime: Option<f64>, body: String) -> crate::http_server::Response {
+let size = rt_string_length(body.clone()); 
       let etag = 
     format!("W/\"{:x}-{}\"", size, 
       (match mtime { 
         Some(time) => { format!("{:x}", ((((time * 1000.0)) as i64))) } 
-        None => { "0" }  })); 
+        None => { "0".to_string() }  })); 
 
-      let last_modified = rt_option_map(std::sync::Arc::new(move |rt_a0| http_date(rt_a0)), mtime); 
+      let last_modified = rt_option_map(|rt_a0| http_date(rt_a0), mtime); 
       let validators = 
 
-    rt_list_append(vec![("cache-control", "private, no-cache, no-transform"), 
-      ("etag", etag)], 
-
-      (match last_modified { 
-        Some(value) => { vec![("last-modified", value)] } 
+    rt_list_append(vec![("cache-control".to_string(), "private, no-cache, no-transform".to_string()),
+      ("etag".to_string(), etag.clone())],
+      (match last_modified {
+        Some(value) => { vec![("last-modified".to_string(), value)] }
         None => { vec![] }  })); 
   // The file success bypasses the compression middleware in the
 // original: vary Origin only, never gzip (par175 dual-serve,
 // same as skill.file in par152).
 
-      let content = rt_list_append(download_headers(path, mime), vec![("x-no-compress", "")]); 
-      let strip_weak = std::sync::Arc::new(move |tag| { 
-        let tag = crate::http_server::trim(tag); 
-    if 
-
-      ((rt_string_length(tag) >= 2) && (((rt_string_sub(tag, 0, 2) == "W/") || (rt_string_sub(tag, 0, 2) == "w/")))) { 
-         rt_string_sub(tag, 2, ((rt_string_length(tag) - 2))) } else { 
-         tag } }); 
+      let content = rt_list_append(download_headers(path.clone(), mime.clone()), vec![("x-no-compress".to_string(), "".to_string())]); 
+      let strip_weak = |tag: String| -> String {
+        let tag = crate::http_server::trim(&tag);
+    if
+      ((rt_string_length(tag.clone()) >= 2) && (((rt_string_sub(tag.clone(), 0, 2) == "W/") || (rt_string_sub(tag.clone(), 0, 2) == "w/")))) {
+         rt_string_sub(tag.clone(), 2, ((rt_string_length(tag.clone()) - 2))) } else {
+         tag } }; 
 
       let not_modified = match 
           crate::http_server::header(request, "if-none-match") { 
       Some(value) => { 
         rt_list_exists(
-          (std::sync::Arc::new(move |tag| { 
-                let tag = crate::http_server::trim(tag); 
-                      ((tag == "*") || (strip_weak(tag) == strip_weak(etag))) })), 
-          (rt_split_on_char(b',', value))) } 
+          (|tag: &String| {
+                let tag = crate::http_server::trim(tag);
+                      ((tag.clone() == "*") || (strip_weak(tag.clone()) == strip_weak(etag.clone()))) }),
+          (rt_split_on_char(b',', value.clone()))) } 
       None => { (
 
           match (crate::http_server::header(request, "if-modified-since"), mtime) { (
@@ -417,16 +369,16 @@ let size = rt_string_length(body);
           _ => { false }  }) }  }; 
 
   if not_modified { 
-    crate::http_server::Response { status: 304, headers: rt_list_append(validators, content), body: "" } } else { 
+    crate::http_server::Response { status: 304, headers: rt_list_append(validators.clone(), content.clone()), body: "".to_string() } } else { 
 
         let if_range_ok = match 
             crate::http_server::header(request, "if-range") { 
         None => { true } 
         Some(value) => { 
-              let value = crate::http_server::trim(value); 
+              let value = crate::http_server::trim(&value); 
 
-          ((strip_weak(value) == strip_weak(etag)) || 
-          (match (parse_http_date(value), mtime) { (
+          ((strip_weak(value.clone()) == strip_weak(etag.clone())) || 
+          (match (parse_http_date(value.clone()), mtime) { (
              Some(epoch), Some(modified)) => { 
                                 ((modified).floor() <= epoch) } 
              _ => { false }  })) }  }; 
@@ -436,45 +388,40 @@ let size = rt_string_length(body);
         match (crate::http_server::header(request, "x-original-method"), 
           crate::http_server::header(request, "range")) { (
 
-        Some("HEAD"), _) => { RtPoly::Whole } (
+        Some(ref m), _) if m.as_str() == "HEAD" => { RtPoly::Whole } (
         _, None) => { RtPoly::Whole } (
         _, Some(_header)) if !(if_range_ok) => { RtPoly::Whole } (
         _, Some(header)) => { (
-          { let header = crate::http_server::trim(header); 
-              let parse = std::sync::Arc::new(move |_rt_unit| { 
-            if 
-
-              ((rt_string_length(header) < 6) || (rt_lowercase_ascii((rt_string_sub(header, 0, 6))) != "bytes=")) { 
-                 None } else { 
-
-                  let rest = 
+          { let header = crate::http_server::trim(&header);
+              let parse = |_rt_unit: ()| -> Option<(String, String)> {
+            if
+              ((rt_string_length(header.clone()) < 6) || (rt_lowercase_ascii((rt_string_sub(header.clone(), 0, 6))) != "bytes=")) {
+                 None } else {
+                  let rest =
                 crate::http_server::trim(
-                  (rt_string_sub(header, 6, ((rt_string_length(header) - 6))))); match (
-
-                    rt_split_on_char(b'-', rest)).as_slice() { 
-                [start, finish] => { 
-                      let start = crate::http_server::trim(start); 
-                      let finish = crate::http_server::trim(finish); 
-                      let digits = std::sync::Arc::new(move |s| { 
-
+                  &(rt_string_sub(header.clone(), 6, ((rt_string_length(header.clone()) - 6))))); match (
+                    rt_split_on_char(b'-', rest)).as_slice() {
+                [start, finish] => {
+                      let start = crate::http_server::trim(start);
+                      let finish = crate::http_server::trim(finish);
+                      let digits = |s: &str| -> bool {
                     ((s == "") || rt_string_for_all(
-                         (std::sync::Arc::new(move |c| { ((c >= b'0') && (c <= b'9')) })), 
-                         s)) }); 
-
-                  if (digits(start) && digits(finish)) { Some((start, finish)) } else { 
-                       None } } 
-                _ => { None }  } } }); match 
-
-                parse(()) { 
-            None | Some(("", "")) => { RtPoly::Whole } 
-            Some(("", suffix)) => { 
-                  let suffix = range_int(suffix); 
+                         (|c| { ((c >= b'0') && (c <= b'9')) }),
+                         s.to_string())) };
+                  if (digits(&start) && digits(&finish)) { Some((start, finish)) } else {
+                       None } }
+                _ => { None }  } } }; match
+                parse(()) {
+            None => { RtPoly::Whole }
+            Some((ref a, ref b)) if a.as_str() == "" && b.as_str() == "" => { RtPoly::Whole }
+            Some((ref a, suffix)) if a.as_str() == "" => { 
+                  let suffix = range_int(suffix.clone()); 
               if ((suffix == 0) || (size == 0)) { RtPoly::Unsatisfiable } else { 
                    RtPoly::Range(rt_max(((size - suffix)), 0), (size - 1)) } } 
-            Some((start, finish)) => { 
-                  let start = range_int(start); 
-                  let finish = 
-                if (finish == "") { (size - 1) } else { range_int(finish) }; 
+            Some((start, finish)) => {
+                  let start = range_int(start.clone());
+                  let finish =
+                if (finish.clone() == "") { (size - 1) } else { range_int(finish.clone()) }; 
 
               if ((start > finish) || (start >= size)) { RtPoly::Unsatisfiable } else { 
                    RtPoly::Range(start, rt_min(finish, ((size - 1)))) } }  } }) }  }; 
@@ -485,62 +432,57 @@ let size = rt_string_length(body);
                                status: 416, 
 
             headers: vec![
-              ("accept-ranges", "bytes"), 
-              ("cache-control", "private, no-store"), 
-              ("content-range", format!("bytes */{}", size))], 
-
-                 body: "" } } 
+              ("accept-ranges".to_string(), "bytes".to_string()),
+              ("cache-control".to_string(), "private, no-store".to_string()),
+              ("content-range".to_string(), format!("bytes */{}", size))],
+                 body: "".to_string() } } 
 
       RtPoly::Whole => { 
         crate::http_server::Response { 
                                status: 200, 
-                               headers: rt_list_append(validators, rt_list_append(content, vec![("accept-ranges", "bytes")])), body: body } } 
+                               headers: rt_list_append(validators.clone(), rt_list_append(content.clone(), vec![("accept-ranges".to_string(), "bytes".to_string())])), body: body.clone() } } 
 
       RtPoly::Range(
               start, finish) => { 
         crate::http_server::Response { 
                                status: 206, 
 
-                       headers: rt_list_append(validators, 
-            rt_list_append(content, vec![
-                ("accept-ranges", "bytes"), 
-                ("content-range", 
-                  format!("bytes {}-{}/{}", start, finish, size))])), body: 
-
-                 rt_string_sub(body, start, (((finish - start) + 1))) } }  } }
+                       headers: rt_list_append(validators.clone(),
+            rt_list_append(content.clone(), vec![
+                ("accept-ranges".to_string(), "bytes".to_string()),
+                ("content-range".to_string(),
+                  format!("bytes {}-{}/{}", start, finish, size))])), body:
+                 rt_string_sub(body.clone(), start, (((finish - start) + 1))) } }
+      _ => { crate::http_server::Response { status: 200, headers: rt_list_append(validators.clone(), content.clone()), body: body.clone() } }  } }
 }
 
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:3780)
 // decodeURIComponent: strict percent + UTF-8 validation, '+' stays.
-pub fn strict_decode_uri(s: String) -> RtValue {
-let hex = std::sync::Arc::new(move |c| { 
-          match c { 
-      b'0'..=b'9' => { ((c as i64) - (b'0' as i64)) } 
-      b'a'..=b'f' => { (((c as i64) - (b'a' as i64)) + 10) } 
-      b'A'..=b'F' => { (((c as i64) - (b'A' as i64)) + 10) } 
-      _ => { -1 }  } }); 
-
-      let buf = rt_buffer_create((rt_string_length(s))); 
-          fn go(i: RtValue) -> RtValue { 
-    if (i >= rt_string_length(s)) { Some((rt_buffer_contents(buf))) } else { 
-         if (rt_byte_at(&(s), i) == b'%') { 
-      if ((i + 2) >= rt_string_length(s)) { None } else { 
-
-            let hi = hex(rt_byte_at(&(s), (i + 1))); let lo = hex(rt_byte_at(&(s), (i + 2))); 
-        if ((hi < 0) || (lo < 0)) { None } else { 
-             { 
-          rt_buffer_add_char(&mut (buf), ((((((hi * 16)) + lo)) as u8))); 
-          go(((i + 3))) } } } } else { 
-
-         { 
-      rt_buffer_add_char(&mut (buf), rt_byte_at(&(s), i)); 
-      go(((i + 1))) } } } } match 
-
-        go(
-           0) { 
-    None => { None } 
-    Some(decoded) => { 
-      if rt_is_valid_utf_8(decoded) { Some(decoded) } else { None } }  }
+pub fn strict_decode_uri(s: String) -> Option<String> {
+let hex = |c: u8| -> i64 {
+          match c {
+      b'0'..=b'9' => { ((c as i64) - (b'0' as i64)) }
+      b'a'..=b'f' => { (((c as i64) - (b'a' as i64)) + 10) }
+      b'A'..=b'F' => { (((c as i64) - (b'A' as i64)) + 10) }
+      _ => { -1 }  } };
+      let mut buf = rt_buffer_create((rt_string_length(s.clone())));
+      let mut i: i64 = 0;
+      let mut ok = true;
+      while ok && (i < rt_string_length(s.clone())) {
+         if (rt_byte_at(&(s.clone()), i) == b'%') {
+      if ((i + 2) >= rt_string_length(s.clone())) { ok = false; } else {
+            let hi = hex(rt_byte_at(&(s.clone()), (i + 1)));
+            let lo = hex(rt_byte_at(&(s.clone()), (i + 2)));
+        if ((hi < 0) || (lo < 0)) { ok = false; } else {
+          rt_buffer_add_char(&mut buf, (((hi * 16) + lo) as u8));
+          i += 3; } }
+         } else {
+      rt_buffer_add_char(&mut buf, rt_byte_at(&(s.clone()), i));
+      i += 1; }
+      }
+      if !ok { None } else {
+        let decoded = rt_buffer_contents(buf);
+        if rt_is_valid_utf_8(decoded.clone()) { Some(decoded) } else { None } }
 }
 
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:3817)
@@ -548,42 +490,41 @@ let hex = std::sync::Arc::new(move |c| {
 // WHATWG URL pathname normalization on literal segments only:
 // '.'/'%2e' dropped, '..' variants pop, backslash is a separator.
 // Encoded separators (%2F) are not segments and survive.
-pub fn url_normalize_pathname(path: String) -> RtValue {
-let path = rt_string_map((std::sync::Arc::new(move |c| { if (c == b'\\') { b'/' } else { c } })), path); 
-      let is_dot = std::sync::Arc::new(move |seg| { 
-        let l = rt_lowercase_ascii(seg); 
-            ((l == ".") || (l == "%2e")) }); 
+pub fn url_normalize_pathname(path: String) -> String {
+let path = rt_string_map((|c| { if (c == b'\\') { b'/' } else { c } }), path.clone()); 
+      let is_dot = |seg: &str| -> bool {
+        let l = rt_lowercase_ascii(seg.to_string());
+            ((l.clone() == ".") || (l.clone() == "%2e")) };
+      let is_dotdot = |seg: &str| -> bool {
+        let l = rt_lowercase_ascii(seg.to_string());
+                                ((((l.clone() == "..") || (l.clone() == "%2e%2e")) || (l.clone() == ".%2e")) || (l.clone() == "%2e.")) }; 
 
-      let is_dotdot = std::sync::Arc::new(move |seg| { 
-        let l = rt_lowercase_ascii(seg); 
-                                ((((l == "..") || (l == "%2e%2e")) || (l == ".%2e")) || (l == "%2e.")) }); 
-
-      let segments = rt_split_on_char(b'/', path); 
+      let segments = rt_split_on_char(b'/', path.clone()); 
       let trailing = match (
-          rt_list_rev(segments)).as_slice() { 
-           [last, ..] => { (((last == "") || is_dot(last)) || is_dotdot(last)) } 
+          rt_list_rev(segments.clone())).as_slice() { 
+           [last, ..] => { (((last.as_str() == "") || is_dot(last)) || is_dotdot(last)) } 
       [] => { false }  }; 
 
       let stack = 
 
-       rt_list_rev(rt_list_fold_left((std::sync::Arc::new(move |acc, seg| { 
-        if is_dot(seg) { acc } else { 
-             if is_dotdot(seg) { 
-                match (acc).as_slice() { [_, rest @ ..] => { rest } [] => { acc }  } } else { 
-                 rt_cons(seg, acc) } } })), 
-      vec![], segments)); 
+       rt_list_rev(rt_list_fold_left((|acc: Vec<String>, seg: String| {
+        if is_dot(&seg) { acc } else {
+             if is_dotdot(&seg) {
+                match (acc.clone()).as_slice() { [_, rest @ ..] => { rest.to_vec() } [] => { acc.clone() }  } } else {
+                 rt_cons(seg.clone(), acc.clone()) } } }),
+      vec![], segments.clone())); 
 
       let joined = 
-               rt_string_concat("/", stack); 
-  if ((trailing && (joined != "")) && (rt_byte_at(&(joined), (rt_string_length(joined) - 1)) != b'/')) { 
-              rt_concat(&(joined), &("/")) } else { 
+               rt_string_concat("/".to_string(), stack); 
+  if ((trailing && (joined != "")) && (rt_byte_at(&(joined.clone()), (rt_string_length(joined.clone()) - 1)) != b'/')) { 
+              rt_concat(&(joined.clone()), &("/".to_string())) } else { 
        joined }
 }
 
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:3863)
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:3867)
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:3877)
-pub fn fs_read(state: &mut State, request: &crate::http_server::Request, params: &Vec<(String, String)>) -> RtValue {
+pub fn fs_read(state: &mut State, request: &crate::http_server::Request, params: &Vec<(String, String)>) -> crate::http_server::Response {
 let directory = location_directory(state, request); 
   // decodeRequestPath (fs.ts): new URL(url).pathname.slice(13),
 // then decodeURIComponent; failure echoes the encoded raw.
@@ -591,112 +532,101 @@ let raw =
     // pathname.slice(13) unconditionally: dot-segment
 // normalization can eat into the prefix itself
 // (../etc/passwd -> "asswd", .. -> "").
-{ let path = url_normalize_pathname(request.path); 
-    if (rt_string_length(path) <= 13) { "" } else { 
-         rt_string_sub(path, 13, ((rt_string_length(path) - 13))) } }; 
+{ let path = url_normalize_pathname(request.path.clone()); 
+    if (rt_string_length(path.clone()) <= 13) { "".to_string() } else { 
+         rt_string_sub(path.clone(), 13, ((rt_string_length(path.clone()) - 13))) } }; 
 
       let _ = params; match 
-        strict_decode_uri(raw) { 
+        strict_decode_uri(raw.clone()) { 
     None => { 
       // The router rejects an undecodable wildcard before the
 // handler: bare 404.
-crate::http_server::Response { status: 404, headers: vec![], body: "" } } 
+crate::http_server::Response { status: 404, headers: vec![], body: "".to_string() } } 
     Some(display) => { 
       // Display is the decoded input verbatim; only resolution
 // normalizes (path.resolve in filesystem.ts).
-if rt_string_contains(display, b'\x00') { file_not_found(display) } else { 
+if rt_string_contains(display.clone(), b'\x00') { file_not_found(display.clone()) } else { 
 
-            let absolute = resolve_path(directory, display); 
-        if !((path_contains((resolve_path(directory, ".")), absolute))) { 
-          file_not_found(display) } else { 
+            let absolute = resolve_path(directory.clone(), display.clone()); 
+        if !((path_contains((resolve_path(directory.clone(), ".".to_string())), absolute.clone()))) { 
+          file_not_found(display.clone()) } else { 
 
-              let real_root = 
-            match rt_try(|| { rt_unix_realpath(directory) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { directory }  } }; 
-
-              let real_target = 
-            match rt_try(|| { Ok((rt_unix_realpath(absolute))) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { let err = rt_exn.clone(); 
-                                Error(err) }  } }; 
-
-                match real_target { 
-            Error(RtUnixConst::Enoent | RtUnixConst::Enotdir) => { file_not_found(display) } 
-            Error(_) => { error("UnknownError", vec![], "Unknown error") } 
-            Ok(target) if !((path_contains(real_root, target))) => { 
-              file_not_found(display) } 
+              let real_root =
+            match rt_try({ let d = directory.clone(); move || { rt_unix_realpath(d) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { directory.clone() } _ => { panic!("{}", rt_exn) } } };
+              let real_target =
+            match rt_try({ let a = absolute.clone(); move || { Ok::<String, String>((rt_unix_realpath(a))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { let err = rt_exn.clone();
+                                Err(err) } _ => { panic!("{}", rt_exn) } } };
+                match real_target {
+            Err(ref e) if e.contains("ENOENT") || e.contains("ENOTDIR") => { file_not_found(display.clone()) }
+            Err(_) => { error("UnknownError", vec![], "Unknown error".to_string()) }
+            Ok(target) if !((path_contains(real_root.clone(), target.clone()))) => {
+              file_not_found(display.clone()) }
             Ok(target) => { (
-
-                match (match rt_try(|| { Ok((rt_unix_stat(target))) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { let err = rt_exn.clone(); 
-                                Error(err) }  } }) { 
-
-                Error(RtUnixConst::Enoent | RtUnixConst::Enotdir) => { file_not_found(display) } 
-                Error(_) => { error("UnknownError", vec![], "Unknown error") } 
-                Ok(stat) if (stat.st_kind == RtFileKind::Reg) => { (match 
-                        read_file_bytes(target) { 
-                    Some(body) => { 
-                      serve_file_bytes(request, display, 
-
-                          (rt_option_value((crate::mime::extension_media_type(target)), 
-                                "application/octet-stream")), 
-
-                          (if (stat.st_mtime > 0.0) { 
-                             Some(stat.st_mtime) } else { 
-                                None }), 
-                        body) } 
-                    None => { error("UnknownError", vec![], "Unknown error") }  }) } 
-                Ok(_) => { file_not_found(display) }  }) }  } } } }  }
+                match (match rt_try({ let t = target.clone(); move || { Ok::<RtStat, String>((rt_unix_stat(t))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { let err = rt_exn.clone();
+                                Err(err) } _ => { panic!("{}", rt_exn) } } }) {
+                Err(ref e) if e.contains("ENOENT") || e.contains("ENOTDIR") => { file_not_found(display.clone()) }
+                Err(_) => { error("UnknownError", vec![], "Unknown error".to_string()) }
+                Ok(stat) if (stat.st_kind == RtFileKind::Reg) => { (match
+                        read_file_bytes(target.clone()) {
+                    Some(body) => {
+                      serve_file_bytes(request, display.clone(),
+                          (rt_option_value((crate::mime::extension_media_type(target.clone()).map(|m| m.to_string())),
+                                "application/octet-stream".to_string())),
+                          (if (stat.st_mtime > 0.0) {
+                             Some(stat.st_mtime) } else {
+                                None }),
+                        body) }
+                    None => { error("UnknownError", vec![], "Unknown error".to_string()) }  }) }
+                Ok(_) => { file_not_found(display.clone()) }  }) }  } } } }  }
 }
 
 // RT-TODO: exception payload binding from rt_exn string (Sys_error) (lib/server_gap.ml:3908)
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:3925)
-pub fn fs_list(state: &mut State, request: &crate::http_server::Request) -> RtValue {
-let directory = location_directory(state, request); 
-      let input = crate::http_server::query_param(request, "path"); 
-  // A NUL in the path makes the original's readdir throw a defect
-// (500 UnknownError), not the mapped not-found (par154).
-if 
-          match input { 
-      Some(path) => { rt_string_contains(path, b'\x00') } 
-      None => { false }  } { 
-       unknown_defect(()) } else { 
-
-      let target = resolve_path(directory, (rt_option_value(input, "."))); 
-        match (match rt_try(|| { Some((rt_readdir(target))) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Sys_error") => { None }  } }) { 
-    None => { 
-          let shown = rt_option_value(input, "."); 
-      error("FileNotFoundError", 
-        vec![("path", crate::json::Json::String(shown))], 
-        (rt_concat(&("Directory not found: "), &(shown)))) } 
-    Some(names) => { 
-      // Entry paths are relative to the location directory,
-// resolved absolute first so a relative location ("." or
-// "sub") still relativizes (par175 dual-serve).
-let base = resolve_path(directory, "."); 
-          let entries = 
-
-           rt_list_map(
-
-                    (
-
-                     std::sync::Arc::new(move |_rt_arg0| { let (
-
-                          kind, 
-
-                                path) = _rt_arg0; 
-
-               crate::json::Json::Object(
-
-                 vec![
-
-                   (
-
-                    "path", 
-                            crate::json::Json::String(path)), ("type", crate::json::Json::String(kind))]) })), rt_list_sort((std::sync::Arc::new(move |_rt_arg0, _rt_arg1| { let (kind_a, path_a) = _rt_arg0; let (kind_b, path_b) = _rt_arg1; if (kind_a == kind_b) { crate::fuzzy::locale_compare(path_a, path_b) } else { if (kind_a == "directory") { -1 } else { 1 } } })), rt_list_filter_map((std::sync::Arc::new(move |name| { let absolute = rt_concat(&(target), &(rt_concat(&("/"), &(name)))); match (match rt_try(|| { Some((rt_unix_lstat(absolute))) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { None }  } }) { Some(stat) if (stat.st_kind == RtFileKind::Dir) => { Some(("directory", rt_concat(&(relative_path(base, absolute)), &("/")))) } Some(stat) if (stat.st_kind == RtFileKind::Reg) => { Some(("file", relative_path(base, absolute))) } _ => { None }  } })), names))); 
-
-      location_data_at(directory, (crate::json::Json::Array(entries))) }  } }
+pub fn fs_list(state: &mut State, request: &crate::http_server::Request) -> crate::http_server::Response {
+let directory = location_directory(state, request);
+      let input = crate::http_server::query_param(request, "path");
+  if
+          match input.clone() {
+      Some(path) => { rt_string_contains(path.clone(), b'\x00') }
+      None => { false }  } {
+       unknown_defect(()) } else {
+      let target = resolve_path(directory.clone(), (rt_option_value(input.clone(), ".".to_string())));
+        match (match rt_try({ let t = target.clone(); move || { Some((rt_readdir(t))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Sys_error") => { None } _ => { panic!("{}", rt_exn) } } }) {
+    None => {
+          let shown = rt_option_value(input.clone(), ".".to_string());
+      error("FileNotFoundError",
+        vec![("path".to_string(), crate::json::Json::String(shown.clone()))],
+        (rt_concat(&("Directory not found: ".to_string()), &(shown.clone())))) }
+    Some(names) => {
+let base = resolve_path(directory.clone(), ".".to_string());
+          let mut pairs: Vec<(String, String)> = vec![];
+          for name in names {
+            let absolute = rt_concat(&(target.clone()), &(rt_concat(&("/".to_string()), &(name.clone()))));
+            let stat = match rt_try({ let a = absolute.clone(); move || { Some((rt_unix_lstat(a))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { None } _ => { panic!("{}", rt_exn) } } };
+            match stat {
+              Some(stat) if (stat.st_kind == RtFileKind::Dir) => {
+                pairs.push(("directory".to_string(),
+                  rt_concat(&(relative_path(base.clone(), absolute.clone())), &("/".to_string())))); }
+              Some(stat) if (stat.st_kind == RtFileKind::Reg) => {
+                pairs.push(("file".to_string(), relative_path(base.clone(), absolute.clone()))); }
+              _ => { }  }
+          }
+          fn cmp_pair(a: &(String, String), b: &(String, String)) -> i64 {
+            if (a.0.clone() == b.0.clone()) { crate::fuzzy::locale_compare(a.1.clone(), b.1.clone()) }
+            else { if (a.0.clone() == "directory") { -1 } else { 1 } } }
+          let pairs = rt_list_sort(cmp_pair, pairs);
+          let entries = rt_list_map(
+            (|_rt_arg0: (String, String)| { let (kind, path) = _rt_arg0;
+               crate::json::Json::Object(vec![
+                   ("path".to_string(), crate::json::Json::String(path)),
+                   ("type".to_string(), crate::json::Json::String(kind))]) }),
+            pairs);
+      location_data_at(directory.clone(), (crate::json::Json::Array(entries))) }  } }
 }
 
-pub fn fs_find(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+pub fn fs_find(state: &mut State, request: &crate::http_server::Request) -> crate::http_server::Response {
 let directory = location_directory(state, request); 
-      let query = rt_option_value((crate::http_server::query_param(request, "query")), ""); 
+      let query = rt_option_value((crate::http_server::query_param(request, "query")), "".to_string()); 
       let kind = crate::http_server::query_param(request, "type"); 
       let limit = 
     rt_option_value(
@@ -706,17 +636,16 @@ let directory = location_directory(state, request);
 // fuzzysort elsewhere; both over the ignore-aware index.
 
       let ranked = 
-    crate::fs_search::find((resolve_path(directory, ".")), query, kind, limit); 
+    crate::fs_search::find((resolve_path(directory.clone(), ".".to_string())), query.clone(), kind.clone(), limit); 
 
-  location_data_at(directory, 
+  location_data_at(directory.clone(), 
     (crate::json::Json::Array(
        (rt_list_map(
-          (std::sync::Arc::new(move |entry| { 
+          (|entry: crate::fs_search::Entry| {
             crate::json::Json::Object(
               vec![
-                ("path", crate::json::Json::String(entry.path)), 
-                ("type", crate::json::Json::String(entry.kind))]) })), 
-
+                ("path".to_string(), crate::json::Json::String(entry.path.clone())),
+                ("type".to_string(), crate::json::Json::String(entry.kind.clone()))]) }),
           ranked)))))
 }
 
@@ -724,45 +653,43 @@ let directory = location_directory(state, request);
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:3995)
 // RT-TODO: exception payload binding from rt_exn string (Sys_error) (lib/server_gap.ml:4005)
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:4005)
-pub fn fs_write(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+pub fn fs_write(state: &mut State, request: &crate::http_server::Request) -> crate::http_server::Response {
 let directory = location_directory(state, request); 
   // Uint8Array payload: only application/octet-stream is a
 // supported content type; anything else is a plain-text 415
 // from the HTTP layer before the handler runs.
 let content_type = 
-    rt_option_value((crate::http_server::header(request, "content-type")), ""); 
+    rt_option_value((crate::http_server::header(request, "content-type")), "".to_string()); 
 
       let media_type = match 
-          rt_string_index_opt(content_type, b';') { 
-      Some(i) => { crate::http_server::trim((rt_string_sub(content_type, 0, i))) } 
-      None => { crate::http_server::trim(content_type) }  }; 
+          rt_string_index_opt(content_type.clone(), b';') { 
+      Some(i) => { crate::http_server::trim(&(rt_string_sub(content_type.clone(), 0, i))) } 
+      None => { crate::http_server::trim(&content_type.clone()) }  }; 
 
   if (rt_lowercase_ascii(media_type) != "application/octet-stream") { 
     crate::http_server::Response { 
                            status: 415, 
-                headers: vec![("content-type", "text/plain")], 
-                                body: rt_concat(&("Unsupported content-type: "), &(content_type)) } } else { match 
+                headers: vec![("content-type".to_string(), "text/plain".to_string())],
+                                body: rt_concat(&("Unsupported content-type: ".to_string()), &(content_type.clone())) } } else { match 
 
         crate::http_server::query_param(
                                 request, "path") { 
-    None => { invalid(Some("path"), None, "path is required") } 
+    None => { invalid(Some("path".to_string()), None, "path is required".to_string()) } 
     Some(path) => { 
-          let target = resolve_path(directory, path); 
-              fn mkdir_p(dir: String) -> () { 
-        if ((((dir != "/") && (dir != ".")) && (dir != "")) && !((rt_file_exists(dir)))) { 
-             { 
-          mkdir_p((rt_filename_dirname(dir))); 
-          match rt_try(|| { rt_unix_mkdir(dir, 0o755) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { () }  } } } } } 
-
+          let target = resolve_path(directory.clone(), path.clone()); 
+              fn mkdir_p(dir: String) -> () {
+        if ((((dir.clone() != "/") && (dir.clone() != ".")) && (dir.clone() != "")) && !((rt_file_exists(dir.clone())))) {
+          mkdir_p((rt_filename_dirname(dir.clone())));
+          match rt_try({ let d = dir.clone(); move || { rt_unix_mkdir(d, 0o755) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { () } _ => { panic!("{}", rt_exn) } } } } }
       (
-       match rt_try(|| { 
-         mkdir_p((rt_filename_dirname(target))); 
-             let oc = rt_open_out_bin(target); 
-         rt_output_string(&mut (oc), request.body); 
-         rt_close_out(oc); 
-         location_data_at(directory, 
-           (crate::json::Json::Object(vec![("path", crate::json::Json::String(target))]))) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if (rt_exn.contains("Sys_error") || rt_exn.contains("Unix_error")) => { 
-                                unknown_defect(()) }  } }) }  } }
+       match rt_try({ let target = target.clone(); let directory = directory.clone(); let body = request.body.clone(); move || {
+         mkdir_p((rt_filename_dirname(target.clone())));
+             let mut oc = rt_open_out_bin(target.clone());
+         rt_output_string(&mut oc, body.clone());
+         rt_close_out(oc);
+         location_data_at(directory.clone(),
+           (crate::json::Json::Object(vec![("path".to_string(), crate::json::Json::String(target.clone()))]))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if (rt_exn.contains("Sys_error") || rt_exn.contains("Unix_error")) => {
+                                unknown_defect(()) } _ => { panic!("{}", rt_exn) } } }) }  } }
 }
 
 // Watched files: path -> expiry (24h). Change publication joins the
@@ -770,62 +697,59 @@ let content_type =
 pub static watched_files: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (f64, f64)>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:4029)
-pub fn fs_watch(state: &mut State, request: &crate::http_server::Request, watch: bool) -> RtValue {
+pub fn fs_watch(state: &mut State, request: &crate::http_server::Request, watch: bool) -> crate::http_server::Response {
 let directory = location_directory(state, request); match 
         parse_body(request) { 
-    Error(response) => { response } 
+    Err(response) => { response } 
     Ok(payload) => { (match 
-            string_field(payload, "path") { 
-        None => { invalid(Some("path"), None, "path is required") } 
+            string_field(&payload, "path") { 
+        None => { invalid(Some("path".to_string()), None, "path is required".to_string()) } 
         Some(path) => { 
-              let absolute = resolve_path(directory, path); 
+              let absolute = resolve_path(directory.clone(), path.clone()); 
           if watch { 
             if 
 
-              (((!((path_contains((resolve_path(directory, ".")), absolute)))) || !((rt_file_exists(absolute)))) || 
-                 rt_is_directory(absolute)) { 
-                 file_not_found(path) } else { 
+              (((!((path_contains((resolve_path(directory.clone(), ".".to_string())), absolute.clone())))) || !((rt_file_exists(absolute.clone())))) || 
+                 rt_is_directory(absolute.clone())) { 
+                 file_not_found(path.clone()) } else { 
                  { 
               { let mtime = 
-                (match rt_try(|| { (rt_unix_stat(absolute)).st_mtime }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { 
-                                0.0 }  } }); 
+                (match rt_try({ let a = absolute.clone(); move || { (rt_unix_stat(a)).st_mtime } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { 
+                                0.0 } _ => { panic!("{}", rt_exn) } } }); 
 
-              rt_hashtbl_replace(&watched_files, absolute, 
+              rt_hashtbl_replace(&watched_files, absolute.clone(), 
                 ((rt_gettimeofday(()) + 86400.0), mtime)); 
-              (*no_content.lock()).clone() }; } } } else { 
+              (*no_content.lock()).clone() } } } } else { 
 
                { 
-            rt_hashtbl_remove(&watched_files, absolute); 
+            rt_hashtbl_remove(&watched_files, absolute.clone()); 
             (*no_content.lock()).clone() } } }  }) }  }
 }
 
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:4047)
 pub fn poll_watched_files(state: &mut State) -> () {
-let now = rt_gettimeofday(()); 
-      let mut expired = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
-  rt_hashtbl_iter(
-    (std::sync::Arc::new(move |path, _rt_arg1| { let (expiry, mtime) = _rt_arg1; 
-      if (now > expiry) { *expired.lock() = rt_cons(path, (*expired.lock()).clone()) } else { 
-
-              match (match rt_try(|| { Some((rt_unix_stat(path))) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { None }  } }) { 
-          None => { 
-            record_event(state, "filesystem.changed", 
+let now = rt_gettimeofday(());
+      let mut expired: Vec<String> = vec![];
+      let snapshot: Vec<(String, (f64, f64))> =
+        watched_files.lock().iter().map(|(k, v)| (k.clone(), *v)).collect();
+      for (path, (expiry, mtime)) in snapshot {
+      if (now > expiry) { expired.push(path.clone()) } else {
+              match (match rt_try({ let p = path.clone(); move || { Some((rt_unix_stat(p))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { None } _ => { panic!("{}", rt_exn) } } }) {
+          None => {
+            record_event(state, "filesystem.changed".to_string(),
               (crate::json::Json::Object(
                  vec![
-                   ("file", crate::json::Json::String(path)), 
-                   ("event", crate::json::Json::String("unlink"))]))); 
-
-                    *expired.lock() = rt_cons(path, (*expired.lock()).clone()) } 
-          Some(stat) if (stat.st_mtime != mtime) => { 
-            record_event(state, "filesystem.changed", 
+                   ("file".to_string(), crate::json::Json::String(path.clone())),
+                   ("event".to_string(), crate::json::Json::String("unlink".to_string()))])));
+                    expired.push(path.clone()) }
+          Some(stat) if (stat.st_mtime != mtime) => {
+            record_event(state, "filesystem.changed".to_string(),
               (crate::json::Json::Object(
                  vec![
-                   ("file", crate::json::Json::String(path)), 
-                   ("event", crate::json::Json::String("change"))]))); 
-
-            rt_hashtbl_replace(&watched_files, path, (expiry, stat.st_mtime)) } 
-          Some(_) => { () }  } } })), &watched_files); 
-
-  rt_list_iter((rt_hashtbl_remove(&watched_files)), (*expired.lock()).clone())
+                   ("file".to_string(), crate::json::Json::String(path.clone())),
+                   ("event".to_string(), crate::json::Json::String("change".to_string()))])));
+            rt_hashtbl_replace(&watched_files, path.clone(), (expiry, stat.st_mtime)) }
+          Some(_) => { () }  } }
+      }
+  for path in expired { rt_hashtbl_remove(&watched_files, path); }
 }
-

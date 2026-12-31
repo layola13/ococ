@@ -108,7 +108,7 @@ pub fn validate_value(field: FormField, value: Option<crate::json::Json>) -> Opt
             }
             _ => Some("Expected text".to_string()),
         },
-        "number" | "integer" => match crate::json::as_float(value) {
+        "number" | "integer" => match crate::json::as_float(&value) {
             None => Some("Expected a number".to_string()),
             Some(number) => {
                 if !number.is_finite() {
@@ -155,10 +155,7 @@ pub fn validate_value(field: FormField, value: Option<crate::json::Json>) -> Opt
                 } else if !field.custom
                     && items.iter().any(|item| {
                         !field.options.iter().any(|(option, _)| {
-                            crate::json::equal(
-                                crate::json::Json::String(option.clone()),
-                                item.clone(),
-                            )
+                            crate::json::equal(&crate::json::Json::String(option.clone()), item)
                         })
                     })
                 {
@@ -257,7 +254,7 @@ pub fn answer_form(
             }
         };
         let supplied_value = |input: String| -> Result<Option<crate::json::Json>, String> {
-            match crate::json::parse(input) {
+            match crate::json::parse(&input) {
                 Ok(value) => match form_value(value) {
                     Some(value) => Ok(Some(value)),
                     None => Err(format!(

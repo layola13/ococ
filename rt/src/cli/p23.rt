@@ -15,690 +15,694 @@ pub type RtAny = String;
    from the turn thread; the cursor parks at the input insertion
    point after every paint. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, extern, function pattern match, labelled arguments, list append, match arms/application, object
-pub fn mini_live_terminal(arg0: RtAny /* pattern: plugin_frontend = false */, layout: RtAny, renderer: RtAny, ctx: RtAny, options: RtAny, session: RtAny) -> RtAny {
-      match crate::mini::validate_options(options) {
-       Err(message) => ( crate::mini::fail(message)
-      ),  Ok() => (
-          if not (rt_unix_isatty(rt_unix_stdout)) {
-            crate::mini::fail("opencode mini requires a TTY stdout")
-          } else {
-            let piped =
-              if rt_unix_isatty(rt_unix_stdin) { None
-              } else { Some( crate::mini::read_all_stdin())
-             } ;
-            let initial = crate::mini::merge_input(piped, options.prompt) ;
-            let (input_fd, close_input ) =
-              if rt_unix_isatty(rt_unix_stdin) { (rt_unix_stdin, || ())
-              } else {
-                try
-                  let fd =
-                    rt_unix_openfile(crate::platform::terminal::controlling_terminal_path, vec![ crate::unix::O_CLOEXEC, crate::unix::O_RDONLY ], 0)
-                  ;
-                  (fd, || rt_unix_close(fd))
-                with crate::unix::Unix_error(_) -> (rt_unix_stdin, || ())
-             } ;
-            if (not (rt_unix_isatty(rt_unix_stdin))) && input_fd == rt_unix_stdin({
-              crate::mini::fail("opencode mini requires a controlling terminal for input")
-            }) else { {
-              let options =
-                if options.directory == "" {
-                  { options with crate::mini::directory = rt_sys_getcwd() }
-                } else { options
-               } ;
-              let options =
-                if plugin_frontend {
-                  {
-                    options with
-                    crate::mini::thinking_show = true;
-                    show_tokens = true;
-                  }
-                } else { options
-               } ;
-              /* No --model: footer/request model is the resolved
-                 default (configured -> recent -> free), as root TUI. */
-              let options =
-                match options.model {
-                 Some(_) => ( options
-                ),  None => ( (
-                    match default_model_ref(ctx) {
-                     RtRef<Some> => (
-                        {
-                          options with
-                          crate::mini::model =
-                            Some((rt_cat(ref.providerID, "/") + ref.id
-                              +
-                              RtRef<match>.variant {
-                               Some(variant) => ( rt_cat("#", variant)
-                              ),  None => ( "") } ));
-                        }
-                    ),  None => ( options) } )
-              ) } ;
-              /* The turn runs against the session the prompt was
-                 admitted to (request.session), never the startup
-                 session: after /new the startup object is the old
-                 conversation. Register the live object so id-keyed
-                 lookups find a /new session, persist on settle. */
-              let transport (request : crate::mini_live::request) emit ask =
-                crate::mini_live::set_structured_error None;
-                let session = request.session ;
-                ignore ( crate::session_store::put(ctx.store, session));
-                ignore ( crate::session::switch_agent(session, request.agent));
-                (if request.model.id != "" {
-                   ignore
-                     ( crate::session::switch_model(session, request.model)) } );
-                let prompt = rt_string_trim(request.prompt) ;
-                let goal_text =
-                  if prompt == "/goal" { Some("")
-                  } else { if
-                    rt_string_length(prompt) > 6
-                    && rt_string_sub(prompt, 0, 5) == "/goal"
-                    && (prompt[5] = b' ' || prompt[5] = b'\t'
-                       || prompt[5] = b'\n' || prompt[5] = b'\r')
-                  {
-                    Some(rt_string_sub(prompt, 6, (rt_string_length(prompt) - 6)))
-                  } else { None
-                 }  } ;
-                let result_ =
-                  match (goal_text, goal_of(ctx)) {
-                   Some(text), Some(goal) => ( (
-                      match
-                        crate::goal_wire::execute_outcome(goal, session.id, {
-                            crate::goal_wire::text;
-                            files =
-                              rt_list_map(crate::acp::json_of_message, (rt_option_value(( crate::prompt_attach::files_json(request.files)), vec![])));
-                            agents = vec![];
-                            skills = vec![];
-                            delivery =
-                              (match request.delivery {
-                                crate::mini_service::Steer => ( crate::session_runner::Steer
-                               )  crate::mini_service::Queue => ( crate::session_runner::Queue) } );
-                          })
-                      {
-                       Err(message) => ( Err(message)
-                      ),  Ok(false) => ( Ok()
-                      ),  Ok(true) => (
-                          stream_turn(ask, ctx, session, request.agent, request.model, emit)) } )
-                  ),  _ => (
-                      stream_turn(ask, ctx, session, request.agent, request.model, emit)
-                ) } ;
-                persist_session(ctx, session);
-                match result {
-                 Ok() => ( Ok()
-                ),  Err(message) => (
-                    crate::mini_live::set_structured_error((take_turn_error(session.id, message)));
-                    Err(message)
-              ) } ;
-              /* Shell turn: async in the engine, stdout/stderr drained
-                 concurrently, esc kills the process group. Record a
-                 Shell message (never a user prompt); scrollback shows
-                 "$ cmd" plus output only when shell_output=show. */
-              let shell = |register_kill, state, command|
-                let session = state.mini.session ;
-                let directory =
-                  session.location.directory
-                ;
-                let result_ =
-                  crate::mini_live::run_shell_command(directory, register_kill, command)
-                ;
-                ignore
-                  ( crate::session::add_message(session, ( crate::message::shell
-                        shellID: (rt_cat("shl_", crate::message::identifier::ascending()))
-                        ~command status: "exited"
-                        exit: (rt_float_of_int(result.exit_code))
-                        output: 
-                          {
-                            crate::message::output = result.output;
-                            cursor = rt_string_length(result.output);
-                            size = rt_string_length(result.output);
-                            truncated = false;
-                          }
-                        time_completed: ( crate::message::now_ms()) ())));
-                persist_session(ctx, session);
-                result
-              ;
-              let startup_start = rt_unix_gettimeofday() ;
-              let paint_mutex = rt_mutex_create() ;
-              let printed = rt_ref(0) ;
-              let frame_height = rt_ref(0) ;
-              let parked_row = rt_ref(0) ;
-              let paint_width = rt_ref(0) ;
-              let last_seq = ref (-1) ;
-              let paint_suppressed = rt_ref(false) ;
-              /* plugin frontend renderer: the plugin's own TUI
-                 process owns layout/cells/composer/footer and all
-                 frontend logic (slash parsing, dialogue tools,
-                 notices); host forwards snapshots, executes generic
-                 core actions and paints returned lines */
-              let renderer = renderer ;
-              let renderer_cursor = ref (0, 0) ;
-              /* goal snapshot cache: storage read only when the
-                 session/message/running key moves (paint is hot) */
-              let goal_cache = rt_ref(None) ;
-              /* terminal default fg/bg probed once after raw mode
-                 (generic snapshot extra for plugin frontends) */
-              let terminal_colors = ref (None, None) ;
-              /* unloaded transcript history for plugin frontends:
-                 replay only loads the newest replay-limit messages;
-                 the older prefix (frozen per session at first paint,
-                 so appended turns never slide it) is served ;
-                 bounded chunks when a renderer asks with the generic
-                 "load-older-history" action (frame or key). */
-              let older_history_session = rt_ref("") ;
-              let older_history_total = rt_ref(0) ;
-              let older_history_loaded = rt_ref(0) ;
-              let older_history_pending = rt_ref(false) ;
-              /* OSC 7501 program status (mini/footer.ts): blocked on
-                 the permission/form footer, working while a turn
-                 runs, prompts queue, or a subagent runs. Synced on
-                 paint (deduped by the Vec<sent>, subagent scan
-                 throttled), queried before the first report, root
-                 cleared on exit. */
-              let program_sent = rt_ref(vec![]) ;
-              let program_queried = rt_ref(false) ;
-              let program_last_sync = rt_ref(0). ;
-              let sync_mini_program_status = |state|
-                /* plugin frontends run inside the root TUI, which
-                   already reports program status for the session */
-                let now = rt_unix_gettimeofday() ;
-                if (not plugin_frontend) && now - *program_last_sync >= 0.2
-                { {
-                  program_last_sync = now;
-                  if not *program_queried { {
-                    program_queried = true;
-                    print_string(crate::tui_program_status::query)
-                  } } ;
-                  let mini = state.mini ;
-                  let session = mini.session ;
-                  let subagent_running =
-                    rt_list_exists((|child|
-                           crate::tui_app::drive_running(child.id)
-                           || crate::session_claim::foreign_active(child.id)), crate::session_store::children(ctx.store, session.id))
-                  ;
-                  let pending =
-                    crate::tui_program_status::mini_pending(session.id, session.title, (match crate::mini_live::footer_view(state) {
-                          [crate, mini_live, Permission_blocker @ ..] => ( Poly::Permission
-                         ),  [crate, mini_live, Form_blocker @ ..] => ( Poly::Form
-                         ),  [crate, mini_live, Prompt_blocker @ ..] => ( Poly::Prompt) } ), ( crate::mini_live::is_running(state)), ( crate::mini_live::pending_count(state)), subagent_running)
-                  ;
-                  program_sent =
-                    crate::tui_program_status::sync(*program_sent, pending, (|record|
-                        print_string(( crate::tui_program_status::encode(record)));
-                        true));
-                  flush stdout
-                }
-               } ;
-              let clear_mini_program_status() =
-                if *program_queried { {
-                  program_sent =
-                    crate::tui_program_status::clear_root(*program_sent, (|record|
-                        print_string(( crate::tui_program_status::encode(record)));
-                        true));
-                  flush stdout
-                }
-               } ;
-              let paint_state = |seq, state|
-                rt_mutex_lock(paint_mutex);
-                (match rt_try(|| (sync_mini_program_status state)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
-                if (not *paint_suppressed) && seq >= *last_seq { {
-                  last_seq = seq;
-                  let (width, height ) = crate::mini::terminal_size() ;
-                  let renderer_frame =
-                    match renderer {
-                     Some(renderer) if plugin_frontend && renderer.alive => (
-                        let mini = state.mini ;
-                        let kind_name = |__rt_match| match __rt_match { ),  [crate, mini, User @ ..] => ( "user"
-                          ) ),  [crate, mini, Assistant @ ..] => ( "assistant"
-                          ) ),  [crate, mini, Reasoning @ ..] => ( "reasoning"
-                          ) ),  [crate, mini, Tool @ ..] => ( "tool"
-                          ) ),  [crate, mini, System @ ..] => ( "system"
-                          ) ),  [crate, mini, Error_entry @ ..] => ( "error"
-                          ) ),  [crate, mini, Summary @ ..] => ( "summary"
-                        ) } ;
-                        let entry_pair (entry : crate::mini::entry) =
-                          ( kind_name entry.kind,
-                            entry.text,
-                            entry.detail )
-                        ;
-                        let totals =
-                          rt_list_fold_left((|acc: crate::message::tokens, message|
-                                 match message {
-                                  crate::message::Assistant { tokens = Some(t); _ } => (
-                                     {
-                                       crate::message::input = acc.input + t.input;
-                                       output = acc.output + t.output;
-                                       reasoning = acc.reasoning + t.reasoning;
-                                       cache_read = acc.cache_read + t.cache_read;
-                                       cache_write = acc.cache_write + t.cache_write;
-                                     }
-                                 ),  _ => ( acc) } ), {
-                                 crate::message::input = 0.; output = 0.; reasoning = 0.;
-                                 cache_read = 0.; cache_write = 0.;
-                               }, crate::session::history(mini.session))
-                        ;
-                        /* generic snapshot extras: question form,
-                           goal, agent roster, blocker kind. Any
-                           frontend may render them; missing on old
-                           hosts, null/[] when absent. */
-                        let option_json = |label, description, checked|
-                          crate::json::Object(vec![
-                              ("label", crate::json::String(label)),
-                              ( "description",
-                                crate::json::String((rt_option_value(description, ""))) ),
-                              ("checked", crate::json::Bool(checked))
-                            ])
-                        ;
-                        let field_json ~key ~label ~description ~type_
-                            ~required ~custom ~options ~answer =
-                          crate::json::Object(vec![
-                              ("key", crate::json::String(key)),
-                              ("label", crate::json::String(label)),
-                              ( "description",
-                                crate::json::String((rt_option_value(description, ""))) ),
-                              ("type", crate::json::String(type_)),
-                              ("required", crate::json::Bool(required)),
-                              ("custom", crate::json::Bool(custom)),
-                              ("options", crate::json::Array(options)),
-                              ("answer", crate::json::String(answer))
-                            ])
-                        ;
-                        let question_json =
-                          match state.form_view {
-                          ),  Some(view) => (
-                              crate::json::Object(vec![
-                                  ("title", crate::json::String(view.view_title)),
-                                  ( "fields",
-                                    crate::json::Array((rt_list_map((|field: crate::form_present::field|
-                                           let checked = |value|
-                                             match
-                                               crate::form_present::answer_of(view, field.key)
-                                             {
-                                              Some(crate::json::Array(values)) => (
-                                                 rt_list_mem(value, values)
-                                             ),  Some(answer) => ( answer = value
-                                             ),  None => ( false
-                                           ) } ;
-                                           field_json key: field.key
-                                             label: 
-                                               ( crate::form_present::field_label(field))
-                                             description: field.description
-                                             type_: field.type_
-                                             required: field.required
-                                             custom: 
-                                               ( crate::form_present::has_custom(field))
-                                             options: 
-                                               (rt_list_map((|(value, label, desc)|
-                                                    option_json ~label
-                                                      description: desc
-                                                      checked: (checked value)), ( crate::form_present::rows_of(view, field))))
-                                             answer: 
-                                               ( crate::form_present::display_value(view, field))), ( crate::form_present::active_fields(view))))) ),
-                                  ("tab", crate::json::Number((rt_string_of_int(view.tab)))),
-                                  ( "selected",
-                                    crate::json::Number((rt_string_of_int(view.selected))) ),
-                                  ("editing", crate::json::Bool(view.editing)),
-                                  ("text", crate::json::String(view.text)),
-                                  ("error", crate::json::String(view.error)),
-                                  ("review", crate::json::Bool(( crate::form_present::confirm(view)))),
-                                  ("single", crate::json::Bool(( crate::form_present::single(view))))
-                                ])
-                          ) ),  None => ( (
-                              match state.form {
-                               None => ( crate::json::Null
-                              ),  Some((form, footer)) => (
-                                  let type_name = |__rt_match| match __rt_match { ),  [crate, mini_service, F_string @ ..] => ( "string"
-                                    ) ),  [crate, mini_service, F_number @ ..] => ( "number"
-                                    ) ),  [crate, mini_service, F_integer @ ..] => ( "integer"
-                                    ) ),  [crate, mini_service, F_boolean @ ..] => ( "boolean"
-                                    ) ),  [crate, mini_service, F_multiselect @ ..] => ( "multiselect"
-                                    ) ),  [crate, mini_service, F_external @ ..] => ( "external"
-                                    ) ),  crate::mini_service::F_unknown(name) => ( name
-                                  ) } ;
-                                  let answer_text = |field|
-                                    match
-                                      rt_list_assoc_opt(field.key, footer.answers)
-                                    {
-                                    ),  None => ( ""
-                                    ) ),  Some(crate::mini_service::Str(value)) => ( value
-                                    ) ),  Some(crate::mini_service::Num(value)) => (
-                                        if rt_float_is_integer(value) {
-                                          rt_string_of_int((rt_int_of_float(value)))
-                                        } else { rt_string_of_float(value)
-                                    ) )  }  Some(crate::mini_service::Bool(value)) => (
-                                        rt_string_of_bool(value)
-                                    ) ),  Some(crate::mini_service::Str_list(values)) => (
-                                        rt_string_concat(", ", values)
-                                  ) } ;
-                                  crate::json::Object(vec![
-                                      ("title", crate::json::String("")),
-                                      ( "fields",
-                                        crate::json::Array((rt_list_map((|field: crate::form_present::Field|
-                                               let checked = |row_value|
-                                                 match
-                                                   rt_list_assoc_opt(field.key, footer.answers)
-                                                 {
-                                                  Some(crate::mini_service::Str_list(vs)) => (
-                                                     (match row_value {
-                                                       crate::mini_service::Str(v) => (
-                                                          rt_list_mem(v, vs)
-                                                      ),  _ => ( false) } )
-                                                 ),  Some(value) => ( value = row_value
-                                                 ),  None => ( false
-                                               ) } ;
-                                               field_json key: field.key
-                                                 label: 
-                                                   ( crate::mini_service::form_label(field))
-                                                 description: None
-                                                 type_: (type_name field.field_type)
-                                                 required: field.required
-                                                 custom: 
-                                                   ( crate::mini_service::form_custom((Some(field))))
-                                                 options: 
-                                                   (rt_list_map((|row: crate::mini_service::form_row|
-                                                        option_json
-                                                          label: row.label
-                                                          description: 
-                                                            row.description
-                                                          checked: 
-                                                            (checked row.value)), ( crate::mini_service::form_rows((Some(field))))))
-                                                 answer: (answer_text field)), form.fields))) ),
-                                      ( "tab",
-                                        crate::json::Number((rt_string_of_int(footer.field))) ),
-                                      ( "selected",
-                                        crate::json::Number((rt_string_of_int(footer.selected))) ),
-                                      ("editing", crate::json::Bool(footer.editing)),
-                                      ( "text",
-                                        crate::json::String((if footer.editing { mini.input
-                                           } else { "" } )) ),
-                                      ("error", crate::json::String(footer.error)),
-                                      ( "review",
-                                        crate::json::Bool(( crate::mini_service::form_confirm(form, footer))) ),
-                                      ( "single",
-                                        crate::json::Bool(( crate::mini_service::form_single(form))) )
-                                    ])) } )
-                        ) } ;
-                        let goal_json =
-                          let key =
-                            ( mini.session.id, crate::session::count(mini.session), crate::mini_live::is_running(state) )
-                          ;
-                          match *goal_cache {
-                          )  Some((cached_key, json)), if cached_key == key => ( json
-                          ) ),  _ => (
-                              let json =
-                                match goal_of(ctx) {
-                                ) ),  None => ( crate::json::Null
-                                ) ) ),  Some(goal) => ( (
-                                    match
-                                      crate::goal_wire::rpc_get(goal, mini.session.id)
-                                    {
-                                     None => ( crate::json::Null
-                                    ),  Some(goal_state) => (
-                                        crate::json::Object(vec![
-                                            ( "objective",
-                                              crate::json::String(goal_state.objective) ),
-                                            ( "status",
-                                              crate::json::String(( crate::goal::status_to_string(goal_state.status))) ),
-                                            ( "reason",
-                                              crate::json::String((rt_option_value(goal_state.reason, ""))) ),
-                                            ( "rounds",
-                                              crate::json::Number((rt_string_of_int(goal_state.rounds))) ),
-                                            ( "maxRounds",
-                                              crate::json::Number((rt_string_of_int(goal_state.max_rounds))) )
-                                          ])) } )
-                              ) } ;
-                              goal_cache = Some((key, json));
-                              json
-                        ) } ;
-                        let agents_json =
-                          crate::json::Array(( rt_list_map((|agent: crate::agent::info|
-                                    crate::json::Object(vec![
-                                        ("id", crate::json::String(agent.id)),
-                                        ("name", crate::json::String(agent.name)),
-                                        ( "description",
-                                          crate::json::String((rt_option_value(agent.description, ""))) ),
-                                        ( "mode",
-                                          crate::json::String(( crate::agent::mode_to_string(agent.mode))) ),
-                                        ( "current",
-                                          crate::json::Bool((agent.id = mini.agent)) )
-                                      ])), rt_list_filter((|agent: crate::agent::info|
-                                    not agent.hidden), crate::agent::list(ctx.agents)))))
-                        ;
-                        let older_fields =
-                          let session_id = mini.session.id ;
-                          if session_id != *older_history_session { {
-                            older_history_session = session_id;
-                            older_history_loaded = 0;
-                            older_history_pending = false;
-                            let replayed =
-                              rt_list_length(rt_list_filter((|message|
-                                     crate::mini::replayed_type(( crate::message::type_name(message)))), crate::session::history(mini.session)))
-                            ;
-                            older_history_total =
-                              if not mini.options.replay { replayed
-                              } else {
-                                let limit =
-                                  rt_option_value(mini.options.replay_limit, crate::mini::default_replay_limit)
-                                ;
-                                max 0 (replayed - limit)
-                           } } } ;
-                          let chunk_entries =
-                            if not *older_history_pending { vec![]
-                            } else { {
-                              older_history_pending = false;
-                              let remaining =
-                                *older_history_total - *older_history_loaded
-                              ;
-                              if remaining <= 0 { vec![]
-                              } else {
-                                let take = min 50 remaining ;
-                                let start =
-                                  *older_history_total
-                                  - *older_history_loaded - take
-                                ;
-                                older_history_loaded =
-                                  *older_history_loaded + take;
-                                rt_list_map((|entry|
-                                       let (kind, text, detail ) =
-                                         entry_pair entry
-                                       ;
-                                       crate::json::Object(vec![
-                                           ("kind", crate::json::String(kind)),
-                                           ("text", crate::json::String(text)),
-                                           ("detail", crate::json::String(detail))
-                                         ])), rt_list_concat_map(( crate::mini::entries_of_message(mini.options)), rt_list_filteri((|i, _|
-                                       i >= start && i < start + take)), rt_list_filter((|message|
-                                       crate::mini::replayed_type(( crate::message::type_name(message)))), crate::session::history(mini.session))))
-                             } }
-                           } ;
-                          vec![
-                            ( "hasOlderHistory",
-                              crate::json::Bool((*older_history_loaded
-                                 < *older_history_total)) ),
-                            ("olderEntries", crate::json::Array(chunk_entries))
-                          ]
-                        ;
-                        crate::frontend_plugin::frame(renderer, width, height, (rt_list_map(entry_pair, mini.entries)), (rt_list_map(entry_pair, ( crate::mini_live::live_entries(state)))), (rt_append(vec![
-                              ("input", crate::json::String(mini.input)),
-                              ("cursor", crate::json::Number((rt_string_of_int(mini.cursor)))),
-                              ("model", crate::json::String(mini.model)),
-                              ("provider", crate::json::String(mini.provider)),
-                              ("agent", crate::json::String(mini.agent)),
-                              ( "variant",
-                                crate::json::String((rt_option_value(mini.variant, ""))) ),
-                              ("directory", crate::json::String((rt_sys_getcwd()))),
-                              ("version", crate::json::String(options.version)),
-                              ( "tokens",
-                                crate::json::String(( crate::mini_live::format_tokens(totals))) ),
-                              ("running", crate::json::Bool(( crate::mini_live::is_running(state)))),
-                              ("notice", crate::json::String(mini.notice)),
-                              ( "pending",
-                                crate::json::Number((rt_string_of_int(( crate::mini_live::pending_count(state))))) ),
-                              ("shell", crate::json::Bool((mini.mode = crate::mini::Shell))),
-                              ("exitArmed", crate::json::Bool(mini.exit_armed)),
-                              ("now", crate::json::Number((rt_string_of_float((rt_unix_gettimeofday()))))),
-                              ( "sessionID",
-                                crate::json::String(mini.session.id) ),
-                              ( "messages",
-                                crate::json::Number((rt_string_of_int(( crate::session::count(mini.session))))) ),
-                              /* generic snapshot extras for plugin
-                                 frontends: queued prompt texts,
-                                 context usage vs model limit, and
-                                 the pending permission/form ask */
-                              ( "pendingTexts",
-                                crate::json::Array((rt_list_map((|q: crate::mini_service::queued_prompt|
-                                       crate::json::Object(vec![
-                                           ("text", crate::json::String(q.text)),
-                                           ( "delivery",
-                                             crate::json::String((match q.delivery {
-                                                 [crate, mini_service, Steer @ ..] => (
-                                                    "steer"
-                                                ),  [crate, mini_service, Queue @ ..] => (
-                                                    "queue") } )) )
-                                         ])), state.pending))) ),
-                              /* contextUsed = last completed stepRtAny
-                                 usage (tokens in the window now),
-                                 not the cumulative session total */
-                              ( "contextUsed",
-                                crate::json::Number((rt_string_of_int(( crate::mini::last_context_used(( crate::session::history(mini.session))))))) ),
-                              ( "contextUsedTotal",
-                                crate::json::Number((rt_string_of_int((rt_int_of_float((totals.input + totals.cache_read
-                                       + totals.cache_write
-                                       + totals.output)))))) ),
-                              ( "approvalDecisions",
-                                crate::json::Array((rt_list_map((|d: crate::mini_live::permission_decision|
-                                       crate::json::Object(vec![
-                                           ("id", crate::json::String(d.request_id)),
-                                           ("action", crate::json::String(d.action)),
-                                           ( "resources",
-                                             crate::json::Array((rt_list_map((|r| crate::json::String(r)), d.resources))) ),
-                                           ( "decision",
-                                             crate::json::String(d.decision) ),
-                                           ("actor", crate::json::String(d.actor)),
-                                           ( "message",
-                                             crate::json::String((rt_option_value(d.message, ""))) )
-                                         ])), state.permission_decisions))) ),
-                              ( "terminalFg",
-                                crate::json::String((match fst(*terminal_colors, {
-                                    Some((r, g, b)) => (
-                                       format!("{};{};{}", r, g, b)
-                                   ),  None => ( "") }) )) ),
-                              ( "terminalBg",
-                                crate::json::String((match snd(*terminal_colors, {
-                                    Some((r, g, b)) => (
-                                       format!("{};{};{}", r, g, b)
-                                   ),  None => ( "") }) )) ),
-                              ( "contextLimit",
-                                crate::json::Number((rt_string_of_int((match
-                                        crate::models_catalog::find_model(ctx.catalog, mini.provider, mini.model)
-                                      {
-                                       Some(info) => ( info.limit_context
-                                      ),  None => ( 0) } )))) ),
-                              ( "approval",
-                                match state.permission {
-                                 None => ( crate::json::Null
-                                ),  Some((request, footer)) => (
-                                    let options =
-                                      crate::mini_service::permission_options_of_state(footer)
-                                    ;
-                                    let selected =
-                                      let find = |index| |__rt_match| match __rt_match { ),  vec![] => ( 0
-                                        ) )  rt_cons(option, _),
-                                          Option<if> == footer.selected => (
-                                            index
-                                        ) ),  [_, rest @ ..] => ( find (index + 1) rest
-                                      ) } ;
-                                      find 0 options
-                                    ;
-                                    crate::json::Object(vec![
-                                        ( "action",
-                                          crate::json::String(request.action) ),
-                                        ( "resources",
-                                          crate::json::Array((rt_list_map((|r| crate::json::String(r)), request.resources))) ),
-                                        ( "message",
-                                          crate::json::String((rt_option_value(request.message, ""))) ),
-                                        ( "stage",
-                                          crate::json::String((match footer.stage {
-                                              [crate, mini_service, Permission @ ..] => (
-                                                 "permission"
-                                             ),  [crate, mini_service, Always @ ..] => ( "always"
-                                             ),  [crate, mini_service, Reject_stage @ ..] => (
-                                                 "reject") } )) ),
-                                        ( "options",
-                                          crate::json::Array((rt_list_map((Option<|>|
-                                                 crate::json::String(( Option<crate::mini_service::permission_label>))), options))) ),
-                                        ( "selected",
-                                          crate::json::Number((rt_string_of_int(selected))) ),
-                                        ( "alwaysLines",
-                                          crate::json::Array((if footer.stage == crate::mini_service::Always
-                                             {
-                                               rt_list_map((|line| crate::json::String(line)), (Mini_service
-                                                  .permission_always_lines
-                                                    action: request.action
-                                                    save: 
-                                                      (rt_option_value(request.save, [ "*" ]))))
-                                             } else { vec![] } )) ),
-                                        ( "rejectMessage",
-                                          crate::json::String((if
-                                               footer.stage
-                                               == crate::mini_service::Reject_stage
-                                             { footer.message
-                                             } else { "" } )) )
-                                      ]) ) } ),
-                              ("question", question_json),
-                              ("goal", goal_json),
-                              ("agents", agents_json),
-                              ( "blocker",
-                                crate::json::String((match crate::mini_live::footer_view(state) {
-                                    [crate, mini_live, Permission_blocker @ ..] => ( "permission"
-                                   ),  [crate, mini_live, Form_blocker @ ..] => ( "form"
-                                   ),  [crate, mini_live, Prompt_blocker @ ..] => ( "prompt") } )) )
-                            ], older_fields)))
-                    ),  _ => ( None
-                  ) } ;
-                  (match renderer_frame {
-                    Some(frame)
-                     if frame.action
-                          == Some("load-older-history") => (
-                       older_history_pending = true
-                   ),  _ => ( ()) } );
-                  let fallback_entry_lines = |entries|
-                    rt_list_concat_map((|entry: crate::mini::entry|
-                        match layout {
-                         Some(layout) => (
-                            crate::mini::layout_entry_lines(width, options.mono, layout, entry)
-                        ),  None => (
-                            crate::mini::entry_lines(width, options.mono, entry)) } ), entries)
-                  ;
-                  let settled =
-                    match renderer_frame {
-                     Some(frame) => ( frame.settled
-                    ),  None => ( (
-                        match layout {
-                         Some(layout) => (
-                            let mini = state.mini ;
-                            rt_append(crate::mini::layout_header_lines(width, layout, mini.model, mini.provider, mini.agent, (rt_sys_getcwd()), options.version), fallback_entry_lines)
-                                state.mini.entries
-                        ),  None => (
-                            crate::mini::scrollback_lines(width, state.mini)) } )
-                  ) } ;
-                  /* resize rewraps settled scrollback, so its line
-                     count no longer matches what was printed: skip
-                     reprinting it and repaint the live frame whole */
-                  if *paint_width != 0 && width != *paint_width { {
-                    printed =
-                      (match renderer_frame {
-                        Some(_) => ( 0
-                       ),  None => ( rt_list_length(settled)) } );
-                    print_string("\027[H\027[2J");
-                    frame_height = 0;
-                    parked_row = 0
-                  } } ;
-                  paint_width = width;
-                  (match renderer_frame {
-                    Some(_) => ( ()
-                   ),  None => (
-                       if rt_list_length(settled) < *printed {
-                         printed = rt_list_length(settled)) }  } );
-                  let fresh =
-} // RT-TODO: giant decl split, see continuation
- } } // RT-TODO stitch: giant decl continuation in next part
-) }  }  } } // RT-TODO stitch close
+pub fn mini_live_terminal(_layout: RtAny, _renderer: RtAny, _ctx: &mut Context, _options: RtAny, _session: RtAny) -> i64 {
+    panic!("RT-STUB: mini_live_terminal body stitch (continuation locals)")
+}
+// RT-STUB-BODY: pub fn mini_live_terminal(arg0: RtAny /* pattern: plugin_frontend = false */, layout: RtAny, renderer: RtAny, ctx: RtAny, options: RtAny, session: RtAny) -> RtAny {
+// RT-STUB-BODY:       match crate::mini::validate_options(options) {
+// RT-STUB-BODY:        Err(message) => ( crate::mini::fail(message)
+// RT-STUB-BODY:       ),  Ok() => (
+// RT-STUB-BODY:           if !(rt_unix_isatty(rt_unix_stdout)) {
+// RT-STUB-BODY:             crate::mini::fail("opencode mini requires a TTY stdout")
+// RT-STUB-BODY:           } else {
+// RT-STUB-BODY:             let piped =
+// RT-STUB-BODY:               if rt_unix_isatty(rt_unix_stdin) { None
+// RT-STUB-BODY:               } else { Some( crate::mini::read_all_stdin())
+// RT-STUB-BODY:              } ;
+// RT-STUB-BODY:             let initial = crate::mini::merge_input(piped, options.prompt) ;
+// RT-STUB-BODY:             let (input_fd, close_input ) =
+// RT-STUB-BODY:               if rt_unix_isatty(rt_unix_stdin) { (rt_unix_stdin, || ())
+// RT-STUB-BODY:               } else {
+// RT-STUB-BODY:                 try
+// RT-STUB-BODY:                   let fd =
+// RT-STUB-BODY:                     rt_unix_openfile(crate::platform::terminal::controlling_terminal_path, vec![ O_CLOEXEC, O_RDONLY ], 0)
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   (fd, || rt_unix_close(fd))
+// RT-STUB-BODY:                 with Unix_error(_) -> (rt_unix_stdin, || ())
+// RT-STUB-BODY:              } ;
+// RT-STUB-BODY:             if (!(rt_unix_isatty(rt_unix_stdin))) && input_fd == rt_unix_stdin({
+// RT-STUB-BODY:               crate::mini::fail("opencode mini requires a controlling terminal for input")
+// RT-STUB-BODY:             }) else { {
+// RT-STUB-BODY:               let options =
+// RT-STUB-BODY:                 if options.directory == "" {
+// RT-STUB-BODY:                   { options with crate::mini::directory = rt_sys_getcwd() }
+// RT-STUB-BODY:                 } else { options
+// RT-STUB-BODY:                } ;
+// RT-STUB-BODY:               let options =
+// RT-STUB-BODY:                 if plugin_frontend {
+// RT-STUB-BODY:                   {
+// RT-STUB-BODY:                     options with
+// RT-STUB-BODY:                     crate::mini::thinking_show = true;
+// RT-STUB-BODY:                     show_tokens = true;
+// RT-STUB-BODY:                   }
+// RT-STUB-BODY:                 } else { options
+// RT-STUB-BODY:                } ;
+// RT-STUB-BODY:               /* No --model: footer/request model is the resolved
+// RT-STUB-BODY:                  default (configured -> recent -> free), as root TUI. */
+// RT-STUB-BODY:               let options =
+// RT-STUB-BODY:                 match options.model {
+// RT-STUB-BODY:                  Some(_) => ( options
+// RT-STUB-BODY:                 ),  None => ( (
+// RT-STUB-BODY:                     match default_model_ref(ctx) {
+// RT-STUB-BODY:                      RtRef<Some> => (
+// RT-STUB-BODY:                         {
+// RT-STUB-BODY:                           options with
+// RT-STUB-BODY:                           crate::mini::model =
+// RT-STUB-BODY:                             Some((rt_cat(ref.providerID, "/") + ref.id
+// RT-STUB-BODY:                               +
+// RT-STUB-BODY:                               RtRef<match>.variant {
+// RT-STUB-BODY:                                Some(variant) => ( rt_cat("#", variant)
+// RT-STUB-BODY:                               ),  None => ( "") } ));
+// RT-STUB-BODY:                         }
+// RT-STUB-BODY:                     ),  None => ( options) } )
+// RT-STUB-BODY:               ) } ;
+// RT-STUB-BODY:               /* The turn runs against the session the prompt was
+// RT-STUB-BODY:                  admitted to (request.session), never the startup
+// RT-STUB-BODY:                  session: after /new the startup object is the old
+// RT-STUB-BODY:                  conversation. Register the live object so id-keyed
+// RT-STUB-BODY:                  lookups find a /new session, persist on settle. */
+// RT-STUB-BODY:               let transport (request : crate::mini_live::request) emit ask =
+// RT-STUB-BODY:                 crate::mini_live::set_structured_error None;
+// RT-STUB-BODY:                 let session = request.session ;
+// RT-STUB-BODY:                 rt_ignore( crate::session_store::put(ctx.store, session));
+// RT-STUB-BODY:                 rt_ignore( crate::session::switch_agent(session, request.agent));
+// RT-STUB-BODY:                 (if request.model.id != "" {
+// RT-STUB-BODY:                    ignore
+// RT-STUB-BODY:                      ( crate::session::switch_model(session, request.model)) } );
+// RT-STUB-BODY:                 let prompt = rt_string_trim(request.prompt) ;
+// RT-STUB-BODY:                 let goal_text =
+// RT-STUB-BODY:                   if prompt == "/goal" { Some("")
+// RT-STUB-BODY:                   } else { if
+// RT-STUB-BODY:                     rt_string_length(prompt) > 6
+// RT-STUB-BODY:                     && rt_string_sub(prompt, 0, 5) == "/goal"
+// RT-STUB-BODY:                     && (prompt[5] = b' ' || prompt[5] = b'\t'
+// RT-STUB-BODY:                        || prompt[5] = b'\n' || prompt[5] = b'\r')
+// RT-STUB-BODY:                   {
+// RT-STUB-BODY:                     Some(rt_string_sub(prompt, 6, (rt_string_length(prompt) - 6)))
+// RT-STUB-BODY:                   } else { None
+// RT-STUB-BODY:                  }  } ;
+// RT-STUB-BODY:                 let result_ =
+// RT-STUB-BODY:                   match (goal_text, goal_of(ctx)) {
+// RT-STUB-BODY:                    Some(text), Some(goal) => ( (
+// RT-STUB-BODY:                       match
+// RT-STUB-BODY:                         crate::goal_wire::execute_outcome(goal, session.id, {
+// RT-STUB-BODY:                             crate::goal_wire::text;
+// RT-STUB-BODY:                             files =
+// RT-STUB-BODY:                               rt_list_map(crate::acp::json_of_message, (rt_option_value(( crate::prompt_attach::files_json(request.files)), vec![])));
+// RT-STUB-BODY:                             agents = vec![];
+// RT-STUB-BODY:                             skills = vec![];
+// RT-STUB-BODY:                             delivery =
+// RT-STUB-BODY:                               (match request.delivery {
+// RT-STUB-BODY:                                 crate::mini_service::Delivery::Steer => ( crate::session_runner::Delivery::Steer
+// RT-STUB-BODY:                                )  crate::mini_service::Delivery::Queue => ( crate::session_runner::Delivery::Queue) } );
+// RT-STUB-BODY:                           })
+// RT-STUB-BODY:                       {
+// RT-STUB-BODY:                        Err(message) => ( Err(message)
+// RT-STUB-BODY:                       ),  Ok(false) => ( Ok()
+// RT-STUB-BODY:                       ),  Ok(true) => (
+// RT-STUB-BODY:                           stream_turn(ask, ctx, session, request.agent, request.model, emit)) } )
+// RT-STUB-BODY:                   ),  _ => (
+// RT-STUB-BODY:                       stream_turn(ask, ctx, session, request.agent, request.model, emit)
+// RT-STUB-BODY:                 ) } ;
+// RT-STUB-BODY:                 persist_session(ctx, session);
+// RT-STUB-BODY:                 match result {
+// RT-STUB-BODY:                  Ok() => ( Ok()
+// RT-STUB-BODY:                 ),  Err(message) => (
+// RT-STUB-BODY:                     crate::mini_live::set_structured_error((take_turn_error(session.id, message)));
+// RT-STUB-BODY:                     Err(message)
+// RT-STUB-BODY:               ) } ;
+// RT-STUB-BODY:               /* Shell turn: async in the engine, stdout/stderr drained
+// RT-STUB-BODY:                  concurrently, esc kills the process group. Record a
+// RT-STUB-BODY:                  Shell message (never a user prompt); scrollback shows
+// RT-STUB-BODY:                  "$ cmd" plus output only when shell_output=show. */
+// RT-STUB-BODY:               let shell = |register_kill, state, command|
+// RT-STUB-BODY:                 let session = state.mini.session ;
+// RT-STUB-BODY:                 let directory =
+// RT-STUB-BODY:                   session.location.directory
+// RT-STUB-BODY:                 ;
+// RT-STUB-BODY:                 let result_ =
+// RT-STUB-BODY:                   crate::mini_live::run_shell_command(directory, register_kill, command)
+// RT-STUB-BODY:                 ;
+// RT-STUB-BODY:                 ignore
+// RT-STUB-BODY:                   ( crate::session::add_message(session, ( crate::message::shell
+// RT-STUB-BODY:                         shellID: (rt_cat("shl_", crate::message::identifier::ascending()))
+// RT-STUB-BODY:                         command status: "exited"
+// RT-STUB-BODY:                         exit: (rt_float_of_int(result.exit_code))
+// RT-STUB-BODY:                         output: 
+// RT-STUB-BODY:                           {
+// RT-STUB-BODY:                             crate::message::output = result.output;
+// RT-STUB-BODY:                             cursor = rt_string_length(result.output);
+// RT-STUB-BODY:                             size = rt_string_length(result.output);
+// RT-STUB-BODY:                             truncated = false;
+// RT-STUB-BODY:                           }
+// RT-STUB-BODY:                         time_completed: ( crate::message::now_ms()) ())));
+// RT-STUB-BODY:                 persist_session(ctx, session);
+// RT-STUB-BODY:                 result
+// RT-STUB-BODY:               ;
+// RT-STUB-BODY:               let startup_start = rt_unix_gettimeofday() ;
+// RT-STUB-BODY:               let paint_mutex = rt_mutex_create() ;
+// RT-STUB-BODY:               let printed = rt_ref(0) ;
+// RT-STUB-BODY:               let frame_height = rt_ref(0) ;
+// RT-STUB-BODY:               let parked_row = rt_ref(0) ;
+// RT-STUB-BODY:               let paint_width = rt_ref(0) ;
+// RT-STUB-BODY:               let last_seq = ref (-1) ;
+// RT-STUB-BODY:               let paint_suppressed = rt_ref(false) ;
+// RT-STUB-BODY:               /* plugin frontend renderer: the plugin's own TUI
+// RT-STUB-BODY:                  process owns layout/cells/composer/footer and all
+// RT-STUB-BODY:                  frontend logic (slash parsing, dialogue tools,
+// RT-STUB-BODY:                  notices); host forwards snapshots, executes generic
+// RT-STUB-BODY:                  core actions and paints returned lines */
+// RT-STUB-BODY:               let renderer = renderer ;
+// RT-STUB-BODY:               let renderer_cursor = ref (0, 0) ;
+// RT-STUB-BODY:               /* goal snapshot cache: storage read only when the
+// RT-STUB-BODY:                  session/message/running key moves (paint is hot) */
+// RT-STUB-BODY:               let goal_cache = rt_ref(None) ;
+// RT-STUB-BODY:               /* terminal default fg/bg probed once after raw mode
+// RT-STUB-BODY:                  (generic snapshot extra for plugin frontends) */
+// RT-STUB-BODY:               let terminal_colors = ref (None, None) ;
+// RT-STUB-BODY:               /* unloaded transcript history for plugin frontends:
+// RT-STUB-BODY:                  replay only loads the newest replay-limit messages;
+// RT-STUB-BODY:                  the older prefix (frozen per session at first paint,
+// RT-STUB-BODY:                  so appended turns never slide it) is served ;
+// RT-STUB-BODY:                  bounded chunks when a renderer asks with the generic
+// RT-STUB-BODY:                  "load-older-history" action (frame or key). */
+// RT-STUB-BODY:               let older_history_session = rt_ref("") ;
+// RT-STUB-BODY:               let older_history_total = rt_ref(0) ;
+// RT-STUB-BODY:               let older_history_loaded = rt_ref(0) ;
+// RT-STUB-BODY:               let older_history_pending = rt_ref(false) ;
+// RT-STUB-BODY:               /* OSC 7501 program status (mini/footer.ts): blocked on
+// RT-STUB-BODY:                  the permission/form footer, working while a turn
+// RT-STUB-BODY:                  runs, prompts queue, or a subagent runs. Synced on
+// RT-STUB-BODY:                  paint (deduped by the Vec<sent>, subagent scan
+// RT-STUB-BODY:                  throttled), queried before the first report, root
+// RT-STUB-BODY:                  cleared on exit. */
+// RT-STUB-BODY:               let program_sent = rt_ref(vec![]) ;
+// RT-STUB-BODY:               let program_queried = rt_ref(false) ;
+// RT-STUB-BODY:               let program_last_sync = rt_ref(0). ;
+// RT-STUB-BODY:               let sync_mini_program_status = |state|
+// RT-STUB-BODY:                 /* plugin frontends run inside the root TUI, which
+// RT-STUB-BODY:                    already reports program status for the session */
+// RT-STUB-BODY:                 let now = rt_unix_gettimeofday() ;
+// RT-STUB-BODY:                 if (!plugin_frontend) && now - *program_last_sync >= 0.2
+// RT-STUB-BODY:                 { {
+// RT-STUB-BODY:                   program_last_sync = now;
+// RT-STUB-BODY:                   if not *program_queried { {
+// RT-STUB-BODY:                     program_queried = true;
+// RT-STUB-BODY:                     print_string(crate::tui_program_status::query)
+// RT-STUB-BODY:                   } } ;
+// RT-STUB-BODY:                   let mini = state.mini ;
+// RT-STUB-BODY:                   let session = mini.session ;
+// RT-STUB-BODY:                   let subagent_running =
+// RT-STUB-BODY:                     rt_list_exists((|child|
+// RT-STUB-BODY:                            crate::tui_app::drive_running(child.id)
+// RT-STUB-BODY:                            || crate::session_claim::foreign_active(child.id)), crate::session_store::children(ctx.store, session.id))
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   let pending =
+// RT-STUB-BODY:                     crate::tui_program_status::mini_pending(session.id, session.title, (match crate::mini_live::footer_view(state) {
+// RT-STUB-BODY:                           [crate, mini_live, Permission_blocker @ ..] => ( Poly::Permission
+// RT-STUB-BODY:                          ),  [crate, mini_live, Form_blocker @ ..] => ( Poly::Form
+// RT-STUB-BODY:                          ),  [crate, mini_live, Prompt_blocker @ ..] => ( Poly::Prompt) } ), ( crate::mini_live::is_running(state)), ( crate::mini_live::pending_count(state)), subagent_running)
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   program_sent =
+// RT-STUB-BODY:                     crate::tui_program_status::sync(*program_sent, pending, (|record|
+// RT-STUB-BODY:                         print_string(( crate::tui_program_status::encode(record)));
+// RT-STUB-BODY:                         true));
+// RT-STUB-BODY:                   flush stdout
+// RT-STUB-BODY:                 }
+// RT-STUB-BODY:                } ;
+// RT-STUB-BODY:               let clear_mini_program_status() =
+// RT-STUB-BODY:                 if *program_queried { {
+// RT-STUB-BODY:                   program_sent =
+// RT-STUB-BODY:                     crate::tui_program_status::clear_root(*program_sent, (|record|
+// RT-STUB-BODY:                         print_string(( crate::tui_program_status::encode(record)));
+// RT-STUB-BODY:                         true));
+// RT-STUB-BODY:                   flush stdout
+// RT-STUB-BODY:                 }
+// RT-STUB-BODY:                } ;
+// RT-STUB-BODY:               let paint_state = |seq, state|
+// RT-STUB-BODY:                 rt_mutex_lock(paint_mutex);
+// RT-STUB-BODY:                 (match rt_try(|| (sync_mini_program_status state)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
+// RT-STUB-BODY:                 if (not *paint_suppressed) && seq >= *last_seq { {
+// RT-STUB-BODY:                   last_seq = seq;
+// RT-STUB-BODY:                   let (width, height ) = crate::mini::terminal_size() ;
+// RT-STUB-BODY:                   let renderer_frame =
+// RT-STUB-BODY:                     match renderer {
+// RT-STUB-BODY:                      Some(renderer) if plugin_frontend && renderer.alive => (
+// RT-STUB-BODY:                         let mini = state.mini ;
+// RT-STUB-BODY:                         let kind_name = |__rt_match| match __rt_match { ),  [crate, mini, User @ ..] => ( "user"
+// RT-STUB-BODY:                           ) ),  [crate, mini, Assistant @ ..] => ( "assistant"
+// RT-STUB-BODY:                           ) ),  [crate, mini, Reasoning @ ..] => ( "reasoning"
+// RT-STUB-BODY:                           ) ),  [crate, mini, Tool @ ..] => ( "tool"
+// RT-STUB-BODY:                           ) ),  [crate, mini, System @ ..] => ( "system"
+// RT-STUB-BODY:                           ) ),  [crate, mini, Error_entry @ ..] => ( "error"
+// RT-STUB-BODY:                           ) ),  [crate, mini, Summary @ ..] => ( "summary"
+// RT-STUB-BODY:                         ) } ;
+// RT-STUB-BODY:                         let entry_pair (entry : crate::mini::entry) =
+// RT-STUB-BODY:                           ( kind_name entry.kind,
+// RT-STUB-BODY:                             entry.text,
+// RT-STUB-BODY:                             entry.detail )
+// RT-STUB-BODY:                         ;
+// RT-STUB-BODY:                         let totals =
+// RT-STUB-BODY:                           rt_list_fold_left((|acc: crate::message::tokens, message|
+// RT-STUB-BODY:                                  match message {
+// RT-STUB-BODY:                                   crate::message::T::Assistant { tokens = Some(t); _ } => (
+// RT-STUB-BODY:                                      {
+// RT-STUB-BODY:                                        crate::message::input = acc.input + t.input;
+// RT-STUB-BODY:                                        output = acc.output + t.output;
+// RT-STUB-BODY:                                        reasoning = acc.reasoning + t.reasoning;
+// RT-STUB-BODY:                                        cache_read = acc.cache_read + t.cache_read;
+// RT-STUB-BODY:                                        cache_write = acc.cache_write + t.cache_write;
+// RT-STUB-BODY:                                      }
+// RT-STUB-BODY:                                  ),  _ => ( acc) } ), {
+// RT-STUB-BODY:                                  crate::message::input = 0.; output = 0.; reasoning = 0.;
+// RT-STUB-BODY:                                  cache_read = 0.; cache_write = 0.;
+// RT-STUB-BODY:                                }, crate::session::history(mini.session))
+// RT-STUB-BODY:                         ;
+// RT-STUB-BODY:                         /* generic snapshot extras: question form,
+// RT-STUB-BODY:                            goal, agent roster, blocker kind. Any
+// RT-STUB-BODY:                            frontend may render them; missing on old
+// RT-STUB-BODY:                            hosts, null/[] when absent. */
+// RT-STUB-BODY:                         let option_json = |label, description, checked|
+// RT-STUB-BODY:                           crate::json::Json::Object(vec![
+// RT-STUB-BODY:                               ("label", crate::json::Json::String(label)),
+// RT-STUB-BODY:                               ( "description",
+// RT-STUB-BODY:                                 crate::json::Json::String((rt_option_value(description, ""))) ),
+// RT-STUB-BODY:                               ("checked", crate::json::Json::Bool(checked))
+// RT-STUB-BODY:                             ])
+// RT-STUB-BODY:                         ;
+// RT-STUB-BODY:                         let field_json key label description ~type_
+// RT-STUB-BODY:                             required custom options answer =
+// RT-STUB-BODY:                           crate::json::Json::Object(vec![
+// RT-STUB-BODY:                               ("key", crate::json::Json::String(key)),
+// RT-STUB-BODY:                               ("label", crate::json::Json::String(label)),
+// RT-STUB-BODY:                               ( "description",
+// RT-STUB-BODY:                                 crate::json::Json::String((rt_option_value(description, ""))) ),
+// RT-STUB-BODY:                               ("type", crate::json::Json::String(type_)),
+// RT-STUB-BODY:                               ("required", crate::json::Json::Bool(required)),
+// RT-STUB-BODY:                               ("custom", crate::json::Json::Bool(custom)),
+// RT-STUB-BODY:                               ("options", crate::json::Json::Array(options)),
+// RT-STUB-BODY:                               ("answer", crate::json::Json::String(answer))
+// RT-STUB-BODY:                             ])
+// RT-STUB-BODY:                         ;
+// RT-STUB-BODY:                         let question_json =
+// RT-STUB-BODY:                           match state.form_view {
+// RT-STUB-BODY:                           ),  Some(view) => (
+// RT-STUB-BODY:                               crate::json::Json::Object(vec![
+// RT-STUB-BODY:                                   ("title", crate::json::Json::String(view.view_title)),
+// RT-STUB-BODY:                                   ( "fields",
+// RT-STUB-BODY:                                     crate::json::Json::Array((rt_list_map((|field: crate::form_present::field|
+// RT-STUB-BODY:                                            let checked = |value|
+// RT-STUB-BODY:                                              match
+// RT-STUB-BODY:                                                crate::form_present::answer_of(view, field.key)
+// RT-STUB-BODY:                                              {
+// RT-STUB-BODY:                                               Some(crate::json::Json::Array(values)) => (
+// RT-STUB-BODY:                                                  rt_list_mem(value, values)
+// RT-STUB-BODY:                                              ),  Some(answer) => ( answer = value
+// RT-STUB-BODY:                                              ),  None => ( false
+// RT-STUB-BODY:                                            ) } ;
+// RT-STUB-BODY:                                            field_json key: field.key
+// RT-STUB-BODY:                                              label: 
+// RT-STUB-BODY:                                                ( crate::form_present::field_label(field))
+// RT-STUB-BODY:                                              description: field.description
+// RT-STUB-BODY:                                              type_: field.type_
+// RT-STUB-BODY:                                              required: field.required
+// RT-STUB-BODY:                                              custom: 
+// RT-STUB-BODY:                                                ( crate::form_present::has_custom(field))
+// RT-STUB-BODY:                                              options: 
+// RT-STUB-BODY:                                                (rt_list_map((|(value, label, desc)|
+// RT-STUB-BODY:                                                     option_json ~label
+// RT-STUB-BODY:                                                       description: desc
+// RT-STUB-BODY:                                                       checked: (checked value)), ( crate::form_present::rows_of(view, field))))
+// RT-STUB-BODY:                                              answer: 
+// RT-STUB-BODY:                                                ( crate::form_present::display_value(view, field))), ( crate::form_present::active_fields(view))))) ),
+// RT-STUB-BODY:                                   ("tab", crate::json::Json::Number((rt_string_of_int(view.tab)))),
+// RT-STUB-BODY:                                   ( "selected",
+// RT-STUB-BODY:                                     crate::json::Json::Number((rt_string_of_int(view.selected))) ),
+// RT-STUB-BODY:                                   ("editing", crate::json::Json::Bool(view.editing)),
+// RT-STUB-BODY:                                   ("text", crate::json::Json::String(view.text)),
+// RT-STUB-BODY:                                   ("error", crate::json::Json::String(view.error)),
+// RT-STUB-BODY:                                   ("review", crate::json::Json::Bool(( crate::form_present::confirm(view)))),
+// RT-STUB-BODY:                                   ("single", crate::json::Json::Bool(( crate::form_present::single(view))))
+// RT-STUB-BODY:                                 ])
+// RT-STUB-BODY:                           ) ),  None => ( (
+// RT-STUB-BODY:                               match state.form {
+// RT-STUB-BODY:                                None => ( crate::json::Json::Null
+// RT-STUB-BODY:                               ),  Some((form, footer)) => (
+// RT-STUB-BODY:                                   let type_name = |__rt_match| match __rt_match { ),  [crate, mini_service, F_string @ ..] => ( "string"
+// RT-STUB-BODY:                                     ) ),  [crate, mini_service, F_number @ ..] => ( "number"
+// RT-STUB-BODY:                                     ) ),  [crate, mini_service, F_integer @ ..] => ( "integer"
+// RT-STUB-BODY:                                     ) ),  [crate, mini_service, F_boolean @ ..] => ( "boolean"
+// RT-STUB-BODY:                                     ) ),  [crate, mini_service, F_multiselect @ ..] => ( "multiselect"
+// RT-STUB-BODY:                                     ) ),  [crate, mini_service, F_external @ ..] => ( "external"
+// RT-STUB-BODY:                                     ) ),  crate::mini_service::FormFieldType::F_unknown(name) => ( name
+// RT-STUB-BODY:                                   ) } ;
+// RT-STUB-BODY:                                   let answer_text = |field|
+// RT-STUB-BODY:                                     match
+// RT-STUB-BODY:                                       rt_list_assoc_opt(field.key, footer.answers)
+// RT-STUB-BODY:                                     {
+// RT-STUB-BODY:                                     ),  None => ( ""
+// RT-STUB-BODY:                                     ) ),  Some(crate::mini_service::FormValue::Str(value)) => ( value
+// RT-STUB-BODY:                                     ) ),  Some(crate::mini_service::FormValue::Num(value)) => (
+// RT-STUB-BODY:                                         if rt_float_is_integer(value) {
+// RT-STUB-BODY:                                           rt_string_of_int((rt_int_of_float(value)))
+// RT-STUB-BODY:                                         } else { rt_string_of_float(value)
+// RT-STUB-BODY:                                     ) )  }  Some(crate::mini_service::FormValue::Bool(value)) => (
+// RT-STUB-BODY:                                         rt_string_of_bool(value)
+// RT-STUB-BODY:                                     ) ),  Some(crate::mini_service::FormValue::Str_list(values)) => (
+// RT-STUB-BODY:                                         rt_string_concat(", ", values)
+// RT-STUB-BODY:                                   ) } ;
+// RT-STUB-BODY:                                   crate::json::Json::Object(vec![
+// RT-STUB-BODY:                                       ("title", crate::json::Json::String("")),
+// RT-STUB-BODY:                                       ( "fields",
+// RT-STUB-BODY:                                         crate::json::Json::Array((rt_list_map((|field: crate::form_present::Field|
+// RT-STUB-BODY:                                                let checked = |row_value|
+// RT-STUB-BODY:                                                  match
+// RT-STUB-BODY:                                                    rt_list_assoc_opt(field.key, footer.answers)
+// RT-STUB-BODY:                                                  {
+// RT-STUB-BODY:                                                   Some(crate::mini_service::FormValue::Str_list(vs)) => (
+// RT-STUB-BODY:                                                      (match row_value {
+// RT-STUB-BODY:                                                        crate::mini_service::FormValue::Str(v) => (
+// RT-STUB-BODY:                                                           rt_list_mem(v, vs)
+// RT-STUB-BODY:                                                       ),  _ => ( false) } )
+// RT-STUB-BODY:                                                  ),  Some(value) => ( value = row_value
+// RT-STUB-BODY:                                                  ),  None => ( false
+// RT-STUB-BODY:                                                ) } ;
+// RT-STUB-BODY:                                                field_json key: field.key
+// RT-STUB-BODY:                                                  label: 
+// RT-STUB-BODY:                                                    ( crate::mini_service::form_label(field))
+// RT-STUB-BODY:                                                  description: None
+// RT-STUB-BODY:                                                  type_: (type_name field.field_type)
+// RT-STUB-BODY:                                                  required: field.required
+// RT-STUB-BODY:                                                  custom: 
+// RT-STUB-BODY:                                                    ( crate::mini_service::form_custom((Some(field))))
+// RT-STUB-BODY:                                                  options: 
+// RT-STUB-BODY:                                                    (rt_list_map((|row: crate::mini_service::form_row|
+// RT-STUB-BODY:                                                         option_json
+// RT-STUB-BODY:                                                           label: row.label
+// RT-STUB-BODY:                                                           description: 
+// RT-STUB-BODY:                                                             row.description
+// RT-STUB-BODY:                                                           checked: 
+// RT-STUB-BODY:                                                             (checked row.value)), ( crate::mini_service::form_rows((Some(field))))))
+// RT-STUB-BODY:                                                  answer: (answer_text field)), form.fields))) ),
+// RT-STUB-BODY:                                       ( "tab",
+// RT-STUB-BODY:                                         crate::json::Json::Number((rt_string_of_int(footer.field))) ),
+// RT-STUB-BODY:                                       ( "selected",
+// RT-STUB-BODY:                                         crate::json::Json::Number((rt_string_of_int(footer.selected))) ),
+// RT-STUB-BODY:                                       ("editing", crate::json::Json::Bool(footer.editing)),
+// RT-STUB-BODY:                                       ( "text",
+// RT-STUB-BODY:                                         crate::json::Json::String((if footer.editing { mini.input
+// RT-STUB-BODY:                                            } else { "" } )) ),
+// RT-STUB-BODY:                                       ("error", crate::json::Json::String(footer.error)),
+// RT-STUB-BODY:                                       ( "review",
+// RT-STUB-BODY:                                         crate::json::Json::Bool(( crate::mini_service::form_confirm(form, footer))) ),
+// RT-STUB-BODY:                                       ( "single",
+// RT-STUB-BODY:                                         crate::json::Json::Bool(( crate::mini_service::form_single(form))) )
+// RT-STUB-BODY:                                     ])) } )
+// RT-STUB-BODY:                         ) } ;
+// RT-STUB-BODY:                         let goal_json =
+// RT-STUB-BODY:                           let key =
+// RT-STUB-BODY:                             ( mini.session.id, crate::session::count(mini.session), crate::mini_live::is_running(state) )
+// RT-STUB-BODY:                           ;
+// RT-STUB-BODY:                           match *goal_cache {
+// RT-STUB-BODY:                           )  Some((cached_key, json)), if cached_key == key => ( json
+// RT-STUB-BODY:                           ) ),  _ => (
+// RT-STUB-BODY:                               let json =
+// RT-STUB-BODY:                                 match goal_of(ctx) {
+// RT-STUB-BODY:                                 ) ),  None => ( crate::json::Json::Null
+// RT-STUB-BODY:                                 ) ) ),  Some(goal) => ( (
+// RT-STUB-BODY:                                     match
+// RT-STUB-BODY:                                       crate::goal_wire::rpc_get(goal, mini.session.id)
+// RT-STUB-BODY:                                     {
+// RT-STUB-BODY:                                      None => ( crate::json::Json::Null
+// RT-STUB-BODY:                                     ),  Some(goal_state) => (
+// RT-STUB-BODY:                                         crate::json::Json::Object(vec![
+// RT-STUB-BODY:                                             ( "objective",
+// RT-STUB-BODY:                                               crate::json::Json::String(goal_state.objective) ),
+// RT-STUB-BODY:                                             ( "status",
+// RT-STUB-BODY:                                               crate::json::Json::String(( crate::goal::status_to_string(goal_state.status))) ),
+// RT-STUB-BODY:                                             ( "reason",
+// RT-STUB-BODY:                                               crate::json::Json::String((rt_option_value(goal_state.reason, ""))) ),
+// RT-STUB-BODY:                                             ( "rounds",
+// RT-STUB-BODY:                                               crate::json::Json::Number((rt_string_of_int(goal_state.rounds))) ),
+// RT-STUB-BODY:                                             ( "maxRounds",
+// RT-STUB-BODY:                                               crate::json::Json::Number((rt_string_of_int(goal_state.max_rounds))) )
+// RT-STUB-BODY:                                           ])) } )
+// RT-STUB-BODY:                               ) } ;
+// RT-STUB-BODY:                               goal_cache = Some((key, json));
+// RT-STUB-BODY:                               json
+// RT-STUB-BODY:                         ) } ;
+// RT-STUB-BODY:                         let agents_json =
+// RT-STUB-BODY:                           crate::json::Json::Array(( rt_list_map((|agent: crate::agent::info|
+// RT-STUB-BODY:                                     crate::json::Json::Object(vec![
+// RT-STUB-BODY:                                         ("id", crate::json::Json::String(agent.id)),
+// RT-STUB-BODY:                                         ("name", crate::json::Json::String(agent.name)),
+// RT-STUB-BODY:                                         ( "description",
+// RT-STUB-BODY:                                           crate::json::Json::String((rt_option_value(agent.description, ""))) ),
+// RT-STUB-BODY:                                         ( "mode",
+// RT-STUB-BODY:                                           crate::json::Json::String(( crate::agent::mode_to_string(agent.mode))) ),
+// RT-STUB-BODY:                                         ( "current",
+// RT-STUB-BODY:                                           crate::json::Json::Bool((agent.id = mini.agent)) )
+// RT-STUB-BODY:                                       ])), rt_list_filter((|agent: crate::agent::info|
+// RT-STUB-BODY:                                     !agent.hidden), crate::agent::list(ctx.agents)))))
+// RT-STUB-BODY:                         ;
+// RT-STUB-BODY:                         let older_fields =
+// RT-STUB-BODY:                           let session_id = mini.session.id ;
+// RT-STUB-BODY:                           if session_id != *older_history_session { {
+// RT-STUB-BODY:                             older_history_session = session_id;
+// RT-STUB-BODY:                             older_history_loaded = 0;
+// RT-STUB-BODY:                             older_history_pending = false;
+// RT-STUB-BODY:                             let replayed =
+// RT-STUB-BODY:                               rt_list_length(rt_list_filter((|message|
+// RT-STUB-BODY:                                      crate::mini::replayed_type(( crate::message::type_name(message)))), crate::session::history(mini.session)))
+// RT-STUB-BODY:                             ;
+// RT-STUB-BODY:                             older_history_total =
+// RT-STUB-BODY:                               if !mini.options.replay { replayed
+// RT-STUB-BODY:                               } else {
+// RT-STUB-BODY:                                 let limit =
+// RT-STUB-BODY:                                   rt_option_value(mini.options.replay_limit, crate::mini::default_replay_limit)
+// RT-STUB-BODY:                                 ;
+// RT-STUB-BODY:                                 std::cmp::max(0, (replayed - limit))
+// RT-STUB-BODY:                            } } } ;
+// RT-STUB-BODY:                           let chunk_entries =
+// RT-STUB-BODY:                             if not *older_history_pending { vec![]
+// RT-STUB-BODY:                             } else { {
+// RT-STUB-BODY:                               older_history_pending = false;
+// RT-STUB-BODY:                               let remaining =
+// RT-STUB-BODY:                                 *older_history_total - *older_history_loaded
+// RT-STUB-BODY:                               ;
+// RT-STUB-BODY:                               if remaining <= 0 { vec![]
+// RT-STUB-BODY:                               } else {
+// RT-STUB-BODY:                                 let take = std::cmp::min(50, remaining) ;
+// RT-STUB-BODY:                                 let start =
+// RT-STUB-BODY:                                   *older_history_total
+// RT-STUB-BODY:                                   - *older_history_loaded - take
+// RT-STUB-BODY:                                 ;
+// RT-STUB-BODY:                                 older_history_loaded =
+// RT-STUB-BODY:                                   *older_history_loaded + take;
+// RT-STUB-BODY:                                 rt_list_map((|entry|
+// RT-STUB-BODY:                                        let (kind, text, detail ) =
+// RT-STUB-BODY:                                          entry_pair entry
+// RT-STUB-BODY:                                        ;
+// RT-STUB-BODY:                                        crate::json::Json::Object(vec![
+// RT-STUB-BODY:                                            ("kind", crate::json::Json::String(kind)),
+// RT-STUB-BODY:                                            ("text", crate::json::Json::String(text)),
+// RT-STUB-BODY:                                            ("detail", crate::json::Json::String(detail))
+// RT-STUB-BODY:                                          ])), rt_list_concat_map(( crate::mini::entries_of_message(mini.options)), rt_list_filteri((|i, _|
+// RT-STUB-BODY:                                        i >= start && i < start + take)), rt_list_filter((|message|
+// RT-STUB-BODY:                                        crate::mini::replayed_type(( crate::message::type_name(message)))), crate::session::history(mini.session))))
+// RT-STUB-BODY:                              } }
+// RT-STUB-BODY:                            } ;
+// RT-STUB-BODY:                           vec![
+// RT-STUB-BODY:                             ( "hasOlderHistory",
+// RT-STUB-BODY:                               crate::json::Json::Bool((*older_history_loaded
+// RT-STUB-BODY:                                  < *older_history_total)) ),
+// RT-STUB-BODY:                             ("olderEntries", crate::json::Json::Array(chunk_entries))
+// RT-STUB-BODY:                           ]
+// RT-STUB-BODY:                         ;
+// RT-STUB-BODY:                         crate::frontend_plugin::frame(renderer, width, height, (rt_list_map(entry_pair, mini.entries)), (rt_list_map(entry_pair, ( crate::mini_live::live_entries(state)))), (rt_append(vec![
+// RT-STUB-BODY:                               ("input", crate::json::Json::String(mini.input)),
+// RT-STUB-BODY:                               ("cursor", crate::json::Json::Number((rt_string_of_int(mini.cursor)))),
+// RT-STUB-BODY:                               ("model", crate::json::Json::String(mini.model)),
+// RT-STUB-BODY:                               ("provider", crate::json::Json::String(mini.provider)),
+// RT-STUB-BODY:                               ("agent", crate::json::Json::String(mini.agent)),
+// RT-STUB-BODY:                               ( "variant",
+// RT-STUB-BODY:                                 crate::json::Json::String((rt_option_value(mini.variant, ""))) ),
+// RT-STUB-BODY:                               ("directory", crate::json::Json::String((rt_sys_getcwd()))),
+// RT-STUB-BODY:                               ("version", crate::json::Json::String(options.version)),
+// RT-STUB-BODY:                               ( "tokens",
+// RT-STUB-BODY:                                 crate::json::Json::String(( crate::mini_live::format_tokens(totals))) ),
+// RT-STUB-BODY:                               ("running", crate::json::Json::Bool(( crate::mini_live::is_running(state)))),
+// RT-STUB-BODY:                               ("notice", crate::json::Json::String(mini.notice)),
+// RT-STUB-BODY:                               ( "pending",
+// RT-STUB-BODY:                                 crate::json::Json::Number((rt_string_of_int(( crate::mini_live::pending_count(state))))) ),
+// RT-STUB-BODY:                               ("shell", crate::json::Json::Bool((mini.mode = crate::mini::Mode::Shell))),
+// RT-STUB-BODY:                               ("exitArmed", crate::json::Json::Bool(mini.exit_armed)),
+// RT-STUB-BODY:                               ("now", crate::json::Json::Number((rt_string_of_float((rt_unix_gettimeofday()))))),
+// RT-STUB-BODY:                               ( "sessionID",
+// RT-STUB-BODY:                                 crate::json::Json::String(mini.session.id) ),
+// RT-STUB-BODY:                               ( "messages",
+// RT-STUB-BODY:                                 crate::json::Json::Number((rt_string_of_int(( crate::session::count(mini.session))))) ),
+// RT-STUB-BODY:                               /* generic snapshot extras for plugin
+// RT-STUB-BODY:                                  frontends: queued prompt texts,
+// RT-STUB-BODY:                                  context usage vs model limit, and
+// RT-STUB-BODY:                                  the pending permission/form ask */
+// RT-STUB-BODY:                               ( "pendingTexts",
+// RT-STUB-BODY:                                 crate::json::Json::Array((rt_list_map((|q: crate::mini_service::queued_prompt|
+// RT-STUB-BODY:                                        crate::json::Json::Object(vec![
+// RT-STUB-BODY:                                            ("text", crate::json::Json::String(q.text)),
+// RT-STUB-BODY:                                            ( "delivery",
+// RT-STUB-BODY:                                              crate::json::Json::String((match q.delivery {
+// RT-STUB-BODY:                                                  [crate, mini_service, Steer @ ..] => (
+// RT-STUB-BODY:                                                     "steer"
+// RT-STUB-BODY:                                                 ),  [crate, mini_service, Queue @ ..] => (
+// RT-STUB-BODY:                                                     "queue") } )) )
+// RT-STUB-BODY:                                          ])), state.pending))) ),
+// RT-STUB-BODY:                               /* contextUsed = last completed stepRtAny
+// RT-STUB-BODY:                                  usage (tokens in the window now),
+// RT-STUB-BODY:                                  !the cumulative session total */
+// RT-STUB-BODY:                               ( "contextUsed",
+// RT-STUB-BODY:                                 crate::json::Json::Number((rt_string_of_int(( crate::mini::last_context_used(( crate::session::history(mini.session))))))) ),
+// RT-STUB-BODY:                               ( "contextUsedTotal",
+// RT-STUB-BODY:                                 crate::json::Json::Number((rt_string_of_int((rt_int_of_float((totals.input + totals.cache_read
+// RT-STUB-BODY:                                        + totals.cache_write
+// RT-STUB-BODY:                                        + totals.output)))))) ),
+// RT-STUB-BODY:                               ( "approvalDecisions",
+// RT-STUB-BODY:                                 crate::json::Json::Array((rt_list_map((|d: crate::mini_live::permission_decision|
+// RT-STUB-BODY:                                        crate::json::Json::Object(vec![
+// RT-STUB-BODY:                                            ("id", crate::json::Json::String(d.request_id)),
+// RT-STUB-BODY:                                            ("action", crate::json::Json::String(d.action)),
+// RT-STUB-BODY:                                            ( "resources",
+// RT-STUB-BODY:                                              crate::json::Json::Array((rt_list_map((|r| crate::json::Json::String(r)), d.resources))) ),
+// RT-STUB-BODY:                                            ( "decision",
+// RT-STUB-BODY:                                              crate::json::Json::String(d.decision) ),
+// RT-STUB-BODY:                                            ("actor", crate::json::Json::String(d.actor)),
+// RT-STUB-BODY:                                            ( "message",
+// RT-STUB-BODY:                                              crate::json::Json::String((rt_option_value(d.message, ""))) )
+// RT-STUB-BODY:                                          ])), state.permission_decisions))) ),
+// RT-STUB-BODY:                               ( "terminalFg",
+// RT-STUB-BODY:                                 crate::json::Json::String((match fst(*terminal_colors, {
+// RT-STUB-BODY:                                     Some((r, g, b)) => (
+// RT-STUB-BODY:                                        format!("{};{};{}", r, g, b)
+// RT-STUB-BODY:                                    ),  None => ( "") }) )) ),
+// RT-STUB-BODY:                               ( "terminalBg",
+// RT-STUB-BODY:                                 crate::json::Json::String((match snd(*terminal_colors, {
+// RT-STUB-BODY:                                     Some((r, g, b)) => (
+// RT-STUB-BODY:                                        format!("{};{};{}", r, g, b)
+// RT-STUB-BODY:                                    ),  None => ( "") }) )) ),
+// RT-STUB-BODY:                               ( "contextLimit",
+// RT-STUB-BODY:                                 crate::json::Json::Number((rt_string_of_int((match
+// RT-STUB-BODY:                                         crate::models_catalog::find_model(ctx.catalog, mini.provider, mini.model)
+// RT-STUB-BODY:                                       {
+// RT-STUB-BODY:                                        Some(info) => ( info.limit_context
+// RT-STUB-BODY:                                       ),  None => ( 0) } )))) ),
+// RT-STUB-BODY:                               ( "approval",
+// RT-STUB-BODY:                                 match state.permission {
+// RT-STUB-BODY:                                  None => ( crate::json::Json::Null
+// RT-STUB-BODY:                                 ),  Some((request, footer)) => (
+// RT-STUB-BODY:                                     let options =
+// RT-STUB-BODY:                                       crate::mini_service::permission_options_of_state(footer)
+// RT-STUB-BODY:                                     ;
+// RT-STUB-BODY:                                     let selected =
+// RT-STUB-BODY:                                       let find = |index| |__rt_match| match __rt_match { ),  vec![] => ( 0
+// RT-STUB-BODY:                                         ) )  rt_cons(option, _),
+// RT-STUB-BODY:                                           Option<if> == footer.selected => (
+// RT-STUB-BODY:                                             index
+// RT-STUB-BODY:                                         ) ),  [_, rest @ ..] => ( find (index + 1) rest
+// RT-STUB-BODY:                                       ) } ;
+// RT-STUB-BODY:                                       find 0 options
+// RT-STUB-BODY:                                     ;
+// RT-STUB-BODY:                                     crate::json::Json::Object(vec![
+// RT-STUB-BODY:                                         ( "action",
+// RT-STUB-BODY:                                           crate::json::Json::String(request.action) ),
+// RT-STUB-BODY:                                         ( "resources",
+// RT-STUB-BODY:                                           crate::json::Json::Array((rt_list_map((|r| crate::json::Json::String(r)), request.resources))) ),
+// RT-STUB-BODY:                                         ( "message",
+// RT-STUB-BODY:                                           crate::json::Json::String((rt_option_value(request.message, ""))) ),
+// RT-STUB-BODY:                                         ( "stage",
+// RT-STUB-BODY:                                           crate::json::Json::String((match footer.stage {
+// RT-STUB-BODY:                                               [crate, mini_service, Permission @ ..] => (
+// RT-STUB-BODY:                                                  "permission"
+// RT-STUB-BODY:                                              ),  [crate, mini_service, Always @ ..] => ( "always"
+// RT-STUB-BODY:                                              ),  [crate, mini_service, Reject_stage @ ..] => (
+// RT-STUB-BODY:                                                  "reject") } )) ),
+// RT-STUB-BODY:                                         ( "options",
+// RT-STUB-BODY:                                           crate::json::Json::Array((rt_list_map((Option<|>|
+// RT-STUB-BODY:                                                  crate::json::Json::String(( Option<crate::mini_service::permission_label>))), options))) ),
+// RT-STUB-BODY:                                         ( "selected",
+// RT-STUB-BODY:                                           crate::json::Json::Number((rt_string_of_int(selected))) ),
+// RT-STUB-BODY:                                         ( "alwaysLines",
+// RT-STUB-BODY:                                           crate::json::Json::Array((if footer.stage == crate::mini_service::PermissionStage::Always
+// RT-STUB-BODY:                                              {
+// RT-STUB-BODY:                                                rt_list_map((|line| crate::json::Json::String(line)), (Mini_service
+// RT-STUB-BODY:                                                   .permission_always_lines
+// RT-STUB-BODY:                                                     action: request.action
+// RT-STUB-BODY:                                                     save: 
+// RT-STUB-BODY:                                                       (rt_option_value(request.save, [ "*" ]))))
+// RT-STUB-BODY:                                              } else { vec![] } )) ),
+// RT-STUB-BODY:                                         ( "rejectMessage",
+// RT-STUB-BODY:                                           crate::json::Json::String((if
+// RT-STUB-BODY:                                                footer.stage
+// RT-STUB-BODY:                                                == crate::mini_service::PermissionStage::Reject_stage
+// RT-STUB-BODY:                                              { footer.message
+// RT-STUB-BODY:                                              } else { "" } )) )
+// RT-STUB-BODY:                                       ]) ) } ),
+// RT-STUB-BODY:                               ("question", question_json),
+// RT-STUB-BODY:                               ("goal", goal_json),
+// RT-STUB-BODY:                               ("agents", agents_json),
+// RT-STUB-BODY:                               ( "blocker",
+// RT-STUB-BODY:                                 crate::json::Json::String((match crate::mini_live::footer_view(state) {
+// RT-STUB-BODY:                                     [crate, mini_live, Permission_blocker @ ..] => ( "permission"
+// RT-STUB-BODY:                                    ),  [crate, mini_live, Form_blocker @ ..] => ( "form"
+// RT-STUB-BODY:                                    ),  [crate, mini_live, Prompt_blocker @ ..] => ( "prompt") } )) )
+// RT-STUB-BODY:                             ], older_fields)))
+// RT-STUB-BODY:                     ),  _ => ( None
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   (match renderer_frame {
+// RT-STUB-BODY:                     Some(frame)
+// RT-STUB-BODY:                      if frame.action
+// RT-STUB-BODY:                           == Some("load-older-history") => (
+// RT-STUB-BODY:                        older_history_pending = true
+// RT-STUB-BODY:                    ),  _ => ( ()) } );
+// RT-STUB-BODY:                   let fallback_entry_lines = |entries|
+// RT-STUB-BODY:                     rt_list_concat_map((|entry: crate::mini::entry|
+// RT-STUB-BODY:                         match layout {
+// RT-STUB-BODY:                          Some(layout) => (
+// RT-STUB-BODY:                             crate::mini::layout_entry_lines(width, options.mono, layout, entry)
+// RT-STUB-BODY:                         ),  None => (
+// RT-STUB-BODY:                             crate::mini::entry_lines(width, options.mono, entry)) } ), entries)
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   let settled =
+// RT-STUB-BODY:                     match renderer_frame {
+// RT-STUB-BODY:                      Some(frame) => ( frame.settled
+// RT-STUB-BODY:                     ),  None => ( (
+// RT-STUB-BODY:                         match layout {
+// RT-STUB-BODY:                          Some(layout) => (
+// RT-STUB-BODY:                             let mini = state.mini ;
+// RT-STUB-BODY:                             rt_append(crate::mini::layout_header_lines(width, layout, mini.model, mini.provider, mini.agent, (rt_sys_getcwd()), options.version), fallback_entry_lines)
+// RT-STUB-BODY:                                 state.mini.entries
+// RT-STUB-BODY:                         ),  None => (
+// RT-STUB-BODY:                             crate::mini::scrollback_lines(width, state.mini)) } )
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   /* resize rewraps settled scrollback, so its line
+// RT-STUB-BODY:                      count no longer matches what was printed: skip
+// RT-STUB-BODY:                      reprinting it and repaint the live frame whole */
+// RT-STUB-BODY:                   if *paint_width != 0 && width != *paint_width { {
+// RT-STUB-BODY:                     printed =
+// RT-STUB-BODY:                       (match renderer_frame {
+// RT-STUB-BODY:                         Some(_) => ( 0
+// RT-STUB-BODY:                        ),  None => ( rt_list_length(settled)) } );
+// RT-STUB-BODY:                     print_string("\027[H\027[2J");
+// RT-STUB-BODY:                     frame_height = 0;
+// RT-STUB-BODY:                     parked_row = 0
+// RT-STUB-BODY:                   } } ;
+// RT-STUB-BODY:                   paint_width = width;
+// RT-STUB-BODY:                   (match renderer_frame {
+// RT-STUB-BODY:                     Some(_) => ( ()
+// RT-STUB-BODY:                    ),  None => (
+// RT-STUB-BODY:                        if rt_list_length(settled) < *printed {
+// RT-STUB-BODY:                          printed = rt_list_length(settled)) }  } );
+// RT-STUB-BODY:                   let fresh =
+// RT-STUB-BODY: } // RT-TODO: giant decl split, see continuation
+// RT-STUB-BODY:  } } // RT-TODO stitch: giant decl continuation in next part
+// RT-STUB-BODY: ) }  }  } } // RT-TODO stitch close
+

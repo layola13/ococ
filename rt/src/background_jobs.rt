@@ -570,8 +570,8 @@ pub fn set_progress_by_id(id: &str, progress: Json) {
                 let differs = match &state.progress {
                     None => true,
                     Some(old) => {
-                        crate::json::to_string(old.clone())
-                            != crate::json::to_string(progress.clone())
+                        crate::json::to_string(old)
+                            != crate::json::to_string(&progress)
                     }
                 };
                 if state.status == Status::Running && differs {

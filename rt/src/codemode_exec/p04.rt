@@ -1,631 +1,748 @@
 pub type RtAny = String; // RT-TODO: placeholder type
 use super::*; // RT-TODO: cross-part names (split module)
-pub fn set_offered(host: super::Host, names: RtAny) -> RtAny /*RT-TODO: return type*/ {
-    host.offered = names
-
-
-}
-pub fn set_entries(host: super::Host, entries: Vec<(String, crate::json::Json)>) -> RtAny /*RT-TODO: return type*/ {
-    host.entries = entries
-
-
-}
-pub fn entries(host: super::Host) -> RtAny /*RT-TODO: return type*/ {
-    host.entries
-
-/* unlisted( the path's id (dots to underscores) must be
+/* codemode.ts warmup / codemode/warmup.ts: warm the interpreter up
+   once per process so later scripts stay fast; it touches no
+   runtime or session and never fails (failures ignored). The OCaml
+   subset interpreter has no JIT to prime, so this faults in the
+   lexer/parser/evaluator paths a first program would otherwise pay
+   for on the request path. Callers run it off the request path
+   (background thread) with full Code Mode on. */
+/* The direct tools the current request advertises (tool.ts
+   DirectOffers: direct registrations named in the request
+   definitions). Updated per turn by the cli; a tool outside the
+   inventory is callable from execute only while offered. */
+pub fn set_offered(host: &mut Host, names: Vec<String>) { host.offered = names; }
+pub fn set_entries(host: &mut Host, entries: Vec<ToolEntry>) { host.entries = entries; }
+pub fn entries(host: &Host) -> Vec<ToolEntry> { host.entries.clone() }
+/* unlisted(inventory): the path's id (dots to underscores) must be
    a registry tool outside the inventory, addressed by its id or
    its qualified path, and offered direct this request; otherwise
    the call misses exactly like an unknown tool (the gated failure
    is the miss error, tool-runtime.ts). */
-
+pub fn resolve_unlisted(host: &Host, path: &str) -> Option<ToolEntry> {
+    let id: String = path.chars().map(|c| if c == '.' { '_' } else { c }).collect();
+    let definition = crate::tool_loop::registry()
+        .into_iter()
+        .find(|d| d.name == id)?;
+    let qualified = crate::tool_loop::qualified_path(&definition);
+    if host.entries.iter().any(|e| e.path == path)
+        || host.entries.iter().any(|e| e.path == qualified)
+        || (path != id && path != qualified)
+        || !host.offered.contains(&id)
+    {
+        None
+    } else {
+        Some(entry( qualified, definition.description.clone(), None, Some(definition.name == "patch"), None, None,
+            None, None, None, ))
+    }
 }
-pub fn resolve_unlisted(host: super::Host, path: String) -> RtAny /*RT-TODO: return type*/ {
-  let id = crate::codemode_exec::rt_string_map(|c| if c = b'.' { b'_' } else { c,path);
-  crate::codemode_exec::rt_list_find_opt(|d : crate::tool_loop::definition| d.name == id,crate::tool_loop::registry)
-  { // RT-TODO: with
-  None => None
-  Some(definition) => 
-      crate::codemode_exec::rt_list_exists(|e| e.path == path,host.entries)
-        || crate::codemode_exec::rt_list_exists(|e| e.path == crate::tool_loop::qualified_path(definition),host.entries)
-        || (path != id && path != crate::tool_loop::qualified_path(definition))
-        || !(crate::codemode_exec::rt_list_mem(id,host.offered))
-      { None } else {
-        Some((entry( (crate::tool_loop::qualified_path(definition)) definition.description (definition.name == "patch") ()))
-
 /* Inventory first, then the unlisted resolver. */
-
-
-}}}}
-pub fn resolve_tool(host: super::Host, path: String) -> RtAny /*RT-TODO: return type*/ {
-  match crate::codemode_exec::rt_list_find_opt(|e| e.path == path,host.entries) {
-  Some((_)) as found => found,
-  None => resolve_unlisted(host,path)
-
-
-
-}}
-pub fn warmed_up() -> RtAny /*RT-TODO: return type*/ {
-    crate::codemode_exec::rt_ref(false)
-
-
+pub fn resolve_tool(host: &Host, path: &str) -> Option<ToolEntry> {
+    match host.entries.iter().find(|e| e.path == path) {
+        Some(found) => Some(found.clone()), None => resolve_unlisted(host, path),
+    }
 }
-pub fn warmup() -> RtAny /*RT-TODO: return type*/ {
-  if !*warmed_up({ {
-    warmed_up = true;
-    /*RT-TODO: try*/
-      let mut ctx = 
-        Handler{ call_tool: (|_, _| Error "warmup"), search: (|_| crate::message::Json::Null), inputs: [], session_id: "", log: (|_| ()), extensions: [ "fetch" ], host_call: (|_, _| Error "warmup"), bindings: [], globals: crate::codemode_exec::rt_ref([]), global_this: false, directory: "" }
-      crate::codemode_exec::rt_ignore(crate::codemode_ocaml::run(ctx,"let xs : int list = [1; 2; 3] in let total = List.fold_left             (fun acc x -> acc + x) 0 xs in let label = \"sum=\" ^             string_of_json { total = total } in return { label = label;             ok = total > 0 }"))
-    { // RT-TODO: with _ -> ()
-
+pub fn warmed_up() -> &'static std::sync::atomic::AtomicBool {
+    static WARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    &WARMED
+}
+pub fn warmup() {
+    if !warmed_up().swap(true, std::sync::atomic::Ordering::SeqCst) {
+        // RT-TODO: codemode_ocaml::Context has no Drop derive yet; keep the warmup ctx in a static.
+        static CTX: std::sync::OnceLock<crate::codemode_ocaml::Context> = std::sync::OnceLock::new();
+        let ctx = CTX.get_or_init(|| crate::codemode_ocaml::Context {
+            call_tool: Box::new(|_, _| Err("warmup".to_string())), search: Box::new(|_| crate::message::Json::Null),
+            inputs: Vec::new(), session_id: String::new(), log: Box::new(|_| {}),
+            extensions: vec!["fetch".to_string()], host_call: Box::new(|_, _| Err("warmup".to_string())),
+            bindings: Vec::new(), globals: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())), global_this: false,
+            directory: String::new(),
+        });
+        // RT-TODO: OCaml catches any exception from the warmup run.
+        let _ = crate::codemode_ocaml::run( ctx,
+            "let xs : int list = [1; 2; 3] in let total = List.fold_left (fun acc x -> acc + x) 0 xs in let label = \"sum=\" ^ string_of_json { total = total } in return { label = label; ok = total > 0 }",
+        );
+    }
+}
 /* tools["a-b"].work display for a dotted path. */
-
-}}})}
-pub fn tool_display(path: String) -> RtAny /*RT-TODO: return type*/ {
-  pub fn ident(segment: RtAny) {  };
-    segment != ""
-    && (let c = segment([0]) ;
-        (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_' || c == b'$')
-    && crate::codemode_exec::rt_string_for_all(|c|
-           (c >= b'a' && c <= b'z')
-           || (c >= b'A' && c <= b'Z')
-           || (c >= b'0' && c <= b'9')
-           || c == b'_' || c == b'$',segment,"tools")
-  + crate::codemode_exec::rt_string_concat("",crate::codemode_exec::rt_list_map(|segment|
-           if ident(segment) { format!("{}{}", ".", segment)
-           } else { format!(("{}{}", "[\"", crate::codemode_exec::rt_string_escaped),segment) + "\"]",crate::codemode_exec::rt_string_split_on_char(b'.',&path)))
-
-
-
-}}
-pub fn field_of(params: Vec<(String, String)>, name: String) -> RtAny /*RT-TODO: return type*/ {
-  match params {
-  crate::message::Json::Object((fields)) => crate::codemode_exec::rt_list_assoc_opt(name,fields),
-  _ => None
-
-
-
-}}
-pub fn string_field(params: Vec<(String, String)>, name: String) -> RtAny /*RT-TODO: return type*/ {
-  match field_of(params,name) { Some((crate::message::Json::String(s))) => s, _ => ""
-
+pub fn tool_display(path: &str) -> String {
+    let ident = |segment: &str| -> bool {
+        !segment.is_empty()
+            && {
+                let c = segment.as_bytes()[0];
+                (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_' || c == b'$'
+            }
+            && segment.bytes().all(|c| {
+                (c >= b'a' && c <= b'z')
+                    || (c >= b'A' && c <= b'Z')
+                    || (c >= b'0' && c <= b'9')
+                    || c == b'_' || c == b'$'
+            })
+    };
+    let mut out = "tools".to_string();
+    for segment in path.split('.') {
+        if ident(segment) {
+            out.push('.');
+            out.push_str(segment);
+        } else {
+            out.push_str(&format!("[\"{}\"]", segment.escape_default()));
+        }
+    }
+    out
+}
+pub fn field_of( params: &crate::message::Json, name: &str, ) -> Option<crate::message::Json> {
+    match params {
+        crate::message::Json::Object(fields) => {
+            fields.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+        }
+        _ => None,
+    }
+}
+pub fn string_field(params: &crate::message::Json, name: &str) -> String {
+    match field_of(params, name) {
+        Some(crate::message::Json::String(s)) => s, _ => String::new(),
+    }
+}
 /* Classify a reverse call: display, name, counted, initial phase
    kind. Fetch is journaled at fetch_begin; fetch_end settles it. */
-
-
-}}
-pub fn classify(host: super::Host, method_name: String, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
-  match method_name {
-  "tool" => 
-      let mut path = string_field(params,"path");
-      (tool_display(path), Path, True, tool_kind(host,path)),
-  "search" => ("search", "search" true, Plain),
-  "llm" => ("llm", "llm" false, Idempotent),
-  "agent" => ("agent", "agent" false, Plain),
-  "agent_start" => ("agent.start", "agent.start" false, Plain),
-  "worker" => ("agent.start", "agent.start" false, Plain),
-  "bun_write" => ("write", "Bun.write" false, Plain),
-  "bun_glob" => ("glob", "Bun.Glob" false, Plain),
-  "bun_file_text" | "bun_file_bytes" | "bun_file_exists"
-  "bun_file_stat" =>, 
-      ("read", "Bun.file" false, Plain)
-  "bun_file_delete" => ("Bun", "Bun.delete" false, Plain),
-  "fetch_begin" => 
-      let mut method_ = string_field(params,"method");
-      let mut kind = 
-        if method_ = "GET" || method_ = "HEAD" { Idempotent } else { Plain
-      ("fetch", "fetch" false, Kind)
-  other => (other, Other, False, Plain)
-
-
-
-}}}
-pub fn journal_input(method_name: String, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
-  match method_name {
-  "tool" => crate::codemode_exec::rt_option_value(field_of(params,"input"), (crate::message::Json::Object([])),
-  "search" => crate::codemode_exec::rt_option_value(field_of(params,"input"), crate::message::Json::Null((_)) => params
-
+pub fn classify( host: &Host, method_name: &str, params: &crate::message::Json,
+) -> (String, String, bool, CallKind) {
+    match method_name {
+        "tool" => {
+            let path = string_field(params, "path");
+            (tool_display(&path), path.clone(), true, tool_kind(host, &path))
+        }
+        "search" => ("search".to_string(), "search".to_string(), true, CallKind::Plain),
+        "llm" => ("llm".to_string(), "llm".to_string(), false, CallKind::Idempotent),
+        "agent" => ("agent".to_string(), "agent".to_string(), false, CallKind::Plain), "agent_start" => {
+            ("agent.start".to_string(), "agent.start".to_string(), false, CallKind::Plain)
+        }
+        "worker" => {
+            ("agent.start".to_string(), "agent.start".to_string(), false, CallKind::Plain)
+        }
+        "bun_write" => ("write".to_string(), "Bun.write".to_string(), false, CallKind::Plain),
+        "bun_glob" => ("glob".to_string(), "Bun.Glob".to_string(), false, CallKind::Plain),
+        "bun_file_text" | "bun_file_bytes" | "bun_file_exists" | "bun_file_stat" => {
+            ("read".to_string(), "Bun.file".to_string(), false, CallKind::Plain)
+        }
+        "bun_file_delete" => {
+            ("Bun".to_string(), "Bun.delete".to_string(), false, CallKind::Plain)
+        }
+        "fetch_begin" => {
+            let method_ = string_field(params, "method");
+            let kind = if method_ == "GET" || method_ == "HEAD" {
+                CallKind::Idempotent
+            } else {
+                CallKind::Plain
+            };
+            ("fetch".to_string(), "fetch".to_string(), false, kind)
+        }
+        other => (other.to_string(), other.to_string(), false, CallKind::Plain),
+    }
+}
+pub fn journal_input( method_name: &str, params: &crate::message::Json, ) -> crate::message::Json {
+    match method_name {
+        "tool" => field_of(params, "input")
+            .unwrap_or_else(|| crate::message::Json::Object(Vec::new())),
+        "search" => field_of(params, "input").unwrap_or(crate::message::Json::Null), _ => params.clone(),
+    }
+}
 /* tool.ts displayInput: empty object shows nothing, a non-object
    wraps as {input}. */
-
-
-}}
-pub fn display_input() -> RtAny /*RT-TODO: return type*/ {
-    |__arg| match __arg {
-  crate::message::Json::Object [] => None
-  crate::message::Json::Object _ as input => Some((input))
-  crate::message::Json::Null => None
-  other => Some((crate::message::Json::Object [ ("input", Other) ]))
-
+pub fn display_input(input: &crate::message::Json) -> Option<crate::message::Json> {
+    match input {
+        crate::message::Json::Object(fields) if fields.is_empty() => None,
+        crate::message::Json::Object(_) => Some(input.clone()), crate::message::Json::Null => None,
+        other => Some(crate::message::Json::Object(vec![( "input".to_string(), other.clone(), )])),
+    }
+}
 /* tool.ts capInput: each string keeps a 16000-char head, past the
-   1M row budget a 200-char preview; shown counts kept chars. */}
-
+   1M row budget a 200-char preview; shown counts kept chars. */
+pub fn row_string_chars() -> i64 { 16_000 }
+pub fn row_budget_chars() -> i64 { 1_000_000 }
+pub fn row_preview_chars() -> i64 { 200 }
+pub fn cap_input(shown: &mut i64, input: &crate::message::Json) -> crate::message::Json {
+    match input {
+        crate::message::Json::String(value) => {
+            let limit = if *shown < row_budget_chars() {
+                row_string_chars()
+            } else {
+                row_preview_chars()
+            };
+            *shown += (value.len() as i64).min(limit);
+            if value.len() as i64 > limit {
+                crate::message::Json::String(format!( "{}\u{2026} [{} more chars]", &value[..limit as usize],
+                    value.len() as i64 - limit
+                ))
+            } else {
+                crate::message::Json::String(value.clone())
+            }
+        }
+        crate::message::Json::Array(items) => {
+            crate::message::Json::Array(items.iter().map(|item| cap_input(shown, item)).collect())
+        }
+        crate::message::Json::Object(fields) => crate::message::Json::Object(
+            fields.iter().map(|(k, v)| (k.clone(), cap_input(shown, v))).collect(), ), other => other.clone(),
+    }
 }
-pub fn row_string_chars() -> i64 /*RT-TODO: return type*/ {
-    16_000
-
-}
-pub fn row_budget_chars() -> i64 /*RT-TODO: return type*/ {
-    1_000_000
-
-}
-pub fn row_preview_chars() -> i64 /*RT-TODO: return type*/ {
-    200
-
-
-}
-pub fn cap_input(shown: RtAny, input: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let mut cap = match __arg { // RT-TODO: function
-    crate::message::Json::String(value) => 
-        let mut limit = 
-          if *shown < row_budget_chars({ row_string_chars }) else { row_preview_chars(shown) = *shown + crate::codemode_exec::rt_min(crate::codemode_exec::rt_string_length(&value),limit);
-        if crate::codemode_exec::rt_string_length(&value) > limit({
-          crate::message::Json::String
-            (crate::codemode_exec::rt_string_sub(&value,0,limit)
-            + format!( "\u{{{{2026}}}} [{} more chars]",crate::codemode_exec::rt_string_length(&value,- limit)))
-        }) else { crate::message::Json::String(value)
-    crate::message::Json::Array(items) => crate::message::Json::Array((crate::codemode_exec::rt_list_map(cap,items)))
-    crate::message::Json::Object(fields) => 
-        crate::message::Json::Object((crate::codemode_exec::rt_list_map(|k, v| (k, cap(v)),fields)))
-    other => other(cap,input)
-
 /* progressHooks start/settle: every inner call row change publishes
    progress (throttled by the execute publisher), not only diffs. */
-
-
-}}}}
-pub fn record_call(host: super::Host, _entry: RtAny, _status: RtAny) -> RtAny /*RT-TODO: return type*/ {
-    notify_diff_changed(host.diffs)
-
+pub fn record_call(host: &Host, _entry: &JournalEntry, _status: &str) {
+    notify_diff_changed(&host.diffs.lock())
+}
 /* toolCalls in admission order, from the journal. Extension rows
    (tool.ts progressHooks extension.before): fetch/agent/agent.start/
    llm and every bun call get a row with their display input; other
    host calls stay out. Input caps share one shown budget across
    rows in start order (capInput shown). */
-
+pub fn row_of_entry(shown: &mut i64, entry: &JournalEntry) -> Option<ToolCallRecord> {
+    let status = match &entry.phase {
+        CallPhase::Settled(Ok(_)) => "completed",
+        CallPhase::Settled(Err(diagnostic)) if diagnostic.message == "interrupted" => {
+            "interrupted"
+        }
+        CallPhase::Settled(Err(_)) => "error", CallPhase::Running_blocking
+        | CallPhase::Running_idempotent
+        | CallPhase::Durable_started(_) => "running",
+    }
+    .to_string();
+    let mut row = |name: String, input: Option<crate::message::Json>| -> Option<ToolCallRecord> {
+        Some(ToolCallRecord {
+            name, status: status.clone(), input: input.map(|input| cap_input(shown, &input)),
+        })
+    };
+    let args = match field_of(&entry.input, "args") {
+        Some(crate::message::Json::Array(items)) => items, _ => Vec::new(),
+    };
+    match entry.method_name.as_str() {
+        "tool" | "search" => row(entry.name.clone(), display_input(&entry.input)), "fetch_begin" => {
+            let given = string_field(&entry.input, "method");
+            let method_ = if given.is_empty() { "GET".to_string() } else { given }
+                .to_ascii_uppercase();
+            row( "fetch".to_string(), Some(crate::message::Json::Object(vec![
+                    ("method".to_string(), crate::message::Json::String(method_)), ( "url".to_string(),
+                        crate::message::Json::String(string_field(&entry.input, "url")), ), ])), )
+        }
+        "agent" | "llm" | "agent_start" | "worker" => row( entry.name.clone(),
+            Some(crate::message::Json::Object(crate::codemode::agents_display( entry.name.clone(), args, ))), ),
+        "bun_write" => row( "write".to_string(), Some(crate::message::Json::Object(vec![( "path".to_string(),
+                crate::message::Json::String(string_field(&entry.input, "path")), )])), ), "bun_glob" => row(
+            "glob".to_string(), Some(crate::message::Json::Object(vec![( "pattern".to_string(),
+                crate::message::Json::String(string_field(&entry.input, "pattern")), )])), ),
+        "bun_file_text" | "bun_file_bytes" | "bun_file_exists" | "bun_file_stat" => row( "read".to_string(),
+            Some(crate::message::Json::Object(vec![( "path".to_string(),
+                crate::message::Json::String(string_field(&entry.input, "path")), )])), ), "bun_file_delete" => row(
+            "Bun".to_string(), Some(crate::message::Json::Object(vec![
+                ("method".to_string(), crate::message::Json::String("delete".to_string())), ( "path".to_string(),
+                    crate::message::Json::String(string_field(&entry.input, "path")), ), ])), ), _ => None,
+    }
 }
-pub fn row_of_entry(shown: RtAny, entry: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let mut status = 
-    match entry.phase {
-    Settled (Ok((_))) => "completed",
-    Settled (Error diagnostic)
-      if diagnostic.message == "interrupted" =>,
-        "interrupted"
-    Settled (Error _) => "error",
-    Running_blocking | Running_idempotent | Durable_started _ => 
-        "running"
-  let row =,name, input, {  };
-    Some(ToolCallRecord){ name, status, input: crate::codemode_exec::rt_option_map(cap_input(shown),input) }
-  let mut args = 
-    match field_of(entry.input,"args") {
-    Some((crate::message::Json::Array(items))) => items, _ => []
-  match entry.method_name {
-  "tool" | "search" => 
-      row(entry.name,display_input(entry.input)),
-  "fetch_begin" => 
-      let mut method_ = 
-        let mut given = string_field(entry.input,"method");
-        crate::codemode_exec::rt_string_uppercase_ascii(if given == "" { "GET" } else { given,row,"fetch",Some(crate::message::Json::Object
-              [
-                ("method", crate::message::Json::String(method_)),
-                ("url", crate::message::Json::String (string_field(entry.input,"url"))),
-              ]),"agent") | "llm" | "agent_start" | "worker" => 
-      row(entry.name,Some(crate::message::Json::Object (crate::codemode::agents_display(entry.name,args))))
-  "bun_write" => 
-      row("write",Some(crate::message::Json::Object
-              [ ("path", crate::message::Json::String (string_field(entry.input,"path"))) ]))
-  "bun_glob" => 
-      row("glob",Some(crate::message::Json::Object
-              [
-                ( "pattern",
-                  crate::message::Json::String (string_field(entry.input,"pattern")) ),
-              ]),"bun_file_text") | "bun_file_bytes" | "bun_file_exists"
-  "bun_file_stat" => 
-      row("read",Some(crate::message::Json::Object
-              [ ("path", crate::message::Json::String (string_field(entry.input,"path"))) ]))
-  "bun_file_delete" => 
-      row("Bun",Some(crate::message::Json::Object
-              [
-                ("method", crate::message::Json::String "delete"),
-                ("path", crate::message::Json::String (string_field(entry.input,"path"))),
-              ]))
-  _ => None
-
-
-
-}}}}}
-pub fn calls_of_run(run: super::RunState) -> RtAny /*RT-TODO: return type*/ {
-  with_run_lock(run,||
-      let mut shown = crate::codemode_exec::rt_ref(0);
-      crate::codemode_exec::rt_list_filter_map(row_of_entry(shown),run.journal))
-
+pub fn calls_of_run( run: &std::sync::Arc<std::sync::Mutex<RunState>>, ) -> Vec<ToolCallRecord> {
+    with_run_lock(run, |run| {
+        let mut shown = 0;
+        run.journal.iter().filter_map(|entry| row_of_entry(&mut shown, entry)).collect()
+    })
+}
+#[derive(Drop)]
+pub enum Invocation {
+    Tool(ToolInvocation), Extension(ExtensionInvocation), None,
+}
 /* The hook invocation for a journaled call, reconstructed from the
    entry so a resumed call arrives with the same key. Worker handle
    methods are functions inside a result and fire no hooks. */
-
-}
-pub fn invocation_of(entry: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let args_of = || {  };
-    match field_of(entry.input,"args") {
-    Some((crate::message::Json::Array(items))) => items, _ => []
-  match entry.method_name {
-  "tool" | "search" => 
-      Tool(ToolInvocation{ name: entry.name, input: entry.input, key: entry.key } ),
-  "fetch_begin" => 
-      let mut init = 
-        crate::message::Json::Object(crate::codemode_exec::rt_list_filter_map(,name,
-               match field_of(entry.input,name) {
-               Some(crate::message::Json::Null) | None => None,
-               Some(value) => Some(name, Value),[ "method", "headers", "redirect", "body" ]),Extension
-        ExtensionInvocation)ExtensionInvocation{ extension: "fetch", name: "fetch", args: [ crate::message::Json::String((string_field(entry.input,"url"))), init ], key: entry.key },
-  "agent" => 
-      Extension
-        ExtensionInvocation{ extension: "agents", name: "agent", args: args_of(), key: entry.key },
-  "llm" => 
-      Extension
-        ExtensionInvocation{ extension: "agents", name: "llm", args: args_of(), key: entry.key },
-  "agent_start" => 
-      Extension
-        ExtensionInvocation{ extension: "agents", name: "agent.start", args: args_of(), key: entry.key },
-  "bun_write" | "bun_glob" | "bun_file_text" | "bun_file_bytes"
-  "bun_file_exists" | "bun_file_stat" | "bun_file_delete" => 
-      Extension
-        ExtensionInvocation{ extension: "bun", name: entry.name, args:
-            [
-              crate::message::Json::String((let path = string_field(entry.input,"path") ;
-                 if path != "" { path
-                 } else { string_field(entry.input,"pattern")));
-            ];
-          key = entry.key;
+pub fn invocation_of(entry: &JournalEntry) -> Invocation {
+    let args_of = || -> Vec<crate::message::Json> {
+        match field_of(&entry.input, "args") {
+            Some(crate::message::Json::Array(items)) => items, _ => Vec::new(),
         }
-  _ => None }}}}}
-pub fn fire_before(host: super::Host, entry: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  if entry.before_done { Ok(())
-  } else {
-    let mut result = 
-      match invocation_of(entry) {
-      Tool call => (
-          match host.hooks.tool_before {
-          None => Ok(()),
-          Some(before) => (
-              match before(call) {
-              Ok(()) => Ok(,Error) message => Error (diagnostic("ToolFailure",message)))),
-      Extension call => (
-          match host.hooks.extension_before {
-          None => Ok(()),
-          Some(before) => (
-              match before(call) {
-              Ok(()) => Ok(,Error) message =>, 
-                  Error (diagnostic("ExecutionFailure",message))))
-      match None => Ok(,match result {
-    Ok() => entry.before_done = true,
-    Error _ => entry.after_done = true);
+    };
+    match entry.method_name.as_str() {
+        "tool" | "search" => Invocation::Tool(ToolInvocation {
+            name: entry.name.clone(), input: entry.input.clone(), key: entry.key.clone(),
+        }), "fetch_begin" => {
+            let init = crate::message::Json::Object( ["method", "headers", "redirect", "body"]
+                    .iter()
+                    .filter_map(|name| match field_of(&entry.input, name) {
+                        Some(crate::message::Json::Null) | None => None,
+                        Some(value) => Some((name.to_string(), value)),
+                    })
+                    .collect(), );
+            Invocation::Extension(ExtensionInvocation {
+                extension: "fetch".to_string(), name: "fetch".to_string(), args: vec![
+                    crate::message::Json::String(string_field(&entry.input, "url")), init, ], key: entry.key.clone(),
+            })
+        }
+        "agent" => Invocation::Extension(ExtensionInvocation {
+            extension: "agents".to_string(), name: "agent".to_string(), args: args_of(), key: entry.key.clone(),
+        }), "llm" => Invocation::Extension(ExtensionInvocation {
+            extension: "agents".to_string(), name: "llm".to_string(), args: args_of(), key: entry.key.clone(),
+        }), "agent_start" => Invocation::Extension(ExtensionInvocation {
+            extension: "agents".to_string(), name: "agent.start".to_string(), args: args_of(), key: entry.key.clone(),
+        }), "bun_write" | "bun_glob" | "bun_file_text" | "bun_file_bytes"
+        | "bun_file_exists" | "bun_file_stat" | "bun_file_delete" => {
+            Invocation::Extension(ExtensionInvocation {
+                extension: "bun".to_string(), name: entry.name.clone(), args: vec![crate::message::Json::String({
+                    let path = string_field(&entry.input, "path");
+                    if !path.is_empty() {
+                        path
+                    } else {
+                        string_field(&entry.input, "pattern")
+                    }
+                })], key: entry.key.clone(),
+            })
+        }
+        _ => Invocation::None,
+    }
+}
+pub fn journal_entry( run: &std::sync::Arc<std::sync::Mutex<RunState>>, seq: i64, ) -> Option<JournalEntry> {
+    with_run_lock(run, |run| {
+        run.journal.iter().find(|entry| entry.seq == seq).cloned()
+    })
+}
+pub fn journal_update<F: FnOnce(&mut JournalEntry) + Send + Sync + Drop>( run: &std::sync::Arc<std::sync::Mutex<RunState>>,
+    seq: i64, f: F, ) {
+    with_run_lock(run, |run| {
+        if let Some(entry) = run.journal.iter_mut().find(|entry| entry.seq == seq) {
+            f(entry);
+        }
+    })
+}
+/* Fire [before] once per logical call. The key is recorded only
+   once [before] succeeds; a failing [before] denies the call and
+   [after] does not fire for it. */
+pub fn fire_before( host: &Host, run: &std::sync::Arc<std::sync::Mutex<RunState>>, seq: i64,
+) -> Result<(), Diagnostic> {
+    let entry = match journal_entry(run, seq) {
+        Some(entry) => entry, None => return Ok(()),
+    };
+    if entry.before_done {
+        return Ok(());
+    }
+    let result = match invocation_of(&entry) {
+        Invocation::Tool(call) => match &host.hooks.tool_before {
+            None => Ok(()), Some(before) => match before(&call) {
+                Ok(()) => Ok(()), Err(message) => {
+                    Err(diagnostic(None, None, None, "ToolFailure".to_string(), message))
+                }
+            },
+        }, Invocation::Extension(call) => match &host.hooks.extension_before {
+            None => Ok(()), Some(before) => match before(&call) {
+                Ok(()) => Ok(()), Err(message) => Err(diagnostic( None, None, None, "ExecutionFailure".to_string(),
+                    message, )),
+            },
+        }, Invocation::None => Ok(()),
+    };
+    match &result {
+        Ok(()) => journal_update(run, seq, |entry| entry.before_done = true),
+        Err(_) => journal_update(run, seq, |entry| entry.after_done = true),
+    }
     result
-
-
-
-}}}}}}}}
-pub fn fire_after(host: super::Host, entry: RtAny, result: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  if *entry.after_done { (
-    entry.after_done == true;
-    /*RT-TODO: try*/
-      match invocation_of(entry) {
-      Tool call => (
-          match host.hooks.tool_after {
-          Some((after)) => after(call,result),
-          None => ()),
-      Extension call => (
-          match host.hooks.extension_after {
-          Some((after)) => after(call,result),
-          None => ()),
-      None => ()
-    { // RT-TODO: with _ -> ())
-
-/* Settle an entry { // RT-TODO: with its outcome unless the run detached
+}
+pub fn fire_after(host: &Host, run: &std::sync::Arc<std::sync::Mutex<RunState>>, seq: i64, result: &CallResult) {
+    fire_after_hooks(&host.hooks, run, seq, result)
+}
+pub fn fire_after_hooks(hooks: &Hooks, run: &std::sync::Arc<std::sync::Mutex<RunState>>, seq: i64, result: &CallResult) {
+    let entry = match journal_entry(run, seq) {
+        Some(entry) => entry, None => return,
+    };
+    if !entry.after_done {
+        journal_update(run, seq, |entry| entry.after_done = true);
+        // RT-TODO: OCaml catches any exception from the after hook.
+        match invocation_of(&entry) {
+            Invocation::Tool(call) => {
+                if let Some(after) = &hooks.tool_after {
+                    after(&call, result)
+                }
+            }
+            Invocation::Extension(call) => {
+                if let Some(after) = &hooks.extension_after {
+                    after(&call, result)
+                }
+            }
+            Invocation::None => {}
+        }
+    }
+}
+/* Settle an entry with its outcome unless the run detached
    (suspended/interrupted) while it ran: a detached idempotent or
    durable call fires no completion and its outcome is discarded. */
-
-
-}}}}}}
-pub fn settle(host: super::Host, run: super::RunState, entry: RtAny, outcome: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let mut detached = 
-    with_run_lock(run,||
-        match entry.phase {
-        Settled _ => true,
-        _ => 
-            if run.detached { true } else { (
-              entry.phase == Settled outcome;
-              false))
-  if *detached({ (
-    record_call(host,entry,match outcome { Ok(_) => "completed", Error _ => "error");
-    /* fetch settles at fetch_end, so its after fires there, not at
-       fetch_begin's pending marker. */
-    let mut pending_fetch = 
-      entry.method_name = "fetch_begin"
-      match && (match outcome {
-         Ok(crate::message::Json::Object(fields)) => crate::codemode_exec::rt_list_mem_assoc("seq",fields),
-         _ => false)
-    if *pending_fetch({
-      match fire_after(host,entry,match outcome {
-        Ok(value) => Success_result value,
-        Error d => Failure_result d))
-
+pub fn settle(host: &Host, run: &std::sync::Arc<std::sync::Mutex<RunState>>, seq: i64, outcome: Result<crate::message::Json, Diagnostic>) {
+    settle_core(&host.diffs, &host.hooks, run, seq, outcome)
+}
+pub fn settle_core(diffs: &std::sync::Arc<std::sync::Mutex<DiffCollector>>, hooks: &Hooks, run: &std::sync::Arc<std::sync::Mutex<RunState>>, seq: i64, outcome: Result<crate::message::Json, Diagnostic>) {
+    let detached = with_run_lock(run, |run| {
+        match run.journal.iter_mut().find(|entry| entry.seq == seq) {
+            Some(entry) => match entry.phase {
+                CallPhase::Settled(_) => true, _ => {
+                    if run.detached {
+                        true
+                    } else {
+                        entry.phase = CallPhase::Settled(outcome.clone());
+                        false
+                    }
+                }
+            }, None => true,
+        }
+    });
+    if !detached {
+        if let Some(entry) = journal_entry(run, seq) {
+            notify_diff_changed(&diffs.lock());
+            /* fetch settles at fetch_end, so its after fires there, not at
+               fetch_begin's pending marker. */
+            let pending_fetch = entry.method_name == "fetch_begin"
+                && match &outcome {
+                    Ok(crate::message::Json::Object(fields)) => {
+                        fields.iter().any(|(k, _)| k == "seq")
+                    }
+                    _ => false,
+                };
+            if !pending_fetch {
+                fire_after_hooks(hooks, run, seq, &match outcome {
+                        Ok(value) => CallResult::Success_result(value), Err(d) => CallResult::Failure_result(d),
+                    }, );
+            }
+        }
+    }
+}
 /* bun.ts host operations: permission first (read/edit through
    FileAccess in cli), then the filesystem work here, so the guest
    never touches fs directly for async Bun APIs. Errors keep
    Node's code/syscall/path shape in the message. */
-
-
-
-}})}}})}}}
-pub fn bun_authorize(host: super::Host, action: RtAny, path: String) -> RtAny /*RT-TODO: return type*/ {
-  match host.file_authorize {
-  None => Ok(()),
-  Some(authorize) => authorize(action,path)
-
-
-
-}}
-pub fn bun_node_error(syscall: RtAny, path: String, exn: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let code = |__arg0, message| {  };
-    match exn {
-    crate::codemode_exec::rt_unix_Unix_error((crate::codemode_exec::rt_unix_ENOENT, _, _)) => 
-        ("ENOENT", "no such file or directory")
-    crate::codemode_exec::rt_unix_Unix_error(crate::codemode_exec::rt_unix_EISDIR, _, _) => 
-        ("EISDIR", "illegal operation on a directory")
-    crate::codemode_exec::rt_unix_Unix_error(crate::codemode_exec::rt_unix_ENOTDIR, _, _) => 
-        ("ENOTDIR", "not a directory")
-    crate::codemode_exec::rt_unix_Unix_error(error, _, _) => 
-        ("EIO", crate::codemode_exec::rt_unix_error_message(error)),
-    _ => ("EIO", crate::codemode_exec::rt_printexc_to_string(&exn))
-  diagnostic "ExecutionFailure"
-    (format!( "{}: {}, {} '{}'",code,message,syscall,path))
-
-
-
-}}
-pub fn bun_read_file(path: String) -> RtAny /*RT-TODO: return type*/ {
-  let mut channel = open_in_bin(path);
-  crate::codemode_exec::rt_fun_protect( (|| close_in_noerr(channel))
-    (||
-      let mut buffer = crate::codemode_exec::rt_buffer_create(8192);
-      (/*RT-TODO: try*/
-         while true {
-           crate::codemode_exec::rt_buffer_add_channel(buffer,channel,8192)
-         }
-       { // RT-TODO: with End_of_file -> ());
-      crate::codemode_exec::rt_buffer_contents(&buffer))
-
-
-
-}}
-pub fn bun_slice(params: Vec<(String, String)>, content: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  match field_of(params,"range") {
-  Some((crate::message::Json::Object(fields))) => 
-      let int_field =,name, {  };
-        match crate::codemode_exec::rt_list_assoc_opt(name,fields) {
-        Some((crate::message::Json::Int(n))) => n(Some) (crate::message::Json::Float((f))) => crate::codemode_exec::rt_int_of_float(f),
-        _ => 0
-      let mut offset = crate::codemode_exec::rt_max(0,crate::codemode_exec::rt_min(int_field("offset"),crate::codemode_exec::rt_string_length(&content)));
-      let mut length = 
-        crate::codemode_exec::rt_max(0,crate::codemode_exec::rt_min(int_field("length"),crate::codemode_exec::rt_string_length(&content,- offset)),crate::codemode_exec::rt_string_sub,content,offset,length),
-  _ => content
-
-
-
-}}}
-pub fn bun_stat_json(path: String) -> crate::json::Json /*RT-TODO: return type*/ {
-  let mut stat = crate::codemode_exec::rt_unix_stat(&path);
-  let mut type_ = 
-    match stat.unix::st_kind({
-    crate::codemode_exec::rt_unix_S_DIR => "directory"
-    crate::codemode_exec::rt_unix_S_REG => "file"
-    crate::codemode_exec::rt_unix_S_LNK => "symlink",
-    _ => "other"
-  crate::message::Json::Object
-    [
-      ("size", crate::message::Json::Int stat.unix::StSize),
-      ("mtimeMs", crate::message::Json::Float (stat.unix::st_mtime * 1000.)),
-      ("type", crate::message::Json::String(type_)),
-    ]
-
-
-
-})}
-pub fn bun_mkdir_p(dir: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  if dir = "" || dir == "." || dir == "/" { ()
-  } else { if crate::codemode_exec::rt_sys_file_exists(&dir) { ()
-  } else { (
-    bun_mkdir_p((crate::codemode_exec::rt_filename_dirname(&dir)));
-    /*RT-TODO: try*/ crate::codemode_exec::rt_unix_mkdir(dir,0o777) { // RT-TODO: with unix::Unix_error (unix::EEXIST, _, _) -> ())
-
-
-
-}}}}
-pub fn bun_call(host: super::Host, method_name: String, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
-  let mut written = string_field(params,"path");
-  /* Authorization resolves the written path against the session
-     directory (cli file_authorize, bun.ts authorizeRead target);
-     the filesystem work must land on that same target, not on the
-     process cwd.  Resolve once here and use the absolute path for
-     every open/stat/unlink/write below, keeping the written form
-     for authorization and error messages. */
-  let mut base = 
-    if host.directory = "" { crate::codemode_exec::rt_sys_getcwd() } else { host.directory
-  let mut path = crate::tool_read::resolve( base(written);
-  let run = |action, Syscall, body| {  };
-    match bun_authorize(host,action, written({
-    Error message => Error (diagnostic("ExecutionFailure",message)),
-    Ok() => (
-        /*RT-TODO: try*/ Ok (body())
-        { // RT-TODO: with exn -> Error (bun_node_error syscall written exn))
-  match method_name {
-  "bun_file_text" => 
-      run( "read" "open" (||
-          let mut content = bun_slice(params,bun_read_file(path));
-          let mut content = 
-            if
-              crate::codemode_exec::rt_string_length(&content) >= 3
-              && crate::codemode_exec::rt_string_sub(&content,0,3) == "\xef\xbb\xbf"
-            { crate::codemode_exec::rt_string_sub(&content,3,crate::codemode_exec::rt_string_length(&content,- 3))
-            } else { content(crate::message::Json::String(content)))
-  "bun_file_bytes" => 
-      run( "read" "open" (||
-          crate::message::Json::String
-            (crate::catalog_fetch::base64_encode(bun_slice(params,bun_read_file(path)))))
-  "bun_file_exists" => 
-      run( "read" "access" (||
-          crate::message::Json::Bool
-            (/*RT-TODO: try*/ (crate::codemode_exec::rt_unix_stat(&path)).unix::st_kind == crate::codemode_exec::rt_unix_S_REG({ // RT-TODO: with _ -> false))
-  "bun_file_stat" => 
-      run("read","stat",|| bun_stat_json(path))
-  "bun_file_delete" => 
-      /* bun.ts remove: mutation lock held, change recorded
-         without counts (no diff is built). */
-      with_mutation_lock path (||
-          run("edit","unlink",||
-              if (crate::codemode_exec::rt_unix_stat(&path)).unix::st_kind == crate::codemode_exec::rt_unix_S_DIR({
-                panic!("RT-TODO raise: {{{{{{{{{{{{{{{{:?}}}}}}}}}}}}}}}}", (crate::codemode_exec::rt_unix_Unix_error (crate::codemode_exec::rt_unix_EISDIR, "unlink" path)));
-              crate::codemode_exec::rt_unix_unlink(path),
-              record_diff(host.diffs,DiffEntry){ file: path, status: "deleted", additions: None, deletions: None, patch: None };
-              crate::message::Json::Null))
-  "bun_write" => (
-      /* bun.ts write data whitelist: string/number/bool convert to
-         text; anything else is the original TypeError, never a
-         silent empty write. */
-      match field_of(params,"data") {
-      Some(crate::message::Json::Object _ | crate::message::Json::Array _ | crate::message::Json::Null) =>, 
-          Error
-            (diagnostic("ExecutionFailure","Bun.write expects a string, a Uint8Array, an ArrayBuffer, a BunFile, or a Response as the data to write."))
-      _ => 
-      /* bun.ts put: mutation lock from reading the file to writing
-         it; the diff built for the change is recorded (append
-         counts only what it adds, without reading the file). */
-      with_mutation_lock path (||
-          run("edit","open",||
-              let mut create_path = 
-                field_of(params,"createPath") != Some(crate::message::Json::Bool(false))
-              let mut append = 
-                field_of(params,"append") = Some(crate::message::Json::Bool(true))
-              let mut existed = crate::codemode_exec::rt_sys_file_exists(path);
-              let mut before = 
-                if append || *existed({ ""
-                }) else { /*RT-TODO: try*/ bun_read_file path { // RT-TODO: with _ -> ""
-              if create_path { bun_mkdir_p(crate::codemode_exec::rt_filename_dirname path);
-              let mut data = 
-                match field_of(params,"data") {
-                Some(crate::message::Json::String(data)) => data(Some) (crate::message::Json::Int(n)) => crate::codemode_exec::rt_string_of_int(n,Some) (crate::message::Json::Float(f)) => format!( "{}",f,Some) (crate::message::Json::Bool(b)) => crate::codemode_exec::rt_string_of_bool(b),
-                _ => ""
-              let mut data = 
-                if field_of(params,"dataBase64") = Some(crate::message::Json::Bool(true))
-                {
-                  crate::codemode_exec::rt_option_value(crate::catalog_fetch::base64_decode data,"")
-                } else { data
-              let mut flags = 
-                [ Open_wronly, Open_creat, Open_binary ]
-                /*RT-TODO: list append @*/ + if append { [ Open_append ] } else { [ Open_trunc ]
-              let mut channel = open_out_gen(flags,0o666,path);
-              crate::codemode_exec::rt_fun_protect(|| close_out_noerr channel,|| output_string channel data);
-              let mut status = if existed { "modified" } else { "added";
-              (if append {
-                 let mut lines = 
-                   if data = "" { 0
-                   } else {
-                     let mut count = 
-                       String::fold_left(|acc, c| if c == b'\n' { acc + 1 } else { acc,1,data)
-                     if data([crate::codemode_exec::rt_string_length data - 1]) == b'\n' { count - 1
-                     } else { count(record_diff,host.diffs,DiffEntry){ file: path, status, additions: Some(lines), deletions: Some(0), patch: None }
-               } else {
-                 let mut diff = 
-                   crate::tool_edit::file_diff(if existed { crate::tool_edit::Modified
-                        } else { crate::tool_edit::Added,path,before,data)
-                 if
-                   !
-                     (existed && diff.additions == 0 && diff.deletions == 0)
-                 {
-                   record_diff(host.diffs,DiffEntry){ file: path, status, additions: Some(diff).additions, deletions: Some(diff).deletions, patch: Some(diff).patch });
-              crate::message::Json::Int (crate::codemode_exec::rt_string_length(data)))))
-  "bun_glob" => (
-      /* bun.ts Glob: pattern + scan({cwd,dot,absolute,onlyFiles})
-         returning matched path strings; unsupported options throw
-         the original TypeError wording. No pattern keeps the
-         legacy directory listing shape. */
-      let mut unknown = 
-        match params {
-        crate::message::Json::Object(fields) => 
-            crate::codemode_exec::rt_list_find_opt(,name, _,
-                !
-                  (crate::codemode_exec::rt_list_mem(name,[ "pattern", "cwd", "dot", "absolute", "onlyFiles", "path" ])),fields),
-        _ => None
-      match unknown {
-      Some(name, _) => 
-          Error,
-            (diagnostic("ExecutionFailure",format!(,
-                  "A Bun.Glob scan does not support the \"{}\" option in Code Mode. Supported options: cwd, dot, absolute, onlyFiles.",name)))
-      None => 
-          let mut written_cwd = string_field(params,"cwd");
-          let mut written_cwd = if written_cwd = "" { "." } else { written_cwd;
-          /* Same session-directory base as authorization, as for
-             the file operations above. */
-          let mut cwd = crate::tool_read::resolve(base,written_cwd);
-          match (match bun_authorize(host,"read",written_cwd) {
-           Error message => Error (diagnostic("ExecutionFailure",message)),
-           Ok() => (
-               /*RT-TODO: try*/
-                 let mut dot = field_of(params,"dot") = Some(crate::message::Json::Bool(true));
-                 let mut pattern = 
-                   match field_of(params,"pattern") {
-                   Some(crate::message::Json::String(pattern)) => Some(pattern),
-                   _ => None
-                 let mut only_files = 
-                   field_of(params,"onlyFiles") != Some(crate::message::Json::Bool(false))
-                 let mut absolute = 
-                   field_of(params,"absolute") = Some(crate::message::Json::Bool(true))
-                 let mut entries = crate::codemode_exec::rt_ref([]);
-                 let walk =,dir, prefix, {  };
-                   let mut names = 
-                     /*RT-TODO: try*/ crate::codemode_exec::rt_sys_readdir(&dir)
-                     { // RT-TODO: with _ -> if prefix = "" { raise Exit } else { [||]
-                   crate::codemode_exec::rt_array_iter(|name|
-                       let mut rel = 
-                         if prefix = "" ToolCallRecord{ name } else { prefix + format!("{}{}", "/", name)
-                       let mut full = crate::codemode_exec::rt_filename_concat(dir,name);
-                       let mut kind = 
-                         /*RT-TODO: try*/ (crate::codemode_exec::rt_unix_lstat(full)).unix::st_kind({ // RT-TODO: with _ -> unix::S_REG
-                       let mut type_ = 
-                         match kind {
-                         crate::codemode_exec::rt_unix_S_LNK => "symlink"
-                         crate::codemode_exec::rt_unix_S_DIR => "directory",
-                         _ => "file"
-                       let mut hidden = 
-                         crate::codemode_exec::rt_string_length name > 0 && name[0] = b'.'
-                       match (match pattern {
-                        None => 
-                            entries =
-                              crate::message::Json::Object
-                                [
-                                  ("path", crate::message::Json::String(rel)),
-                                  ("type", crate::message::Json::String(type_)),
-                                ]
-                              /*RT-TODO: cons ::*/ , *entries,
-                        Some(pattern) => 
-                            if
-                              (! only_files || type_ != "directory")
-                              && (dot || *hidden)
-                              && crate::codemode_path::matches_glob
-                                   crate::codemode_path::Posix rel pattern
+pub fn bun_authorize(host: &Host, action: &str, path: &str) -> Result<(), String> {
+    match &host.file_authorize {
+        None => Ok(()), Some(authorize) => authorize(action.to_string(), path.to_string()),
+    }
+}
+pub fn bun_node_error(syscall: &str, path: &str, error: &std::io::Error) -> Diagnostic {
+    let (code, message) = match error.raw_os_error() {
+        Some(2) => ("ENOENT", "no such file or directory".to_string()),
+        Some(21) => ("EISDIR", "illegal operation on a directory".to_string()),
+        Some(20) => ("ENOTDIR", "not a directory".to_string()), _ => ("EIO", error.to_string()),
+    };
+    diagnostic( None, None, None, "ExecutionFailure".to_string(),
+        format!("{}: {}, {} '{}'", code, message, syscall, path), )
+}
+pub fn bun_read_file(path: &str) -> Result<String, std::io::Error> {
+    let bytes = std::fs::read(path)?;
+    Ok(String::from_utf8_lossy(&bytes).to_string())
+}
+pub fn bun_slice(params: &crate::message::Json, content: &str) -> String {
+    match field_of(params, "range") {
+        Some(crate::message::Json::Object(fields)) => {
+            let int_field = |name: &str| -> i64 {
+                match fields.iter().find(|(k, _)| k == name) {
+                    Some((_, crate::message::Json::Int(n))) => *n,
+                    Some((_, crate::message::Json::Float(f))) => *f as i64, _ => 0,
+                }
+            };
+            let offset = int_field("offset").min(content.len() as i64).max(0);
+            let length = int_field("length")
+                .min(content.len() as i64 - offset)
+                .max(0);
+            content[offset as usize..(offset + length) as usize].to_string()
+        }
+        _ => content.to_string(),
+    }
+}
+pub fn bun_stat_json(path: &str) -> Result<crate::message::Json, std::io::Error> {
+    let stat = std::fs::metadata(path)?;
+    let type_ = if stat.is_dir() {
+        "directory"
+    } else if stat.is_file() {
+        "file"
+    } else if stat.file_type().is_symlink() {
+        "symlink"
+    } else {
+        "other"
+    };
+    let mtime_ms = stat
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs_f64() * 1000.0)
+        .unwrap_or(0.0);
+    Ok(crate::message::Json::Object(vec![
+        ("size".to_string(), crate::message::Json::Int(stat.len() as i64)),
+        ("mtimeMs".to_string(), crate::message::Json::Float(mtime_ms)),
+        ("type".to_string(), crate::message::Json::String(type_.to_string())), ]))
+}
+pub fn bun_mkdir_p(dir: &str) -> Result<(), std::io::Error> {
+    if dir.is_empty() || dir == "." || dir == "/" {
+        return Ok(());
+    }
+    if std::path::Path::new(dir).exists() {
+        return Ok(());
+    }
+    let parent = std::path::Path::new(dir)
+        .parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| ".".to_string());
+    bun_mkdir_p(&parent)?;
+    match std::fs::create_dir(dir) {
+        Ok(()) => Ok(()), Err(error) if error.raw_os_error() == Some(17) => Ok(()), Err(error) => Err(error),
+    }
+}
+pub fn bun_call( host: &mut Host, method_name: &str, params: &crate::message::Json,
+) -> Result<crate::message::Json, Diagnostic> {
+    let written = string_field(params, "path");
+    /* Authorization resolves the written path against the session
+       directory (cli file_authorize, bun.ts authorizeRead target);
+       the filesystem work must land on that same target, not on the
+       process cwd.  Resolve once here and use the absolute path for
+       every open/stat/unlink/write below, keeping the written form
+       for authorization and error messages. */
+    let base = if host.directory.is_empty() {
+        std::env::current_dir()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default()
+    } else {
+        host.directory.clone()
+    };
+    let path = crate::tool_read::resolve(&base, &written);
+    fn run<F: FnOnce() -> Result<crate::message::Json, std::io::Error> + Send + Sync + Drop>( authorized: Result<(), String>,
+        syscall: &str, written: &str, body: F, ) -> Result<crate::message::Json, Diagnostic> {
+        match authorized {
+            Err(message) => {
+                Err(diagnostic(None, None, None, "ExecutionFailure".to_string(), message))
+            }
+            Ok(()) => match body() {
+                Ok(value) => Ok(value), Err(error) => Err(bun_node_error(syscall, written, &error)),
+            },
+        }
+    }
+    match method_name {
+        "bun_file_text" => run(bun_authorize(host, "read", &written), "open", &written, || {
+            let content = bun_slice(params, &bun_read_file(&path)?);
+            let content = if content.len() >= 3 && &content[..3] == "\u{feff}" {
+                content[3..].to_string()
+            } else {
+                content
+            };
+            Ok(crate::message::Json::String(content))
+        }), "bun_file_bytes" => run(bun_authorize(host, "read", &written), "open", &written, || {
+            Ok(crate::message::Json::String(crate::catalog_fetch::base64_encode(
+                &bun_slice(params, &bun_read_file(&path)?), )))
+        }), "bun_file_exists" => run(bun_authorize(host, "read", &written), "access", &written, || {
+            Ok(crate::message::Json::Bool( std::fs::metadata(&path).map(|m| m.is_file()).unwrap_or(false), ))
+        }), "bun_file_stat" => run(bun_authorize(host, "read", &written), "stat", &written, || bun_stat_json(&path)),
+        "bun_file_delete" => {
+            /* bun.ts remove: mutation lock held, change recorded
+               without counts (no diff is built). */
+            with_mutation_lock(&path, || {
+                run(bun_authorize(host, "edit", &written), "unlink", &written, || {
+                    if std::fs::metadata(&path)?.is_dir() {
+                        return Err(std::io::Error::from_raw_os_error(21));
+                    }
+                    std::fs::remove_file(&path)?;
+                    record_diff(&mut host.diffs.lock(), DiffEntry {
+                            file: path.clone(), status: "deleted".to_string(), additions: None, deletions: None,
+                            patch: None,
+                        }, );
+                    Ok(crate::message::Json::Null)
+                })
+            })
+        }
+        "bun_write" => {
+            /* bun.ts write data whitelist: string/number/bool convert to
+               text; anything else is the original TypeError, never a
+               silent empty write. */
+            match field_of(params, "data") {
+                Some(crate::message::Json::Object(_))
+                | Some(crate::message::Json::Array(_))
+                | Some(crate::message::Json::Null) => Err(diagnostic( None, None, None,
+                    "ExecutionFailure".to_string(),
+                    "Bun.write expects a string, a Uint8Array, an ArrayBuffer, a BunFile, or a Response as the data to write."
+                        .to_string(), )), _ => {
+                    /* bun.ts put: mutation lock from reading the file to writing
+                       it; the diff built for the change is recorded (append
+                       counts only what it adds, without reading the file). */
+                    with_mutation_lock(&path, || {
+                        run(bun_authorize(host, "edit", &written), "open", &written, || {
+                            let create_path = field_of(params, "createPath")
+                                != Some(crate::message::Json::Bool(false));
+                            let append = field_of(params, "append")
+                                == Some(crate::message::Json::Bool(true));
+                            let existed = std::path::Path::new(&path).exists();
+                            let before = if append || !existed {
+                                String::new()
+                            } else {
+                                bun_read_file(&path).unwrap_or_default()
+                            };
+                            if create_path {
+                                let parent = std::path::Path::new(&path)
+                                    .parent()
+                                    .map(|p| p.to_string_lossy().to_string())
+                                    .unwrap_or_else(|| ".".to_string());
+                                bun_mkdir_p(&parent)?;
+                            }
+                            let data = match field_of(params, "data") {
+                                Some(crate::message::Json::String(data)) => data,
+                                Some(crate::message::Json::Int(n)) => n.to_string(),
+                                Some(crate::message::Json::Float(f)) => format!("{}", f),
+                                Some(crate::message::Json::Bool(b)) => b.to_string(), _ => String::new(),
+                            };
+                            let data = if field_of(params, "dataBase64")
+                                == Some(crate::message::Json::Bool(true))
                             {
-                              entries =
-                                crate::message::Json::String
-                                  (if absolute {
-                                     crate::codemode_path::resolve crate::codemode_path::Posix
-                                       base [ cwd, rel ]
-                                   } else { rel)
-                                /*RT-TODO: cons ::*/ , *entries);
-                       if type_ = "directory" && (dot || *hidden) {
-                         walk full rel,names,walk,cwd,"");
-                 Ok(crate::message::Json::Array (crate::codemode_exec::rt_list_rev *entries))
-               { // RT-TODO: with exn -> Error (bun_node_error "scandir" written_cwd exn))))
-  other => 
-      Error (diagnostic("ExecutionFailure",format!("{}{}", "unknown reverse method ", other))))))))))))))}}}}}}})}}}}}}}}}}}}}}}}}}}}}})}}}}}}}
+                                crate::catalog_fetch::base64_decode(&data)
+                                    .unwrap_or_default()
+                            } else {
+                                data
+                            };
+                            {
+                                use std::io::Write;
+                                let mut options = std::fs::OpenOptions::new();
+                                options.write(true).create(true);
+                                if append {
+                                    options.append(true);
+                                } else {
+                                    options.truncate(true);
+                                }
+                                let mut channel = options.open(&path)?;
+                                channel.write_all(data.as_bytes())?;
+                            }
+                            let status = if existed { "modified" } else { "added" };
+                            if append {
+                                let lines = if data.is_empty() {
+                                    0
+                                } else {
+                                    let count =
+                                        data.bytes().filter(|c| *c == b'\n').count() as i64
+                                            + 1;
+                                    if data.ends_with('\n') { count - 1 } else { count }
+                                };
+                                record_diff(&mut host.diffs.lock(), DiffEntry {
+                                        file: path.clone(), status: status.to_string(), additions: Some(lines),
+                                        deletions: Some(0), patch: None,
+                                    }, );
+                            } else {
+                                let diff = crate::tool_edit::file_diff( Some(if existed {
+                                        crate::tool_edit::Status::Modified
+                                    } else {
+                                        crate::tool_edit::Status::Added
+                                    }), &path, &before, &data, );
+                                if !(existed && diff.additions == 0 && diff.deletions == 0) {
+                                    record_diff(&mut host.diffs.lock(), DiffEntry {
+                                            file: path.clone(), status: status.to_string(),
+                                            additions: Some(diff.additions), deletions: Some(diff.deletions),
+                                            patch: Some(diff.patch),
+                                        }, );
+                                }
+                            }
+                            Ok(crate::message::Json::Int(data.len() as i64))
+                        })
+                    })
+                }
+            }
+        }
+        "bun_glob" => {
+            /* bun.ts Glob: pattern + scan({cwd,dot,absolute,onlyFiles})
+               returning matched path strings; unsupported options throw
+               the original TypeError wording. No pattern keeps the
+               legacy directory listing shape. */
+            let unknown = match params {
+                crate::message::Json::Object(fields) => fields
+                    .iter()
+                    .find(|(name, _)| {
+                        !["pattern", "cwd", "dot", "absolute", "onlyFiles", "path"]
+                            .contains(&name.as_str())
+                    })
+                    .map(|(name, _)| name.clone()), _ => None,
+            };
+            match unknown {
+                Some(name) => Err(diagnostic( None, None, None, "ExecutionFailure".to_string(), format!(
+                        "A Bun.Glob scan does not support the \"{}\" option in Code Mode. Supported options: cwd, dot, absolute, onlyFiles.",
+                        name
+                    ), )), None => {
+                    let written_cwd = string_field(params, "cwd");
+                    let written_cwd =
+                        if written_cwd.is_empty() { ".".to_string() } else { written_cwd };
+                    /* Same session-directory base as authorization, as for
+                       the file operations above. */
+                    let cwd = crate::tool_read::resolve(&base, &written_cwd);
+                    match bun_authorize(host, "read", &written_cwd) {
+                        Err(message) => Err(diagnostic( None, None, None, "ExecutionFailure".to_string(), message, )),
+                        Ok(()) => {
+                            let dot = field_of(params, "dot")
+                                == Some(crate::message::Json::Bool(true));
+                            let pattern = match field_of(params, "pattern") {
+                                Some(crate::message::Json::String(pattern)) => Some(pattern), _ => None,
+                            };
+                            let only_files = field_of(params, "onlyFiles")
+                                != Some(crate::message::Json::Bool(false));
+                            let absolute = field_of(params, "absolute")
+                                == Some(crate::message::Json::Bool(true));
+                            let mut entries: Vec<crate::message::Json> = Vec::new();
+                            fn walk( dir: &str, prefix: &str, dot: bool, pattern: &Option<String>, only_files: bool,
+                                absolute: bool, cwd: &str, entries: &mut Vec<crate::message::Json>,
+                            ) -> Result<(), std::io::Error> {
+                                let names = match std::fs::read_dir(dir) {
+                                    Ok(read) => read
+                                        .filter_map(|e| {
+                                            e.ok().map(|e| {
+                                                e.file_name().to_string_lossy().to_string()
+                                            })
+                                        })
+                                        .collect::<Vec<String>>(), Err(error) => {
+                                        if prefix.is_empty() {
+                                            return Err(error);
+                                        } else {
+                                            Vec::new()
+                                        }
+                                    }
+                                };
+                                for name in names {
+                                    let rel = if prefix.is_empty() {
+                                        name.clone()
+                                    } else {
+                                        format!("{}/{}", prefix, name)
+                                    };
+                                    let full = format!("{}/{}", dir, name);
+                                    let kind = std::fs::symlink_metadata(&full)
+                                        .map(|m| m.file_type())
+                                        .ok();
+                                    let type_ = match kind {
+                                        Some(t) if t.is_symlink() => "symlink", Some(t) if t.is_dir() => "directory",
+                                        _ => "file",
+                                    };
+                                    let hidden = name.starts_with('.');
+                                    match pattern {
+                                        None => entries.push(crate::message::Json::Object( vec![
+                                                ( "path".to_string(), crate::message::Json::String(rel.clone()), ), (
+                                                    "type".to_string(), crate::message::Json::String(
+                                                        type_.to_string(), ), ), ], )), Some(pattern) => {
+                                            if (!only_files || type_ != "directory")
+                                                && (dot || !hidden)
+                                                && crate::codemode_path::matches_glob(
+                                                    crate::codemode_path::Flavor::Posix, rel.clone(), pattern.clone(),
+                                                )
+                                            {
+                                                entries.push(crate::message::Json::String( if absolute {
+                                                        crate::codemode_path::resolve(
+                                                            crate::codemode_path::Flavor::Posix, cwd.to_string(),
+                                                            vec![cwd.to_string(), rel.clone()], )
+                                                    } else {
+                                                        rel.clone()
+                                                    }, ));
+                                            }
+                                        }
+                                    }
+                                    if type_ == "directory" && (dot || !hidden) {
+                                        walk( &full, &rel, dot, pattern, only_files, absolute, cwd, entries, )?;
+                                    }
+                                }
+                                Ok(())
+                            }
+                            match walk( &cwd, "", dot, &pattern, only_files, absolute, &cwd, &mut entries, ) {
+                                Ok(()) => Ok(crate::message::Json::Array(entries)), Err(error) => {
+                                    Err(bun_node_error("scandir", &written_cwd, &error))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        other => Err(diagnostic( None, None, None, "ExecutionFailure".to_string(),
+            format!("unknown reverse method {}", other), )),
+    }
+}

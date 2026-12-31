@@ -416,9 +416,8 @@ pub fn sync_relays(_unit: ()) -> Result<(), String> {
                 .to_string(),
         ),
         Some(binary) => {
-            // run_capture is the subprocess RT-STUB until the
-            // C shim is wired; it panics loudly there rather
-            // than reporting a fake sync.
+            // run_capture spawns through crate::cshim; a failed
+            // sync reports its output, never a fake sync.
             let output = run_capture(&[binary.clone(), "sync".to_string()]);
             if contains_sub(&output, "cxu synced") {
                 Ok(())

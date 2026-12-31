@@ -2,7 +2,6 @@
 // part 01 of tui_sidebar
 use super::*;
 use super::{p02::*, p03::*, p04::*, p05::*};
-
 // TUI sidebar, session tabs and composer mirroring opencode.
 // Evidence (original source, read as plain text):
 // - routes/session/sidebar.tsx: width SESSION_SIDEBAR_WIDTH (42,
@@ -47,51 +46,32 @@ use super::{p02::*, p03::*, p04::*, p05::*};
 // history.forward ctrl+i. Sidebar overlay closes on
 // escape/ctrl+c when width - tabs <= 120 (routes/session).
 // Rendering is pure; the caller owns data fetching and effects.
-
 // ui/layout.ts
-
-
-pub const SIDEBAR_WIDTH: i64 = 42; // RT-TODO: value sidebar_width
-
-
-pub const TABS_COMPACT_WIDTH: i64 = 5; // RT-TODO: value tabs_compact_width
-
-
-pub const TABS_COMPACT_BREAKPOINT: i64 = 12; // RT-TODO: value tabs_compact_breakpoint
-
-
-pub const SIDEBAR_MAX_WIDTH: i64 = 72; // RT-TODO: value sidebar_max_width
-
-
-pub const CONTENT_MIN_WIDTH: i64 = 44; // RT-TODO: value content_min_width
-
-
-pub const CONTENT_PREFERRED_WIDTH: i64 = 64; // RT-TODO: value content_preferred_width
-
-
+// ui/layout.ts
+pub const SIDEBAR_WIDTH: i64 = 42;
+pub const TABS_COMPACT_WIDTH: i64 = 5;
+pub const TABS_COMPACT_BREAKPOINT: i64 = 12;
+pub const SIDEBAR_MAX_WIDTH: i64 = 72;
+pub const CONTENT_MIN_WIDTH: i64 = 44;
+pub const CONTENT_PREFERRED_WIDTH: i64 = 64;
 pub fn panel_split_min_width() -> i64 {
- CONTENT_PREFERRED_WIDTH + CONTENT_MIN_WIDTH
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn tabs_fit_vertically(width: i64, total: i64) -> String {
-  total >= width + CONTENT_PREFERRED_WIDTH
-
+    CONTENT_PREFERRED_WIDTH + CONTENT_MIN_WIDTH
+}
+pub fn tabs_fit_vertically(width: i64, total: i64) -> bool {
+    total >= width + CONTENT_PREFERRED_WIDTH
+}
 // frame/layout.rs clamp_tabs_width: the rail leaves the
 // session its preferred 64, not its minimum 44 (the pane
 // clamp below is the one that uses the minimum)
-}
-
-
 pub fn clamp_tabs_width(width: i64, total: i64) -> i64 {
-  max( TABS_COMPACT_WIDTH, (min(width, min(SIDEBAR_MAX_WIDTH, total - CONTENT_PREFERRED_WIDTH))))
+    max(
+        TABS_COMPACT_WIDTH, min(width, min(SIDEBAR_MAX_WIDTH, total - CONTENT_PREFERRED_WIDTH)), )
 }
-
-
 pub fn clamp_pane_width(width: i64, total: i64) -> i64 {
-  let half = max( 1, (total / 2)) ;
-  max (min( 24, half)) (min( width, (max(half, total - CONTENT_MIN_WIDTH))))
-
+    let half = max(1, total / 2);
+    max(
+        min(24, half), min(width, max(half, total - CONTENT_MIN_WIDTH)), )
+}
 // cli-rs frame/layout.rs clamp_sidebar_width + sidebar.rs
 // wide(): the docked sidebar's handle drags between 36 and 72,
 // leaving the session its preferred 64 beside it when the room
@@ -100,321 +80,285 @@ pub fn clamp_pane_width(width: i64, total: i64) -> i64 {
 // explicitly opened sidebar overlays. A drag narrower than
 // half the minimum (18) hides it, and one out from the hidden
 // right edge shows it (frame/mod.rs sidebar_rules collapse).
+pub const SIDEBAR_MIN_WIDTH: i64 = 36;
+pub fn sidebar_collapse_below() -> i64 {
+    SIDEBAR_MIN_WIDTH / 2
 }
-
-
-pub const SIDEBAR_MIN_WIDTH: i64 = 36; // RT-TODO: value sidebar_min_width
-
-
-pub fn sidebar_collapse_below() -> String {
- SIDEBAR_MIN_WIDTH / 2
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn clamp_sidebar_width<T1: Clone + Drop>(width: i64, room: T1) -> i64 {
-  max( SIDEBAR_MIN_WIDTH, (min(width, min(SIDEBAR_MAX_WIDTH, room - CONTENT_PREFERRED_WIDTH))))
+pub fn clamp_sidebar_width(width: i64, room: i64) -> i64 {
+    max(
+        SIDEBAR_MIN_WIDTH, min(width, min(SIDEBAR_MAX_WIDTH, room - CONTENT_PREFERRED_WIDTH)), )
 }
-
-
-pub fn sidebar_wide<T0: Clone + Drop>(room: T0, width: i64) -> String {
- room - width > 120 - SIDEBAR_WIDTH
-
+pub fn sidebar_wide(room: i64, width: i64) -> bool {
+    room - width > 120 - SIDEBAR_WIDTH
+}
 // --- text helpers (code-point width, as in tui.ml) ---
+pub fn text_width<S: AsRef<str> + Drop>(s: S) -> i64 {
+    crate::tui::text_width(s.as_ref())
 }
-
-
-pub fn text_width<S: AsRef<str> + Drop>(s: S) -> i64 { crate::tui::text_width(s.as_ref()) } // RT-TODO: value binding, call-site shape
-
-
-pub fn truncate<S: AsRef<str> + Drop>(width: i64, s: S) -> String { crate::tui::truncate(width, s.as_ref()) } // RT-TODO: value binding, call-site shape
-
-
-pub fn pad() -> String {
- crate::tui::pad
-
+pub fn truncate<S: AsRef<str> + Drop>(width: i64, s: S) -> String {
+    crate::tui::truncate(width, s.as_ref())
+}
+pub fn pad<S: AsRef<str> + Drop>(width: i64, s: S) -> String {
+    crate::tui::pad(width, s.as_ref())
+}
 // A grapheme wider than the row (a CJK char in the 1-cell inner
 // width of a narrow overlay sidebar) truncates to "", which
 // would hard-split forever without consuming input; the wide
 // grapheme takes its own row instead (clipped at paint), as
 // opentui's char wrap advances past it.
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn take_head<T1: Clone + Drop>(width: i64, s: Sidebar) -> String {
-  match truncate( width, s, {
-  "" => (
-      match crate::tui_util::graphemes(s) {
-      [grapheme, ..] => grapheme,
-      [] => s),
-      },
-  }, head) => head
+pub fn take_head(width: i64, s: String) -> String {
+    match truncate(width, s.clone()) {
+        head if head == "" => {
+            let graphemes: Vec<String> = crate::tui_util::graphemes(&s);
+            match graphemes.split_first() {
+                Some((grapheme, _)) => grapheme.clone(), None => s, }
+        }
+        head => head, }
 }
-
-
-pub fn wrap<T1: Clone + Drop>(width: i64, s: Sidebar) -> String {
-  if width <= 0 { Vec::new()
-  } else {rt_list_concat_map|line| {
-           // an all-space line is still a row: parseTodos keeps
-// a space-only content, and TodoItem's marker row
-// stands beside it (the word loop below would drop
-// every empty word and return no row at all)
-           if line == "" || rt_string_for_all((|c| c == b' '), line) { Vec::new()
-           } else {
-             let words = rt_string_split_on_char(b' ', line) ;
-             let mut go = |acc, cur, arg0|  match arg0 {
-               [] => rt_list_rev((if cur == "" { acc } else { rt_cons(cur, acc))),
-               [word, rest @ ..] => { let candidate =
-                     if cur == "" { word } else { cur  +  " "  +  word
-                   ;
-                   if text_width( candidate) <= width( { go( acc, candidate, rest)
-                   }) else { if text_width( word) > width( {
-                     // hard-split an overlong word
-                     let head = take_head( width, word) ;
-                     let tail =
-                       rt_string_sub(word, (rt_string_length(head)))
-                         (rt_string_length(word) - rt_string_length(head))
-                     ;
-                     go (head /*RT-TODO cons*/ :: (if cur == "" { acc } else { rt_cons(cur, acc))) ""
-                       (rt_cons(tail, rest))
-                   } else { go (rt_cons(cur, acc)) word rest,
-             }
-             ;
-             go(Vec::new, "") words)
-
+pub fn wrap(width: i64, s: String) -> Vec<String> {
+    if width <= 0 {
+        Vec::new()
+    } else {
+        let mut out: Vec<String> = Vec::new();
+        for line in rt_string_split_on_char(b'\n', s) {
+            // an all-space line is still a row: parseTodos keeps
+            // a space-only content, and TodoItem's marker row
+            // stands beside it (the word loop below would drop
+            // every empty word and return no row at all)
+            if line == ""
+                || rt_string_for_all(|c| c == b' ', line.clone())
+            {
+                out.push("".to_string());
+                continue;
+            }
+            let words = rt_string_split_on_char(b' ', line);
+            let mut acc: Vec<String> = Vec::new();
+            let mut cur = "".to_string();
+            let mut queue = words;
+            let mut index = 0;
+            while index < rt_list_length(&queue) {
+                let word = queue[index as usize].clone();
+                index += 1;
+                let candidate = if cur == "" {
+                    word.clone()
+                } else {
+                    cur.clone() + " " + &word
+                };
+                if text_width(candidate.clone()) <= width {
+                    cur = candidate;
+                } else if text_width(word.clone()) > width {
+                    // hard-split an overlong word
+                    let head = take_head(width, word.clone());
+                    let tail = rt_string_sub(
+                        word.clone(), rt_string_length(head.clone()), rt_string_length(word) - rt_string_length(head.clone()), );
+                    if cur != "" {
+                        acc.push(cur.clone());
+                    }
+                    acc.push(head);
+                    cur = "".to_string();
+                    queue.insert(index as usize, tail);
+                } else {
+                    acc.push(cur.clone());
+                    cur = word;
+                }
+            }
+            if cur != "" {
+                acc.push(cur);
+            }
+            out = rt_append(out, acc);
+        }
+        out
+    }
+}
 // title_shimmer wraps by character (capture: timestamp title
 // fills the 35-cell row then breaks mid-word)
-}, rt_string_split_on_char(b'\n', s)
-
-
-}} }}}}}}}
-pub fn wrap_chars<T1: Clone + Drop>(width: i64, s: Sidebar) -> Vec<String> {
-  if width <= 0 { Vec::new()
-  } else {
-    let mut go = |acc, rest|
-      if rest == "" { rt_list_rev(acc)
-      } else { if text_width( rest) <= width( { rt_list_rev((rt_cons(rest, acc)))
-      }) else {
-        let head = take_head( width, rest) ;
-        let tail =
-          rt_string_sub(rest, (rt_string_length(head)))
-            (rt_string_length(rest) - rt_string_length(head))
-        ;
-        go (rt_cons(head, acc)) tail
-    ;
-    match go( Vec::new, (), s, { [] => vec![ })"" ], lines => lines
+pub fn wrap_chars(width: i64, s: String) -> Vec<String> {
+    if width <= 0 {
+        Vec::new()
+    } else {
+        let mut acc: Vec<String> = Vec::new();
+        let mut rest = s;
+        while rest != "" {
+            if text_width(rest.clone()) <= width {
+                acc.push(rest.clone());
+                rest = "".to_string();
+            } else {
+                let head = take_head(width, rest.clone());
+                let tail = rt_string_sub(
+                    rest.clone(), rt_string_length(head.clone()), rt_string_length(rest) - rt_string_length(head.clone()), );
+                acc.push(head);
+                rest = tail;
+            }
+        }
+        if acc.is_empty() {
+            vec!["".to_string()]
+        } else {
+            acc
+        }
+    }
 }
-
-
-}}}
-pub fn find_index<T0: Clone + Drop, T1: Clone + Drop>(predicate: T0, list_: T1) -> i64 {
-  let mut go = |index_, arg0|  match arg0 {
-    [] => None,
-    [item, rest @ ..] => if predicate item { Some( index_) } else { go (index_ + 1) rest,
-  }
-  ;
-  go( 0, list_)
-}
-
-
+pub fn find_index<A: Drop, F: Fn(&A) -> bool + Drop>(
+    predicate: F, list: Vec<A>, ) -> Option<i64> {
+    let mut found = None;
+    for (index, item) in list.iter().enumerate() {
+        if predicate(item) {
+            found = Some(index as i64);
+            break;
+        }
+    }
+    found
 }
 pub fn group_thousands(n: i64) -> String {
-  let s = string_of_int (abs n) ;
-  let len = rt_string_length(s) ;
-  let mut buf = rt_buffer_create((len + len / 3)) ;
-  if n < 0 { rt_buffer_add_char(&mut buf), b'-';
-  rt_string_iteri
-    (|i, c|
-      if i > 0 && (len - i) % 3 == 0 { rt_buffer_add_char(&mut buf), b',';
-      rt_buffer_add_char(&mut buf), c)
-    s;
-  rt_buffer_contents(&buf)
+    let s = n.abs().to_string();
+    let len = rt_string_length(s.clone());
+    let mut buf = rt_buffer_create(len + len / 3);
+    if n < 0 {
+        rt_buffer_add_char(&mut buf, b'-');
+    }
+    for (i, c) in s.bytes().enumerate() {
+        if i > 0 && (len - i as i64) % 3 == 0 {
+            rt_buffer_add_char(&mut buf, b',');
+        }
+        rt_buffer_add_char(&mut buf, c);
+    }
+    buf
 }
-
-
-}}
-pub fn money() -> String {
- crate::tui_util::money
-
+pub fn money(amount: f64) -> String {
+    let text: String = crate::tui_util::money(amount);
+    text
+}
 // --- sidebar ---
-} // RT-TODO: value binding, call-site shape
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum TodoStatus {
-    Pending,
-    In_progress,
-    Completed,
-    Cancelled,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    Pending, In_progress, Completed, Cancelled, }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Todo {
-    pub content: String,
-    pub status: TodoStatus,
+    pub content: String, pub status: TodoStatus, }
+pub fn todo_marker(status: TodoStatus) -> String {
+    match status {
+        TodoStatus::Completed => "[✓]".to_string(), TodoStatus::In_progress => "[•]".to_string(), TodoStatus::Cancelled => "[-]".to_string(),
+        TodoStatus::Pending => "[ ]".to_string(), }
 }
-
-
-pub fn todo_marker(arg0: TodoStatus) -> String { match arg0 {
-  TodoStatus::Completed => "[✓]".to_string(),
-  TodoStatus::In_progress => "[•]".to_string(),
-  TodoStatus::Cancelled => "[-]".to_string(),
-  TodoStatus::Pending => "[ ]".to_string(),
- }
-} // RT-TODO: value binding, call-site shape
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum McpStatus {
-    Connected,
-    Pending_mcp,
-    Failed,
-    Disabled,
-    Needs_auth,
-    Other_mcp(String),
+    Connected, Pending_mcp, Failed, Disabled, Needs_auth,
+    Other_mcp(String), // sidebar/mcp.tsx Switch fallback: raw status
 }
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct McpServer {
-    pub name: String,
-    pub status: McpStatus,
-}
-
-
-#[derive(Clone, Drop)]
+    pub name: String, pub status: McpStatus, }
+// Token usage detail (user 2026-12-30, Kilo sidebar Token
+// Usage detail): session totals plus per-model breakdown,
+// aggregated by the caller from assistant message usage.
+// Floats mirror Message.tokens.
+#[derive(Clone, Debug, Drop)]
 pub struct UsageModel {
-    pub model_name: String,
-    pub steps: i64,
-    pub model_cost: f64,
+    pub model_name: String, pub steps: i64, pub model_cost: f64,
+    // currency [model_cost] is denominated in: USD for the
+    // catalog cost, the hand-set price's currency when the
+    // user priced this model (user 2026-12-31)
     pub model_currency: crate::token_price::Currency,
-    pub model_priced: bool,
-    pub m_input: f64,
-    pub m_output: f64,
-    pub m_reasoning: f64,
-    pub m_cache_read: f64,
-    pub m_cache_write: f64,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    pub model_priced: bool, // a hand-set price overrides catalog
+    pub m_input: f64, pub m_output: f64, pub m_reasoning: f64, pub m_cache_read: f64, pub m_cache_write: f64, }
+// Compaction history entry (user 2026-12-31): one completed
+// compaction from the persisted session history, newest
+// first in [u_compactions] (last 3). The summary rides along
+// so the sidebar copy click needs no second history scan.
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct CompactionEntry {
-    pub comp_id: String,
-    pub comp_time_ms: i64,
-    pub comp_input: f64,
-    pub comp_output: f64,
-    pub comp_summary: String,
-}
-
-
-#[derive(Clone, Drop)]
+    pub comp_id: String, pub comp_time_ms: i64,
+    pub comp_input: f64,  // input + cache read + cache write
+    pub comp_output: f64, // output + reasoning
+    pub comp_summary: String, }
+#[derive(Clone, Debug, Drop)]
 pub struct UsageDetail {
-    pub u_thoughts: i64,
-    pub u_tools: i64,
-    pub u_edits: i64,
-    pub u_turns: i64,
-    pub u_input: f64,
-    pub u_output: f64,
-    pub u_reasoning: f64,
-    pub u_cache_read: f64,
+    // activity counts over the same session history, aggregated
+    // in the same pass as the token totals (user 2026-12-31):
+    // reasoning parts, tool parts, edit-class tool parts
+    // (edit/write/patch/apply_patch), user messages
+    pub u_thoughts: i64, pub u_tools: i64, pub u_edits: i64, pub u_turns: i64, pub u_input: f64, pub u_output: f64, pub u_reasoning: f64, pub u_cache_read: f64,
     pub u_cache_write: f64,
-    pub u_cost: f64,
-    pub u_costs: Vec<(crate::token_price::Currency, f64)>,
-    pub u_models: Vec<UsageModel>,
-    pub u_compactions: Vec<CompactionEntry>,
+    pub u_cost: f64, // USD-denominated part of [u_costs]
+    // totals by currency: hand-set ¥ prices and catalog $
+    // costs are never added together (user 2026-12-31)
+    pub u_costs: Vec<(crate::token_price::Currency, f64)>, pub u_models: Vec<UsageModel>, pub u_compactions: Vec<CompactionEntry>, }
+pub fn mcp_status_label(status: McpStatus) -> String {
+    match status {
+        McpStatus::Connected => crate::i18n::tr("Connected"), McpStatus::Pending_mcp => crate::i18n::tr("Connecting"), McpStatus::Failed => crate::i18n::tr("Error"),
+        McpStatus::Disabled => crate::i18n::tr("Disabled"), McpStatus::Needs_auth => crate::i18n::tr("Sign in"), McpStatus::Other_mcp(status) => status, }
 }
-
-
-pub fn mcp_status_label(arg0: McpStatus) -> String { match arg0 {
-  McpStatus::Connected => (crate::i18n::tr("Connected")),
-  McpStatus::Pending_mcp => (crate::i18n::tr("Connecting")),
-  McpStatus::Failed => (crate::i18n::tr("Error")),
-  McpStatus::Disabled => (crate::i18n::tr("Disabled")),
-  McpStatus::Needs_auth => (crate::i18n::tr("Sign in")),
-  McpStatus::Other_mcp( status) => status
-
 // Host metric severity, cxu getProgressColor thresholds
 // (user 2026-12-30): <65 ok/green, 65-84 warn/yellow,
 // >=85 bad/red; unavailable stays muted.
- }
-} // RT-TODO: value binding, call-site shape
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum HostLevel {
-    Host_ok,
-    Host_warn,
-    Host_bad,
-    Host_muted,
-    Host_base,
-}
-
-
-#[derive(Clone, Drop)]
+    Host_ok, Host_warn, Host_bad, Host_muted, Host_base, }
+#[derive(Clone, Debug, Drop)]
 pub struct Sidebar {
     pub visible: bool,
+    // component/session-frame.tsx sidebarOpen: set only by an
+    // explicit toggle-on. Auto visibility (config session.sidebar
+    // = "auto", the default) shows the docked sidebar only when
+    // wide; an explicit open also shows it narrow, as an overlay.
+    // [visible] mirrors the last toggle for legacy callers.
     pub open_: bool,
+    // user lock (2026-12-30): locked sidebar ignores auto-hide
+    // (width threshold, scrim/esc/handle/footer misclicks)
     pub locked: bool,
-    pub animations: bool,
-    pub title: String,
-    pub title_pending: bool,
-    pub tokens: Option<i64>,
-    pub raw_tokens: Option<f64>,
-    pub percent: Option<i64>,
-    pub cached_percent: Option<String>,
-    pub cold_start: bool,
-    pub cost: f64,
+    // config.animations ?? true (sidebar.tsx title_shimmer)
+    pub animations: bool, pub title: String, pub title_pending: bool, pub tokens: Option<i64>,
+    // sidebar_context.rs Usage.tokens, the raw total grouped()
+    // rounds for the "N tokens" row: past the OCaml int range
+    // the i64 cast saturates wider than [tokens] can hold
+    pub raw_tokens: Option<f64>, pub percent: Option<i64>, pub cached_percent: Option<String>, pub cold_start: bool,
+    pub cost: f64, // family total (data.session.cost)
     pub usage_detail: Option<UsageDetail>,
+    // current session id, shown in full under the Context
+    // activity counts (user 2026-12-31)
     pub session_id: Option<String>,
+    // accordion fold, default open, persisted like mcp/todo
     pub usage_open: bool,
+    // Compaction history section fold, persisted like usage
     pub compaction_open: bool,
+    // entry id whose copy glyph shows the check, cleared by
+    // the app tick with the answer copy icon
     pub compaction_copied: Option<String>,
-    pub subagent_cost: f64,
-    pub limit_left: Option<f64>,
-    pub limit_danger: bool,
-    pub mcp: Vec<McpServer>,
-    pub mcp_open: bool,
-    pub host_rows: Vec<(String, Vec<HostLevel>)>,
-    pub host_open: bool,
-    pub todos: Vec<Todo>,
-    pub todo_open: bool,
-    pub onboarding: bool,
-    pub scroll: i64,
-    pub directory: Option<String>,
+    pub subagent_cost: f64, // family minus own, root only
+    pub limit_left: Option<f64>, pub limit_danger: bool, pub mcp: Vec<McpServer>, pub mcp_open: bool,
+    // host performance rows (user 2026-12-29), preformatted by
+    // the caller from Host_metrics at 1Hz; empty hides the
+    // section, unavailable readings arrive as em dashes
+    pub host_rows: Vec<Vec<(String, HostLevel)>>, pub host_open: bool, pub todos: Vec<Todo>, pub todo_open: bool, pub onboarding: bool,
+    pub scroll: i64, // sidebar scrollbox offset into content rows
+    pub directory: Option<String>, // already formatted, may carry :branch
     pub directory_hovered: bool,
-    pub disabled_sections: Vec<String>,
-    pub theme: crate::tui_theme::T,
-    pub color_enabled: bool,
+    // sidebar footer location hover: text.base, click opens
+    // Working directory (feature-plugins/sidebar/footer.tsx)
+    // deactivated built-in sidebar plugin ids: the
+    // section/footer surface is not mounted
+    pub disabled_sections: Vec<String>, pub theme: crate::tui_theme::T, pub color_enabled: bool, }
+pub fn create_sidebar(
+    visible: bool, open_: bool, locked: bool, animations: bool, title: String, title_pending: bool, tokens: Option<i64>, raw_tokens: Option<f64>, percent: Option<i64>,
+    cached_percent: Option<String>, cold_start: bool, cost: f64, usage_detail: Option<UsageDetail>, session_id: Option<String>, usage_open: bool, compaction_open: bool,
+    compaction_copied: Option<String>, subagent_cost: f64, limit_left: Option<f64>, limit_danger: bool, mcp: Vec<McpServer>,
+    mcp_open: bool, host_rows: Vec<Vec<(String, HostLevel)>>, host_open: bool, todos: Vec<Todo>, todo_open: bool, onboarding: bool,
+    scroll: i64, directory: Option<String>, directory_hovered: bool, disabled_sections: Vec<String>, theme: crate::tui_theme::T, color_enabled: bool, ) -> Sidebar {
+    Sidebar {
+        visible, open_, locked, animations, title, title_pending, tokens, raw_tokens, percent, cached_percent, cold_start, cost, usage_detail, session_id, usage_open,
+        compaction_open, compaction_copied, subagent_cost, limit_left, limit_danger, mcp, mcp_open, host_rows, host_open, todos, todo_open, onboarding, scroll, directory,
+        directory_hovered, disabled_sections, theme, color_enabled, }
 }
-
-// RT-TODO: labelled/optional params (defaults preserved in original header below); call sites must pass all params
-// let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animations = true)
-//     ?(title = "Untitled session")
-//     ?(title_pending = false) ?tokens ?raw_tokens ?percent ?cached_percent
-//     ?(cold_start = false) ?(cost = 0.0) ?usage_detail ?session_id
-//     ?(usage_open = true) ?(compaction_open = true)
-//     ?compaction_copied ?(subagent_cost = 0.0)
-//     ?limit_left
-//     ?(limit_danger = false) ?(mcp = Vec::new()) ?(mcp_open = true)
-//     ?(host_rows = Vec::new()) ?(host_open = true) ?(todos = Vec::new())
-//     ?(todo_open = true) ?(onboarding = false) ?(scroll = 0) ?directory
-//     ?(directory_hovered = false) ?(disabled_sections = Vec::new())
-//     ?(theme = crate::tui_theme::default) ?(color_enabled = true) () =
-pub fn create_sidebar<T1: Clone + Drop, T20: Clone + Drop, T21: Clone + Drop, T26: Clone + Drop, T27: Clone + Drop>(visible: bool, open_: T1, locked: bool, animations: Vec<RtTodo>, title: String, title_pending: String, tokens: String, raw_tokens: String, percent: f64, cached_percent: f64, cold_start: i64, cost: String, usage_detail: String, session_id: String, usage_open: i64, compaction_open: String, compaction_copied: String, subagent_cost: String, limit_left: i64, limit_danger: i64, mcp: T20, mcp_open: T21, host_rows: String, host_open: String, todos: String, todo_open: String, onboarding: T26, scroll: T27, directory: String, directory_hovered: String, disabled_sections: String, theme: crate::tui_theme::T, color_enabled: bool) -> String {
-  Sidebar { visible, open_, locked, animations, title, title_pending, tokens, raw_tokens, percent, cached_percent, cold_start, cost, usage_detail, session_id, usage_open, compaction_open, compaction_copied, subagent_cost, limit_left, limit_danger, mcp, mcp_open, host_rows, host_open, todos, todo_open, onboarding, scroll, directory, directory_hovered, disabled_sections, theme, color_enabled }
-
 // routes/session/sidebar.rs wanted(): a child view keeps the
 // sidebar where the root would show it, with its own numbers
 // (frame/mod.rs sidebar_state: "a subagent's too, which shows
 // its own sidebar"), so [is_child] does not gate visibility;
 // an explicit open always shows it (the narrow overlay form),
 // and the auto setting shows it only when wide.
-
-
-} // RT-TODO: brace balance, missing close(s) before next item
-pub fn sidebar_shown<T0: Clone + Drop>(arg0: T0, config_hide: bool, wide: bool, s: Sidebar) -> String {
-  s.locked || s.open_ || ((!config_hide) && wide)
-
+pub fn sidebar_shown(
+    is_child: bool, config_hide: bool, wide: bool, s: Sidebar, ) -> bool {
+    let _ = is_child;
+    s.locked || s.open_ || (!config_hide && wide)
+}
 // util/connected-provider.ts hasConnectedProvider (sidebar
 // footer onboarding gate): any integration connection, or a
 // non-deprecated model from a listed provider beyond the
@@ -422,75 +366,74 @@ pub fn sidebar_shown<T0: Clone + Drop>(arg0: T0, config_hide: bool, wide: bool, 
 // deprecated); the caller's catalog is already restricted to
 // listed providers, so provider membership is given. A
 // deprecated favorite/recent row alone does not count.
+pub fn has_connected_provider(
+    connections: Vec<i64>, models: Vec<(String, bool)>, ) -> bool {
+    rt_list_exists(|count: &i64| *count > 0, connections)
+        || rt_list_exists(
+            |(provider_id, deprecated): &(String, bool)| {
+                provider_id != "opencode" && !deprecated
+            }, models, )
 }
-
-
-pub fn has_connected_provider(connections: i64, models: String) -> bool {
-  rt_list_exists((|count| count > 0), connections)
-  || rt_list_exists
-       (|(provider_id, deprecated)|
-         provider_id != "opencode" && !deprecated)
-       models
+pub fn styled(
+    color: Option<bool>, s: &Sidebar, fg: Option<crate::tui_theme::Color>, bg: Option<crate::tui_theme::Color>, bold: bool, dim: bool, strike: bool, text: &str,
+) -> String {
+    let styled_text: String = crate::tui_theme::style(
+        Some(rt_option_value(color, s.color_enabled)), fg, bg, Some(bold), Some(dim), None::<bool>, None::<bool>, Some(strike), text, );
+    styled_text
 }
-
-
-pub fn styled<T1: Clone + Drop>(color: Option<RtTodo>, s: Sidebar) -> String {
-  crate::tui_theme::style
-    , (rt_option_value(color, s.color_enabled))
-
 // One sidebar line: paddingLeft 2, content, right padding to width,
 // all on background.raised.base. [visible] is the plain text.
-}
-
-
-pub fn sidebar_line<T5: Clone + Drop>(color: Option<bool>, dim: bool, strike_from: i64, inner: Option<RtTodo>, width: i64, s: Sidebar, fg: crate::tui_theme::Color, bold: bool, visible: String) -> String {
-  let bg = s.theme.background_raised_base ;
-  let inner = max( 0, (rt_option_value(inner, (width - 4)))) ;
-  let visible = truncate( inner, visible) ;
-  // todo-item.tsx: STRIKETHROUGH covers the content only, not the
-// marker; [strike_from] is its column offset in [visible]
-  let (head, tail) =
-    if strike_from <= 0 { ("".to_string(), visible)
+pub fn sidebar_line(
+    color: Option<bool>, dim: bool, strike_from: i64, inner: Option<i64>, width: i64, s: &Sidebar, fg: crate::tui_theme::Color, bold: bool, visible: String, ) -> String {
+    let bg = s.theme.background_raised_base.clone();
+    let inner = max(0, rt_option_value(inner, width - 4));
+    let visible = truncate(inner, visible);
+    // todo-item.tsx: STRIKETHROUGH covers the content only, not the
+    // marker; [strike_from] is its column offset in [visible]
+    let (head, tail) = if strike_from <= 0 {
+        ("".to_string(), visible.clone())
     } else {
-      let head = truncate( strike_from, visible) ;
-      ( head,
-        rt_string_sub(visible, (rt_string_length(head)))
-          (rt_string_length(visible) - rt_string_length(head)) )
-  ;
-  styled(color, s, bg, (rt_string_make((min( 2, width)), b' ')))
-   +  styled(color, s, fg, bg, bold, dim, head)
-   +  styled(color, s, fg, bg, bold, dim, strike_from >= 0, tail)
-   +  styled(color, s, bg, (rt_string_make((max(0, width - 2 - text_width( visible))), b' ')))
+        let head = truncate(strike_from, visible.clone());
+        let tail = rt_string_sub(
+            visible.clone(), rt_string_length(head.clone()), rt_string_length(visible.clone()) - rt_string_length(head.clone()), );
+        (head, tail)
+    };
+    styled(color, s, None, Some(bg.clone()), false, false, false, &rt_string_make(min(2, width), b' '))
+        + &styled(color, s, Some(fg.clone()), Some(bg.clone()), bold, dim, false, &head)
+        + &styled(color, s, Some(fg), Some(bg.clone()), bold, dim, strike_from >= 0, &tail)
+        + &styled(
+            color, s, None, Some(bg), false, false, false, &rt_string_make(
+                max(0, width - 2 - text_width(visible.clone())), b' ', ), )
 }
-
-
+pub fn sidebar_blank(color: Option<bool>, width: i64, s: &Sidebar) -> String {
+    sidebar_line(
+        color, false, -1, None, width, s, s.theme.text_base.clone(), false, "".to_string(), )
 }
-pub fn sidebar_blank<T2: Clone + Drop>(color: Option<bool>, width: i64, s: Sidebar) -> String {
-  sidebar_line(color, width, s, s.theme.text_base, false, "")
-
 // A section header of mixed spans (sidebar_mcp.rs section():
 // the fold arrow in text.base, the title bold, a collapsed
 // suffix in text.muted), on the raised background
+pub fn sidebar_header(
+    color: Option<bool>, inner: Option<i64>, width: i64, s: &Sidebar, segments: Vec<(String, crate::tui_theme::Color, bool)>, ) -> String {
+    let bg = s.theme.background_raised_base.clone();
+    let inner = max(0, rt_option_value(inner, width - 4));
+    let visible = truncate(
+        inner, rt_string_concat(
+            "".to_string(), rt_list_map(
+                |(text, _, _): (String, crate::tui_theme::Color, bool)| text, segments.clone(), ), ), );
+    let mut painted = String::new();
+    let mut room = inner;
+    for (text, fg, bold) in segments {
+        let text = truncate(room, text);
+        painted = painted
+            + &styled(color, s, Some(fg), Some(bg.clone()), bold, false, false, &text);
+        room = max(0, room - text_width(text));
+    }
+    styled(color, s, None, Some(bg.clone()), false, false, false, &rt_string_make(min(2, width), b' '))
+        + &painted
+        + &styled(
+            color, s, None, Some(bg), false, false, false, &rt_string_make(
+                max(0, width - 2 - text_width(visible.clone())), b' ', ), )
 }
-
-
-pub fn sidebar_header<T3: Clone + Drop>(color: Option<bool>, inner: Option<RtTodo>, width: i64, s: Sidebar, segments: i64) -> String {
-  let bg = s.theme.background_raised_base ;
-  let inner = max( 0, (rt_option_value(inner, (width - 4)))) ;
-  let visible =
-    truncate( inner, (rt_string_concat("".to_string(), (rt_list_map((|(text, _, _)| text), segments)))))
-  ;
-  let mut paint = |room, arg0|  match arg0 {
-    [] => "".to_string(),
-    (text, fg, bold) /*RT-TODO cons*/ :: rest => { let text = truncate( room, text) ;
-        styled(color, s, fg, bg, bold, text)
-         +  paint (max( 0, (room - text_width( text)))) rest },
-  }
-  ;
-  styled(color, s, bg, (rt_string_make((min( 2, width)), b' ')))
-   +  paint( inner, segments)
-   +  styled(color, s, bg, (rt_string_make((max(0, width - 2 - text_width( visible))), b' ')))
-
 // Cache-percent color bands (user 2026-12-31), shared by the
 // Context cached row and the Token usage Cache rate rows
 // (total and per-model): >=90 green,
@@ -500,379 +443,419 @@ pub fn sidebar_header<T3: Clone + Drop>(color: Option<bool>, inner: Option<RtTod
 // (same mapping as the Host panel levels); orange/purple
 // have no feedback semantic, so they take the theme hue
 // scales' 400 step, which is mode-aware like the rest.
+pub fn cache_percent_color(
+    s: &Sidebar, percent: f64, ) -> crate::tui_theme::Color {
+    if percent >= 90.0 {
+        s.theme.text_feedback_success.base.clone()
+    } else if percent >= 80.0 {
+        s.theme.text_feedback_warning.base.clone()
+    } else if percent >= 70.0 {
+        let color: crate::tui_theme::Color =
+            crate::tui_theme::hue_get(&s.theme.hue.orange, 400);
+        color
+    } else if percent >= 60.0 {
+        s.theme.text_feedback_error.base.clone()
+    } else if percent >= 50.0 {
+        let color: crate::tui_theme::Color =
+            crate::tui_theme::hue_get(&s.theme.hue.purple, 400);
+        color
+    } else {
+        s.theme.text_muted.clone()
+    }
 }
-
-
-pub fn cache_percent_color<T0: Clone + Drop>(s: Sidebar, percent: f64) -> String {
-  if percent >= 90.0 { s.theme.text_feedback_success.base
-  } else { if percent >= 80.0 { s.theme.text_feedback_warning.base
-  } else { if percent >= 70.0 { crate::tui_theme::hue_get(s.theme.hue.orange, 400)
-  } else { if percent >= 60.0 { s.theme.text_feedback_error.base
-  } else { if percent >= 50.0 { crate::tui_theme::hue_get(s.theme.hue.purple, 400)
-  } else { s.theme.text_muted
-
-// routes/session/sidebar.tsx: the scrollbox content box_ carries
+// routes/session/sidebar.tsx: the scrollbox content box carries
 // paddingRight 1 inside the sidebar padding 2/2, so builtin
 // section rows paint in width-5, not the footer's width-4.
-}
-
-
-}}}}}
-pub fn context_section(color: Option<bool>, width: i64, s: Sidebar) -> Vec<String> {
-  // sidebar_context.rs view/update: the snapshot exists only
-// with usage or a finite positive cost (a non-finite family
-// cost sanitizes to 0), and the spent/subagents rows each
-// need a finite positive amount -- an infinite cost shows
-// no spent row and alone hides the section
-  let spent = rt_float_is_finite(s.cost) && s.cost > 0.0 ;
-  if s.tokens == None && !spent( { Vec::new()
-  }) else {
-    let muted = s.theme.text_muted ;rt_append(vec![
-      sidebar_line(color, (width - 5) width s s.theme.text_base
-        true "Context")], (match s.tokens {
-       None => Vec::new(),
-       Some(tokens) =rt_append(>
-           vec![ sidebar_line( color) , (width - 5) width s muted false
-               ((match s.raw_tokens {
-                 Some(raw) => crate::tui_util::grouped_float(raw),
-                 None => group_thousands( tokens))
-                 +  " tokens") ],
-               },rt_append((match s.percent {
-              None => Vec::new(),
-              Some(percent) =>
-                  vec![ sidebar_line(color, (width - 5) width s muted false
-                      (string_of_int( percent)  +  "{}sed"))]),
-           },rt_append((match s.cached_percent {
-              None => Vec::new(),
-              Some(cached) => { let percent =
-                    if s.cold_start { 0.0
+pub fn context_section(
+    color: Option<bool>, width: i64, s: &Sidebar, ) -> Vec<String> {
+    // sidebar_context.rs view/update: the snapshot exists only
+    // with usage or a finite positive cost (a non-finite family
+    // cost sanitizes to 0), and the spent/subagents rows each
+    // need a finite positive amount -- an infinite cost shows
+    // no spent row and alone hides the section
+    let spent = rt_float_is_finite(s.cost) && s.cost > 0.0;
+    if s.tokens == None && !spent {
+        Vec::new()
+    } else {
+        let muted = s.theme.text_muted.clone();
+        let line = |fg: crate::tui_theme::Color, bold: bool, text: String| {
+            sidebar_line(color, false, -1, Some(width - 5), width, s, fg, bold, text)
+        };
+        let mut rows = vec![line(
+            s.theme.text_base.clone(), true, "Context".to_string(), )];
+        if let Some(tokens) = s.tokens {
+            rows.push(line(
+                muted.clone(), false, match s.raw_tokens {
+                    Some(raw) => {
+                        let grouped: String =
+                            crate::tui_util::grouped_float(raw);
+                        grouped
+                    }
+                    None => group_thousands(tokens), } + " tokens", ));
+            if let Some(percent) = s.percent {
+                rows.push(line(
+                    muted.clone(), false, percent.to_string() + "% used", ));
+            }
+            if let Some(cached) = s.cached_percent.clone() {
+                let percent = if s.cold_start {
+                    0.0
+                } else {
+                    rt_option_value(float_of_string_opt(cached.clone()), 0.0)
+                };
+                rows.push(line(
+                    cache_percent_color(s, percent), false, if s.cold_start {
+                        "cold start · 0% cached".to_string()
                     } else {
-                      rt_option_value((float_of_string_opt cached), 0.0);
-                  vec![ sidebar_line(color, (width - 5) width s
-                      (cache_percent_color( s, percent)) false
-                      (if s.cold_start { "cold start \u{00b7} 0{}ached".to_string()
-                       } else { cached  +  "{}ached") ]))) },
-           },
-    },rt_append((match s.usage_detail {
-       None => Vec::new(),
-       Some(d) => { let line =
-             format!("{{}} {{}} \u{{00b7}} {{}} {{}} \u{{00b7}} {{}} {{}} \u{{00b7}} {{}} {{}}")
-               (group_thousands( d.u_thoughts)) (crate::i18n::tr("thoughts"))
-               (group_thousands( d.u_tools)) (crate::i18n::tr("tools"))
-               (group_thousands( d.u_edits)) (crate::i18n::tr("edits"))
-               (group_thousands( d.u_turns)) (crate::i18n::tr("turns"))
-           ;
-           rt_list_map
-             (|row|
-               sidebar_line color , (width - 5) width s muted
-                 false row)
-             (wrap (max( 1, (width - 5))) line) }),
-    },rt_append((match s.session_id {
-       None | Some "" => Vec::new(),
-       Some(session_id) =>
-           // full session id, never truncated away: wraps
-// (hard-splits) at the inner width when narrow
-           rt_list_map
-             (|row|
-               sidebar_line color , (width - 5) width s muted
-                 false row)
-             (wrap (max( 1, (width - 5))) session_id)),
-    }, (if spent {rt_append(vec![
-           sidebar_line(color, (width - 5) width s muted false
-             (money( s.cost)  +  " spent"))], (if rt_float_is_finite(s.subagent_cost) && s.subagent_cost > 0.0 {
-              vec![
-                sidebar_line(color, (width - 5) width s muted false
-                  (money( s.subagent_cost)  +  " subagents"))]
-            } else { Vec::new())
-       } else { Vec::new()
-})}))))))}})}}
-pub fn usage_num<T0: Clone + Drop>(value: T0) -> String {
- crate::tui_util::grouped_float(value)
+                        cached + "% cached"
+                    }, ));
+            }
+        }
+        if let Some(d) = s.usage_detail.clone() {
+            // activity counts (user 2026-12-31), Kilo layout:
+            // one muted row under cached, wrapping at the
+            // painted inner width on a narrow sidebar
+            let thoughts_label: String = crate::i18n::tr("thoughts");
+            let tools_label: String = crate::i18n::tr("tools");
+            let edits_label: String = crate::i18n::tr("edits");
+            let turns_label: String = crate::i18n::tr("turns");
+            let text = format!(
+                "{} {} · {} {} · {} {} · {} {}", group_thousands(d.u_thoughts), thoughts_label, group_thousands(d.u_tools), tools_label,
+                group_thousands(d.u_edits), edits_label, group_thousands(d.u_turns), turns_label
+            );
+            for row in wrap(max(1, width - 5), text) {
+                rows.push(line(muted.clone(), false, row));
+            }
+        }
+        if let Some(session_id) = s.session_id.clone() {
+            if session_id != "" {
+                // full session id, never truncated away: wraps
+                // (hard-splits) at the inner width when narrow
+                for row in wrap(max(1, width - 5), session_id) {
+                    rows.push(line(muted.clone(), false, row));
+                }
+            }
+        }
+        if spent {
+            rows.push(line(muted.clone(), false, money(s.cost) + " spent"));
+            if rt_float_is_finite(s.subagent_cost) && s.subagent_cost > 0.0 {
+                rows.push(line(
+                    muted.clone(), false, money(s.subagent_cost) + " subagents", ));
+            }
+        }
+        rows
+    }
 }
-
-
-pub fn cache_rate_percent<T1: Clone + Drop, T2: Clone + Drop>(input: String, cache_read: T1, cache_write: T2) -> Option<RtTodo> {
-  let denom = input + cache_read + cache_write ;
-  if denom <= 0.0 || !(rt_float_is_finite(denom)) { None
-  } else { Some(cache_read / denom * 100.0)
+pub fn usage_num(value: f64) -> String {
+    let grouped: String = crate::tui_util::grouped_float(value);
+    grouped
 }
-
-
+pub fn cache_rate_percent(
+    input: f64, cache_read: f64, cache_write: f64, ) -> Option<f64> {
+    let denom = input + cache_read + cache_write;
+    if denom <= 0.0 || !rt_float_is_finite(denom) {
+        None
+    } else {
+        Some(cache_read / denom * 100.0)
+    }
 }
-pub fn usage_section(color: Option<bool>, width: i64, s: Sidebar) -> Vec<String> {
-  match s.usage_detail {
-  None => Vec::new(),
-  Some(d) => { let muted = s.theme.text_muted ;
-      let inner = width - 5 ;
-      let mut row = |text|
-        sidebar_line(color,  inner, width, s, muted, false, text)
-      ;
-      // Cache rate rows share the Context cached band colors
-// (user 2026-12-31)
-      let mut cache_rate_row = |prefix, input, cache_read, cache_write|
-        match cache_rate_percent( input, cache_read, cache_write, {
-        None => Vec::new(),
-        Some(percent) =>
-            vec![
-              sidebar_line( color, inner, width, s)
-                (cache_percent_color( s, percent)) false
-                (prefix  +  format!("{{}}%".to_string(), percent)),
-            ],
-        })
-      ;
-      let header =
-        sidebar_header(color, inner, width, s, (vec![rt_append(((if s.usage_open { "\u{25bc}".to_string() } else { "\u{25b6}")  +  " ",
-              s.theme.text_base, false),
-             (crate::i18n::tr(s.theme.text_base, true)),
-           ], (if s.usage_open { Vec::new()
-             } else {
-               vec![
-                 ( format!(" ({{}} \u{{00b7}} {{}})")
-                     (usage_num
-                        (d.u_input + d.u_output + d.u_reasoning
-                       + d.u_cache_read + d.u_cache_write))
-                     (crate::token_price::format_totals(d.u_costs)),
-                   muted, false ),
-               ]))))
-      ;
-      if !s.usage_open { vec![ header ]
-      } else {rt_append(vec![ header,
-          row ("Input "  +  usage_num( d.u_input)),
-          row ("Output "  +  usage_num( d.u_output)),
-          row ("Reasoning "  +  usage_num( d.u_reasoning)),
-          row ("Cache read "  +  usage_num( d.u_cache_read)),
-          row ("Cache write "  +  usage_num( d.u_cache_write)) ], cache_rate_row "Cache rate "), d.u_input
-            , d.u_cache_read
-            ,rt_append(rt_append(d.u_cache_write, vec![ row ("Cost "  +  crate::token_price::format_totals(d.u_costs)) ]), (if d.u_models == Vec::new() { Vec::new()
-           } else {
-             sidebar_line(color, inner, width, s, s.theme.text_base, true "Models"
-             /*RT-TODO cons*/ :: rt_list_concat_map, (rt_append(|m: UsageModel|
-                    [
-                      sidebar_line(color, inner, width, s, s.theme.text_base, false, m.model_name, row
-                        (format!("  Steps {{}} \u{{00b7}} Cost {{}}")
-                           m.steps
-                             (crate::token_price::format_money(m.model_currency)
-                                m.model_cost)),
-                      row
-                        (format!("  In {{}} \u{{00b7}} Out {{}}")
-                           (usage_num( m.m_input))
-                           (usage_num( m.m_output))),
-                      row
-                        (format!("  Reason {{}} \u{{00b7}} Cache {{}}")
-                           (usage_num( m.m_reasoning))
-                           (usage_num
-                              (m.m_cache_read + m.m_cache_write))))], cache_rate_row "  Cache rate "), m.m_input
-                        , m.m_cache_read
-                        , m.m_cache_write))
-                  d.u_models)
-
+pub fn usage_section(
+    color: Option<bool>, width: i64, s: &Sidebar, ) -> Vec<String> {
+    match s.usage_detail.clone() {
+        None => Vec::new(), Some(d) => {
+            let muted = s.theme.text_muted.clone();
+            let inner = width - 5;
+            let row = |text: String| {
+                sidebar_line(color, false, -1, Some(inner), width, s, muted.clone(), false, text)
+            };
+            // Cache rate rows share the Context cached band colors
+            // (user 2026-12-31)
+            let cache_rate_row = |prefix: &str, input: f64, cache_read: f64, cache_write: f64|
+             -> Vec<String> {
+                match cache_rate_percent(input, cache_read, cache_write) {
+                    None => Vec::new(), Some(percent) => vec![sidebar_line(
+                        color, false, -1, Some(inner), width, s, cache_percent_color(s, percent), false, prefix.to_string() + &format!("{:.1}%", percent), )], }
+            };
+            let mut segments = vec![
+                (
+                    (if s.usage_open { "▼" } else { "▶" }).to_string() + " ", s.theme.text_base.clone(), false, ), (
+                    crate::i18n::tr("Token usage"), s.theme.text_base.clone(), true, ), ];
+            if !s.usage_open {
+                let totals: String =
+                    crate::token_price::format_totals(d.u_costs.clone());
+                segments.push((
+                    format!(
+                        " ({} · {})", usage_num(
+                            d.u_input + d.u_output + d.u_reasoning
+                                + d.u_cache_read + d.u_cache_write, ), totals
+                    ), muted.clone(), false, ));
+            }
+            let header = sidebar_header(color, Some(inner), width, s, segments);
+            if !s.usage_open {
+                vec![header]
+            } else {
+                let mut rows = vec![
+                    header, row("Input ".to_string() + &usage_num(d.u_input)), row("Output ".to_string() + &usage_num(d.u_output)),
+                    row("Reasoning ".to_string() + &usage_num(d.u_reasoning)), row("Cache read ".to_string() + &usage_num(d.u_cache_read)), row(
+                        "Cache write ".to_string()
+                            + &usage_num(d.u_cache_write), ), ];
+                rows = rt_append(
+                    rows, cache_rate_row(
+                        "Cache rate ", d.u_input, d.u_cache_read, d.u_cache_write, ), );
+                let totals: String =
+                    crate::token_price::format_totals(d.u_costs.clone());
+                rows.push(row("Cost ".to_string() + &totals));
+                if !d.u_models.is_empty() {
+                    rows.push(sidebar_line(
+                        color, false, -1, Some(inner), width, s, s.theme.text_base.clone(), true, "Models".to_string(), ));
+                    for m in d.u_models.clone() {
+                        rows.push(sidebar_line(
+                            color, false, -1, Some(inner), width, s, s.theme.text_base.clone(), false, m.model_name.clone(), ));
+                        let cost: String = crate::token_price::format_money(
+                            m.model_currency, m.model_cost, );
+                        rows.push(row(format!(
+                            "  Steps {} · Cost {}", m.steps, cost
+                        )));
+                        rows.push(row(format!(
+                            "  In {} · Out {}", usage_num(m.m_input), usage_num(m.m_output)
+                        )));
+                        rows.push(row(format!(
+                            "  Reason {} · Cache {}", usage_num(m.m_reasoning), usage_num(m.m_cache_read + m.m_cache_write)
+                        )));
+                        rows = rt_append(
+                            rows, cache_rate_row(
+                                "  Cache rate ", m.m_input, m.m_cache_read, m.m_cache_write, ), );
+                    }
+                }
+                rows
+            }
+        }
+    }
+}
 // Local wall-clock label for a compaction entry; the copy
 // text carries the full date so a pasted summary stays
 // identifiable outside the session.
-})}
-
-
-}} }}}
-pub fn compaction_time_label<T0: Clone + Drop>(ms: T0) -> String {
-  let tm = rt_unix_localtime((rt_int64_to_float(ms) / 1000.0)) ;
-  format!("{{}}-{{}}-{{}} {{}}:{{}}".to_string(), (tm.tm_year + 1900))
-    (tm.tm_mon + 1) tm.tm_mday(tm.tm_hour tm.tm_min
+pub fn compaction_time_label(ms: i64) -> String {
+    let tm = rt_unix_localtime(ms as f64 / 1000.0);
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}", tm.5 + 1900, tm.4 + 1, tm.3, tm.2, tm.1
+    )
 }
-
-
 pub fn compaction_copy_text(title: String, entry: CompactionEntry) -> String {
-  title  +  " \u{00b7} "  +  compaction_time_label( entry.comp_time_ms)
-   +  "\n\n"  +  entry.comp_summary
-
+    title
+        + " · "
+        + &compaction_time_label(entry.comp_time_ms)
+        + "\n\n"
+        + &entry.comp_summary
+}
 // Compaction history (user 2026-12-31): last 3 completed
 // compactions, newest first, each titled with the current
 // conversation title + compaction time and its in/out
 // tokens; the copy glyph copies title + time + summary.
 // Hidden entirely when the session never compacted.
+pub fn compaction_section(
+    color: Option<bool>, width: i64, s: &Sidebar, ) -> Vec<String> {
+    match s.usage_detail.clone() {
+        Some(d) if !d.u_compactions.is_empty() => {
+            let entries = d.u_compactions.clone();
+            let muted = s.theme.text_muted.clone();
+            let inner = width - 5;
+            let mut segments = vec![
+                (
+                    (if s.compaction_open { "▼" } else { "▶" }).to_string()
+                        + " ", s.theme.text_base.clone(), false, ), (
+                    crate::i18n::tr("Compaction"), s.theme.text_base.clone(), true, ), ];
+            if !s.compaction_open {
+                segments.push((
+                    format!(" ({})", rt_list_length(&entries)), muted.clone(), false, ));
+            }
+            let header = sidebar_header(color, Some(inner), width, s, segments);
+            if !s.compaction_open {
+                vec![header]
+            } else {
+                let mut rows = vec![header];
+                for entry in entries {
+                    let glyph = if s.compaction_copied
+                        == Some(entry.comp_id.clone())
+                    {
+                        "✓"
+                    } else {
+                        "⧉"
+                    };
+                    rows.push(sidebar_line(
+                        color, false, -1, Some(inner), width, s, s.theme.text_base.clone(), false, glyph.to_string()
+                            + " "
+                            + &s.title
+                            + " · "
+                            + &compaction_time_label(entry.comp_time_ms), ));
+                    let input: String =
+                        crate::tui_util::locale_number(entry.comp_input);
+                    let output: String =
+                        crate::tui_util::locale_number(entry.comp_output);
+                    rows.push(sidebar_line(
+                        color, false, -1, Some(inner), width, s, muted.clone(), false, format!("  {} in · {} out", input, output), ));
+                }
+                rows
+            }
+        }
+        _ => Vec::new(), }
 }
-
-
-pub fn compaction_section(color: Option<bool>, width: i64, s: Sidebar) -> String {
-  match s.usage_detail {
-  Some( { u_compactions:  (rt_cons(_, _) as entries), _ }) => { let muted = s.theme.text_muted ;
-      let inner = width - 5 ;
-      let header =
-        sidebar_header(color, inner, width, s, (vec![rt_append(((if s.compaction_open { "\u{25bc}".to_string() } else { "\u{25b6}")
-               +  " ", s.theme.text_base, false),
-             (crate::i18n::tr(s.theme.text_base, true)),
-           ], (if s.compaction_open { Vec::new()
-              } else {
-                vec![
-                  ( format!(" ({{}})".to_string(), (rt_list_length(&entries))),
-                    muted, false ),
-                ]))))
-      ;
-      if !s.compaction_open { vec![ header ]
-      } else {
-        rt_cons(header, rt_list_concat_map)
-             (|entry: CompactionEntry|
-               let glyph =
-                 if s.compaction_copied == Some( entry.comp_id, {
-                   "\u{2713}".to_string()
-                 }) else { "\u{29c9}"
-               ;
-               vec![
-                 sidebar_line(color, inner, width, s, s.theme.text_base, false, (glyph  +  " "  +  s.title  +  " \u{00b7} "
-                    +  compaction_time_label( entry.comp_time_ms))),
-                 sidebar_line(color, inner, width, s, muted, false, (format!("  {{}} in \u{{00b7}} {{}} out")
-                      (crate::tui_util::locale_number(entry.comp_input))
-                      (crate::tui_util::locale_number(entry.comp_output)))),
-               ])
-             entries,
-  _ => Vec::new(),
-}}
-
-
-}} }}}
-pub fn limit_section(color: Option<bool>, width: i64, s: Sidebar) -> Vec<String> {
-  // sidebar/limit.tsx: the row shows whenever a limit applies;
-// formatDollars renders NaN/infinity as $NaN/$∞
-  match s.limit_left {
-  Some(left) => { let fg =
-        if s.limit_danger { s.theme.text_feedback_error.base
-        } else { s.theme.text_muted
-      ;
-      vec![
-        sidebar_line(color, (width - 5) width s
-          s.theme.text_base true "Limit",
-        sidebar_line(color, (width - 5) width s fg false
-          (crate::tui_util::format_dollars(left)  +  " remaining")))],
-  _ => Vec::new(),
-} }}
-
-
+pub fn limit_section(
+    color: Option<bool>, width: i64, s: &Sidebar, ) -> Vec<String> {
+    // sidebar/limit.tsx: the row shows whenever a limit applies;
+    // formatDollars renders NaN/infinity as $NaN/$∞
+    match s.limit_left {
+        Some(left) => {
+            let fg = if s.limit_danger {
+                s.theme.text_feedback_error.base.clone()
+            } else {
+                s.theme.text_muted.clone()
+            };
+            let dollars: String = crate::tui_util::format_dollars(left);
+            vec![
+                sidebar_line(
+                    color, false, -1, Some(width - 5), width, s, s.theme.text_base.clone(), true, "Limit".to_string(), ), sidebar_line(
+                    color, false, -1, Some(width - 5), width, s, fg, false, dollars + " remaining", ), ]
+        }
+        None => Vec::new(), }
 }
-pub fn mcp_section(color: Option<bool>, width: i64, s: Sidebar) -> String {
-  let list_ = s.mcp ;
-  if list_ == Vec::new() { Vec::new()
-  } else {
-    let many = rt_list_length(&list_) > 2 ;
-    let on =
-      rt_list_length(&(rt_list_filter((|m| m.status == McpStatus::Connected), list_)))
-    ;
-    let bad =
-      rt_list_length
-        (rt_list_filter
-           (|m| m.status == McpStatus::Failed || m.status == McpStatus::Needs_auth)
-           list_)
-    ;
-    let header =
-      (if many {
-         vec![ ((if s.mcp_open { "▼".to_string() } else { "▶")  +  " ", s.theme.text_base, false) ]
-       } else {rt_append(Vec::new(),rt_append(vec![ ("MCP".to_string(), s.theme.text_base, true) ], (if !s.mcp_open {
-           vec![
-             ( format!(" ({{}} active{{}})".to_string(), on)
-                 (if bad > 0 {
-                    format!(", {{}} error{{}}".to_string(), bad)
-                      (if bad > 1 { "s".to_string() } else { "")
-                  } else { ""),
-               s.theme.text_muted,
-               false ),
-           ]
-         } else { Vec::new())
-    ;
-    let rows =
-      if many && !s.mcp_open { Vec::new()
-      } else {
-        rt_list_map
-          (|m|
-            let dot =
-              match m.status {
-              McpStatus::Connected => s.theme.text_feedback_success.base,
-              McpStatus::Failed => s.theme.text_feedback_error.base,
-              McpStatus::Needs_auth => s.theme.text_feedback_warning.base,
-              McpStatus::Disabled | McpStatus::Pending_mcp | McpStatus::Other_mcp _ => s.theme.text_muted,
-              }
-            ;
-            let label = mcp_status_label( m.status) ;
-            let inner = max(0, width - 5) ;
-            let name_width = max(0, inner - 2 - 1 - text_width( label)) ;
-            let name = truncate( name_width, m.name) ;
-            let gap = max(1, inner - 2 - text_width( name) - text_width( label)) ;
-            let bg = s.theme.background_raised_base ;
-            styled( color, s, bg, "  ")
-             +  styled( color, s) , dot bg "•"
-             +  styled( color, s, bg, " ")
-             +  styled( color, s) , s.theme.text_base bg , true name
-             +  styled(color, s, bg, rt_string_make(gap, b' '))
-             +  styled( color, s)
-                , 
-                  (if m.status == McpStatus::Failed {
-                     s.theme.text_feedback_error.base
-                   } else { s.theme.text_muted)
-                bg label
-             +  styled( color, s, bg)
-                (rt_string_make
-                   (max( 0)
-                      (width - 4 - text_width( name) - gap
-                     - text_width( label)))
-                   b' '))
-          list_
-    ;
-    sidebar_header(color, (width - 5) width s rt_cons(header, rows))}
-
-
-}}}}))}})}}
-pub fn todo_section(color: Option<bool>, width: i64, s: Sidebar) -> Vec<String> {
-  let list_ = s.todos ;
-  if list_ == Vec::new() { Vec::new()
-  } else {
-    let many = rt_list_length(&list_) > 2 ;
-    let remaining =
-      rt_list_length
-        (rt_list_filter
-           (|t: Todo| t.status == TodoStatus::Pending || t.status == TodoStatus::In_progress)
-           list_)
-    ;
-    let header =
-      (if many {
-         vec![ ((if s.todo_open { "▼".to_string() } else { "▶")  +  " ", s.theme.text_base, false) ]
-       } else {rt_append(Vec::new(),rt_append(vec![ ("Todo".to_string(), s.theme.text_base, true) ], (if many && !s.todo_open {
-           vec![
-             ( format!(" ({{}} remaining)".to_string(), remaining),
-               s.theme.text_muted,
-               false ),
-           ]
-         } else { Vec::new())
-    ;
-    let rows =
-      if many && !s.todo_open { Vec::new()
-      } else {
-        rt_list_concat_map
-          (|t: Todo|
-            let fg =
-              match t.status {
-              TodoStatus::In_progress => s.theme.text_feedback_warning.base,
-              TodoStatus::Cancelled => s.theme.text_faint,
-              TodoStatus::Pending | TodoStatus::Completed => s.theme.text_muted,
-              }
-            ;
-            // marker + space take 4 of the width-5 inner row;
-// wrapping wider would truncate content away
-            let inner = max(0, width - 5 - 4) ;rt_list_mapi|i, line| {
-                   sidebar_line( color) }, (width - 5) width s fg false
-                     , 
-                       (if t.status == TodoStatus::Cancelled { 4 } else { -1)
-                     ((if i == 0 { todo_marker( t.status)  +  " "
-                       } else { "    ")
-                       +  line), wrap( inner, t.content))
-          list_
-    ;
-    sidebar_header(color, (width - 5) width s rt_cons(header, rows))}
-
-
-}}}))}})}}
-pub fn host_level_color(s: Sidebar, arg0: HostLevel) -> String {
- match arg0 {
-  HostLevel::Host_ok => s.theme.text_feedback_success.base,
-  HostLevel::Host_warn => s.theme.text_feedback_warning.base,
-  HostLevel::Host_bad => s.theme.text_feedback_error.base,
-  HostLevel::Host_muted => s.theme.text_muted,
-  HostLevel::Host_base => s.theme.text_base,
-}}
-
+pub fn mcp_section(color: Option<bool>, width: i64, s: &Sidebar) -> Vec<String> {
+    let list = s.mcp.clone();
+    if list.is_empty() {
+        Vec::new()
+    } else {
+        let many = rt_list_length(&list) > 2;
+        let on = rt_list_length(&rt_list_filter(
+            |m: &McpServer| m.status == McpStatus::Connected, list.clone(), ));
+        let bad = rt_list_length(&rt_list_filter(
+            |m: &McpServer| {
+                m.status == McpStatus::Failed
+                    || m.status == McpStatus::Needs_auth
+            }, list.clone(), ));
+        let mut header: Vec<(String, crate::tui_theme::Color, bool)> =
+            Vec::new();
+        if many {
+            header.push((
+                (if s.mcp_open { "▼" } else { "▶" }).to_string() + " ", s.theme.text_base.clone(), false, ));
+        }
+        header.push(("MCP".to_string(), s.theme.text_base.clone(), true));
+        if !s.mcp_open {
+            header.push((
+                format!(
+                    " ({} active{})", on, if bad > 0 {
+                        format!(", {} error{}", bad, if bad > 1 { "s" } else { "" })
+                    } else {
+                        "".to_string()
+                    }
+                ), s.theme.text_muted.clone(), false, ));
+        }
+        let mut rows: Vec<String> = Vec::new();
+        if !(many && !s.mcp_open) {
+            for m in list {
+                let dot = match m.status.clone() {
+                    McpStatus::Connected => {
+                        s.theme.text_feedback_success.base.clone()
+                    }
+                    McpStatus::Failed => {
+                        s.theme.text_feedback_error.base.clone()
+                    }
+                    McpStatus::Needs_auth => {
+                        s.theme.text_feedback_warning.base.clone()
+                    }
+                    McpStatus::Disabled
+                    | McpStatus::Pending_mcp
+                    | McpStatus::Other_mcp(_) => s.theme.text_muted.clone(), };
+                let label = mcp_status_label(m.status.clone());
+                let inner = max(0, width - 5);
+                let name_width = max(0, inner - 2 - 1 - text_width(label.clone()));
+                let name = truncate(name_width, m.name.clone());
+                let gap = max(
+                    1, inner - 2 - text_width(name.clone()) - text_width(label.clone()), );
+                let bg = s.theme.background_raised_base.clone();
+                rows.push(
+                    styled(color, s, None, Some(bg.clone()), false, false, false, "  ")
+                        + &styled(color, s, Some(dot), Some(bg.clone()), false, false, false, "•")
+                        + &styled(color, s, None, Some(bg.clone()), false, false, false, " ")
+                        + &styled(color, s, Some(s.theme.text_base.clone()), Some(bg.clone()), true, false, false, &name)
+                        + &styled(color, s, None, Some(bg.clone()), false, false, false, &rt_string_make(gap, b' '))
+                        + &styled(
+                            color, s, Some(if m.status == McpStatus::Failed {
+                                s.theme.text_feedback_error.base.clone()
+                            } else {
+                                s.theme.text_muted.clone()
+                            }), Some(bg.clone()), false, false, false, &label, )
+                        + &styled(
+                            color, s, None, Some(bg), false, false, false, &rt_string_make(
+                                max(
+                                    0, width - 4 - text_width(name.clone()) - gap
+                                        - text_width(label.clone()), ), b' ', ), ), );
+            }
+        }
+        let mut out = vec![sidebar_header(
+            color, Some(width - 5), width, s, header, )];
+        out = rt_append(out, rows);
+        out
+    }
+}
+pub fn todo_section(color: Option<bool>, width: i64, s: &Sidebar) -> Vec<String> {
+    let list = s.todos.clone();
+    if list.is_empty() {
+        Vec::new()
+    } else {
+        let many = rt_list_length(&list) > 2;
+        let remaining = rt_list_length(&rt_list_filter(
+            |t: &Todo| {
+                t.status == TodoStatus::Pending
+                    || t.status == TodoStatus::In_progress
+            }, list.clone(), ));
+        let mut header: Vec<(String, crate::tui_theme::Color, bool)> =
+            Vec::new();
+        if many {
+            header.push((
+                (if s.todo_open { "▼" } else { "▶" }).to_string() + " ", s.theme.text_base.clone(), false, ));
+        }
+        header.push(("Todo".to_string(), s.theme.text_base.clone(), true));
+        if many && !s.todo_open {
+            header.push((
+                format!(" ({} remaining)", remaining), s.theme.text_muted.clone(), false, ));
+        }
+        let mut rows: Vec<String> = Vec::new();
+        if !(many && !s.todo_open) {
+            for t in list {
+                let fg = match t.status.clone() {
+                    TodoStatus::In_progress => {
+                        s.theme.text_feedback_warning.base.clone()
+                    }
+                    TodoStatus::Cancelled => s.theme.text_faint.clone(), TodoStatus::Pending | TodoStatus::Completed => {
+                        s.theme.text_muted.clone()
+                    }
+                };
+                // marker + space take 4 of the width-5 inner row;
+                // wrapping wider would truncate content away
+                let inner = max(0, width - 5 - 4);
+                for (i, line) in wrap(inner, t.content.clone()).into_iter().enumerate() {
+                    rows.push(sidebar_line(
+                        color, false, if t.status == TodoStatus::Cancelled {
+                            4
+                        } else {
+                            -1
+                        }, Some(width - 5), width, s, fg.clone(), false, (if i == 0 {
+                            todo_marker(t.status.clone()) + " "
+                        } else {
+                            "    ".to_string()
+                        }) + &line, ));
+                }
+            }
+        }
+        let mut out = vec![sidebar_header(
+            color, Some(width - 5), width, s, header, )];
+        out = rt_append(out, rows);
+        out
+    }
+}
+pub fn host_level_color(
+    s: &Sidebar, level: HostLevel, ) -> crate::tui_theme::Color {
+    match level {
+        HostLevel::Host_ok => s.theme.text_feedback_success.base.clone(), HostLevel::Host_warn => s.theme.text_feedback_warning.base.clone(),
+        HostLevel::Host_bad => s.theme.text_feedback_error.base.clone(), HostLevel::Host_muted => s.theme.text_muted.clone(),
+        HostLevel::Host_base => s.theme.text_base.clone(), }
+}

@@ -606,7 +606,7 @@ pub mod claude_agent {
        with a reported window carries a body. */
     pub fn quota_body(limited: bool, rejected: Option<&Json>) -> Option<String> {
         if limited {
-            rejected.map(|rejected| crate::json::to_string(rejected.clone()))
+            rejected.map(|rejected| crate::json::to_string(rejected))
         } else {
             None
         }

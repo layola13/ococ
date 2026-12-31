@@ -591,7 +591,7 @@ pub fn usage_alert_state(mut state: String /* RT-TODO: param type */) {
                                             }
                                             }; { let mut (warned, toast) = crate::tui_screens::usage_alert((usage_warned(provider_id,
                                             model_id, row.usage_title, level, left, resets)).clone() /* deref */); {
-                                            *usage_warned().lock().unwrap() = warned; (match toast {
+                                            *usage_warned().lock() = warned; (match toast {
                                             Some(toast) => {
                                             crate::tui_app::show_toast(state, toast)
                                             }, None => { state

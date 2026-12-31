@@ -1,0 +1,296 @@
+// Ported from lib/tui_feature.ml (ococ 0.1.249), part 7: key/mouse byte encoding, JS TUI plugin lifecycle
+use super::*;
+
+// Key press -> bytes for the pty (EmbeddedTerminalRenderable
+// handleKeyPress): text as-is, enter CR, ctrl letters control
+// codes, alt/meta ESC prefix, arrows CSI, shift+tab CSI Z.
+// The rt event type has no Insert key (OCaml `Insert -> CSI 2~
+// is unreachable here).
+pub fn key_to_bytes_app(
+    app_cursor: bool,
+    event: crate::tui_notty::notty::unescape::Event,
+) -> String {
+    use crate::tui_notty::notty::unescape::Event;
+    use crate::tui_notty::{Direction, Key, Mod};
+    let has = |mods: &[Mod], m: Mod| mods.contains(&m);
+    let modifier = |mods: &[Mod]| -> i64 {
+        1 + if has(mods, Mod::Shift) { 1 } else { 0 }
+            + if has(mods, Mod::Meta) { 2 } else { 0 }
+            + if has(mods, Mod::Ctrl) { 4 } else { 0 }
+    };
+    let cursor_key = |final_: &str, mods: &[Mod]| -> String {
+        if modifier(mods) == 1 {
+            if app_cursor {
+                format!("\u{1b}O{}", final_)
+            } else {
+                format!("\u{1b}[{}", final_)
+            }
+        } else {
+            format!("\u{1b}[1;{}{}", modifier(mods), final_)
+        }
+    };
+    let tilde = |code: i64, mods: &[Mod]| -> String {
+        if modifier(mods) == 1 {
+            format!("\u{1b}[{}~", code)
+        } else {
+            format!("\u{1b}[{};{}~", code, modifier(mods))
+        }
+    };
+    match event {
+        Event::Key(Key::ASCII(c), mods) => {
+            if has(&mods, Mod::Ctrl) {
+                let code = (c as u8).to_ascii_uppercase() as i64 - 64;
+                if code >= 0 && code < 32 {
+                    format!(
+                        "{}{}",
+                        if has(&mods, Mod::Meta) { "\u{1b}" } else { "" },
+                        (code as u8) as char
+                    )
+                } else {
+                    String::new()
+                }
+            } else if has(&mods, Mod::Meta) {
+                format!("\u{1b}{}", c as char)
+            } else {
+                (c as char).to_string()
+            }
+        }
+        Event::Key(Key::Uchar(u), mods) => {
+            let text = u.to_string();
+            if has(&mods, Mod::Meta) {
+                format!("\u{1b}{}", text)
+            } else {
+                text
+            }
+        }
+        Event::Key(Key::Enter, mods) => {
+            if has(&mods, Mod::Meta) {
+                "\u{1b}\r".to_string()
+            } else {
+                "\r".to_string()
+            }
+        }
+        Event::Key(Key::Escape, _) => "\u{1b}".to_string(),
+        Event::Key(Key::Tab, mods) => {
+            if has(&mods, Mod::Shift) {
+                "\u{1b}[Z".to_string()
+            } else if has(&mods, Mod::Meta) {
+                "\u{1b}\t".to_string()
+            } else {
+                "\t".to_string()
+            }
+        }
+        Event::Key(Key::Backspace, mods) => {
+            if has(&mods, Mod::Meta) {
+                "\u{1b}\u{7f}".to_string()
+            } else {
+                "\u{7f}".to_string()
+            }
+        }
+        Event::Key(Key::Arrow(Direction::Up), mods) => cursor_key("A", &mods),
+        Event::Key(Key::Arrow(Direction::Down), mods) => {
+            cursor_key("B", &mods)
+        }
+        Event::Key(Key::Arrow(Direction::Right), mods) => {
+            cursor_key("C", &mods)
+        }
+        Event::Key(Key::Arrow(Direction::Left), mods) => {
+            cursor_key("D", &mods)
+        }
+        Event::Key(Key::Home, mods) => cursor_key("H", &mods),
+        Event::Key(Key::End, mods) => cursor_key("F", &mods),
+        Event::Key(Key::Page(Direction::Up), mods) => tilde(5, &mods),
+        Event::Key(Key::Page(Direction::Down), mods) => tilde(6, &mods),
+        Event::Key(Key::Delete, mods) => tilde(3, &mods),
+        Event::Key(Key::Function(n), mods) => {
+            if n >= 1 && n <= 4 {
+                let final_ = ((b'P' + (n - 1) as u8) as char).to_string();
+                if modifier(&mods) == 1 {
+                    format!("\u{1b}O{}", final_)
+                } else {
+                    format!("\u{1b}[1;{}{}", modifier(&mods), final_)
+                }
+            } else {
+                let code = match n {
+                    5 => 15,
+                    6 => 17,
+                    7 => 18,
+                    8 => 19,
+                    9 => 20,
+                    10 => 21,
+                    11 => 23,
+                    12 => 24,
+                    _ => 0,
+                };
+                if code == 0 {
+                    String::new()
+                } else {
+                    tilde(code, &mods)
+                }
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+pub fn key_to_bytes(
+    event: crate::tui_notty::notty::unescape::Event,
+) -> String {
+    key_to_bytes_app(false, event)
+}
+
+pub fn vt_key_to_bytes(
+    vt: &Vt,
+    event: crate::tui_notty::notty::unescape::Event,
+) -> String {
+    key_to_bytes_app(vt.app_cursor, event)
+}
+
+// Mouse reporting for a child that enabled it (?1000/1002/1003,
+// SGR ?1006): [col]/[row] are 1-based pane-local cells.
+// Scroll direction sign follows the rt caller: negative is up.
+pub fn vt_mouse_bytes(
+    vt: &Vt,
+    kind: crate::tui_app::TermMouseKind,
+    col: i64,
+    row: i64,
+    mods: Vec<crate::tui_app::notty::Mod>,
+) -> String {
+    use crate::tui_app::notty::Mod;
+    use crate::tui_app::{PressKind, TermMouseKind};
+    if vt.mouse_mode == 0 {
+        return String::new();
+    }
+    let has = |m: Mod| mods.contains(&m);
+    let mod_bits = (if has(Mod::Shift) { 4 } else { 0 })
+        + (if has(Mod::Meta) { 8 } else { 0 })
+        + (if has(Mod::Ctrl) { 16 } else { 0 });
+    let col = 1.max(col);
+    let row = 1.max(row);
+    let encode = |button: i64, release: bool| -> String {
+        if vt.mouse_sgr {
+            format!(
+                "\u{1b}[<{};{};{}{}",
+                button + mod_bits,
+                col,
+                row,
+                if release { "m" } else { "M" }
+            )
+        } else {
+            let byte = |n: i64| -> String {
+                ((255.min(n + 32)) as u8 as char).to_string()
+            };
+            format!(
+                "\u{1b}[M{}{}{}",
+                byte((if release { 3 } else { button }) + mod_bits),
+                byte(col),
+                byte(row)
+            )
+        }
+    };
+    match kind {
+        TermMouseKind::Press(PressKind::Left) => encode(0, false),
+        TermMouseKind::Press(PressKind::Middle) => encode(1, false),
+        TermMouseKind::Press(PressKind::Right) => encode(2, false),
+        TermMouseKind::Press(PressKind::Scroll(direction)) => {
+            if direction < 0 {
+                encode(64, false)
+            } else {
+                encode(65, false)
+            }
+        }
+        TermMouseKind::Release => encode(0, true),
+        TermMouseKind::Drag => {
+            if vt.mouse_mode >= 1002 {
+                encode(32, false)
+            } else {
+                String::new()
+            }
+        }
+    }
+}
+
+// ---------- JS TUI plugin lifecycle (plugin/context.tsx) ----------
+// activate: deactivate first, clear contributions, setup, on
+// failure clear contributions and record setup failure; success
+// marks active. deactivate: inactive first, run cleanups, clear
+// contributions, status inactive. Serialized by caller queue.
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct TuiPluginRegistration {
+    pub plugin_id: String,
+    pub plugin_active: bool,
+    pub plugin_routes: Vec<String>,
+    pub plugin_slots: Vec<String>,
+    pub plugin_cleanups: i64,
+    pub plugin_setup_error: Option<String>,
+}
+
+pub fn tui_plugin_register(id: String) -> TuiPluginRegistration {
+    TuiPluginRegistration {
+        plugin_id: id,
+        plugin_active: false,
+        plugin_routes: Vec::new(),
+        plugin_slots: Vec::new(),
+        plugin_cleanups: 0,
+        plugin_setup_error: None,
+    }
+}
+
+pub fn tui_plugin_clear_contributions(
+    reg: TuiPluginRegistration,
+) -> TuiPluginRegistration {
+    TuiPluginRegistration {
+        plugin_routes: Vec::new(),
+        plugin_slots: Vec::new(),
+        ..reg
+    }
+}
+
+pub fn tui_plugin_activate(
+    reg: TuiPluginRegistration,
+    setup: &dyn Fn() -> Result<(Vec<String>, Vec<String>, i64), String>,
+) -> (TuiPluginRegistration, bool) {
+    let reg = tui_plugin_clear_contributions(TuiPluginRegistration {
+        plugin_active: false,
+        plugin_cleanups: 0,
+        ..reg
+    });
+    match setup() {
+        Ok((routes, slots, cleanups)) => (
+            TuiPluginRegistration {
+                plugin_active: true,
+                plugin_routes: routes,
+                plugin_slots: slots,
+                plugin_cleanups: cleanups,
+                plugin_setup_error: None,
+                ..reg
+            },
+            true,
+        ),
+        Err(message) => (
+            TuiPluginRegistration {
+                plugin_setup_error: Some(message),
+                ..tui_plugin_clear_contributions(reg)
+            },
+            false,
+        ),
+    }
+}
+
+pub fn tui_plugin_deactivate(
+    reg: TuiPluginRegistration,
+    cleanup: &dyn Fn() -> Result<(), String>,
+) -> (TuiPluginRegistration, bool) {
+    if !reg.plugin_active {
+        (reg, false)
+    } else {
+        let reg = TuiPluginRegistration {
+            plugin_active: false,
+            plugin_cleanups: 0,
+            ..reg
+        };
+        let _result = cleanup();
+        // OCaml: Ok () -> true | Error _ -> true
+        (tui_plugin_clear_contributions(reg), true)
+    }
+}

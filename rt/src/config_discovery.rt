@@ -2,227 +2,347 @@
 /* Config discovery mirrors opencode
    packages/core/src/config/discovery.ts (Linux paths). */
 
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn names() {
-    [ "opencode.json"; "opencode.jsonc" ]
+use crate::platform::paths::Paths;
 
-
+pub fn names() -> Vec<String> {
+    vec!["opencode.json".to_string(), "opencode.jsonc".to_string()]
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct Sources {
-    pub system: Option<(String , bool)>,
+    pub system: Option<(String, bool)>,
     pub global: Option<String>,
     pub explicit: Option<String>,
     pub direct: Vec<String>,
-    pub project: Vec<(String , bool)>,
+    pub project: Vec<(String, bool)>,
     pub claude: Vec<String>,
     pub agents: Vec<String>,
-
 }
-pub fn join() {
-    crate::platform::paths::join
 
-
+pub fn join<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(dir: A, name: B) -> String {
+    crate::platform::paths::join(dir.as_ref(), name.as_ref())
 }
-pub fn is_dir(path: RtAny) {
-    try sys::is_directory path with Sys_error _ -> false
 
-
+pub fn is_dir<S: AsRef<str> + Drop>(path: S) -> bool {
+    std::path::Path::new(path.as_ref()).is_dir()
 }
-pub fn exists(path: RtAny) {
-    sys::file_exists path
 
-
+pub fn exists<S: AsRef<str> + Drop>(path: S) -> bool {
+    std::path::Path::new(path.as_ref()).exists()
 }
-pub fn normalize(path: RtAny) {
-  let mut absolute =
-    if String::length path > 0 && path[0] = b'/' { path
-    } else { join (sys::getcwd ()) path
-  let mut parts = String::split_on_char b'/' absolute;
-  let go = |acc| { match __arg { // RT-TODO: function };
-    [] => list::rev acc
-    | "" /*RT-TODO: cons ::*/ , rest | "." /*RT-TODO: cons ::*/ , rest => go acc rest
-    | ".." /*RT-TODO: cons ::*/ , rest => (
-        match acc { _ /*RT-TODO: cons ::*/ , tail -> go tail rest | [] -> go [] rest)
-    | part /*RT-TODO: cons ::*/ , rest => go (part /*RT-TODO: cons ::*/ , Acc) rest
-  "/" + String::concat "/" (go [] parts)
 
+pub fn normalize<S: AsRef<str> + Drop>(path: S) -> String {
+    let path = path.as_ref();
+    let absolute = if path.starts_with('/') {
+        path.to_string()
+    } else {
+        let cwd = std::env::current_dir()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        join(&cwd, path)
+    };
+    let mut acc: Vec<&str> = Vec::new();
+    for part in absolute.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                acc.pop();
+            }
+            part => acc.push(part),
+        }
+    }
+    format!("/{}", acc.join("/"))
+}
 
-
-
-}}}}}
-pub fn resolve(path: RtAny) {
-  /*RT-TODO: try*/ unix::realpath path { // RT-TODO: with unix::Unix_error _ -> normalize path
+pub fn resolve<S: AsRef<str> + Drop>(path: S) -> String {
+    let path = path.as_ref();
+    match std::fs::canonicalize(path) {
+        Ok(resolved) => resolved.to_string_lossy().into_owned(),
+        Err(_) => normalize(path),
+    }
+}
 
 /* Node path.normalize (POSIX): "." and empty segments collapse,
    ".." pops a normal segment, leading ".." survives on relative
    paths and is dropped at the root; empty becomes ".". */
-
-
-}}
-pub fn node_normalize(path: RtAny) {
-  let mut absolute = String::length path > 0 && path[0] = b'/';
-  let mut parts = String::split_on_char b'/' path;
-  let go = |acc| { match __arg { // RT-TODO: function };
-    [] => list::rev acc
-    | "" /*RT-TODO: cons ::*/ , rest | "." /*RT-TODO: cons ::*/ , rest => go acc rest
-    | ".." /*RT-TODO: cons ::*/ , rest => (
-        match acc {
-        | ".." /*RT-TODO: cons ::*/ , _ => go (".." /*RT-TODO: cons ::*/ , Acc) rest
-        | _ /*RT-TODO: cons ::*/ , tail => go tail rest
-        [] => if absolute { go [] rest } else { go [ ".." ] rest)
-    | part /*RT-TODO: cons ::*/ , rest => go (part /*RT-TODO: cons ::*/ , Acc) rest
-  match go [] parts {
-  [] => if absolute { "/" } else { "."
-  segments => 
-      (if absolute { "/" } else { "") + String::concat "/" segments
+pub fn node_normalize<S: AsRef<str> + Drop>(path: S) -> String {
+    let path = path.as_ref();
+    let absolute = path.starts_with('/');
+    let mut acc: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => match acc.last() {
+                Some(&"..") => acc.push(".."),
+                Some(_) => {
+                    acc.pop();
+                }
+                None => {
+                    if !absolute {
+                        acc.push("..");
+                    }
+                }
+            },
+            part => acc.push(part),
+        }
+    }
+    if acc.is_empty() {
+        if absolute {
+            "/".to_string()
+        } else {
+            ".".to_string()
+        }
+    } else if absolute {
+        format!("/{}", acc.join("/"))
+    } else {
+        acc.join("/")
+    }
+}
 
 /* Node path.dirname on an already-normalized path. */
-
-
-}}}}}}}}
-pub fn node_dirname(dir: RtAny) {
-  if dir = "/" { "/"
-  } else {
-    match String::rindex_opt dir b'/' {
-    None => "."
-    Some(0) => "/"
-    Some(i) => String::sub dir 0 i
+pub fn node_dirname<S: AsRef<str> + Drop>(dir: S) -> String {
+    let dir = dir.as_ref();
+    if dir == "/" {
+        "/".to_string()
+    } else {
+        match dir.rfind('/') {
+            None => ".".to_string(),
+            Some(0) => "/".to_string(),
+            Some(i) => dir[..i].to_string(),
+        }
+    }
+}
 
 /* Node path.join: concatenation, then normalize. */
-
-
-}}}
-pub fn node_join(dir: RtAny, name: RtAny) {
-    node_normalize (dir + "/" + name)
+pub fn node_join<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(
+    dir: A,
+    name: B,
+) -> String {
+    node_normalize(format!("{}/{}", dir.as_ref(), name.as_ref()))
+}
 
 /* Directories from [start] up to the root, nearest first, matching
    FSUtil.up with targets ["."]: the start is normalized lexically
    (a relative start stays relative, so "." walks to itself and
    ".." walks through "."), then path.dirname until fixed point. */
-
+pub fn directories_up<S: AsRef<str> + Drop>(start: S) -> Vec<String> {
+    let mut acc: Vec<String> = Vec::new();
+    let mut dir = node_normalize(start.as_ref());
+    loop {
+        let up = node_dirname(&dir);
+        acc.push(dir.clone());
+        if up == dir {
+            return acc;
+        }
+        dir = up;
+    }
 }
-pub fn directories_up(start: RtAny) {
-  let go = |dir, acc| {  };
-    let mut acc = dir /*RT-TODO: cons ::*/ , acc;
-    let mut up = node_dirname dir;
-    if up = dir { list::rev acc } else { go up acc
-  go (node_normalize start) []
 
-
-
-}}
-pub fn dedup(list_: RtAny) {
-  let mut seen = hashtbl::create 16;
-  list::filter
-    (|item|
-      if hashtbl::mem seen item { false
-      } else { {
-        hashtbl::add seen item (),
-        true
-      })
-    list
-
-
-
-}}
-pub fn system_directory() {
-    "/etc/opencode"
-
-
+pub fn dedup(list: Vec<String>) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    list.into_iter()
+        .filter(|item| {
+            if seen.contains(item) {
+                false
+            } else {
+                seen.push(item.clone());
+                true
+            }
+        })
+        .collect()
 }
-pub fn discover(global_enabled: Option<RtAny>) {
-    true) project_enabled: RtAny
-    claude_enabled: RtAny ?explicit paths: crate::platform::paths::t start () =
-  let mut global_directory = paths.config;
-  let mut global_claude = join paths.home ".claude";
-  let mut global_agents = join paths.home ".agents";
-  let mut config_directories = [ system_directory; global_directory ];
-  let mut global_roots = 
-    list::map resolve (config_directories /*RT-TODO: list append @*/ + [ global_claude; global_agents ])
-  let mut global_files = 
-    list::concat_map
-      (|dir| list::map (|name| resolve (join dir name)) names)
-      config_directories
-  let mut current = resolve start;
-  let mut directories = 
-    if *project_enabled { []
-    } else { Vec<If>::mem current
-        (list_::map resolve config_directories)
-    { [ node_normalize start ]
-    } else { directories_up start
-  /* Candidate order per directory in the original:
-     .claude, .agents, .opencode, then names reversed. */
-  let mut candidates = 
-    [ ".claude"; ".agents"; ".opencode" ] /*RT-TODO: list append @*/ + list::rev names
-  let mut discovered = 
-    list::concat_map
-      (|dir|
-        list::map
-          (|name|
-            let mut item = node_join dir name;
-            (item, resolve item, !(exists item)))
-          candidates)
-      directories
-  let mut visible_entries = 
-    list::filter
-      (|_, Resolved, _|
-        if global_enabled {
-          (!(list_::mem resolved global_roots))
-          && !(list_::mem resolved global_files)
+
+pub const system_directory: &str = "/etc/opencode";
+
+fn basename(path: &str) -> &str {
+    // Filename.basename
+    match path.rfind('/') {
+        None => path,
+        Some(i) => &path[i + 1..],
+    }
+}
+
+pub fn discover_with(
+    global_enabled: bool,
+    project_enabled: bool,
+    claude_enabled: bool,
+    explicit: Option<String>,
+    paths: &Paths,
+    start: &str,
+) -> Sources {
+    let global_directory = paths.config.clone();
+    let global_claude = join(&paths.home, ".claude");
+    let global_agents = join(&paths.home, ".agents");
+    let config_directories = vec![
+        system_directory.to_string(),
+        global_directory.clone(),
+    ];
+    let mut global_roots: Vec<String> =
+        config_directories.iter().map(|dir| resolve(dir)).collect();
+    global_roots.push(resolve(&global_claude));
+    global_roots.push(resolve(&global_agents));
+    let global_files: Vec<String> = config_directories
+        .iter()
+        .flat_map(|dir| {
+            names()
+                .into_iter()
+                .map(|name| resolve(join(dir, &name)))
+                .collect::<Vec<String>>()
+        })
+        .collect();
+    let current = resolve(start);
+    let directories = if !project_enabled {
+        Vec::new()
+    } else if config_directories
+        .iter()
+        .map(|dir| resolve(dir))
+        .any(|dir| dir == current)
+    {
+        vec![node_normalize(start)]
+    } else {
+        directories_up(start)
+    };
+    /* Candidate order per directory in the original:
+       .claude, .agents, .opencode, then names reversed. */
+    let mut candidates = vec![
+        ".claude".to_string(),
+        ".agents".to_string(),
+        ".opencode".to_string(),
+    ];
+    candidates.extend(names().into_iter().rev());
+    let discovered: Vec<(String, String, bool)> = directories
+        .iter()
+        .flat_map(|dir| {
+            candidates
+                .iter()
+                .map(|name| {
+                    let item = node_join(dir, name);
+                    let resolved = resolve(&item);
+                    let missing = !exists(&item);
+                    (item, resolved, missing)
+                })
+                .collect::<Vec<(String, String, bool)>>()
+        })
+        .collect();
+    let visible_entries: Vec<(String, String, bool)> = discovered
+        .into_iter()
+        .filter(|(_, resolved, _)| {
+            if global_enabled {
+                !global_roots.contains(resolved)
+                    && !global_files.contains(resolved)
+            } else {
+                !global_roots.iter().any(|root| {
+                    resolved == root
+                        || (resolved.len() > root.len()
+                            && &resolved[..root.len() + 1]
+                                == format!("{}/", root).as_str())
+                })
+            }
+        })
+        .collect();
+    let visible: Vec<String> =
+        visible_entries.iter().map(|(item, _, _)| item.clone()).collect();
+    Sources {
+        system: if global_enabled {
+            Some((
+                system_directory.to_string(),
+                is_dir(system_directory),
+            ))
         } else {
-          not
-            (list_::exists
-               (|root|
-                 resolved = root
-                 || String::length resolved > String::length root
-                    && String::sub resolved 0 (String::length root + 1)
-                       = root + "/")
-               global_roots))
-      discovered
-  let mut visible = list::map (|item, _, _| item) visible_entries;
-  let mut basename = filename::basename;
-  {
-    system =
-      (if global_enabled { Some (system_directory, is_dir system_directory)
-       } else { None);
-    global = (if global_enabled { Some(global_directory) } else { None);
-    explicit = option::map normalize explicit;
-    direct =
-      if *project_enabled { []
-      } else {
-        visible
-      /*RT-TODO: pipe |>*/ list::filter (|item|
-             !(list_::mem (basename item) [ ".agents"; ".claude"; ".opencode" ]))
-      /*RT-TODO: pipe |>*/ list::rev;
-    project =
-      if *project_enabled { []
-      } else {
-        visible_entries
-      /*RT-TODO: pipe |>*/ list::filter (|item, _, _| basename item = ".opencode")
-      /*RT-TODO: pipe |>*/ list::rev
-      /*RT-TODO: pipe |>*/ list::map (|item, _, missing|
-             (item, if missing { false } else { is_dir item));
-    claude =
-      if *claude_enabled { []
-      } else {
-        dedup
-        ((if global_enabled { [ global_claude ] } else { [])
-        /*RT-TODO: list append @*/ + (visible
-           /*RT-TODO: pipe |>*/ list::filter (|item| basename item = ".claude")
-           /*RT-TODO: pipe |>*/ list::Rev));
-    agents =
-      dedup
-        ((if global_enabled { [ global_agents ] } else { [])
-        /*RT-TODO: list append @*/ + (visible
-           /*RT-TODO: pipe |>*/ list::filter (|item| basename item = ".agents")
-           /*RT-TODO: pipe |>*/ list::Rev));
-  }
+            None
+        },
+        global: if global_enabled {
+            Some(global_directory)
+        } else {
+            None
+        },
+        explicit: explicit.map(|path| normalize(&path)),
+        direct: if !project_enabled {
+            Vec::new()
+        } else {
+            let mut direct: Vec<String> = visible
+                .iter()
+                .filter(|item| {
+                    ![".agents", ".claude", ".opencode"]
+                        .contains(&basename(item))
+                })
+                .cloned()
+                .collect();
+            direct.reverse();
+            direct
+        },
+        project: if !project_enabled {
+            Vec::new()
+        } else {
+            let mut project: Vec<(String, bool)> = visible_entries
+                .iter()
+                .filter(|(item, _, _)| basename(item) == ".opencode")
+                .map(|(item, _, missing)| {
+                    (
+                        item.clone(),
+                        if *missing { false } else { is_dir(item) },
+                    )
+                })
+                .collect();
+            project.reverse();
+            project
+        },
+        claude: if !claude_enabled {
+            Vec::new()
+        } else {
+            let mut claude: Vec<String> = if global_enabled {
+                vec![global_claude]
+            } else {
+                Vec::new()
+            };
+            let mut found: Vec<String> = visible
+                .iter()
+                .filter(|item| basename(item) == ".claude")
+                .cloned()
+                .collect();
+            found.reverse();
+            claude.extend(found);
+            dedup(claude)
+        },
+        agents: {
+            let mut agents: Vec<String> = if global_enabled {
+                vec![global_agents]
+            } else {
+                Vec::new()
+            };
+            let mut found: Vec<String> = visible
+                .iter()
+                .filter(|item| basename(item) == ".agents")
+                .cloned()
+                .collect();
+            found.reverse();
+            agents.extend(found);
+            dedup(agents)
+        },
+    }
+}
 
+pub fn discover(
+    paths: &Paths,
+    start: &str,
+    project_enabled: bool,
+    claude_enabled: bool,
+    explicit: Option<String>,
+    _unit: (),
+) -> Sources {
+    discover_with(
+        true,
+        project_enabled,
+        claude_enabled,
+        explicit,
+        paths,
+        start,
+    )
+}
 
-
-}}}}}}}}}}}}
-pub fn global_files(paths: RtAny) {
-  list::map (|name| join paths.config name) names
-
-
+pub fn global_files(paths: &Paths) -> Vec<String> {
+    names()
+        .into_iter()
+        .map(|name| join(&paths.config, &name))
+        .collect()
 }

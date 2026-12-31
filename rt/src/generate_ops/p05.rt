@@ -9,7 +9,7 @@ use crate::json::Json;
 use super::*;
 
 pub fn dedicated_transcription_attempt(env: &Env, payload: &Json, resolved: &Resolved, attempt: &mut AttemptState) -> Result<Json, crate::server_media::GenError> {
-    let ref_ = crate::server_media::model_ref(payload.clone()).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
+    let ref_ = crate::server_media::model_ref(&payload).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
     match require_secret(resolved) {
         Ok(secret) => {
             match route_for(resolved, crate::provider_media::Kind::Transcription) {
@@ -17,16 +17,16 @@ pub fn dedicated_transcription_attempt(env: &Env, payload: &Json, resolved: &Res
                     Err(unsupported_route(resolved, crate::provider_media::Kind::Transcription))
                 }
                 Some(route) => {
-                    match crate::ai_media_jobs::validate_transcription(&{ let mut options = crate::ai_media_jobs::transcription_options(&route.id, &resolved.model.model_id); options.diarize = match crate::json::find("diarize".to_string(), payload.clone()) { Some(Json::Bool(b)) => b, _ => false }; options.timestamps = string_field(payload.clone(), "timestamps"); options.prompt = string_field(payload.clone(), "prompt"); options.speakers = crate::json::find("speakers".to_string(), payload.clone()).and_then(crate::json::as_int); options }) {
+                    match crate::ai_media_jobs::validate_transcription(&{ let mut options = crate::ai_media_jobs::transcription_options(&route.id, &resolved.model.model_id); options.diarize = match crate::json::find("diarize", &payload) { Some(Json::Bool(b)) => b, _ => false }; options.timestamps = string_field(payload.clone(), "timestamps"); options.prompt = string_field(payload.clone(), "prompt"); options.speakers = crate::json::find("speakers", &payload).and_then(|v| crate::json::as_int(&v)); options }) {
                         Err(e) => {
                             Err(crate::server_media::GenError::Invalid_request { message: e.message.clone(), field: None })
                         }
                         Ok(()) => {
-                            let audio = crate::json::find("audio".to_string(), payload.clone());
+                            let audio = crate::json::find("audio", &payload);
                             let audio_data = audio.clone().and_then(|a| string_field(a, "data")).unwrap_or_default();
                             let audio_mime = audio.and_then(|a| string_field(a, "mime")).unwrap_or_else(|| "audio/mpeg".to_string());
                             let audio_bytes = String::from_utf8_lossy(&crate::provider_media::base64_decode(&audio_data)).into_owned();
-                            let request = crate::provider_media::transcription_request(&resolved.model.model_id, None, string_field(payload.clone(), "language"), string_field(payload.clone(), "prompt"), None, string_field(payload.clone(), "timestamps"), None, crate::json::find("native".to_string(), payload.clone()));
+                            let request = crate::provider_media::transcription_request(&resolved.model.model_id, None, string_field(payload.clone(), "language"), string_field(payload.clone(), "prompt"), None, string_field(payload.clone(), "timestamps"), None, crate::json::find("native", &payload));
                             let path = crate::provider_media::path_of(&route, &resolved.model.model_id, "", false);
                             let finish = |status: i64, text: String| {
                                 if crate::ai_media_outcomes::is_sse_body(&text) {
@@ -106,7 +106,7 @@ pub fn dedicated_transcription_attempt(env: &Env, payload: &Json, resolved: &Res
                                                                 None => {
                                                                     Vec::new()
                                                                 }
-                                                            }.clone(); __v.extend({ let mut __v = timing_fields("segments", &result.segments).clone(); __v.extend({ let mut __v = timing_fields("words", &result.words).clone(); __v.extend({ let mut __v = usage_fields(&json); __v.extend(match crate::json::find("native".to_string(), json.clone()) {
+                                                            }.clone(); __v.extend({ let mut __v = timing_fields("segments", &result.segments).clone(); __v.extend({ let mut __v = timing_fields("words", &result.words).clone(); __v.extend({ let mut __v = usage_fields(&json); __v.extend(match crate::json::find("native", &json) {
                                                                 Some(native) => {
                                                                     vec![("native".to_string(), native)]
                                                                 }
@@ -136,7 +136,7 @@ pub fn dedicated_transcription_attempt(env: &Env, payload: &Json, resolved: &Res
                                 }
                                 "google-transcription" => {
                                     let body = crate::provider_media::google_transcription_body(&{ let mut __r = request.clone(); __r.audio_url = Some(format!("data:{};base64,{}", audio_mime, audio_data)); __r });
-                                    match post(env, resolved, &route, path.clone(), crate::json::to_string(body), None, None, None, Some(&mut *attempt), &secret) {
+                                    match post(env, resolved, &route, path.clone(), crate::json::to_string(&body), None, None, None, Some(&mut *attempt), &secret) {
                                         Ok((info, text)) => {
                                             finish(info.status, text)
                                         }
@@ -160,7 +160,7 @@ pub fn dedicated_transcription_attempt(env: &Env, payload: &Json, resolved: &Res
                                                 Ok(upload_json) => {
                                                     let audio_url = string_field(upload_json.clone(), "upload_url").unwrap_or_default();
                                                     let body = crate::provider_media::assemblyai_transcription_body(&{ let mut __r = request.clone(); __r.audio_url = Some(audio_url); __r });
-                                                    match post(env, resolved, &route, path.clone(), crate::json::to_string(body), None, None, None, Some(&mut *attempt), &secret) {
+                                                    match post(env, resolved, &route, path.clone(), crate::json::to_string(&body), None, None, None, Some(&mut *attempt), &secret) {
                                                         Ok((info, submit_text)) => {
                                                             match parse_json_body(Some(info.status), &ref_.provider, &submit_text) {
                                                                 Ok(submit_json) => {
@@ -237,7 +237,7 @@ pub fn dedicated_transcription_attempt(env: &Env, payload: &Json, resolved: &Res
 // request after the upload; past it, never resubmit); the
 // language path retries inside language_generate only.
 pub fn generate_transcription(env: &Env, payload: &Json) -> Result<Json, crate::server_media::GenError> {
-    let ref_ = crate::server_media::model_ref(payload.clone()).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
+    let ref_ = crate::server_media::model_ref(&payload).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
     match transcription_input_error(payload) {
         Some(error) => {
             Err(error)
@@ -290,7 +290,7 @@ pub fn generate_transcription(env: &Env, payload: &Json) -> Result<Json, crate::
 // http overlay (schema/options.ts mergeTransport): headers/query
 // records, body deep-merged last by each protocol.
 pub fn http_headers_of(payload: &Json) -> Vec<(String, String)> {
-    match crate::json::find("http".to_string(), payload.clone()).and_then(|h| crate::json::find("headers".to_string(), h)) {
+    match crate::json::find("http", &payload).and_then(|h| crate::json::find("headers", &h)) {
         Some(Json::Object(fields)) => {
             fields.into_iter().filter_map(|__arg| match __arg {
                 (name, Json::String(value)) => {
@@ -308,7 +308,7 @@ pub fn http_headers_of(payload: &Json) -> Vec<(String, String)> {
 }
 
 pub fn http_query_of(payload: &Json) -> Vec<(String, Vec<String>)> {
-    match crate::json::find("http".to_string(), payload.clone()).and_then(|h| crate::json::find("query".to_string(), h)) {
+    match crate::json::find("http", &payload).and_then(|h| crate::json::find("query", &h)) {
         Some(Json::Object(fields)) => {
             fields.into_iter().filter_map(|__arg| match __arg {
                 (name, Json::String(value)) => {
@@ -341,7 +341,7 @@ pub fn http_query_of(payload: &Json) -> Vec<(String, Vec<String>)> {
 }
 
 pub fn http_body_of(payload: &Json) -> Option<Json> {
-    crate::json::find("http".to_string(), payload.clone()).and_then(|h| crate::json::find("body".to_string(), h))
+    crate::json::find("http", &payload).and_then(|h| crate::json::find("body", &h))
 }
 
 pub fn query_string(fields: &[(String, Vec<String>)]) -> String {
@@ -414,7 +414,7 @@ pub fn speech_provider_error(provider: &str, status: i64, message: String) -> cr
 // Core Generate.speech streams (core/generate.ts): mode is stream on
 // every route, mime comes from the requested format.
 pub fn generate_speech(env: &Env, payload: &Json) -> Result<(String, String), crate::server_media::GenError> {
-    let ref_ = crate::server_media::model_ref(payload.clone()).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
+    let ref_ = crate::server_media::model_ref(&payload).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
     let resolved = resolve(env, &ref_, "speech")?;
     let secret = require_secret(&resolved)?;
     let route = match route_for(&resolved, crate::provider_media::Kind::Speech) {
@@ -424,8 +424,8 @@ pub fn generate_speech(env: &Env, payload: &Json) -> Result<(String, String), cr
         Some(route) => route,
     };
     let format = string_field(payload.clone(), "format");
-    let timestamps = (crate::json::find("timestamps".to_string(), payload.clone()) == Some(Json::Bool(true)));
-    let (voice, voice_json) = match crate::json::find("voice".to_string(), payload.clone()) {
+    let timestamps = (crate::json::find("timestamps", &payload) == Some(Json::Bool(true)));
+    let (voice, voice_json) = match crate::json::find("voice", &payload) {
         Some(Json::String(voice)) => {
             (Some(voice), None)
         }
@@ -455,7 +455,7 @@ pub fn generate_speech(env: &Env, payload: &Json) -> Result<(String, String), cr
     }
     // Model native defaults under request native; settings
     // body under request http.body (mergeTransport).
-    let native = merge_opt(settings_native(&resolved), crate::json::find("native".to_string(), payload.clone()));
+    let native = merge_opt(settings_native(&resolved), crate::json::find("native", &payload));
     let http_body = merge_opt(body_overlay(&resolved), http_body_of(payload));
     let request = crate::provider_media::speech_request(&resolved.model.model_id, &string_field(payload.clone(), "text").unwrap_or_default(), voice, voice_json, string_field(payload.clone(), "instructions"), format.clone(), float_field(payload.clone(), "speed"), string_field(payload.clone(), "language"), Some(timestamps), Some(true), native, http_body.clone());
     let body = match speech_body(Some(&ref_.provider), &route, &request) {
@@ -501,13 +501,13 @@ pub fn generate_speech(env: &Env, payload: &Json) -> Result<(String, String), cr
         Vec::new()
     };
     headers.extend(http_headers_of(payload));
-    let (info, bytes) = post(env, &resolved, &route, path, crate::json::to_string(body), None, Some(headers), Some(false), None, &secret)?;
+    let (info, bytes) = post(env, &resolved, &route, path, crate::json::to_string(&body), None, Some(headers), Some(false), None, &secret)?;
     let status = info.status;
-    let incomplete = |message: String| Err(speech_provider_error(&ref_.provider, status, message));
+    let incomplete = |message: String| -> Result<String, crate::server_media::GenError> { Err(speech_provider_error(&ref_.provider, status, message)) };
     // RT-TODO: try/with: exception -> Result<_, String> in compile phase;
     // framing failures surface as the incomplete-stream provider error.
     let decoded: Result<String, crate::server_media::GenError> = match route.id.as_str() {
-        "openai-speech" if (crate::provider_media::openai_speech_supports_sse(&resolved.model.model_id) && (!match http_body.clone().and_then(|b| crate::json::find("stream_format".to_string(), b)) {
+        "openai-speech" if (crate::provider_media::openai_speech_supports_sse(&resolved.model.model_id) && (!match http_body.clone().and_then(|b| crate::json::find("stream_format", &b)) {
             Some(Json::String(value)) if (value == "audio") => {
                 true
             }
@@ -531,7 +531,7 @@ pub fn generate_speech(env: &Env, payload: &Json) -> Result<(String, String), cr
                                 break;
                             }
                             _ => {
-                                match crate::json::parse(frame.clone()) {
+                                match crate::json::parse(&frame) {
                                     Ok(json) => {
                                         match string_field(json.clone(), "type").as_deref() {
                                             Some("speech.audio.delta") => {
@@ -583,7 +583,7 @@ pub fn generate_speech(env: &Env, payload: &Json) -> Result<(String, String), cr
                                 break;
                             }
                             _ => {
-                                match crate::json::parse(frame.clone()) {
+                                match crate::json::parse(&frame) {
                                     Ok(json) => {
                                         match string_field(json.clone(), "type").as_deref() {
                                             Some("chunk") => {
@@ -636,13 +636,13 @@ pub fn generate_speech(env: &Env, payload: &Json) -> Result<(String, String), cr
                     let mut finished = false;
                     let mut failure: Option<crate::server_media::GenError> = None;
                     for frame in documents {
-                        match crate::json::parse(frame.clone()) {
+                        match crate::json::parse(&frame) {
                             Err(_) => {
                                 ()
                             }
                             Ok(json) => {
                                 let outcome_error = google_outcome_error(Some(status), &ref_.provider, "speech", &json);
-                                let has_finish = match crate::json::find("candidates".to_string(), json.clone()) {
+                                let has_finish = match crate::json::find("candidates", &json) {
                                     Some(Json::Array(candidates)) if (!candidates.is_empty()) => {
                                         string_field(candidates[0].clone(), "finishReason").is_some()
                                     }
@@ -654,9 +654,9 @@ pub fn generate_speech(env: &Env, payload: &Json) -> Result<(String, String), cr
                                     failure = outcome_error;
                                     break;
                                 }
-                                let parts = match crate::json::find("candidates".to_string(), json.clone()) {
+                                let parts = match crate::json::find("candidates", &json) {
                                     Some(Json::Array(candidates)) if (!candidates.is_empty()) => {
-                                        match crate::json::find("content".to_string(), candidates[0].clone()).and_then(|c| crate::json::find("parts".to_string(), c)) {
+                                        match crate::json::find("content", &candidates[0]).and_then(|c| crate::json::find("parts", &c)) {
                                             Some(Json::Array(parts)) => {
                                                 parts
                                             }
@@ -670,7 +670,7 @@ pub fn generate_speech(env: &Env, payload: &Json) -> Result<(String, String), cr
                                     }
                                 };
                                 for part in parts {
-                                    match crate::json::find("inlineData".to_string(), part) {
+                                    match crate::json::find("inlineData", &part) {
                                         Some(inline) => {
                                             audio.push_str(&String::from_utf8_lossy(&crate::provider_media::base64_decode(&string_field(inline, "data").unwrap_or_default())).into_owned());
                                         }
@@ -707,7 +707,7 @@ pub fn generate_speech(env: &Env, payload: &Json) -> Result<(String, String), cr
             }
         }
         "xai-speech" if timestamps => {
-            match crate::json::parse(bytes.clone()) {
+            match crate::json::parse(&bytes) {
                 Ok(json) => {
                     match string_field(json, "audio") {
                         Some(audio) => {
@@ -730,7 +730,7 @@ pub fn generate_speech(env: &Env, payload: &Json) -> Result<(String, String), cr
     match decoded {
         Ok(bytes) => {
             if (bytes == "") {
-                incomplete("The provider returned no audio".to_string())
+                Err(speech_provider_error(&ref_.provider, status, "The provider returned no audio".to_string()))
             } else {
                 Ok((crate::server_media::speech_mime(format), bytes))
             }

@@ -1,21 +1,423 @@
 // Ported from lib/tui_wiring.ml (ococ 0.1.249) — part 14 of 14,
-// source lines 3068-9688 (fragment of run; stitch with neighbouring parts in compile phase).
+// source lines 3068-9688 (loop_ body (5973-6771)).
 // Copy phase: script-assisted OCaml -> Rattle transliteration;
 // RT-TODO marks untranslatable shapes for the compile/fix loop.
+//
+// run continuation fragment, stitched into the compiled unit as a
+// macro_rules fragment (rattle has no include!): invoked from p05.rt
+// inside run, expanding to the next segment of that function body
+// (original copy-phase text verbatim except $ident substitution,
+// segment-boundary splits, and the execute_action delegation wrapper
+// in p11-p13). Cross-boundary locals are $ident parameters: plain
+// lets inside a macro do not leak to the caller, $ident definitions
+// do. Names not passed as parameters resolve in this module scope
+// (use super::*), as in the original stitch function. The rest of
+// run is passed as a token-tree continuation and expands inside the
+// blocks this segment leaves open; the closers after it close those
+// blocks, replacing the corresponding closers at the end of run.
 use super::*;
 
-// RT-TODO: stitch prefix for run fragment (part 14 of 14): dummy
-// constructs recreating the delimiter stack at this split point so
-// the fragment parses as items; remove when run is reassembled
-// into callable parts. Original fragment text follows verbatim.
-pub fn run_part14_stitch() {
-{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
-{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
-{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
-{ { { { { { { { { { { rt_stitch( rt_stitch( rt_stitch( { { { { { { { { { { { { { { { { { {
-{ { { { { { { { { if true { { { if true { { { { if true { { { { match rt_stitch { _ => { {
-{ { if true { { if true { { { { {
+#[macro_export]
+macro_rules! tui_wiring_run_p14 {
+    (
+        $data:ident, $loop_:ident
+    ) => {
 
+                                            { { while
+                                            /* A mid-turn panel dispatch still owns the terminal after the
+                                               turn settles: the idle loop must not resume reading events
+                                               (Esc/keys would split between this loop and the dialog
+                                               presenter), run queued actions, or drive a startup prompt
+                                               until the panel thread finishes. */
+                                            plugin_command_running(()) {
+                                            thread_delay(0.05);
+                                            }
+                                            }; if
+                                            /* A frontend-mode request raised on the mid-turn panel thread
+                                               lands here after the turn settles / the panel closes: exit
+                                               so the host re-enters that frontend. */
+                                            (pending_mode().lock().clone() != None) {
+                                            { panic!("{:?}", Exit_loop) /* RT-TODO: exception->Result */; {
+                                            let mut input_pending =
+                                            /* Input priority (first-key lag, gate warmup 372ms vs 2ms
+                                               steady): periodic/startup work at the loop top (stash
+                                               reload, foreign-session check, resume probe, refresh apply,
+                                               surface refresh) must not sit between a queued key and its
+                                               frame. When input is already pending, skip straight to the
+                                               event wait; the skipped work runs on the next idle turn. */
+                                            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            crate::tui_notty::reader_pending((reader).clone() /* deref */)
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            false
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> false */; if (!input_pending) {
+                                            { { { apply_editor_transport(()); (/* OSC 7501 sync + stash watch poll: both ride the idle loop cadence (<=1s idle, faster while animating) */ match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            sync_tab_attention(())
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            sync_program_status(())
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            sync_status_overlays(())
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            sync_session_view(())
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            sync_window_title(())
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */); {
+                                            let mut watch_now = unix_gettimeofday(); if ((watch_now -(stash_watch_last).clone() /* deref */) >= 0.5) {
+                                            { { { stash_watch_last = watch_now; match hooks.on_stash_reload((state.screens.stash_entries).clone() /* deref */) {
+                                            Some(entries) => {
+                                            { state = crate::tui_app::apply_stash_entries((state).clone() /* deref */,
+                                            entries); draw(true, ())
+                                            }
+                                            }, None => { ()
+                                            }, _ /* RT-TODO: exception pattern _ */ => {
+                                            ()
+                                            }
+                                            }
+                                            }
+                                            }; (match (startup_prompt_pending).clone() /* deref */ {
+                                            Some(text) => {
+                                            (match crate::tui_app::startup_auto_submit((state).clone() /* deref */,
+                                            text) { None => {
+                                            ()
+                                            }, Some((next, action)) => {
+                                            { startup_prompt_pending = None; state = next; (match action {
+                                            crate::tui_app::Action::Submit(prompt) => {
+                                            { draw(true, ()); drive(prompt); refresh(())
+                                            }
+                                            }, action => { {
+                                            let _ = (execute_action(true, action));
+                                            }
+                                            }
+                                            }); draw(true, ())
+                                            }
+                                            }
+                                            })
+                                            }, None => { ()
+                                            }
+                                            }); (match (idle_action_queue).clone() /* deref */ {
+                                            [] => { ()
+                                            }, queued => { {
+                                            idle_action_queue = Vec::new(); list_iter(((| mut action: String /* RT-TODO: param type */ | {
+                                            { let _ = (execute_action(true, action));
+                                            }
+                                            })), queued)
+                                            }
+                                            }
+                                            }); { let mut current_session =
+                                            /* Multi-terminal / status restoration: viewing a session
+                                               another terminal drives refreshes its persisted history
+                                               about once a second (busy tab, turns appear as they
+                                               settle); a stale claim with no live owner (terminal closed
+                                               mid-turn, crash) resumes the interrupted turn here, once
+                                               per session. */
+                                            (crate::tui_app::tui((state).clone() /* deref */)).session; {
+                                            let mut current_id = crate::session::id(current_session); {
+                                            let mut now = unix_gettimeofday(); if ((now -(last_foreign_check).clone() /* deref */) >= 1.0) {
+                                            { { { last_foreign_check = now; {
+                                            let mut bg_active = crate::tui_app::background_work_active((state).clone() /* deref */); if ((bg_was_active).clone() /* deref */ && (!bg_active)) {
+                                            { bg_reload_until = (now + 15.0); bg_was_active = bg_active; {
+                                            let mut drain_active =
+                                            /* idle compaction runs on its own thread in this process: no
+                                               foreign claim, no turn settle, so nothing reloaded the
+                                               settled row and the sidebar compaction history lagged until
+                                               the next turn. The drain active -> inactive edge reloads
+                                               now. */
+                                            hooks.on_session_active(current_id); {
+                                            let mut drain_settled = ((drain_was_active).clone() /* deref */ && (!drain_active)); {
+                                            drain_was_active = drain_active; if ((crate::session_claim::foreign_active(current_id) || (now<(bg_reload_until).clone() /* deref */)) || drain_settled) {
+                                            { { { { let _ = (hooks.on_reload_session(current_id));
+                                            }; state = refresh_sidebar_usage((state).clone() /* deref */,
+                                            data); /* sidebar usage/compaction history ride the reloaded history, not the next turn */ needs_draw = true
+                                            }
+                                            }; { let mut (settled_state, persist) =
+                                            /* An undo / esc take-back armed against the foreign turn
+                                               lands once ownership frees (the original's session.wait),
+                                               before the resume probe below can re-drive the interrupted
+                                               prompt. Persist the staged/truncated session like a local
+                                               settle. */
+                                            crate::tui_app::settle_foreign_interrupt_revert((state).clone() /* deref */); if (settled_state != (state).clone() /* deref */) {
+                                            { { { state = settled_state; needs_draw = true
+                                            }
+                                            }; (match persist {
+                                            Some(session) => {
+                                            hooks.on_turn_settled(session)
+                                            }, None => { ()
+                                            }
+                                            })
+                                            };
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            }; (match if ((hashtbl_mem(resume_attempted, current_id) || crate::tui_app::drive_running(current_id)) || crate::session_claim::foreign_active(current_id)) {
+                                            None
+                                            }  else { match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            hooks.on_resume_prompt(current_session)
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            None
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> None */
+                                            }
+                                            { Some(prompt) => {
+                                            { hashtbl_replace(resume_attempted, current_id, ()); draw(true,
+                                            ()); drive(prompt); refresh(())
+                                            }
+                                            }, None => { ()
+                                            }
+                                            }); notify_session_changed(()); apply_goal_changed(()); if
+                                            /* tui.* external events: append/toast land in state,
+                                               command/session actions run through the shared executor
+                                               like a keypress produced them */
+                                            crate::tui_app::tui_events_pending(()) {
+                                            { { { let mut (next, actions) = crate::tui_app::apply_tui_events((state).clone() /* deref */); {
+                                            state = next; needs_draw = true; list_iter(((| mut action: String /* RT-TODO: param type */ | {
+                                            { let _ = (execute_action(true, action));
+                                            }
+                                            })), actions)
+                                            }
+                                            }
+                                            }; { let mut before_refresh = (state).clone() /* deref */; {
+                                            apply_pending_refresh(()); if ((state).clone() /* deref */ != before_refresh) {
+                                            { needs_draw = true; {
+                                            let mut surface =
+                                            /* a panel/dialog that just opened re-feeds its data off the
+                                               render path; it paints first with the data already in
+                                               state, like the original's reactive read */
+                                            surface_of((state).clone() /* deref */); if (surface != (prev_surface).clone() /* deref */) {
+                                            { { { prev_surface = surface; (match surface {
+                                            (_, Some(crate::tui_app::DialogKind::Models | crate::tui_app::DialogKind::Connect)) =>
+                                            { hooks.on_catalog_needed(())
+                                            }, _ => { ()
+                                            }
+                                            }); match surface {
+                                            (None, None) => {
+                                            ()
+                                            }, (_, Some(crate::tui_app::DialogKind::Models | crate::tui_app::DialogKind::Connect)) =>
+                                            { refresh_models(())
+                                            }, (Some(crate::tui_app::PanelKind::Diff), _) => {
+                                            if
+                                            /* paint "Loading diff…" instead of a false empty state while
+                                               the diff lane runs; Esc closes the panel meanwhile (the
+                                               load is off-thread) */
+                                            ((state.screens.diff_files).clone() /* deref */ == Vec::new()) {
+                                            { crate::tui_app::with_state_lock(((| (): () | {
+                                            state = Data /* RT-TODO: record type inferred (ambiguous) */ {
+                                            screens: crate::tui_screens::Data {
+                                            diff_loading: true, .. ((state.screens).clone() /* deref */).clone()
+                                            }
+                                            /* RT-TODO: record update */, .. ((state).clone() /* deref */).clone()
+                                            }
+                                            /* RT-TODO: record update */
+                                            }))); refresh_diff(())
+                                            };
+                                            }
+                                            }, (Some(crate::tui_app::PanelKind::Stats), _) => {
+                                            refresh_stats(())
+                                            }, _ => { refresh(())
+                                            }
+                                            }
+                                            }
+                                            }; if
+                                            /* Animation/toast only set the wake cadence below: their tick
+                                               changes state, which marks needs_draw. Force-drawing on
+                                               animation_active alone repainted the full frame every loop
+                                               turn (hovered tab after a click, toast on screen) even when
+                                               nothing changed. */
+                                            (((needs_draw).clone() /* deref */ || crate::tui_app::debug_fps_is_enabled(())) || crate::tui_app::console_is_open(())) {
+                                            { { draw(true, ()); needs_draw = false
+                                            }
+                                            };
+                                            }
+                                            };
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            }; { let mut timeout = match crate::tui_app::diff_base_timeout((state).clone() /* deref */) {
+                                            Some(due) => { Some((min_generic(0.5, due)))
+                                            }, None => { if crate::tui_app::debug_fps_is_enabled(()) {
+                                            Some(0.008)
+                                            }  else {
+                                            /* debug overlay on: run the frame loop at renderer cadence
+                                               (~60fps with frame cost) so fps/frame_ms measure the real
+                                               frame cost instead of the idle poll */
+                                            if ((state.terminal_active).clone() /* deref */ || refresh_busy(())) {
+                                            Some(0.05)
+                                            }  else { if crate::tui_app::animation_active((state).clone() /* deref */) {
+                                            Some(0.08)
+                                            }  else {
+                                            /* tab marquee steps every 80ms (session-tabs.tsx
+                                               MARQUEE_INTERVAL); plugin slots re-render on the same tick */
+                                            if crate::tui_app::tui_events_pending(()) {
+                                            Some(0.05)
+                                            }  else { if crate::tui_app::toast_active((state).clone() /* deref */) {
+                                            Some(0.5)
+                                            }  else { Some(1.0)
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }; { mutex_lock(drive_mutex); if ((drive_queue).clone() /* deref */ == Vec::new()) {
+                                            { drive_consumed = true; mutex_unlock(drive_mutex); {
+                                            let mut timeout = if (drive_active).clone() /* deref */ {
+                                            Some(0.05)
+                                            }  else { if ((crate::tui_notty::terminal_focused_value(()) == Some(false)) && (!(state.terminal_active).clone() /* deref */)) {
+                                            Some((
+                                            /* Unfocused: animation/toast cadence buys nothing on a hidden
+                                               terminal; tick at idle rate so no frame debt accumulates
+                                               for the refocus. */
+                                            max_generic(1.0, (option_value(timeout, 1.0)))))
+                                            }  else { timeout
+                                            }
+                                            }; { let mut event = {
+                                            let mut raw = match (pending_event).clone() /* deref */ {
+                                            Some(event) => {
+                                            { pending_event = None; Some(event)
+                                            }
+                                            }, None => { ({
+                                            mutex_lock(drive_mutex); {
+                                            let mut queued = match (drive_queue).clone() /* deref */ {
+                                            /* RT-TODO: cons pattern */ [event, rest @ ..] => {
+                                            { drive_queue = rest; Some(event)
+                                            }
+                                            }, [] => { None
+                                            }
+                                            }; { mutex_unlock(drive_mutex); match queued {
+                                            Some(event) => {
+                                            Some(event)
+                                            }, None => { crate::tui_notty::reader_event(timeout, (reader).clone() /* deref */,
+                                            (term).clone() /* deref */)
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })
+                                            }
+                                            }; { let mut motion_kind =
+                                            /* Motion coalescing: any-event tracking reports far faster
+                                               than frames; stepping+painting every report is a repaint
+                                               storm (web terminals fragment the frames into flicker).
+                                               Keep only the latest of a consecutive Hover/Drag run
+                                               already queued. */
+                                            (| __arg | match __arg {
+                                            Hover(_) => { Some(Hover)
+                                            }, Mouse((Drag, _, _)) => {
+                                            Some(Drag)
+                                            }, _ => { None
+                                            }
+                                            }); match raw {
+                                            Some(event) if (motion_kind(event) != None) => {
+                                            { let mut kind = motion_kind(event); {
+                                            fn drain(mut latest: String /* RT-TODO: param type */) {
+                                            match crate::tui_notty::reader_event(0.0, (reader).clone() /* deref */,
+                                            (term).clone() /* deref */) {
+                                            Some(next) if (motion_kind(next) == kind) => {
+                                            drain(next)
+                                            }, Some(next) => {
+                                            { pending_event = Some(next); latest
+                                            }
+                                            }, None => { latest
+                                            }
+                                            }
+                                            }
+                                            /* RT-TODO: local rec captures */; Some((drain(event)))
+                                            }
+                                            }
+                                            }, other => { other
+                                            }
+                                            }
+                                            }
+                                            }; match event {
+                                            None if (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            crate::tui_notty::reader_pending((reader).clone() /* deref */)
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            false
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> false */) => {
+                                            $loop_(())
+                                            }, None => { { let mut tick_started = unix_gettimeofday(); {
+                                            let mut before_tick = (state).clone() /* deref */; {
+                                            state = crate::tui_app::tick((state).clone() /* deref */); if ((state).clone() /* deref */ != before_tick) {
+                                            { needs_draw = true; if
+                                            /* session-terminals refresh: the terminals tab label is
+                                               foregroundProcess ?? title, so entries track
+                                               exits/foreground changes whenever a terminal exists -- not
+                                               only while the pane or composer is open, or terminal.select
+                                               preselects from a stale list and the tab shows the old
+                                               process */
+                                            (((state.terminal_active).clone() /* deref */ || (state.composer.open_).clone() /* deref */) || ((state.terminal_entries).clone() /* deref */ != Vec::new())) {
+                                            { { { let mut entries = running_terminal_entries(()); if (entries != (state.terminal_entries).clone() /* deref */) {
+                                            { { state = crate::tui_app::set_terminal_entries((state).clone() /* deref */,
+                                            entries); needs_draw = true
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }; if (state.terminal_active).clone() /* deref */ {
+                                            { { { crate::pty::poll(pty_registry); if (buffer_length(pty_output)> 0) {
+                                            { { let mut output = buffer_contents(pty_output); {
+                                            buffer_clear(pty_output); state = crate::tui_app::feed_terminal((state).clone() /* deref */,
+                                            output); { let mut responses = crate::tui_app::drain_terminal_responses((state).clone() /* deref */); if (responses != "") {
+                                            { (match (pty_current).clone() /* deref */ {
+                                            Some(id) => { {
+                                            let _ = (crate::pty::write(pty_registry, id, responses));
+                                            }
+                                            }, None => { ()
+                                            }
+                                            }); draw(())
+                                            };
+                                            }
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
                                             }; if (connect_polling).clone() /* deref */ {
                                             { { { let mut (next, active) = hooks.on_connect_poll((state).clone() /* deref */); {
                                             state = next; connect_polling = active
@@ -52,8 +454,8 @@ pub fn run_part14_stitch() {
                                             }, _ => { ()
                                             }
                                             }); apply_async_commands(()); apply_mcp_toggles(()); apply_rename_results(()); apply_title_change(()); apply_automations(()); (match hooks.on_startup_data(()) {
-                                            Some(data) => {
-                                            { incr_ref(startup_landings); apply_data(data)
+                                            Some($data) => {
+                                            { incr_ref(startup_landings); apply_data($data)
                                             }
                                             }, None => { ()
                                             }
@@ -100,7 +502,7 @@ pub fn run_part14_stitch() {
                                             last_activity = unix_gettimeofday()
                                             }  else { { crate::gc_policy::idle_tick(((unix_gettimeofday() -(last_activity).clone() /* deref */))); {
                                             let mut tick_ms = (((unix_gettimeofday() - tick_started)) *1000.0); if (tick_ms> 30.0) {
-                                            { crate::debug_log::log(&format!("slow input tick ms={:.0}", tick_ms)); loop_(())
+                                            { crate::debug_log::log(&format!("slow input tick ms={:.0}", tick_ms)); $loop_(())
                                             };
                                             }
                                             }
@@ -390,10 +792,10 @@ pub fn run_part14_stitch() {
                                             }, _ => { ()
                                             }
                                             }
-                                            }); draw(true, ()); loop_(())
+                                            }); draw(true, ()); $loop_(())
                                             }
                                             }, action => { if execute_action(true, action) {
-                                            loop_(());
+                                            $loop_(());
                                             }
                                             }
                                             }
@@ -420,235 +822,5 @@ pub fn run_part14_stitch() {
                                             };
                                             }
                                             }
-                                            }
-                                            /* RT-TODO: local rec captures */; loop_(())
-                                            }
-                                            }
-                                            };
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
-                                            }
-                                            }
-                                            /* RT-TODO: try/with arms: Exit_loop -> ();
-                                               crate::sys::Sys::Break -> (); e -> { let mut backtrace =
-                                               printexc_get_backtrace(()); (match (match
-                                               std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                               crash_screen(e, backtrace) })) { Ok(__v) => __v, Err(_) =>
-                                               { { cleanup(()); panic!("{:?}", e) / * RT-TODO:
-                                               exception->Result * / } } } / * RT-TODO: try/with arms: _ ->
-                                               { cleanup(()); panic!("{:?}", e) / * RT-TODO:
-                                               exception->Result * / } * /) { Restart => { crash_restart =
-                                               Some((crate::tui_app::tui((state).clone() / * deref *
-                                               /)).session) }, Quit => { () } }) } */
-                                            ); cleanup(());
-                                        (match (crash_restart).clone() /* deref */ {
-                                            Some(_) => { ()
-                                            }, None => { { let mut session =
-                                            /* app.tsx epilogue: session route title (truncated to 50) +
-                                               continue id, unless home; updated version from a local
-                                               install or an installed notice */
-                                            if crate::tui_app::is_home((state).clone() /* deref */) {
-                                            None
-                                            }  else { { let mut current = (crate::tui_app::tui((state).clone() /* deref */)).session; {
-                                            let mut title = option_value(current.title, ""); {
-                                            let mut title = {
-                                            let mut chars = crate::tui_util::codepoints(title); if (list_length(chars) <= 50) {
-                                            title
-                                            }  else { string_cat(string_concat("", (list_map(snd_pair, (list_filteri(((| mut i: String /* RT-TODO: param type */,
-                                            _: String /* RT-TODO: param type */ | {
-                                            (i<49)
-                                            })), chars))))), "\u{2026}")
-                                            }
-                                            }; Some((title, crate::session::id(current)))
-                                            }
-                                            }
-                                            }
-                                            }; { let mut updated_version = match (epilogue_updated_version).clone() /* deref */ {
-                                            version @ Some(_) => {
-                                            version
-                                            }, None => { (match (state.screens.update_state).clone() /* deref */ {
-                                            crate::tui_screens::UpdateState::Update_installed_version(version) if (!(state.screens.update_remote).clone() /* deref */) =>
-                                            { Some(version)
-                                            }, _ => { None
-                                            }
-                                            })
-                                            }
-                                            }; *epilogue_result().lock().unwrap() = Some((session, updated_version))
-                                            }
-                                            }
-                                            }
-                                            }); match (crash_restart).clone() /* deref */ {
-                                        Some(session) => { run(agent, model, provider, variant, directory,
-                                            color_enabled, auto, data, hooks, transport, session)
-                                        }, /* ErrorComponent reset: re-enter the TUI on the same session instead of exiting */ None =>
-                                        { 0
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    };
 }
-} // RT-TODO: stitch wrapper close (run_part14_stitch)

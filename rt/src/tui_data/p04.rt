@@ -522,7 +522,7 @@ pub fn stats_input_of_store(store: &crate::session_store::SessionStore)
         from_ms, to_ms,
         &crate::session_store::list_all(store, 100000))
 }
-pub fn jan1_local_ms() -> f64 { panic!("RT-STUB: Unix.localtime/mktime") }
+pub fn jan1_local_ms() -> f64 { panic!("RT-STUB: Unix.localtime/mktime (no crate::cshim localtime/TZ yet)") }
 
 // config/index.tsx leader.timeout / v1 leader_timeout:
 // Schema.Int > 0, default 2000; invalid values fall back
@@ -534,10 +534,8 @@ pub fn leader_timeout_of_config(config: &Json) -> i64 {
         },
         _ => None,
     };
-    match (valid(crate::tui_effects::get_path(config,
-                &["leader", "timeout"])),
-           valid(crate::tui_effects::get_path(config,
-                &["leader_timeout"]))) {
+    match (valid(crate::tui_effects::get_path(config.clone(), vec!["leader".to_string(), "timeout".to_string()])),
+           valid(crate::tui_effects::get_path(config.clone(), vec!["leader_timeout".to_string()]))) {
         (Some(value), _) | (_, Some(value)) => value,
         (None, None) => 2000,
     }
@@ -568,7 +566,7 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
     // switch lives in the running state and survives refresh
     // (tui_wiring.refresh_data), so no memory pick here.
     let diff_source_config =
-        crate::tui_effects::get_path(&config, &["diffs", "source"]);
+        crate::tui_effects::get_path(config.clone(), vec!["diffs".to_string(), "source".to_string()]);
     let diff_source = crate::tui_feature::diff_initial_source(
         match &diff_source_config {
             Some(Json::String(value)) => Some(value.as_str()),
@@ -586,7 +584,7 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
             Timed::Diff(match &env.current_session_id {
                 Some(id) => match crate::session_store::get(&env.store, id) {
                     Some(session) => turn_diff_files(
-                        &crate::session::history(&session),
+                        &crate::session::history(&mut session.clone()),
                         match &env.deep {
                             Some(deep) =>
                                 crate::session_deep::is_active(deep, id),
@@ -662,11 +660,11 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
     };
     data.open_projects = open_projects;
     data.workspace_current_directory = Some(env.directory.clone());
-    data.workspace_project_id = crate::project_id::resolve(env.directory.clone());
+    data.workspace_project_id = crate::project_id::resolve(&env.directory);
     data.highlights_version = env.version.clone();
-    let mut pair_state = crate::server_gap::default_state();
     data.pair_load = pair_load_of(&env.server_urls,
-        &mut || crate::server_gap::pair_issue(&mut pair_state));
+        &mut || crate::server_gap::pair_issue(
+            &mut crate::server_gap::default_state.lock()));
     data.update_state = update_state_async(std::sync::Arc::new(
         Update_check {
             fetch: env.fetch_update.clone(),
@@ -675,47 +673,41 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
         }));
     data.experiments_config = experiments_config_of(&config);
     data.attention = crate::tui_attention::config_of_json(&config);
-    data.session_scrollbar = match crate::tui_effects::get_path(
-            &config, &["session", "scrollbar"]) {
+    data.session_scrollbar = match crate::tui_effects::get_path(config.clone(), vec!["session".to_string(), "scrollbar".to_string()]) {
         Some(Json::Bool(value)) => value,
         _ => false,
     };
-    data.mouse_enabled = match crate::tui_effects::get_path(
-            &config, &["mouse"]) {
+    data.mouse_enabled = match crate::tui_effects::get_path(config.clone(), vec!["mouse".to_string()]) {
         Some(Json::Bool(value)) => value,
         _ => true,
     };
     data.session_thinking_show = matches!(
-        crate::tui_effects::get_path(&config, &["session", "thinking"]),
+        crate::tui_effects::get_path(config.clone(), vec!["session".to_string(), "thinking".to_string()]),
         Some(Json::String(v)) if v == "show");
     data.session_grouping_auto = !matches!(
-        crate::tui_effects::get_path(&config, &["session", "grouping"]),
+        crate::tui_effects::get_path(config.clone(), vec!["session".to_string(), "grouping".to_string()]),
         Some(Json::String(v)) if v == "none");
-    data.session_verbosity = match crate::tui_effects::get_path(
-            &config, &["session", "verbosity"]) {
+    data.session_verbosity = match crate::tui_effects::get_path(config.clone(), vec!["session".to_string(), "verbosity".to_string()]) {
         Some(Json::String(value))
             if ["low", "medium", "high"].contains(&value.as_str()) =>
             value.clone(),
         _ => "low".to_string(),
     };
     data.session_markdown_source = matches!(
-        crate::tui_effects::get_path(&config, &["session", "markdown"]),
+        crate::tui_effects::get_path(config.clone(), vec!["session".to_string(), "markdown".to_string()]),
         Some(Json::String(v)) if v == "source");
-    data.session_tps = match crate::tui_effects::get_path(
-            &config, &["session", "tps"]) {
+    data.session_tps = match crate::tui_effects::get_path(config.clone(), vec!["session".to_string(), "tps".to_string()]) {
         Some(Json::Bool(value)) => value,
         _ => true,
     };
     // rows.ts turnTokens: Boolean(config.debug?.turn_tokens);
     // TurnTokenUsage verbose only for the "verbose" literal
-    data.debug_turn_tokens = match crate::tui_effects::get_path(
-            &config, &["debug", "turn_tokens"]) {
+    data.debug_turn_tokens = match crate::tui_effects::get_path(config.clone(), vec!["debug".to_string(), "turn_tokens".to_string()]) {
         Some(Json::String(v)) if v == "verbose" => "verbose".to_string(),
         Some(Json::Bool(true)) => "on".to_string(),
         _ => "off".to_string(),
     };
-    data.session_new_location = match crate::tui_effects::get_path(
-            &config, &["session", "new_location"]) {
+    data.session_new_location = match crate::tui_effects::get_path(config.clone(), vec!["session".to_string(), "new_location".to_string()]) {
         Some(Json::String(v)) if v == "inherit" => "inherit".to_string(),
         _ => "launch".to_string(),
     };
@@ -724,12 +716,12 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
     data.experiments_flag_enabled = {
         let config = config.clone();
         let channel = env.channel.clone();
-        Box::new(move |flag: String| flag_enabled_of(
+        std::sync::Arc::new(move |flag: String| flag_enabled_of(
             &|name| std::env::var(name).ok(), &config, &channel, &flag))
     };
     data.experiments_flag_source_env = {
         let channel = env.channel.clone();
-        Box::new(move |flag: String| flag_source_env(
+        std::sync::Arc::new(move |flag: String| flag_source_env(
             &|name| std::env::var(name).ok(), &channel, &flag))
     };
     data.stash_entries = load_stash(&stash_path(&env.paths));
@@ -743,7 +735,7 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
     data.diff_loading = light || !diff;
     data.plugin_entries = {
         let targets_of = |json: &Json| -> Vec<String> {
-            match crate::json::find("plugins".to_string(), json.clone()) {
+            match crate::json::find("plugins", &json) {
                 Some(Json::Array(entries)) => entries.iter()
                     .filter_map(|entry| match entry {
                         Json::String(target) => Some(target.clone()),
@@ -787,22 +779,20 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
     data.keybinds = crate::tui_keybind::resolve(
         !crate::platform::is_windows(), &config);
     data.leader_timeout_ms = leader_timeout_of_config(&config);
-    data.cursor_style = match crate::tui_effects::get_path(
-            &config, &["cursor", "style"]) {
+    data.cursor_style = match crate::tui_effects::get_path(config.clone(), vec!["cursor".to_string(), "style".to_string()]) {
         Some(Json::String(style))
             if ["block", "underline", "line", "default"]
                 .contains(&style.as_str()) => style.clone(),
         _ => "block".to_string(),
     };
-    data.cursor_blinking = match crate::tui_effects::get_path(
-            &config, &["cursor", "blinking"]) {
+    data.cursor_blinking = match crate::tui_effects::get_path(config.clone(), vec!["cursor".to_string(), "blinking".to_string()]) {
         Some(Json::Bool(value)) => value,
         _ => true,
     };
     data.diff_branches = diff_branches;
     data.diff_branch_search = {
         let directory = env.directory.clone();
-        Box::new(move |search: String| {
+        std::sync::Arc::new(move |search: String| {
             diff_branches_search_result(&directory, &search, 100)
         })
     };
@@ -842,6 +832,6 @@ pub fn settings_stored_of_env(env: &Env)
     let config = crate::tui_effects::load_config(
         &tui_config_path(&env.paths));
     Box::new(move |setting| {
-        crate::tui_effects::stored_lookup(&config, setting)
+        crate::tui_effects::stored_lookup(config.clone(), setting)
     })
 }

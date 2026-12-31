@@ -1,68 +1,93 @@
-// Ported from lib/gc_policy.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
-fn option_bind<T: Drop, U: Drop, F: FnOnce(T) -> Option<U> + Drop>(x: Option<T>, f: F) -> Option<U> { x.and_then(f) }
-fn array_length<T: Drop>(xs: &[T]) -> i64 { xs.len() as i64 }
-fn int_of_string_opt<S: AsRef<str> + Drop>(s: S) -> Option<i64> { s.as_ref().parse().ok() }
-fn lazy_force<T: Drop>(x: T) -> T { x }
-fn min<T: Ord + Drop>(a: T, b: T) -> T { std::cmp::min(a, b) }
-fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
-fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
-fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
-fn string_trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
-fn sys_getenv_opt<S: AsRef<str> + Drop>(s: S) -> Option<String> { std::env::var(s.as_ref()).ok() }
+// Ported from lib/gc_policy.ml (ococ 0.1.249).
+//
+// GC and memory policy for low-spec machines (128-512 MB RAM).
+//
+// Two problems pull against each other on OCaml 4.14:
+// - automatic compaction (max_overhead) is stop-the-world on
+//   whatever thread trips it; at 200 it ran on almost every major
+//   cycle once the live set shrank (35-60 ms every ~5 s idle, ~60
+//   per stream: stutter R1);
+// - without compaction the major heap never shrinks: a startup
+//   catalog decode, a resize re-render or a large tool result
+//   leaves RSS at its high-water mark for the rest of the session.
+//
+// So automatic compaction is kept only as an emergency brake
+// (heap more than 10x live), and the TUI compacts when the user is
+// not looking: after [idle_after] seconds with no input, no draw
+// and no turn running, when the heap has grown since the last
+// compaction. A compaction pause the user cannot see is free.
+//
+// Low-memory mode (OPENCODE_LOW_MEM=1, or auto when MemTotal is
+// under 1 GiB; OPENCODE_LOW_MEM=0 forces it off) compacts sooner,
+// uses one malloc arena, defers the catalog refresh to idle, and
+// lets other subsystems pick smaller caches and slower background
+// polls through [low_mem].
+//
+// Rattle has no OCaml Gc control surface: Gc.set/quick_stat/compact
+// and the mem_stubs.c externs are loud RT-STUBs below (C shim route,
+// rt/cshim/ococ_cshim.c). The tier/budget/idle bookkeeping is real.
 
-fn float_of_int(n: i64) -> f64 { n as f64 }
-fn unix_gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::Mutex;
 
-/* GC and memory policy for low-spec machines (128-512 MB RAM).
-
-   Two problems pull against each other on OCaml 4.14:
-   - automatic compaction (max_overhead) is stop-the-world on
-     whatever thread trips it; at 200 it ran on almost every major
-     cycle once the live set shrank (35-60 ms every ~5 s idle, ~60
-     per stream: stutter R1);
-   - without compaction the major heap never shrinks: a startup
-     catalog decode, a resize re-render or a large tool result
-     leaves RSS at its high-water mark for the rest of the session.
-
-   So automatic compaction is kept only as an emergency brake
-   (heap more than 10x live), and the TUI compacts when the user is
-   not looking: after [idle_after] seconds with no input, no draw
-   and no turn running, when the heap has grown since the last
-   compaction. A compaction pause the user cannot see is free.
-
-   Low-memory mode (OPENCODE_LOW_MEM=1, or auto when MemTotal is
-   under 1 GiB; OPENCODE_LOW_MEM=0 forces it off) compacts sooner,
-   uses one malloc arena, defers the catalog refresh to idle, and
-   lets other
-   subsystems pick smaller caches and slower background polls
-   through [low_mem ()]. */
-// RT-STUB: external malloc_tune = "ocaml_opencode_malloc_tune"
-pub fn malloc_tune(a0: i64, a1: i64) -> bool { panic!("RT-STUB malloc_tune") }
-// RT-STUB: external malloc_trim = "ocaml_opencode_malloc_trim"
-pub fn malloc_trim() -> bool { panic!("RT-STUB malloc_trim") }
-// RT-STUB: external trim_file_text = "ocaml_opencode_trim_file_text"
-pub fn trim_file_text() -> i64 { panic!("RT-STUB trim_file_text") }
-// RT-STUB: external trim_file_data = "ocaml_opencode_trim_file_data"
-pub fn trim_file_data() -> i64 { panic!("RT-STUB trim_file_data") }
-pub fn mem_total_kb() {
-crate::platform::mem_total_kb
+// RT-STUB: ocaml_opencode_malloc_tune (lib/mem_stubs.c)
+pub fn malloc_tune(_threshold: i64, _arenas: i64) -> bool {
+    panic!("RT-STUB: ocaml_opencode_malloc_tune (C shim rt/cshim/ococ_cshim.c)")
 }
-pub fn low_mem_threshold_kb() {
-1024 * 1024
 
-/* Memory tier: the budget (MB) the whole session -- TUI plus every
-   child process -- should fit in. Chosen, first match wins, by
-   - `occ --mem <MB>` (bin/main.ml turns it into OPENCODE_MEM, so
-     children and the pty daemon see the same tier);
-   - OPENCODE_MEM=<MB>;
-   - OPENCODE_LOW_MEM (alias kept from the first low-memory round):
-     1/true/yes/on = 128, 2 = 64, 0/false/no/off = no budget;
-   - MemTotal: < 128 MiB -> 32, < 256 MiB -> 64, < 1 GiB -> 128.
-   No budget (None) is the normal full-size behaviour. */
+// RT-STUB: ocaml_opencode_malloc_trim (lib/mem_stubs.c)
+pub fn malloc_trim() -> bool {
+    panic!("RT-STUB: ocaml_opencode_malloc_trim (C shim rt/cshim/ococ_cshim.c)")
 }
-#[derive(Drop)]
+
+// RT-STUB: ocaml_opencode_trim_file_text (lib/mem_stubs.c)
+pub fn trim_file_text() -> i64 {
+    panic!("RT-STUB: ocaml_opencode_trim_file_text (C shim rt/cshim/ococ_cshim.c)")
+}
+
+// RT-STUB: ocaml_opencode_trim_file_data (lib/mem_stubs.c)
+pub fn trim_file_data() -> i64 {
+    panic!("RT-STUB: ocaml_opencode_trim_file_data (C shim rt/cshim/ococ_cshim.c)")
+}
+
+// RT-STUB: Gc.quick_stat heap_words (OCaml GC statistics)
+fn gc_heap_words() -> i64 {
+    panic!("RT-STUB: Gc.quick_stat heap_words")
+}
+
+// RT-STUB: Gc.quick_stat top_heap_words (OCaml GC statistics)
+fn gc_top_heap_words() -> i64 {
+    panic!("RT-STUB: Gc.quick_stat top_heap_words")
+}
+
+// RT-STUB: Gc.quick_stat major_collections (OCaml GC statistics)
+fn gc_major_collections() -> i64 {
+    panic!("RT-STUB: Gc.quick_stat major_collections")
+}
+
+// RT-STUB: Gc.compact (OCaml GC control)
+fn gc_compact() {
+    panic!("RT-STUB: Gc.compact")
+}
+
+pub fn mem_total_kb() -> Option<i64> {
+    crate::platform::mem_total_kb()
+}
+
+pub fn low_mem_threshold_kb() -> i64 {
+    1024 * 1024
+}
+
+// Memory tier: the budget (MB) the whole session -- TUI plus every
+// child process -- should fit in. Chosen, first match wins, by
+// - `occ --mem <MB>` (bin/main.ml turns it into OPENCODE_MEM, so
+//   children and the pty daemon see the same tier);
+// - OPENCODE_MEM=<MB>;
+// - OPENCODE_LOW_MEM (alias kept from the first low-memory round):
+//   1/true/yes/on = 128, 2 = 64, 0/false/no/off = no budget;
+// - MemTotal: < 128 MiB -> 32, < 256 MiB -> 64, < 1 GiB -> 128.
+// No budget (None) is the normal full-size behaviour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Tier {
     Full,
     T128,
@@ -71,363 +96,422 @@ pub enum Tier {
     T16,
     T10,
 }
-pub fn parse_mb<T0: Drop>(s: T0) {
-let s = string_trim((string_lowercase_ascii(s)));
-  let s =
-    if string_length(s) > 1 && (s[string_length(s) - 1] == 'm') {
-      string_sub(s, 0, (string_length(s) - 1))
-    } else { s;
-  match int_of_string_opt(s) { /* RT-TODO: match arms/close */ Some(mb) if mb > 0 => Some(mb), _ => None
 
-/* --mem from argv directly: module initialisers (cache sizes in
-   Tui_message, ...) can force the tier before bin/main.ml has
-   stripped the flag and exported it */
-}}}
-pub fn argv_mem() {
-let n = array_length(sys_argv);
-  let /* RT-TODO: local rec fn */ go i =
-    if i >= n { None
+pub fn parse_mb(s: &str) -> Option<i64> {
+    let s = s.trim().to_ascii_lowercase();
+    let s = if s.len() > 1 && s.ends_with('m') {
+        s[..s.len() - 1].to_string()
     } else {
-      let a = sys_argv[i];
-      if a == "--" { None
-      } else { if a = "--mem" && i + 1 < n { parse_mb(sys_argv[i + 1])
-      } else { if string_length(a) > 6 && string_sub(a, 0, 6) = "--mem=" {
-        parse_mb((string_sub(a, 6, (string_length a - 6))))
-      } else { go (i + 1);
-  go 1
-}}}}}
-pub fn budget() {
-lazy_val(/* RT-TODO: lazy */match match argv_mem () { /* RT-TODO: match arms/close */
-       Some(_) as m => m,
-       None => option_bind((sys_getenv_opt("OPENCODE_MEM")), parse_mb)
-     with
-     Some(mb) => Some(mb),
-     None => (
-         match sys_getenv_opt("OPENCODE_LOW_MEM") { /* RT-TODO: match arms/close */
-         Some(("1" | "true" | "yes" | "on")) => Some(128),
-         Some("2") => Some(64),
-         Some(("0" | "false" | "no" | "off")) => None,
-         _ => (
-             match mem_total_kb () { /* RT-TODO: match arms/close */
-             Some(kb) if kb < 128 * 1024 => Some(32),
-             Some(kb) if kb < 256 * 1024 => Some(64),
-             Some(kb) if kb < low_mem_threshold_kb => Some(128),
-             _ => None)))
-}}}}
-pub fn budget_mb() {
-lazy_force(budget())
+        s
+    };
+    match s.parse::<i64>() {
+        Ok(mb) if mb > 0 => Some(mb),
+        _ => None,
+    }
 }
-pub fn tier() {
-match budget_mb () { /* RT-TODO: match arms/close */
-  None => Tier::Full,
-  Some(mb) if mb >= 1024 => Tier::Full,
-  Some(mb) if mb >= 96 => Tier::T128,
-  Some(mb) if mb >= 48 => Tier::T64,
-  Some(mb) if mb >= 24 => Tier::T32,
-  Some(mb) if mb >= 13 => Tier::T16,
-  Some(_) => Tier::T10
-}}
-pub fn tier_name() {
-match tier () { /* RT-TODO: match arms/close */
-  Tier::Full => "full", Tier::T128 => "128", Tier::T64 => "64", Tier::T32 => "32", Tier::T16 => "16",
-  Tier::T10 => "10"
 
-/* pick a size by tier; 16 uses the 32 value unless given, 10 the
-   16 value unless given.  T10 is the runtime side of the lite10m
-   build (release/build.sh --mem 10): the tier alone does not cut
-   modules out of a full build, it only tightens GC/cache sizes. */
-}}
-pub fn by_tier<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop>(full: T0, t128: T1, t64: T2, t32: T3, t16: T4, t10: T5) /* RT-TODO: labelled/optional params */ {
-let t10 = option_value(t10, t16);
-  match tier () { /* RT-TODO: match arms/close */
-  Tier::Full => full, Tier::T128 => t128, Tier::T64 => t64, Tier::T32 => t32, Tier::T16 => t16,
-  Tier::T10 => t10
-}}
-pub fn low_mem() {
-tier () != Full
+// --mem from argv directly: module initialisers (cache sizes in
+// Tui_message, ...) can force the tier before bin/main.ml has
+// stripped the flag and exported it
+pub fn argv_mem() -> Option<i64> {
+    let argv: Vec<String> = std::env::args().collect();
+    let n = argv.len();
+    let mut i = 1usize;
+    while i < n {
+        let a = &argv[i];
+        if a == "--" {
+            return None;
+        } else if a == "--mem" && i + 1 < n {
+            return parse_mb(&argv[i + 1]);
+        } else if a.len() > 6 && &a[..6] == "--mem=" {
+            return parse_mb(&a[6..]);
+        }
+        i += 1;
+    }
+    None
+}
 
-/* 64 MB and below: background work that is only nice to have
-   (models.dev refresh, discovery polls) is off unless asked for */
-}
-pub fn tight() {
-match tier () { /* RT-TODO: match arms/close */ T64 | T32 | Tier::T16, Tier::T10 => true, _ => false
+static BUDGET: Mutex<Option<Option<i64>>> = Mutex::new(None);
 
-/* 32 MB and below: minimal UI (no sidebar, no animations) */
-}}
-pub fn minimal_ui() {
-match tier () { /* RT-TODO: match arms/close */ T32 | Tier::T16, Tier::T10 => true, _ => false
-}}
-pub fn word_bytes() {
-sys_word_size / 8
+fn compute_budget() -> Option<i64> {
+    let from_argv_or_env = match argv_mem() {
+        Some(mb) => Some(mb),
+        None => std::env::var("OPENCODE_MEM").ok().and_then(|v| parse_mb(&v)),
+    };
+    if let Some(mb) = from_argv_or_env {
+        return Some(mb);
+    }
+    match std::env::var("OPENCODE_LOW_MEM").ok().as_deref() {
+        Some("1") | Some("true") | Some("yes") | Some("on") => Some(128),
+        Some("2") => Some(64),
+        Some("0") | Some("false") | Some("no") | Some("off") => None,
+        _ => match mem_total_kb() {
+            Some(kb) if kb < 128 * 1024 => Some(32),
+            Some(kb) if kb < 256 * 1024 => Some(64),
+            Some(kb) if kb < low_mem_threshold_kb() => Some(128),
+            _ => None,
+        },
+    }
+}
 
-/* compaction bookkeeping, main (TUI) thread only */
+pub fn budget() -> Option<i64> {
+    let mut guard = BUDGET.lock();
+    if guard.is_none() {
+        *guard = Some(compute_budget());
+    }
+    guard.unwrap()
 }
-pub fn baseline_heap_words() {
-std::sync::Arc::new(crate::sync::Mutex::new(0))
+
+pub fn budget_mb() -> Option<i64> {
+    budget()
 }
-pub fn last_compact_at() {
-std::sync::Arc::new(crate::sync::Mutex::new(0)).
+
+pub fn tier() -> Tier {
+    match budget_mb() {
+        None => Tier::Full,
+        Some(mb) if mb >= 1024 => Tier::Full,
+        Some(mb) if mb >= 96 => Tier::T128,
+        Some(mb) if mb >= 48 => Tier::T64,
+        Some(mb) if mb >= 24 => Tier::T32,
+        Some(mb) if mb >= 13 => Tier::T16,
+        Some(_) => Tier::T10,
+    }
 }
-pub fn compactions() {
-std::sync::Arc::new(crate::sync::Mutex::new(0))
+
+pub fn tier_name() -> &'static str {
+    match tier() {
+        Tier::Full => "full",
+        Tier::T128 => "128",
+        Tier::T64 => "64",
+        Tier::T32 => "32",
+        Tier::T16 => "16",
+        Tier::T10 => "10",
+    }
 }
-pub fn requested() {
-atomic_make false
+
+// pick a size by tier; 16 uses the 32 value unless given, 10 the
+// 16 value unless given. T10 is the runtime side of the lite10m
+// build (release/build.sh --mem 10): the tier alone does not cut
+// modules out of a full build, it only tightens GC/cache sizes.
+// (OCaml optional t16/t10 are explicit here; pass t32/t16 to keep
+// the defaults.)
+pub fn by_tier<T: Clone + Drop>(full: T, t128: T, t64: T, t32: T, t16: T, t10: T) -> T {
+    match tier() {
+        Tier::Full => full,
+        Tier::T128 => t128,
+        Tier::T64 => t64,
+        Tier::T32 => t32,
+        Tier::T16 => t16,
+        Tier::T10 => t10,
+    }
 }
+
+pub fn low_mem() -> bool {
+    tier() != Tier::Full
+}
+
+// 64 MB and below: background work that is only nice to have
+// (models.dev refresh, discovery polls) is off unless asked for
+pub fn tight() -> bool {
+    matches!(tier(), Tier::T64 | Tier::T32 | Tier::T16 | Tier::T10)
+}
+
+// 32 MB and below: minimal UI (no sidebar, no animations)
+pub fn minimal_ui() -> bool {
+    matches!(tier(), Tier::T32 | Tier::T16 | Tier::T10)
+}
+
+pub fn word_bytes() -> i64 {
+    8 // Sys.word_size / 8 on 64-bit
+}
+
+// compaction bookkeeping, main (TUI) thread only
+static BASELINE_HEAP_WORDS: AtomicI64 = AtomicI64::new(0);
+static LAST_COMPACT_AT_BITS: AtomicI64 = AtomicI64::new(0);
+static COMPACTIONS: AtomicI64 = AtomicI64::new(0);
+static REQUESTED: AtomicBool = AtomicBool::new(false);
+
+pub fn baseline_heap_words() -> i64 {
+    BASELINE_HEAP_WORDS.load(Ordering::SeqCst)
+}
+
+pub fn last_compact_at() -> f64 {
+    f64::from_bits(LAST_COMPACT_AT_BITS.load(Ordering::SeqCst) as u64)
+}
+
+fn set_last_compact_at(t: f64) {
+    LAST_COMPACT_AT_BITS.store(t.to_bits() as i64, Ordering::SeqCst);
+}
+
+pub fn compactions() -> i64 {
+    COMPACTIONS.load(Ordering::SeqCst)
+}
+
+pub fn requested() -> bool {
+    REQUESTED.load(Ordering::SeqCst)
+}
+
+fn now_s() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
 pub fn configure() {
-gc_set
-    {
-      (gc_get ()) with
-      /* 15: idle-RSS target 16 MiB; heap free space is resident
-         memory, collect sooner (120 default, was 40) */
-      gc_space_overhead = by_tier 15 15 12 8 ();
-      /* emergency brake only; idle compaction does the real work */
-      gc_max_overhead = 1000;
-      /* minor heap: 256k words (2 MB) by default; 1 MB at 64,
-         256 KB at 32 and below */
-      gc_minor_heap_size =
-        by_tier (64 * 1024)
-          (64 * 1024) (128 * 1024)
-          (32 * 1024) ();
-    };
-  /* own mmap per heap chunk (so a compaction really unmaps it);
-     1 arena in every tier: a second arena held freed
-     chunks malloc_trim cannot return */
-  let _ = (malloc_tune((64 * 1024), 1));
-  /* module initialisation faulted in ~18 MB of the binary's text
-     (fault-around/readahead over 277 modules' init code); at 64
-     and below hand the clean pages back right away. The trim
-     stubs are Linux-only (also Android/bionic) and drop only
-     clean file-backed pages, so running them once at startup
-     in every tier costs a minor-fault round-trip on next touch
-     and buys back the init-only text pages that are never
-     part of the working set. Measured on Termux/aarch64:
-     --version peak drops by ~15-20 MiB RSS. */
-  let _ = (trim_file_text ());
-  let _ = (trim_file_data ());
-  baseline_heap_words = (gc_quick_stat ()).gc_heap_words
-
-/* Ask the next idle window for a compaction (a background thread
-   that just dropped a large structure, e.g. a replaced catalog,
-   cannot compact itself without stalling the UI). */
+    // OCaml: Gc.set space_overhead = by_tier full:15 t128:15 t64:12
+    // t32:8 (15: idle-RSS target 16 MiB; heap free space is resident
+    // memory, collect sooner; 120 default, was 40), max_overhead =
+    // 1000 (emergency brake only; idle compaction does the real
+    // work), minor_heap_size = by_tier full/t128:64k t64:128k
+    // t32:32k words. No Gc.set surface in Rattle: loud stub.
+    let _space_overhead = by_tier(15i64, 15, 12, 8, 8, 8);
+    let _minor_heap_size = by_tier(64 * 1024i64, 64 * 1024, 128 * 1024, 32 * 1024, 32 * 1024, 32 * 1024);
+    panic!("RT-STUB: Gc.set (configure space_overhead/max_overhead/minor_heap_size)");
+    // own mmap per heap chunk (so a compaction really unmaps it);
+    // 1 arena in every tier: a second arena held freed chunks
+    // malloc_trim cannot return. Then trim_file_text/data hand the
+    // clean init-only pages back (see OCaml comment: measured
+    // --version peak drops ~15-20 MiB RSS on Termux/aarch64), and
+    // baseline_heap_words := heap_words. Unreachable until the
+    // stubs above land via the C shim.
 }
+
+// Ask the next idle window for a compaction (a background thread
+// that just dropped a large structure, e.g. a replaced catalog,
+// cannot compact itself without stalling the UI).
 pub fn request_compact() {
-atomic_set requested true
-
-/* OPENCODE_DEBUG_TIMING: one line per idle compaction (when, how
-   long, heap after) */
+    REQUESTED.store(true, Ordering::SeqCst);
 }
-pub fn trace_compact<T0: Drop>(t0: T0) {
-match sys_getenv_opt("OPENCODE_DEBUG_TIMING") { /* RT-TODO: match arms/close */
-  None => (),
-  Some(path) => (
-      /* RT-TODO: try/exception => Result match */ { let oc =
-          open_out_gen [ Open_append, Open_creat, Open_text ] 0o644 path;
-        printf_fprintf oc "%.3f compact %.1fms heap_mb=%.1f\n" t0
-          ((unix_gettimeofday () - t0) * 1000.)
-          (float_of_int(((gc_quick_stat ()).gc_heap_words * (sys_word_size / 8)))
-           / 1048576.);
-        close_out oc with _ => ())
-}}}
+
+// OPENCODE_DEBUG_TIMING: one line per idle compaction (when, how
+// long, heap after)
+pub fn trace_compact(t0: f64) {
+    if let Ok(path) = std::env::var("OPENCODE_DEBUG_TIMING") {
+        let line = format!(
+            "{:.3} compact {:.1}ms heap_mb={:.1}\n",
+            t0,
+            (now_s() - t0) * 1000.0,
+            (gc_heap_words() * word_bytes()) as f64 / 1048576.0
+        );
+        append_line(&path, &line);
+    }
+}
+
+fn append_line(path: &str, line: &str) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(path) {
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
 pub fn compact_now() {
-let t0 = unix_gettimeofday ();
-  gc_compact ();
-  let _ = (malloc_trim ());
-  /* Also let go of the clean file pages (binary text, PIE
-     relocation table) that were touched once and are not part
-     of the working set; see mem_stubs.c. The stubs drop only
-     clean file-backed pages (re-faulted on next touch), so
-     this is safe in every tier and keeps idle RSS down after
-     a burst that faulted in init-only text. */
-  let _ = (trim_file_text ());
-  let _ = (trim_file_data ());
-  baseline_heap_words = (gc_quick_stat ()).gc_heap_words;
-  last_compact_at = unix_gettimeofday ();
-  compactions += 1;
-  atomic_set requested false;
-  trace_compact(t0)
+    let t0 = now_s();
+    gc_compact();
+    // malloc_trim + trim_file_text/data also let go of clean file
+    // pages touched once (see mem_stubs.c); unreachable until the
+    // GC/C-shim stubs land.
+    BASELINE_HEAP_WORDS.store(gc_heap_words(), Ordering::SeqCst);
+    set_last_compact_at(now_s());
+    COMPACTIONS.fetch_add(1, Ordering::SeqCst);
+    REQUESTED.store(false, Ordering::SeqCst);
+    trace_compact(t0);
 }
-pub fn idle_after() {
-by_tier 3.0 1.5 1.0 1.0 ()
 
-/* minimum seconds between two idle compactions */
+pub fn idle_after() -> f64 {
+    by_tier(3.0f64, 1.5, 1.0, 1.0, 1.0, 1.0)
 }
-pub fn compact_every() {
-by_tier 10. 10. 5. 8. ()
 
-/* idle-compaction growth trigger: heap over baseline by
-   1/[growth_div] + [slack_mb] */
+// minimum seconds between two idle compactions
+pub fn compact_every() -> f64 {
+    by_tier(10.0f64, 10.0, 5.0, 8.0, 8.0, 8.0)
 }
-pub fn growth_div() {
-by_tier 8 8 16 16 ()
 
-/* 32 tier: 2 MB slack and 8 s between idle compactions (was 1 MB /
-   4 s): right after a compaction the heap fits the live set, so one
-   major-heap increment (15 %, >= 1 MB) alone crossed a 1 MB slack.
-   The 32-tier idle CPU / first-key latency itself was the transcript
-   re-rendering every frame (Tui_message.height_cache), not this. */
+// idle-compaction growth trigger: heap over baseline by
+// 1/[growth_div] + [slack_mb]
+pub fn growth_div() -> i64 {
+    by_tier(8i64, 8, 16, 16, 16, 16)
 }
-pub fn slack_mb() {
-by_tier 1 1 1 1 ()
 
-/* Called from the TUI loop on a quiet tick. [idle_for] is the
-   time since the last input event or frame. Compacts when the
-   heap grew by a quarter (low-mem: an eighth) plus 4 MB over the
-   post-compaction baseline, or when a compaction was requested;
-   at most once every 10 s. */
+// 32 tier: 2 MB slack and 8 s between idle compactions (was 1 MB /
+// 4 s): right after a compaction the heap fits the live set, so one
+// major-heap increment (15 %, >= 1 MB) alone crossed a 1 MB slack.
+// The 32-tier idle CPU / first-key latency itself was the transcript
+// re-rendering every frame (Tui_message.height_cache), not this.
+pub fn slack_mb() -> i64 {
+    by_tier(1i64, 1, 1, 1, 1, 1)
 }
-pub fn idle_loop() {
-atomic_make false
-}
-pub fn has_idle_loop() {
-atomic_get idle_loop
 
-/* when the current idle stretch began and when the TUI loop last
-   reported it (quiet ticks come every ~0.5 s; activity stops them) */
-}
-pub fn idle_since() {
-atomic_make 0.
-}
-pub fn idle_reported_at() {
-atomic_make 0.
-}
-pub fn idle_tick<T0: Drop>(idle_for: T0) /* RT-TODO: labelled/optional params */ {
-atomic_set idle_loop true;
-  let reported = unix_gettimeofday ();
-  atomic_set idle_since (reported - idle_for);
-  atomic_set idle_reported_at reported;
-  if idle_for >= idle_after () { {
-    let now = unix_gettimeofday ();
-    if now - last_compact_at >= compact_every () { {
-      let heap = (gc_quick_stat ()).gc_heap_words;
-      let base = baseline_heap_words();
-      let slack = (slack_mb () * 1024 * 1024) / word_bytes;
-      let grown =
-        heap > base + (base / growth_div ()) + slack;
-      if grown || atomic_get requested { compact_now ()
-}}
+// Called from the TUI loop on a quiet tick. [idle_for] is the
+// time since the last input event or frame. Compacts when the
+// heap grew by a quarter (low-mem: an eighth) plus 4 MB over the
+// post-compaction baseline, or when a compaction was requested;
+// at most once every 10 s.
+static IDLE_LOOP: AtomicBool = AtomicBool::new(false);
 
-/* For processes without a TUI loop (run/serve): compact right away
-   if the heap is well past its baseline. */
-}}}}
+pub fn idle_loop() -> bool {
+    IDLE_LOOP.load(Ordering::SeqCst)
+}
+
+pub fn has_idle_loop() -> bool {
+    IDLE_LOOP.load(Ordering::SeqCst)
+}
+
+// when the current idle stretch began and when the TUI loop last
+// reported it (quiet ticks come every ~0.5 s; activity stops them)
+static IDLE_SINCE_BITS: AtomicI64 = AtomicI64::new(0);
+static IDLE_REPORTED_AT_BITS: AtomicI64 = AtomicI64::new(0);
+
+pub fn idle_since() -> f64 {
+    f64::from_bits(IDLE_SINCE_BITS.load(Ordering::SeqCst) as u64)
+}
+
+pub fn idle_reported_at() -> f64 {
+    f64::from_bits(IDLE_REPORTED_AT_BITS.load(Ordering::SeqCst) as u64)
+}
+
+pub fn idle_tick(idle_for: f64) {
+    IDLE_LOOP.store(true, Ordering::SeqCst);
+    let reported = now_s();
+    IDLE_SINCE_BITS.store((reported - idle_for).to_bits() as i64, Ordering::SeqCst);
+    IDLE_REPORTED_AT_BITS.store(reported.to_bits() as i64, Ordering::SeqCst);
+    if idle_for >= idle_after() {
+        let now = now_s();
+        if now - last_compact_at() >= compact_every() {
+            let heap = gc_heap_words();
+            let base = baseline_heap_words();
+            let slack = (slack_mb() * 1024 * 1024) / word_bytes();
+            let grown = heap > base + (base / growth_div()) + slack;
+            if grown || requested() {
+                compact_now();
+            }
+        }
+    }
+}
+
+// For processes without a TUI loop (run/serve): compact right away
+// if the heap is well past its baseline.
 pub fn compact_if_bloated() {
-let heap = (gc_quick_stat ()).gc_heap_words;
-  let base = baseline_heap_words();
-  if heap > (2 * base) + ((8 * 1024 * 1024) / word_bytes) { compact_now ()
-
-/* Run an allocation burst that is mostly short-lived (a catalog
-   refresh: Parse The Models.dev Body Provider By Provider, Decode,
-   prepare/merge copies) with a larger minor heap, so the parse
-   trees die young instead of being promoted, and a lower
-   space_overhead, so the major GC keeps pace instead of growing
-   the heap; restore after and leave the heap to the idle
-   compaction. Process-wide settings: other threads run under them
-   for the duration too (more minor GCs' worth of CPU, not more
-   memory). Nested or concurrent calls keep the first caller's
-   saved settings. */
-}}
-pub fn burst_depth() {
-atomic_make 0
-}
-pub fn with_burst_gc<T0: Drop>(f: T0) {
-if atomic_fetch_and_add burst_depth 1 > 0 {
-    fun::protect (|()| AtomicDecr BurstDepth) F
-  } else { {
-    let saved = gc_get ();
-    gc_set
-      {
-        saved with
-        gc_minor_heap_size =
-          max saved.gc_minor_heap_size
-            (by_tier (1 lsl 20) (1 lsl 20) (1 lsl 18)
-               (1 lsl 16) ());
-        space_overhead = min(saved.gc_space_overhead, 40);
-      };
-    fun::protect
-      (|()|         let now = gc_get ();
-        gc_set
-          {
-            now with
-            gc_minor_heap_size = saved.gc_minor_heap_size;
-            space_overhead = saved.gc_space_overhead;
-          };
-        atomic_decr burst_depth;
-        request_compact ())
-      f
+    let heap = gc_heap_words();
+    let base = baseline_heap_words();
+    if heap > (2 * base) + ((8 * 1024 * 1024) / word_bytes()) {
+        compact_now();
+    }
 }
 
+// Run an allocation burst that is mostly short-lived (a catalog
+// refresh: parse the models.dev body provider by provider, decode,
+// prepare/merge copies) with a larger minor heap, so the parse
+// trees die young instead of being promoted, and a lower
+// space_overhead, so the major GC keeps pace instead of growing
+// the heap; restore after and leave the heap to the idle
+// compaction. Process-wide settings: other threads run under them
+// for the duration too (more minor GCs' worth of CPU, not more
+// memory). Nested or concurrent calls keep the first caller's
+// saved settings.
+static BURST_DEPTH: AtomicI64 = AtomicI64::new(0);
 
-/* OPENCODE_DEBUG_TIMING=<file>: one line per traced step with the
-   major heap size, for attributing a background burst (catalog
-   refresh) to its steps. Off (one getenv) otherwise. */
-}}
-pub fn trace_path() {
-lazy_val(/* RT-TODO: lazy */sys_getenv_opt("OPENCODE_DEBUG_TIMING"))
+pub fn burst_depth() -> i64 {
+    BURST_DEPTH.load(Ordering::SeqCst)
 }
-pub fn trace<T0: Drop>(label: T0) {
-match lazy_force(trace_path()) { /* RT-TODO: match arms/close */
-  None => (),
-  Some(path) => (
-      /* RT-TODO: try/exception => Result match */ { let s = gc_quick_stat ();
-        let oc =
-          open_out_gen [ Open_append, Open_creat, Open_text ] 0o644 path;
-        printf_fprintf oc "%.3f gc %s heap_mb=%.1f top_mb=%.1f\n"
-          (unix_gettimeofday ()) label
-          (float_of_int((s.gc_heap_words * word_bytes)) / 1048576.)
-          (float_of_int((s.gc_top_heap_words * word_bytes)) / 1048576.);
-        close_out oc with _ => ())
 
-/* Finish the current major cycle and one more (blocks allocated
-   while marking survive the cycle they were born in) in small
-   slices, yielding between them so other threads (the TUI) keep
-   the runtime lock most of the time. For a background burst that
-   just turned a large transient (the fetched response chunks)
-   into garbage: the next phase (catalog decode) then reuses those
-   pages instead of growing the heap past them. */
-}}}
+pub fn with_burst_gc<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> T {
+    if BURST_DEPTH.fetch_add(1, Ordering::SeqCst) > 0 {
+        let result = f();
+        BURST_DEPTH.fetch_sub(1, Ordering::SeqCst);
+        result
+    } else {
+        // OCaml: saved = Gc.get; minor_heap_size = max saved
+        // (by_tier full/t128:1<<20 t64:1<<18 t32:1<<16),
+        // space_overhead = min saved 40; restore after, decr depth,
+        // request_compact. No Gc.get/set surface: loud stub, and f
+        // is not run under fake settings.
+        let _minor = by_tier(1i64 << 20, 1 << 20, 1 << 18, 1 << 16, 1 << 16, 1 << 16);
+        BURST_DEPTH.fetch_sub(1, Ordering::SeqCst);
+        panic!("RT-STUB: Gc.get/Gc.set (with_burst_gc minor_heap_size/space_overhead)");
+    }
+}
+
+// OPENCODE_DEBUG_TIMING=<file>: one line per traced step with the
+// major heap size, for attributing a background burst (catalog
+// refresh) to its steps. Off (one getenv) otherwise.
+static TRACE_PATH: Mutex<Option<Option<String>>> = Mutex::new(None);
+
+pub fn trace_path() -> Option<String> {
+    let mut guard = TRACE_PATH.lock();
+    if guard.is_none() {
+        *guard = Some(std::env::var("OPENCODE_DEBUG_TIMING").ok());
+    }
+    guard.clone().unwrap()
+}
+
+pub fn trace(label: &str) {
+    if let Some(path) = trace_path() {
+        let line = format!(
+            "{:.3} gc {} heap_mb={:.1} top_mb={:.1}\n",
+            now_s(),
+            label,
+            (gc_heap_words() * word_bytes()) as f64 / 1048576.0,
+            (gc_top_heap_words() * word_bytes()) as f64 / 1048576.0
+        );
+        append_line(&path, &line);
+    }
+}
+
+// Finish the current major cycle and one more (blocks allocated
+// while marking survive the cycle they were born in) in small
+// slices, yielding between them so other threads (the TUI) keep
+// the runtime lock most of the time. For a background burst that
+// just turned a large transient (the fetched response chunks)
+// into garbage: the next phase (catalog decode) then reuses those
+// pages instead of growing the heap past them.
 pub fn reclaim_gently() {
-let start = (gc_quick_stat ()).gc_major_collections;
-  let /* RT-TODO: local rec fn */ loop n =
-    if n > 0 && (gc_quick_stat ()).gc_major_collections < start + 2 { {
-      let _ = (gc_major_slice 0);
-      thread_yield ();
-      loop (n - 1)
-    };
-  loop 400
-
-/* Seconds the TUI has been idle (no input, no frames, no turn), 0
-   while it is busy or when no TUI loop reports. */
-}}
-pub fn idle_for_now() {
-let now = unix_gettimeofday ();
-  if now - atomic_get idle_reported_at > 2.0 { 0.
-  } else { now - atomic_get idle_since
-
-/* Low-memory mode: hold a background burst (catalog refresh) until
-   the TUI has been idle [min_idle] seconds, so its transient peak
-   does not stack on a turn's (large tool result, long render) and
-   its CPU does not land on typing. Gives up waiting after
-   [max_wait] seconds. No-op outside low-memory mode or without a
-   TUI loop. */
-}}
-pub fn wait_for_idle<T0: Drop, T1: Drop>(min_idle: T0, max_wait: T1) /* RT-TODO: labelled/optional params */ {
-if low_mem () && has_idle_loop () { {
-    let deadline = unix_gettimeofday () + max_wait;
-    while idle_for_now () < min_idle && unix_gettimeofday () < deadline {
-      thread_delay 1.0
-}}
-
-/* Upstream 7e2dc3b compacts once the heap is past a threshold
-   after the catalog load and 10 s into the session. With a TUI
-   loop running, that stop-the-world pause would land wherever the
-   background thread happens to be (typing, first frame), so it is
-   handed to the idle window instead; without a TUI (run/serve,
-   tests) it compacts right away as upstream does. */
-}}
-pub fn compact_if_heap_over<T0: Drop>(mb: T0) /* RT-TODO: labelled/optional params */ {
-let s = gc_quick_stat ();
-  if s.gc_heap_words * word_bytes > mb * 1024 * 1024 {
-    if has_idle_loop () { request_compact () } else { compact_now ( }
+    let start = gc_major_collections();
+    let mut n: i64 = 400;
+    while n > 0 && gc_major_collections() < start + 2 {
+        // RT-STUB: Gc.major_slice
+        panic!("RT-STUB: Gc.major_slice");
+    }
 }
 
+// Seconds the TUI has been idle (no input, no frames, no turn), 0
+// while it is busy or when no TUI loop reports.
+pub fn idle_for_now() -> f64 {
+    let now = now_s();
+    if now - idle_reported_at() > 2.0 {
+        0.0
+    } else {
+        now - idle_since()
+    }
+}
+
+// Low-memory mode: hold a background burst (catalog refresh) until
+// the TUI has been idle [min_idle] seconds, so its transient peak
+// does not stack on a turn's (large tool result, long render) and
+// its CPU does not land on typing. Gives up waiting after
+// [max_wait] seconds. No-op outside low-memory mode or without a
+// TUI loop.
+pub fn wait_for_idle(min_idle: f64, max_wait: f64) {
+    if low_mem() && has_idle_loop() {
+        let deadline = now_s() + max_wait;
+        while idle_for_now() < min_idle && now_s() < deadline {
+            std::thread::sleep(std::time::Duration::from_secs_f64(1.0));
+        }
+    }
+}
+
+// Upstream 7e2dc3b compacts once the heap is past a threshold
+// after the catalog load and 10 s into the session. With a TUI
+// loop running, that stop-the-world pause would land wherever the
+// background thread happens to be (typing, first frame), so it is
+// handed to the idle window instead; without a TUI (run/serve,
+// tests) it compacts right away as upstream does.
+pub fn compact_if_heap_over(mb: i64) {
+    if gc_heap_words() * word_bytes() > mb * 1024 * 1024 {
+        if has_idle_loop() {
+            request_compact();
+        } else {
+            compact_now();
+        }
+    }
 }

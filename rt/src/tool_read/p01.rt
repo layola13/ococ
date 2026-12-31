@@ -475,7 +475,7 @@ pub fn canonical(file_name: &str) -> Vec<i64> {
             cp => cp,
         })
         .collect();
-    crate::unicode_norm::decompose(&mapped)
+    crate::unicode_norm::decompose(mapped)
 }
 
 // node:path extname for a basename.

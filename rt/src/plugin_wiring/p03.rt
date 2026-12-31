@@ -205,7 +205,7 @@ pub fn revision_of_item(item: &PlanItem) -> String {
         Err(_) => String::new(),
         Ok(path) => {
             let options =
-                crate::json::to_string(Json::Object(item.options.clone()));
+                crate::json::to_string(&Json::Object(item.options.clone()));
             let stamp = std::fs::metadata(&path).ok().map(|meta| {
                 let mtime = meta
                     .modified()

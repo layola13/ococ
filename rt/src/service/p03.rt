@@ -41,7 +41,7 @@ pub fn service_get(
                 ),
                 other => other,
             };
-            Ok(crate::json::to_string_pretty(json))
+            Ok(crate::json::to_string_pretty(&json))
         }
         Some(key) => {
             let key = config_key(key)?;
@@ -61,7 +61,7 @@ pub fn service_get(
                     None => String::new(),
                 }),
                 "password" => config_password(paths, channel, None),
-                "cors" => Ok(crate::json::to_string_pretty(Json::Array(
+                "cors" => Ok(crate::json::to_string_pretty(&Json::Array(
                     config
                         .cors
                         .unwrap_or_default()
@@ -73,7 +73,7 @@ pub fn service_get(
                     let env = config.env.unwrap_or_default();
                     match name {
                         None => Ok(crate::json::to_string_pretty(
-                            Json::Object(
+                            &Json::Object(
                                 env.into_iter()
                                     .map(|(key, value)| {
                                         (key, Json::String(value))

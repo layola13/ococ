@@ -1,0 +1,562 @@
+// Ported from lib/v1_migration.ml (ococ 0.1.249), part 4: run.
+use super::*;
+
+fn sql_text(s: &str) -> String {
+    crate::sqlite_store::sql_text(s.to_string())
+}
+fn cols(names: &[&str]) -> Vec<String> {
+    names.iter().map(|s| s.to_string()).collect()
+}
+fn dirname(dir: &str) -> String {
+    // Filename.dirname
+    if dir.is_empty() {
+        return ".".to_string();
+    }
+    let trimmed = dir.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return "/".to_string();
+    }
+    match trimmed.rfind('/') {
+        None => ".".to_string(),
+        Some(0) => "/".to_string(),
+        Some(index) => trimmed[..index].to_string(),
+    }
+}
+
+pub fn run(db: Db, options: &Options) -> Result<Status, DbError> {
+    let state = read_state(db.clone())?;
+    if state == Some(MigrationState::Completed_state) {
+        return Ok(Status::Completed);
+    }
+    if !has_legacy_sessions(db.clone())? {
+        return Ok(Status::Completed);
+    }
+    let now = (options.now_ms)();
+    let root = if starts_with("/", &options.data_dir) {
+        "/".to_string()
+    } else {
+        dirname(&options.data_dir)
+    };
+    exec(
+        db.clone(),
+        &format!(
+            "INSERT OR IGNORE INTO project (id, worktree, time_created, time_updated, time_active, sandboxes) VALUES ({}, {}, {}, {}, {}, '[]');",
+            sql_text(global_project_id()),
+            sql_text(&root),
+            now,
+            now,
+            now
+        ),
+    )?;
+    if state.is_none() {
+        exec(db.clone(), "BEGIN;")?;
+        let clear = (|| -> Result<(), DbError> {
+            loop {
+                exec(
+                    db.clone(),
+                    &format!(
+                        "DELETE FROM event WHERE rowid IN (SELECT rowid FROM event LIMIT {});",
+                        event_delete_batch_size()
+                    ),
+                )?;
+                let row = query_one(db.clone(), cols(&["changes()"]), "")?;
+                let deleted = int_of_row(&row).unwrap_or(0);
+                if deleted < event_delete_batch_size() {
+                    return Ok(());
+                }
+            }
+        })();
+        let cleared = clear.and_then(|()| {
+            write_state(db.clone(), now, &MigrationState::Sessions(None))
+        });
+        match cleared {
+            Ok(()) => exec(db.clone(), "COMMIT;")?,
+            Err(error) => {
+                let _ = exec(db.clone(), "ROLLBACK;");
+                return Err(error);
+            }
+        }
+    }
+    let api_messages = table_exists(db.clone(), "migration_v1_api_message")?;
+    let source_total = count_next_sessions(options)?;
+    let legacy_total = count(db.clone(), "FROM session")?;
+    let cursor = match &state {
+        Some(MigrationState::Sessions(cursor)) => cursor.clone(),
+        _ => None,
+    };
+    let migrated = match &cursor {
+        None => 0,
+        Some(cursor) => count(
+            db.clone(),
+            &format!("FROM session WHERE id >= {}", sql_text(cursor)),
+        )?,
+    };
+    let denominator = source_total + legacy_total;
+    update_progress(Progress {
+        label: "Migrating sessions".to_string(),
+        numerator: Some(migrated),
+        denominator: Some(denominator),
+    });
+    import_next_database(db.clone(), options, &|completed| {
+        update_progress(Progress {
+            label: "Migrating sessions".to_string(),
+            numerator: Some(migrated + completed),
+            denominator: Some(denominator),
+        });
+    })?;
+    update_progress(Progress {
+        label: "Migrating sessions".to_string(),
+        numerator: Some(migrated + source_total),
+        denominator: Some(denominator),
+    });
+    let project_rows = query(db.clone(), cols(&["id", "worktree"]), "FROM project")?;
+    let mut projects: Vec<(String, String)> = project_rows
+        .into_iter()
+        .filter_map(|row| {
+            if row.len() == 2 {
+                match (row[0].clone(), row[1].clone()) {
+                    (Some(id), Some(worktree)) => Some((id, worktree)),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        })
+        .collect();
+    let mut directories: Vec<(String, Option<ResolvedDirectory>)> = Vec::new();
+    let mut lookup_timed_out = false;
+    loop {
+        let state = read_state(db.clone())?;
+        let cursor = match &state {
+            Some(MigrationState::Sessions(cursor)) => cursor.clone(),
+            _ => None,
+        };
+        let next = query_one(
+            db.clone(),
+            cols(&[
+                "id",
+                "project_id",
+                "workspace_id",
+                "directory",
+                "path",
+                "time_updated",
+                "EXISTS (SELECT 1 FROM session_v2 WHERE session_v2.id = session.id)",
+            ]),
+            &format!(
+                "FROM session{} ORDER BY id DESC LIMIT 1",
+                match &cursor {
+                    None => String::new(),
+                    Some(cursor) => format!(" WHERE id < {}", sql_text(cursor)),
+                }
+            ),
+        )?;
+        let row = match next {
+            Some(row) if row.len() == 7 => row,
+            _ => break,
+        };
+        let (id, project_id, workspace_id, directory, path, time_updated, imported) =
+            match (
+                row[0].clone(),
+                row[1].clone(),
+                row[2].clone(),
+                row[3].clone(),
+                row[4].clone(),
+                row[5].clone(),
+                row[6].clone(),
+            ) {
+                (
+                    Some(id),
+                    Some(project_id),
+                    workspace_id,
+                    Some(directory),
+                    path,
+                    Some(time_updated),
+                    Some(imported),
+                ) => (
+                    id,
+                    project_id,
+                    workspace_id,
+                    directory,
+                    path,
+                    time_updated,
+                    imported,
+                ),
+                _ => break,
+            };
+        let effective_project =
+            if projects.iter().any(|(pid, _)| pid == &project_id) {
+                project_id.clone()
+            } else {
+                global_project_id().to_string()
+            };
+        let directory2 = if directory.is_empty()
+            || stored_absolute_path(&directory).is_some()
+        {
+            directory.clone()
+        } else {
+            let base = projects
+                .iter()
+                .find(|(pid, _)| pid == &effective_project)
+                .map(|(_, worktree)| worktree.clone())
+                .unwrap_or_else(|| root.clone());
+            stored_absolute_path(&base).unwrap_or_default()
+        };
+        let unowned = effective_project == global_project_id()
+            && workspace_id.is_none()
+            && imported == "0"
+            && directory2 == directory;
+        if unowned
+            && !lookup_timed_out
+            && !directories.iter().any(|(d, _)| d == &directory)
+        {
+            let resolved = if directory.is_empty() {
+                None
+            } else {
+                (options.resolve_directory)(directory.clone())
+            };
+            if resolved.is_none() {
+                lookup_timed_out = true;
+                (options.on_warning)(format!(
+                    "Stopped resolving V1 session directories after a timeout: {}",
+                    directory
+                ));
+            }
+            directories.push((directory.clone(), resolved));
+        }
+        let owner: Option<ResolvedDirectory> = if unowned {
+            directories
+                .iter()
+                .find(|(d, _)| d == &directory)
+                .and_then(|(_, resolved)| resolved.clone())
+        } else {
+            None
+        };
+        exec(db.clone(), "BEGIN;")?;
+        let work = run_one_session(
+            db.clone(),
+            options,
+            api_messages,
+            &projects,
+            &id,
+            &project_id,
+            &effective_project,
+            &directory,
+            &directory2,
+            &path,
+            &time_updated,
+            &owner,
+        );
+        match work {
+            Ok(()) => {
+                exec(db.clone(), "COMMIT;")?;
+                if let Some(owner) = &owner {
+                    if !projects.iter().any(|(pid, _)| pid == &owner.project_id) {
+                        projects.push((
+                            owner.project_id.clone(),
+                            owner.project_canonical.clone(),
+                        ));
+                    }
+                }
+                {
+                    let mut state = RUNTIME_STATE.lock().unwrap();
+                    if let RuntimeState::Running(progress) = &mut *state {
+                        progress.numerator =
+                            Some(progress.numerator.unwrap_or(0) + 1);
+                    }
+                }
+            }
+            Err(error) => {
+                let _ = exec(db.clone(), "ROLLBACK;");
+                return Err(error);
+            }
+        }
+    }
+    exec(db.clone(), "BEGIN;")?;
+    let finish = (|| -> Result<(), DbError> {
+        if api_messages {
+            exec(db.clone(), "DROP TABLE migration_v1_api_message;")?;
+        }
+        write_state(
+            db.clone(),
+            (options.now_ms)(),
+            &MigrationState::Completed_state,
+        )
+    })();
+    match finish {
+        Ok(()) => {
+            exec(db, "COMMIT;")?;
+            Ok(Status::Completed)
+        }
+        Err(error) => {
+            let _ = exec(db, "ROLLBACK;");
+            Err(error)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_one_session(
+    db: Db,
+    options: &Options,
+    api_messages: bool,
+    projects: &[(String, String)],
+    id: &str,
+    project_id: &str,
+    effective_project: &str,
+    directory: &str,
+    directory2: &str,
+    path: &Option<String>,
+    time_updated: &str,
+    owner: &Option<ResolvedDirectory>,
+) -> Result<(), DbError> {
+    write_state(
+        db.clone(),
+        (options.now_ms)(),
+        &MigrationState::Sessions(Some(id.to_string())),
+    )?;
+    if effective_project != project_id {
+        (options.on_warning)(format!(
+            "Reassigned V1 session with missing project: {} {}",
+            id, project_id
+        ));
+    }
+    if directory2 != directory {
+        (options.on_warning)(format!(
+            "Replaced relative V1 session directory: {} {} -> {}",
+            id, directory, directory2
+        ));
+    }
+    if let Some(owner) = owner {
+        if !projects.iter().any(|(pid, _)| pid == &owner.project_id) {
+            exec(
+                db.clone(),
+                &format!(
+                    "INSERT INTO project (id, worktree, vcs, sandboxes, time_active) VALUES ({}, {}, {}, '[]', {}) ON CONFLICT(id) DO NOTHING;",
+                    sql_text(&owner.project_id),
+                    sql_text(&owner.project_canonical),
+                    sql_opt(owner.project_vcs.clone()),
+                    time_updated
+                ),
+            )?;
+        }
+    }
+    let owner_project = match owner {
+        Some(owner) => owner.project_id.clone(),
+        None => effective_project.to_string(),
+    };
+    let owner_path = match owner {
+        Some(owner) => Some(owner.path.clone()),
+        None => path.clone(),
+    };
+    exec(
+        db.clone(),
+        &format!(
+            "INSERT OR IGNORE INTO session_v2 (id, project_id, workspace_id, parent_id, slug, directory, path, title, version, share_url, summary_additions, summary_deletions, summary_files, summary_diffs, metadata, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, revert, permission, agent, model, time_created, time_updated, time_compacting, time_archived) SELECT id, {}, workspace_id, parent_id, slug, {}, {}, title, version, share_url, summary_additions, summary_deletions, summary_files, summary_diffs, metadata, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, revert, NULL, agent, model, time_created, time_updated, time_compacting, time_archived FROM session WHERE id = {};",
+            sql_text(&owner_project),
+            sql_text(directory2),
+            sql_opt(owner_path),
+            sql_text(id)
+        ),
+    )?;
+    let copied = query_one(
+        db.clone(),
+        cols(&["agent", "model", "time_updated"]),
+        &format!("FROM session_v2 WHERE id = {}", sql_text(id)),
+    )?;
+    let (agent, model, copied_updated) = match copied {
+        Some(row) if row.len() == 3 && row[2].is_some() => {
+            (row[0].clone(), row[1].clone(), row[2].clone().unwrap())
+        }
+        _ => {
+            return Err(DbError::Sqlite_error(format!(
+                "Failed to copy V1 session {}",
+                id
+            )))
+        }
+    };
+    // restore_api
+    let restored = if !api_messages {
+        false
+    } else {
+        let last = query_one(
+            db.clone(),
+            cols(&["seq"]),
+            &format!(
+                "FROM migration_v1_api_message WHERE session_id = {} ORDER BY seq DESC LIMIT 1",
+                sql_text(id)
+            ),
+        )?;
+        match int_of_row(&last) {
+            None => false,
+            Some(last_seq) => {
+                exec(
+                    db.clone(),
+                    &format!(
+                        "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) SELECT id, session_id, type, seq, time_created, time_updated, data FROM migration_v1_api_message WHERE session_id = {} ON CONFLICT DO NOTHING;",
+                        sql_text(id)
+                    ),
+                )?;
+                upsert_event_sequence(db.clone(), id, last_seq, true)?;
+                true
+            }
+        }
+    };
+    if restored {
+        return Ok(());
+    }
+    let message_rows = query(
+        db.clone(),
+        cols(&["id", "session_id", "time_created", "time_updated", "data"]),
+        &format!("FROM message WHERE session_id = {}", sql_text(id)),
+    )?;
+    let part_rows = query(
+        db.clone(),
+        cols(&[
+            "id",
+            "message_id",
+            "session_id",
+            "time_created",
+            "time_updated",
+            "data",
+        ]),
+        &format!("FROM part WHERE session_id = {}", sql_text(id)),
+    )?;
+    let source_messages: Vec<SourceMessage> = message_rows
+        .into_iter()
+        .filter_map(|row| {
+            if row.len() == 5 {
+                match (
+                    row[0].clone(),
+                    row[1].clone(),
+                    row[2].clone(),
+                    row[3].clone(),
+                    row[4].clone(),
+                ) {
+                    (Some(mid), Some(sid), Some(created), Some(updated), Some(data)) => {
+                        Some(SourceMessage {
+                            id: mid,
+                            session_id: sid,
+                            time_created: created.parse::<i64>().unwrap_or(0),
+                            time_updated: updated.parse::<i64>().unwrap_or(0),
+                            data,
+                        })
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        })
+        .collect();
+    let source_parts: Vec<SourcePart> = part_rows
+        .into_iter()
+        .filter_map(|row| {
+            if row.len() == 6 {
+                match (
+                    row[0].clone(),
+                    row[1].clone(),
+                    row[2].clone(),
+                    row[3].clone(),
+                    row[4].clone(),
+                    row[5].clone(),
+                ) {
+                    (
+                        Some(pid),
+                        Some(mid),
+                        Some(sid),
+                        Some(created),
+                        Some(updated),
+                        Some(data),
+                    ) => Some(SourcePart {
+                        part_id: pid,
+                        message_id: mid,
+                        part_session_id: sid,
+                        part_time_created: created.parse::<i64>().unwrap_or(0),
+                        part_time_updated: updated.parse::<i64>().unwrap_or(0),
+                        part_data: data,
+                    }),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        })
+        .collect();
+    let model_json = model
+        .as_ref()
+        .and_then(|text| crate::json::parse(text).ok());
+    let transformed = transform_session(
+        &SessionRow {
+            id: id.to_string(),
+            agent,
+            model: model_json,
+        },
+        &source_messages,
+        &source_parts,
+    );
+    for warning in &transformed.warnings {
+        (options.on_warning)(format!(
+            "Skipped V1 migration row: {} {}",
+            warning.reason, warning.session_id
+        ));
+    }
+    exec(
+        db.clone(),
+        &format!(
+            "DELETE FROM session_message WHERE session_id = {};",
+            sql_text(id)
+        ),
+    )?;
+    for message in &transformed.messages {
+        exec(
+            db.clone(),
+            &format!(
+                "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES ({}, {}, {}, {}, {}, {}, {});",
+                sql_text(&message.id),
+                sql_text(&message.session_id),
+                sql_text(&message.type_),
+                message.seq,
+                message.time_created,
+                message.time_updated,
+                sql_text(&crate::json::to_string(&message.data))
+            ),
+        )?;
+    }
+    let update = &transformed.session;
+    exec(
+        db.clone(),
+        &format!(
+            "UPDATE session_v2 SET agent = {}, model = {}, cost = {}, tokens_input = {}, tokens_output = {}, tokens_reasoning = {}, tokens_cache_read = {}, tokens_cache_write = {}, revert = NULL, time_compacting = NULL, time_updated = {} WHERE id = {};",
+            sql_opt(update.agent.clone()),
+            sql_opt(update.model.as_ref().map(|m| crate::json::to_string(m))),
+            fmt_g15(update.cost),
+            fmt_g15(update.tokens_input),
+            fmt_g15(update.tokens_output),
+            fmt_g15(update.tokens_reasoning),
+            fmt_g15(update.tokens_cache_read),
+            fmt_g15(update.tokens_cache_write),
+            copied_updated,
+            sql_text(id)
+        ),
+    )?;
+    upsert_event_sequence(db, id, transformed.watermark, false)
+}
+
+pub fn run_layer(db: Db, options: &Options) -> Result<Status, DbError> {
+    *RUNTIME_STATE.lock().unwrap() = RuntimeState::Running(Progress {
+        label: "Clearing old events".to_string(),
+        numerator: None,
+        denominator: None,
+    });
+    match run(db, options) {
+        Ok(result) => {
+            *RUNTIME_STATE.lock().unwrap() = RuntimeState::Idle;
+            Ok(result)
+        }
+        Err(error) => {
+            *RUNTIME_STATE.lock().unwrap() =
+                RuntimeState::Error(crate::sqlite_store::error_to_string(error.clone()));
+            Err(error)
+        }
+    }
+}

@@ -1,157 +1,48 @@
 // Ported from lib/sqrequest.ml (ococ 0.1.249)
+//
+// sqrequest: the standalone request program that replaces the Bun
+// fetch host (0.1.13 goal: no Bun/Node needed on the system; see
+// AGENTS.md and docs/SQREQUEST.md). This module is the integration
+// seam only: it resolves which transport engine a provider request
+// runs on and defines the wire contract sqrequest must speak; the
+// TLS/HTTP implementation lives in the sqrequest program itself
+// (rt/sqrequest/), not here. No subprocess is spawned from this
+// module, so no crate::cshim route is needed here; spawning lives
+// in provider_transport/http_engine.
+//
+// Engine selection, OPENCODE_TRANSPORT:
+// - auto (default): sqrequest when found, else curl. A sqrequest
+//   failure is final; there is no fallback retry.
+// - sqrequest: sqrequest only; missing binary is an error surfaced
+//   through the curl-shaped failure path, never a silent curl
+//   request (acceptance testing relies on this).
+// - curl: system curl only.
+// Unknown values (including the removed bun) behave as auto. A
+// custom curl_path in the request still pins the curl engine.
+//
+// Discovery, in order: $OPENCODE_SQREQUEST, a sqrequest binary next
+// to the running executable (release layout; sqrequest-linux-x64
+// and other sqrequest-* names accepted too), then PATH, then
+// fallback directories (cwd, home bins, XDG, win32 APPDATA roots).
+// A candidate that lost its executable bit is chmodded and used;
+// the missing error lists every path searched. Win32 candidates
+// are the .exe names; PATH splits on ';'; backslash argv0/env
+// paths resolve lexically; a bare OPENCODE_SQREQUEST=sqrequest
+// also tries sqrequest.exe.
+//
+// Wire contract (host mode, no arguments, resident multiplexed):
+// OCaml -> sqrequest: one JSON meta line
+// {"id":N,"url":...,"method":...,"headers":{...},"body_len":M}
+// followed by M raw body bytes; a cancel frame is
+// {"id":N,"cancel":true}. sqrequest -> OCaml: JSON lines
+// {"id":N,"type":"head","status":S,"headers":{...}},
+// {"id":N,"type":"chunk","len":M} followed by M raw bytes,
+// {"id":N,"type":"end"}, or
+// {"id":N,"type":"error","message":...,"code":...}.
+// One-shot mode (--curl-compat) is the sqrequest program's side.
+// Secrets never appear in argv in either mode.
 
 pub mod p01;
 pub use p01::*;
 pub mod p02;
 pub use p02::*;
-
-// RT helpers: OCaml stdlib shapes mapped to std equivalents.
-// RtTodo marks signature types not yet pinned to real types.
-// RT helpers: OCaml stdlib shapes mapped to std equivalents.
-// RtTodo marks signature types not yet pinned to real types.
-pub type RtTodo = String;
-pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
-        .map_err(|_| "OCaml exception".to_string())
-}
-pub fn rt_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
-pub fn rt_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
-pub fn int_of_string_opt<S: AsRef<str> + Drop>(s: S) -> Option<i64> { s.as_ref().trim().parse().ok() }
-pub fn max<T: Ord + Drop>(a: T, b: T) -> T { if a > b { a } else { b } }
-pub fn rt_string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
-pub fn rt_string_sub<S: AsRef<str> + Drop>(s: S, off: i64, len: i64) -> String {
-    s.as_ref()[off as usize..(off + len) as usize].to_string()
-}
-pub fn rt_string_concat<S: AsRef<str> + Drop>(sep: S, xs: Vec<String>) -> String { xs.join(sep.as_ref()) }
-pub fn rt_string_split_on_char<S: AsRef<str> + Drop>(c: u8, s: S) -> Vec<String> {
-    s.as_ref().split(c as char).map(|x| x.to_string()).collect()
-}
-pub fn rt_string_lowercase_ascii<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_ascii_lowercase() }
-pub fn rt_string_trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
-pub fn rt_string_contains<S: AsRef<str> + Drop>(s: S, c: u8) -> bool { s.as_ref().bytes().any(|x| x == c) }
-pub fn rt_string_iter<S: AsRef<str> + Drop, F: Fn(u8) + Drop>(f: F, s: S) { for c in s.as_ref().bytes() { f(c); } }
-pub fn rt_string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n.max(0) as usize).collect() }
-pub fn rt_char_code(c: u8) -> i64 { c as i64 }
-pub fn rt_buffer_create(_n: i64) -> String { String::new() }
-pub fn rt_buffer_contents(b: &String) -> String { b.clone() }
-pub fn rt_buffer_add_string<S: AsRef<str> + Drop>(b: &mut String, s: S) { b.push_str(s.as_ref()); }
-pub fn rt_buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
-pub fn rt_list_map<A: Drop, B: Drop, F: FnMut(A) -> B + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(|x| f(x)).collect() }
-pub fn rt_list_filter<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Vec<A> {
-    xs.into_iter().filter(|x| f(x)).collect()
-}
-pub fn rt_list_filter_map<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> {
-    xs.into_iter().filter_map(|x| f(x)).collect()
-}
-pub fn rt_list_iter<A: Drop, F: FnMut(A) + Drop>(mut f: F, xs: Vec<A>) { for x in xs { f(x); } }
-pub fn rt_list_fold_left<A: Drop, B: Drop, F: FnMut(B, A) -> B + Drop>(mut f: F, init: B, xs: Vec<A>) -> B {
-    xs.into_iter().fold(init, |acc, x| f(acc, x))
-}
-pub fn rt_list_rev<A: Drop>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
-pub fn rt_list_mem<A: PartialEq + Drop>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
-pub fn rt_list_assoc_opt<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> {
-    xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v)
-}
-pub fn rt_list_exists<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
-pub fn rt_list_find_opt<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Option<A> {
-    xs.into_iter().find(|x| f(x))
-}
-pub fn rt_list_find_map<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(mut f: F, xs: Vec<A>) -> Option<B> {
-    xs.into_iter().find_map(|x| f(x))
-}
-pub fn rt_list_concat_map<A: Drop, B: Drop, F: FnMut(A) -> Vec<B> + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> {
-    xs.into_iter().flat_map(|x| f(x)).collect()
-}
-pub fn rt_list_sort<A: Drop, F: FnMut(&A, &A) -> i64 + Drop>(mut f: F, mut xs: Vec<A>) -> Vec<A> {
-    xs.sort_by(|a, b| f(a, b).cmp(&0)); xs
-}
-pub fn rt_option_value<A: Drop>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
-pub fn rt_option_map<A: Drop, B: Drop, F: FnMut(A) -> B + Drop>(mut f: F, x: Option<A>) -> Option<B> { x.map(|v| f(v)) }
-pub fn rt_array_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
-pub fn rt_array_to_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
-pub fn rt_filename_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String {
-    std::path::Path::new(a.as_ref()).join(b.as_ref()).to_string_lossy().into_owned()
-}
-pub fn rt_filename_dirname<S: AsRef<str> + Drop>(p: S) -> String {
-    std::path::Path::new(p.as_ref()).parent().map(|x| x.to_string_lossy().into_owned())
-        .unwrap_or_else(|| ".".to_string())
-}
-pub fn rt_filename_is_relative<S: AsRef<str> + Drop>(p: S) -> bool { std::path::Path::new(p.as_ref()).is_relative() }
-pub fn rt_sys_getenv_opt<S: AsRef<str> + Drop>(k: S) -> Option<String> { std::env::var(k.as_ref()).ok() }
-pub fn rt_sys_file_exists<S: AsRef<str> + Drop>(p: S) -> bool { std::path::Path::new(p.as_ref()).exists() }
-pub fn rt_sys_getcwd() -> String {
-    std::env::current_dir().unwrap_or_default().to_string_lossy().into_owned()
-}
-pub fn rt_sys_readdir<S: AsRef<str> + Drop>(p: S) -> Vec<String> {
-    std::fs::read_dir(p.as_ref())
-        .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned())).collect())
-        .unwrap_or_else(|e| panic!("Sys_error: {}", e))
-}
-pub fn rt_sys_argv() -> Vec<String> { std::env::args().collect() }
-pub fn rt_sys_executable_name() -> String {
-    std::env::current_exe().unwrap_or_default().to_string_lossy().into_owned()
-}
-pub fn rt_mutex_create() -> std::sync::Arc<std::sync::Mutex<()>> {
-    std::sync::Arc::new(std::sync::Mutex::new(()))
-}
-// RT-STUB: Mutex.lock/unlock guard lifetime across statements (C shim /
-// scoped-guard rewrite pending); loud panic, never fake success.
-pub fn rt_mutex_lock<T: Drop>(_m: T) { panic!("RT-STUB: Mutex.lock guard lifetime"); }
-pub fn rt_mutex_unlock<T: Drop>(_m: T) { panic!("RT-STUB: Mutex.unlock guard lifetime"); }
-pub fn rt_str_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String { let mut s = a.as_ref().to_string(); s.push_str(b.as_ref()); s }
-// Unix shapes: real std equivalents where they exist; socket/pty/fork
-// routes are RT-STUB loud panics (C shim, rt/C-SHIM.md) until landed.
-pub const rt_unix_s__r_e_g: i64 = 1;
-pub const rt_unix_s__d_i_r: i64 = 2;
-pub const rt_unix_s__l_n_k: i64 = 3;
-pub const rt_unix_x__o_k: i64 = 1;
-pub struct RtStat {
-    pub st_kind: i64,
-    pub st_uid: i64,
-    pub st_gid: i64,
-    pub st_perm: i64,
-    pub st_size: i64,
-    pub st_mtime: f64,
-    pub st_atime: f64,
-    pub st_ctime: f64,
-    pub st_ino: i64,
-    pub st_dev: i64,
-    pub st_nlink: i64,
-}
-pub fn rt_unix_stat_of(m: &std::fs::Metadata) -> RtStat {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let ft = m.file_type();
-    RtStat {
-        st_kind: if ft.is_dir() { rt_unix_s__d_i_r } else if ft.is_symlink() { rt_unix_s__l_n_k } else { rt_unix_s__r_e_g },
-        st_uid: m.uid() as i64,
-        st_gid: m.gid() as i64,
-        st_perm: (m.permissions().mode() & 0o7777) as i64,
-        st_size: m.len() as i64,
-        st_mtime: m.mtime() as f64,
-        st_atime: m.atime() as f64,
-        st_ctime: m.ctime() as f64,
-        st_ino: m.ino() as i64,
-        st_dev: m.dev() as i64,
-        st_nlink: m.nlink() as i64,
-    }
-}
-pub fn rt_unix_stat<S: AsRef<str> + Drop>(p: S) -> RtStat {
-    rt_unix_stat_of(&std::fs::metadata(p.as_ref()).unwrap_or_else(|e| panic!("Unix_error: {}", e)))
-}
-pub fn rt_unix_chmod<S: AsRef<str> + Drop>(p: S, mode: i64) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(p.as_ref(), std::fs::Permissions::from_mode(mode as u32))
-        .unwrap_or_else(|e| panic!("Unix_error: {}", e));
-}
-pub fn rt_unix_access<S: AsRef<str> + Drop>(p: S, _modes: Vec<i64>) {
-    if !std::path::Path::new(p.as_ref()).exists() { panic!("Unix_error: ENOENT {}", p.as_ref()); }
-}
-pub fn rt_unix_readlink<S: AsRef<str> + Drop>(p: S) -> String {
-    std::fs::read_link(p.as_ref()).map(|x| x.to_string_lossy().into_owned())
-        .unwrap_or_else(|e| panic!("Unix_error: {}", e))
-}
-pub struct RtChannel { pub is_err: bool }
-pub fn stdout() -> RtChannel { RtChannel { is_err: false } }
-pub fn stderr() -> RtChannel { RtChannel { is_err: true } }
-pub fn trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
-

@@ -1,361 +1,626 @@
 // Ported from lib/cli.ml (ococ 0.1.249), part 27.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
 use super::*;
 pub type RtAny = String;
 
 /* Credential changes during the session (connect/delete) must
    reach the model catalog immediately: connected() syncs
    integration/model/provider in the original. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application, object
-pub fn refresh_connected(ctx: RtAny) -> RtAny {
-      /* wired credential writes replace the store object; ctx held
-         the load-time snapshot, so new sign-ins were invisible */
-      (match ctx.wired {
-        Some(wired) => ( ctx.credentials <- crate::store_wiring::credentials(wired)
-       ),  None => ( ()) } );
-      ctx.connected_ids <-
-        rt_list_sort_uniq(rt_string_compare, (rt_list_map((|entry: crate::credential::entry| entry.integration_id), ( crate::credential::all(ctx.credentials)))));
-      ctx.connected <- rt_list_mem(crate::free_models::provider_id, ctx.connected_ids);
-      /* the load-time free transform disabled paid opencode models
-         while signed out; signing in/out mid-session flips them */
-      ctx.catalog <-
-        if ctx.connected {
-          rt_list_map((|snapshot: crate::models_catalog::snapshot|
-              if snapshot.provider.id == crate::free_models::provider_id({
-                {
-                  snapshot with
-                  models =
-                    rt_list_map((|model: crate::models_catalog::model_info|
-                        { model with enabled = true }), snapshot.models);
+pub fn refresh_connected(ctx: &mut Context) {
+    /* wired credential writes replace the store object; ctx held
+       the load-time snapshot, so new sign-ins were invisible */
+    if let Some(wired) = &ctx.wired {
+        ctx.credentials = (*crate::store_wiring::credentials(wired).lock()).clone();
+    }
+    let mut ids: Vec<String> = crate::credential::all(&ctx.credentials)
+        .into_iter()
+        .map(|entry| entry.integration_id)
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ctx.connected_ids = ids;
+    ctx.connected = ctx
+        .connected_ids
+        .iter()
+        .any(|id| id == crate::free_models::provider_id);
+    /* the load-time free transform disabled paid opencode models
+       while signed out; signing in/out mid-session flips them */
+    if ctx.connected {
+        for snapshot in ctx.catalog.iter_mut() {
+            if snapshot.provider.id == crate::free_models::provider_id {
+                for model in snapshot.models.iter_mut() {
+                    model.enabled = true;
                 }
-              }) else { snapshot } ), ctx.catalog)
-        } else {
-          crate::free_models::prepare(rt_sys_getenv_opt) connected: false
-            ctx.catalog
- } }
+            }
+        }
+    } else {
+        let catalog = std::mem::take(&mut ctx.catalog);
+        ctx.catalog = crate::free_models::prepare(&rt_sys_getenv_opt, false, catalog);
+    }
+}
 
 /* ServerConnection.resolve failure shape (services/server-connection.ts
    connectError + Cause.pretty), shared by api/reload handlers;
    chunk/definition frames differ per handler file. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn server_connection_error(arg0: RtAny /* pattern: handler_frames = true */, handler: RtAny, chunk: RtAny, resolve_at: RtAny, definition_at: RtAny, message: RtAny) -> RtAny {
-      panic!("RT-STUB: server_connection_error body stitch - original below")
-// RT-STUB-BODY:       let frames =
-// RT-STUB-BODY:         format!
-// RT-STUB-BODY:           "\n    at cli.server-connection.resolve (/$bunfs/root/%s:%s)\n    at cli.server-connection.resolve (definition) (/$bunfs/root/chunk-11a2388v.js:2:471)"
-// RT-STUB-BODY:           chunk resolve_at
-// RT-STUB-BODY:         +
-// RT-STUB-BODY:         if handler_frames {
-// RT-STUB-BODY:           format!
-// RT-STUB-BODY:             "\n    at cli.%s (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.%s (definition) (/$bunfs/root/%s:%s)"
-// RT-STUB-BODY:             handler handler chunk definition_at
-// RT-STUB-BODY:         } else { ""
-// RT-STUB-BODY:        } ;
-// RT-STUB-BODY:       if message == "--server and --standalone cannot be combined" {
-// RT-STUB-BODY:         Handler_pretty
-// RT-STUB-BODY:           ( Fail,
-// RT-STUB-BODY:             rt_cat("Error: ", message)
-// RT-STUB-BODY:             + rt_cat("\n    at <anonymous> (/$bunfs/root/chunk-11a2388v.js:2:651)", frames) )
-// RT-STUB-BODY:       } else { if rt_string_starts_with("Could not reach server at ", message) {
-// RT-STUB-BODY:         let detail =
-// RT-STUB-BODY:           "ECONNREFUSED: Unable to connect. Is the computer able to access the url?"
-// RT-STUB-BODY:          } ;
-// RT-STUB-BODY:         Handler_pretty
-// RT-STUB-BODY:           ( Fail,
-// RT-STUB-BODY:             rt_cat("Error: ", (if
-// RT-STUB-BODY:                  rt_string_length(message) >= rt_string_length(detail)
-// RT-STUB-BODY:                  && rt_string_sub(message, (rt_string_length(message, - rt_string_length, detail)), (rt_string_length(detail)))
-// RT-STUB-BODY:                     == detail
-// RT-STUB-BODY:                { message
-// RT-STUB-BODY:                } else { rt_cat(message, ": ") + detail } ))
-// RT-STUB-BODY:             + rt_cat(frames, " {\n  [cause]: ClientError: Transport: ") + rt_cat(detail, "\n      at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n      at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315) {\n    [cause]: TypeError: ")
-// RT-STUB-BODY:             + rt_cat(detail, "\n        at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1031)\n        at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315)\n  }\n}") )
-// RT-STUB-BODY:       else
-// RT-STUB-BODY:         /* health/unauthorized/version classes (401 included): the
-// RT-STUB-BODY:            resolve message carries the client reason after the colon
-// RT-STUB-BODY:            and the encoded cause after \x00 (service.ml). */
-// RT-STUB-BODY:         let (headline, cause ) =
-// RT-STUB-BODY:           match rt_string_index_opt(message) '\x00' {
-// RT-STUB-BODY:            Some(i) => (
-// RT-STUB-BODY:               ( rt_string_sub(message, 0, i),
-// RT-STUB-BODY:                 Some((rt_string_sub(message, (i + 1), (rt_string_length(message, - i) - 1)))) )
-// RT-STUB-BODY:           ),  None => ( (message, None)
-// RT-STUB-BODY:         ) } ;
-// RT-STUB-BODY:         let cause_text =
-// RT-STUB-BODY:           match cause {
-// RT-STUB-BODY:            Some(encoded) => ( (
-// RT-STUB-BODY:               match rt_string_split_on_char '\x01' encoded {
-// RT-STUB-BODY:                [ text, status ] => (
-// RT-STUB-BODY:                   /* UnexpectedStatus */
-// RT-STUB-BODY:                   rt_cat("ClientError: ", rt_string_sub(text, 13, (rt_string_length(text) - 13)))
-// RT-STUB-BODY:                   + "\n      at <anonymous> \
-// RT-STUB-BODY:                      (/$bunfs/root/chunk-yskkk1tv.js:2:1215) {\n    \
-// RT-STUB-BODY:                      [cause]: Error: {\rt_cat(rt_cat("status\":", status), "}\n  }")
-// RT-STUB-BODY:               | _ ->
-// RT-STUB-BODY:                   if
-// RT-STUB-BODY:                     rt_string_starts_with("ClientError: UnsupportedContentType", encoded)
-// RT-STUB-BODY:                   {
-// RT-STUB-BODY:                     encoded
-// RT-STUB-BODY:                     + "\n      at v \
-// RT-STUB-BODY:                        (/$bunfs/root/chunk-yskkk1tv.js:13:41698)\n      \
-// RT-STUB-BODY:                        at async <anonymous> \
-// RT-STUB-BODY:                        (/$bunfs/root/chunk-yskkk1tv.js:2:1164)"
-// RT-STUB-BODY:                   else
-// RT-STUB-BODY:                     encoded
-// RT-STUB-BODY:                     ^ "\n      at k \
-// RT-STUB-BODY:                        (/$bunfs/root/chunk-yskkk1tv.js:13:41998)\n      \
-// RT-STUB-BODY:                        at <anonymous> \
-// RT-STUB-BODY:                        (/$bunfs/root/chunk-yskkk1tv.js:2:1156)")
-// RT-STUB-BODY:           | None ->
-// RT-STUB-BODY:               let reason =
-// RT-STUB-BODY:                 match rt_string_index_opt headline ':' with
-// RT-STUB-BODY:                 | Some i when rt_string_starts_with ~prefix:"Server at " headline
-// RT-STUB-BODY:                   ->
-// RT-STUB-BODY:                     rt_string_sub headline (i + 1)
-// RT-STUB-BODY:                       (rt_string_length headline - i - 1)
-// RT-STUB-BODY:                     |> rt_string_trim
-// RT-STUB-BODY:                 | _ -> headline
-// RT-STUB-BODY:               in
-// RT-STUB-BODY:               "ClientError: " ^ reason
-// RT-STUB-BODY:               ^ "\n      at <anonymous> \
-// RT-STUB-BODY:                  (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n      at async \
-// RT-STUB-BODY:                  <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315)"
-// RT-STUB-BODY:         in
-// RT-STUB-BODY:         Handler_pretty
-// RT-STUB-BODY:           (Fail, "Error: " ^ headline ^ frames ^ " {\n  [cause]: " ^ cause_text ^ "\n}")
-// RT-STUB-BODY: }
-
-// RT-STUB-BODY: /* Explicit --server for one-shot commands (models/session/auth/
-// RT-STUB-BODY:    stats/mcp/plugin): resolve the connection like the original
-// RT-STUB-BODY:    handlers (server-connection.ts) and talk to its HTTP API
-// RT-STUB-BODY:    instead of silently reading local state. [None] means no
-// RT-STUB-BODY:    explicit --server: the local path runs as before. */
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-}
-pub fn explicit_server_endpoint(parsed: RtAny) -> RtAny {
-      match value_of(parsed, "--server") with
-      | None -> Ok None
-      | Some(url) -> (
-          if has_bool(parsed, "--standalone") then
-            Error("--server and --standalone cannot be combined")
-          else
-            match
-              crate::service::resolve_connection(( crate::platform::paths::current()), (match crate::service::infer_server_url(url) {
-                    Ok(inferred) => ( inferred
-                   )  Error(_) => ( url) } ))
-                standalone: false autostart: false mismatch: Poly::Ignore(version(), ())
-            {
-             Ok(connection) => ( Ok(Some( crate::service::connection_endpoint(connection)))
-            )  Error(message) => ( Error(message)) } )
+pub fn server_connection_error(
+    handler_frames: bool,
+    handler: &str,
+    chunk: &str,
+    resolve_at: &str,
+    definition_at: &str,
+    message: &str,
+) -> Handler_pretty {
+    let mut frames = format!(
+        "\n    at cli.server-connection.resolve (/$bunfs/root/{}:{})\n    at cli.server-connection.resolve (definition) (/$bunfs/root/chunk-11a2388v.js:2:471)",
+        chunk, resolve_at
+    );
+    if handler_frames {
+        frames.push_str(&format!(
+            "\n    at cli.{} (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.{} (definition) (/$bunfs/root/{}:{})",
+            handler, handler, chunk, definition_at
+        ));
+    }
+    if message == "--server and --standalone cannot be combined" {
+        Handler_pretty((
+            HandlerCause::Fail,
+            format!(
+                "Error: {}\n    at <anonymous> (/$bunfs/root/chunk-11a2388v.js:2:651){}",
+                message, frames
+            ),
+        ))
+    } else if message.starts_with("Could not reach server at ") {
+        let detail =
+            "ECONNREFUSED: Unable to connect. Is the computer able to access the url?";
+        let headline = if message.len() >= detail.len() && message.ends_with(detail) {
+            message.to_string()
+        } else {
+            format!("{}: {}", message, detail)
+        };
+        Handler_pretty((
+            HandlerCause::Fail,
+            format!(
+                "Error: {}{} {{\n  [cause]: ClientError: Transport: {}\n      at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n      at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315) {{\n    [cause]: TypeError: {}\n        at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1031)\n        at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315)\n  }}\n}}",
+                headline, frames, detail, detail
+            ),
+        ))
+    } else {
+        /* health/unauthorized/version classes (401 included): the
+           resolve message carries the client reason after the colon
+           and the encoded cause after \x00 (service.ml). */
+        let (headline, cause) = match message.find('\x00') {
+            Some(i) => (
+                message[..i].to_string(),
+                Some(message[i + 1..].to_string()),
+            ),
+            None => (message.to_string(), None),
+        };
+        let cause_text = match cause {
+            Some(encoded) => {
+                let parts: Vec<&str> = encoded.split('\x01').collect();
+                if parts.len() == 2 {
+                    /* UnexpectedStatus */
+                    let (text, status) = (parts[0], parts[1]);
+                    format!(
+                        "ClientError: {}\n      at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1215) {{\n    [cause]: Error: {{\"status\":{}}}\n  }}",
+                        &text[13.min(text.len())..],
+                        status
+                    )
+                } else if encoded.starts_with("ClientError: UnsupportedContentType") {
+                    format!(
+                        "{}\n      at v (/$bunfs/root/chunk-yskkk1tv.js:13:41698)\n      at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1164)",
+                        encoded
+                    )
+                } else {
+                    format!(
+                        "{}\n      at k (/$bunfs/root/chunk-yskkk1tv.js:13:41998)\n      at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1156)",
+                        encoded
+                    )
+                }
+            }
+            None => {
+                let reason = match headline.find(':') {
+                    Some(i) if headline.starts_with("Server at ") => {
+                        headline[i + 1..].trim().to_string()
+                    }
+                    _ => headline.clone(),
+                };
+                format!(
+                    "ClientError: {}\n      at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n      at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315)",
+                    reason
+                )
+            }
+        };
+        Handler_pretty((
+            HandlerCause::Fail,
+            format!("Error: {}{} {{\n  [cause]: {}\n}}", headline, frames, cause_text),
+        ))
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn remote_request(endpoint: RtAny, method_: RtAny, path: &str, body: RtAny) -> RtAny {
-      let base =
-        let url = endpoint.url ;
-        if rt_string_length(url) > 0 && url[rt_string_length(url) - 1] = '/' {
-          rt_string_sub(url, 0, (rt_string_length(url) - 1))
-        } else { url
-       } ;
-      let headers =
-        crate::service::auth_headers(rt_append, (endpoint, vec![ ("content-type", "application/json"),
-            ("x-opencode-directory", rt_sys_getcwd()) ]))
-      ;
-      let curl_argv = |_config|
-        rt_append(vec![ "curl", "-sS", "-i", "--max-time", "30", "-X", method_ ], rt_list_concat_map)
-            (|(name, value)| vec![ "-H", name + ": " + value ])
-            rt_append(rt_append(headers, (match body { Some(_) -> vec![ "--data-binary", "@-" ]  None => ( vec![]) } )), [ base + path ])
-      ;
-      match
-        crate::http_engine::request(method_, (base + path), headers, body, 0, curl_argv, (rt_unix_gettimeofday() + 30.0), ())
-      with
-      | Error(_) -> None
-      | Ok(collected) -> (
-          match crate::http_engine::split_head(collected.raw) {
-           Some((code, _headers, text)) => ( Some((code, text))
-          )  None => ( None) } )
+/* Explicit --server for one-shot commands (models/session/auth/
+   stats/mcp/plugin): resolve the connection like the original
+   handlers (server-connection.ts) and talk to its HTTP API
+   instead of silently reading local state. [None] means no
+   explicit --server: the local path runs as before. */
+pub fn explicit_server_endpoint(
+    parsed: &Parsed,
+) -> Result<Option<crate::service::Endpoint>, String> {
+    // RT-TODO: sibling value_of/has_bool signatures are still RtAny;
+    // read Parsed fields directly (same semantics).
+    let server = parsed
+        .values
+        .iter()
+        .find(|(name, _)| name == "--server")
+        .map(|(_, value)| value.clone());
+    match server {
+        None => Ok(None),
+        Some(url) => {
+            if parsed.bools.iter().any(|name| name == "--standalone") {
+                Err("--server and --standalone cannot be combined".to_string())
+            } else {
+                let inferred = crate::service::infer_server_url(&url).unwrap_or(url);
+                let paths = crate::platform::paths::current();
+                let version = version();
+                match crate::service::resolve_connection(
+                    &rt_sys_getenv_opt,
+                    Some(&inferred),
+                    false,
+                    false,
+                    crate::service::Mismatch::Ignore,
+                    Some(&version),
+                    None,
+                    &[],
+                    &[],
+                    &paths,
+                ) {
+                    Ok(connection) => {
+                        Ok(Some(crate::service::connection_endpoint(&connection)))
+                    }
+                    Err(message) => Err(message),
+                }
+            }
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn remote_data(endpoint: RtAny, method_: RtAny, path: &str, body: RtAny) -> RtAny {
-      match remote_request(endpoint, method_, path, body) with
-      | Some((code, text)) when code >= 200 && code < 300 -> (
-          if rt_string_trim(text) = "" then Ok(crate::json::Null)
-          else
-            match crate::json::parse(text) with
-            | Ok(json) ->
-                Ok(match crate::json::find("data", json) { Some(data) -> data  None => ( json) } )
-            | Error(_) -> Error("Invalid response from server"))
-      | Some((code, text)) -> (
-          match crate::json::parse(text) with
-          | Ok(json) -> (
-              match crate::json::find("message", json) {
-               Some(crate::json::String(message)) => ( Error(message)
-              )  _ => ( Err(format!("HTTP {}", code))) } )
-          | Error(_) -> Err(format!("HTTP {}", code)))
-      | None -> Error("Could not reach server")
+pub fn remote_request(
+    endpoint: &crate::service::Endpoint,
+    method_: &str,
+    path: &str,
+    body: Option<&str>,
+) -> Option<(i64, String)> {
+    let base = endpoint.url.trim_end_matches('/').to_string();
+    let mut headers = crate::service::auth_headers(endpoint);
+    headers.push(("content-type".to_string(), "application/json".to_string()));
+    headers.push(("x-opencode-directory".to_string(), rt_sys_getcwd()));
+    let curl_argv = |_config: &str| -> Vec<String> {
+        let mut argv: Vec<String> = [
+            "curl", "-sS", "-i", "--max-time", "30", "-X", method_,
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        for (name, value) in &headers {
+            argv.push("-H".to_string());
+            argv.push(format!("{}: {}", name, value));
+        }
+        if body.is_some() {
+            argv.push("--data-binary".to_string());
+            argv.push("@-".to_string());
+        }
+        argv.push(format!("{}{}", base, path));
+        argv
+    };
+    match crate::http_engine::request(
+        None,
+        body,
+        Some(rt_unix_gettimeofday() + 30.0),
+        None,
+        None,
+        method_,
+        &format!("{}{}", base, path),
+        &headers,
+        body,
+        0,
+        &curl_argv,
+    ) {
+        Err(_) => None,
+        Ok(collected) => match crate::http_engine::split_head(&collected.raw) {
+            Some((code, _headers, text)) => Some((code, text)),
+            None => None,
+        },
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn remote_location_query(_unit: ()) -> RtAny {
-      let encode = |value|
-        let buf = rt_buffer_create((rt_string_length(value))) ;
-        rt_string_iter((|c|
-            match c {
-             'A' .. 'Z' | b'a' .. b'z' | '0' .. '9' | '-' | b'_' | '.' | '~' => (
-                rt_buffer_add_char(buf, c)
-            )  c => ( crate::printf::bprintf(buf, "%%%02X", (rt_char_code(c)))) } ), value);
-        rt_buffer_contents(buf)
-      ;
-      "directory=" + encode (rt_sys_getcwd())
+pub fn remote_data(
+    endpoint: &crate::service::Endpoint,
+    method_: &str,
+    path: &str,
+    body: Option<&str>,
+) -> Result<crate::json::Json, String> {
+    match remote_request(endpoint, method_, path, body) {
+        Some((code, text)) if (200..300).contains(&code) => {
+            if text.trim().is_empty() {
+                Ok(crate::json::Json::Null)
+            } else {
+                match crate::json::parse(&text) {
+                    Ok(json) => Ok(crate::json::find("data", &json).unwrap_or(json)),
+                    Err(_) => Err("Invalid response from server".to_string()),
+                }
+            }
+        }
+        Some((code, text)) => match crate::json::parse(&text) {
+            Ok(json) => match crate::json::find("message", &json) {
+                Some(crate::json::Json::String(message)) => Err(message),
+                _ => Err(format!("HTTP {}", code)),
+            },
+            Err(_) => Err(format!("HTTP {}", code)),
+        },
+        None => Err("Could not reach server".to_string()),
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn remote_string(json: RtAny, name: &str) -> RtAny {
-      match crate::json::find(name, json) { Some(crate::json::String(v)) -> Some(v)  _ => ( None
-) } }
+pub fn remote_location_query(_unit: ()) -> String {
+    let mut encoded = String::new();
+    for c in rt_sys_getcwd().bytes() {
+        match c {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                encoded.push(c as char)
+            }
+            _ => encoded.push_str(&format!("%{:02X}", c)),
+        }
+    }
+    format!("directory={}", encoded)
+}
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn remote_int(json: RtAny, name: &str) -> RtAny {
-      match crate::json::find(name, json) {
-       Some(crate::json::Number(raw)) => ( rt_int_of_string_opt(raw)
-      )  _ => ( None
-) } }
+pub fn remote_string(json: &crate::json::Json, name: &str) -> Option<String> {
+    match crate::json::find(name, json) {
+        Some(crate::json::Json::String(v)) => Some(v),
+        _ => None,
+    }
+}
+
+pub fn remote_int(json: &crate::json::Json, name: &str) -> Option<i64> {
+    match crate::json::find(name, json) {
+        Some(crate::json::Json::Number(raw)) => rt_int_of_string_opt(&raw),
+        _ => None,
+    }
+}
 
 /* dialogs/automations/mod.rs client calls, in-process against
    the same handler the HTTP server mounts: list for the active
    directory, pause/resume/run/delete by id. Run executes inline
    server-side, so callers run these on a thread. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn automation_request(automations_enabled: RtAny, operation: RtAny, arg2: RtAny /* pattern: query = [] */, arg3: RtAny /* pattern: params = [] */, _unit: ()) -> RtAny {
-      /* tool_namespace_wire ensure_server_flags: the gate follows
-         config on every call */
-      let state = crate::server_gap::default_state ;
-      let existing =
-        match state.flags with
-        | crate::json::Object(fields) -> fields
-        | _ -> vec![]
-      ;
-      state.flags <-
-        crate::json::Object((("automations", crate::json::Bool(automations_enabled))
-           :: rt_list_remove_assoc("automations", existing)));
-      match
-        rt_list_find_opt((|route: crate::protocol::route| route.operation = operation), crate::protocol::routes)
-      with
-      | None -> Err("Unknown operation: " + operation)
-      | Some(route) -> (
-          let request : crate::http_server::request =
-            {
-              method_ = route.method_;
-              path = route.path;
-              query;
-              headers = vec![];
-              body = "";
+pub fn automation_request(
+    automations_enabled: bool,
+    operation: &str,
+    query: Vec<(String, String)>,
+    params: Vec<(String, String)>,
+    _unit: (),
+) -> Result<Option<crate::json::Json>, String> {
+    /* tool_namespace_wire ensure_server_flags: the gate follows
+       config on every call */
+    let mut state = crate::server_gap::default_state.lock();
+    let existing = match std::mem::replace(&mut state.flags, crate::json::Json::Null) {
+        crate::json::Json::Object(fields) => fields,
+        _ => Vec::new(),
+    };
+    let mut fields = vec![(
+        "automations".to_string(),
+        crate::json::Json::Bool(automations_enabled),
+    )];
+    fields.extend(
+        existing
+            .into_iter()
+            .filter(|(name, _)| name != "automations"),
+    );
+    state.flags = crate::json::Json::Object(fields);
+    let route = crate::protocol::routes()
+        .into_iter()
+        .find(|route| route.operation == operation);
+    match route {
+        None => Err(format!("Unknown operation: {}", operation)),
+        Some(route) => {
+            let request = crate::http_server::Request {
+                method_: route.method_.clone(),
+                path: route.path.clone(),
+                query,
+                headers: Vec::new(),
+                body: String::new(),
+            };
+            match crate::server_gap::handler(&mut state, &request, &route, &params) {
+                None => Err("Automations unavailable".to_string()),
+                Some(response) => {
+                    if (200..300).contains(&response.status) {
+                        if response.body.is_empty() {
+                            Ok(None)
+                        } else {
+                            match crate::json::parse(&response.body) {
+                                Ok(json) => Ok(crate::json::find("data", &json)),
+                                Err(error) => {
+                                    Err(crate::json::error_to_string(&error))
+                                }
+                            }
+                        }
+                    } else {
+                        let message = match crate::json::parse(&response.body) {
+                            Ok(json) => match crate::json::find("message", &json) {
+                                Some(crate::json::Json::String(message)) => message,
+                                _ => response.body.clone(),
+                            },
+                            Err(_) => response.body.clone(),
+                        };
+                        Err(message)
+                    }
+                }
             }
-          ;
-          match
-            crate::server_gap::handler(crate::server_gap::default_state, request, route, params)
-          with
-          | None -> Error("Automations unavailable")
-          | Some(response) ->
-              if response.status >= 200 && response.status < 300 then
-                if response.body = "" then Ok None
-                else
-                  match crate::json::parse(response.body) with
-                  | Ok(json) -> Ok( crate::json::find("data", json))
-                  | Error(error) -> Err( crate::json::error_to_string(error))
-              else
-                let message =
-                  match crate::json::parse(response.body) with
-                  | Ok(json) -> (
-                      match crate::json::find("message", json) {
-                       Some(crate::json::String(message)) => ( message
-                      )  _ => ( response.body) } )
-                  | Error(_) -> response.body
-                ;
-                Error(message))
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: function pattern match, labelled arguments, list append, match arms/application
-pub fn generate_for_session(ctx: RtAny, session_id: &str, prompt: RtAny, payload: RtAny) -> RtAny {
-      panic!("RT-STUB: generate_for_session body stitch - original below")
-// RT-STUB-BODY:       /* handlers/session.ts session.generate: the v2.5.1 payload is
-// RT-STUB-BODY:          {prompt} only; excess keys (model/history/system/output/files/
-// RT-STUB-BODY:          skills) are stripped by decode, never read here. Errors map to
-// RT-STUB-BODY:          ServiceUnavailableError with error.message verbatim, so the
-// RT-STUB-BODY:          raw provider message wins over session-error wording. */
-// RT-STUB-BODY:       ignore payload;
-// RT-STUB-BODY:       match crate::session_store::get ctx.store session_id with
-// RT-STUB-BODY:       | None -> Err("Session not found: " + session_id)
-// RT-STUB-BODY:       | Some session -> (
-// RT-STUB-BODY:           let agent_id =
-// RT-STUB-BODY:             rt_option_value session.agent default: (default_agent_id ctx)
-// RT-STUB-BODY:           ;
-// RT-STUB-BODY:           match crate::agent::resolve ctx.agents (Some agent_id) with
-// RT-STUB-BODY:           | None -> Err(format!("Agent not found: %S", agent_id))
-// RT-STUB-BODY:           | Some agent ->
-// RT-STUB-BODY:               let model =
-// RT-STUB-BODY:                 match session.model with
-// RT-STUB-BODY:                 | Some model -> model
-// RT-STUB-BODY:                 | None -> (
-// RT-STUB-BODY:                     match default_model_ref ctx with
-// RT-STUB-BODY:                     | Some model -> model
-// RT-STUB-BODY:                     | None ->
-// RT-STUB-BODY:                         { crate::message::id = ""; providerID = ""; variant = None })
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               let request : crate::session_runner::request =
-// RT-STUB-BODY:                 {
-// RT-STUB-BODY:                   session_id;
-// RT-STUB-BODY:                   agent;
-// RT-STUB-BODY:                   model;
-// RT-STUB-BODY:                   step = 1;
-// RT-STUB-BODY:                   attempt = 1;
-// RT-STUB-BODY:                   last_step = false;
-// RT-STUB-BODY:                   system =
-// RT-STUB-BODY:                     system_parts_for
-// RT-STUB-BODY:                   directory: (session_directory session) ~session ctx agent;
-// RT-STUB-BODY:                   history =
-// RT-STUB-BODY:                     crate::compaction::window_history ( crate::session::history session)
-// RT-STUB-BODY:                     @ [ crate::message::user prompt ];
-// RT-STUB-BODY:                 }
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               let text = rt_buffer_create 256 ;
-// RT-STUB-BODY:               let usage = rt_ref(None) ;
-// RT-STUB-BODY:               match
-// RT-STUB-BODY:                 crate::runner_routing::stream
-// RT-STUB-BODY:                   on_event: (function
-// RT-STUB-BODY:                     | crate::turn::Text_delta { text = delta; _ } ->
-// RT-STUB-BODY:                         rt_buffer_add_string text delta
-// RT-STUB-BODY:                     | crate::turn::Step_finish { usage = step_usage; _ }
-// RT-STUB-BODY:                     | crate::turn::Finish { usage = step_usage; _ } ->
-// RT-STUB-BODY:                         if step_usage != None then usage = step_usage
-// RT-STUB-BODY:                     | _ -> ())
-// RT-STUB-BODY:                   (runner_config ~session tools: [] kind: "generate" ctx) request
-// RT-STUB-BODY:               with
-// RT-STUB-BODY:               | Error error ->
-// RT-STUB-BODY:                   Error
-// RT-STUB-BODY:                     (rt_option_value error.raw_message
-// RT-STUB-BODY:                        default: error.error.message)
-// RT-STUB-BODY:               | Ok _ ->
-// RT-STUB-BODY:                   let tokens = crate::turn::tokens_of_usage *usage ;
-// RT-STUB-BODY:                   let number = |value| crate::json::Number (format!("%g", value));
-// RT-STUB-BODY:                   Ok
-// RT-STUB-BODY:                     (crate::json::Object
-// RT-STUB-BODY:                        [
-// RT-STUB-BODY:                          ("text", crate::json::String (rt_buffer_contents text));
-// RT-STUB-BODY:                          ( "tokens",
-// RT-STUB-BODY:                            crate::json::Object
-// RT-STUB-BODY:                              [
-// RT-STUB-BODY:                                ("input", number tokens.input);
-// RT-STUB-BODY:                                ("output", number tokens.output);
-// RT-STUB-BODY:                                ("reasoning", number tokens.reasoning);
-// RT-STUB-BODY:                                ( "cache",
-// RT-STUB-BODY:                                  crate::json::Object
-// RT-STUB-BODY:                                    [
-// RT-STUB-BODY:                                      ("read", number tokens.cache_read);
-// RT-STUB-BODY:                                      ("write", number tokens.cache_write);
-// RT-STUB-BODY:                                    ] );
-// RT-STUB-BODY:                              ] );
-// RT-STUB-BODY:                          ("cost", crate::json::Number "0" } );
-// RT-STUB-BODY:                        ]) } )) } )
+pub fn generate_for_session(
+    _ctx: &mut Context,
+    _session_id: &str,
+    _prompt: &str,
+    _payload: crate::json::Json,
+) -> Result<crate::json::Json, String> {
+    /* handlers/session.ts session.generate: the v2.5.1 payload is
+       {prompt} only; excess keys (model/history/system/output/files/
+       skills) are stripped by decode, never read here. Errors map to
+       ServiceUnavailableError with error.message verbatim, so the
+       raw provider message wins over session-error wording.
+       RT-TODO: body stitch (runner_routing::stream wiring); the
+       original text is preserved in git history / lib/cli.ml
+       generate_for_session. Loud stub, never fake success. */
+    panic!("RT-STUB: generate_for_session body stitch")
+}
+
+// RT-TODO: moved from p31.rt for the <1000-line file limit.
+pub fn oauth_env(ctx: &mut Context) -> std::rc::Rc<crate::oauth_exec::Env> {
+    // RT-TODO: closures capture clones of wired/credentials/config;
+    // wired writes go through the shared store, unwired in-memory
+    // credential writes do not write back into ctx yet.
+    let wired = ctx.wired.clone();
+    let credentials = std::rc::Rc::new(std::cell::RefCell::new(ctx.credentials.clone()));
+    let config_entries = ctx.config_entries.clone();
+    let save_wired = wired.clone();
+    let save_credentials = credentials.clone();
+    let active_credentials = credentials.clone();
+    let litellm_base_url = configured_providers(ctx)
+        .into_iter()
+        .find(|(id, _)| id == "litellm")
+        .and_then(|(_, provider)| provider.settings)
+        .and_then(|settings| match crate::json::find("baseURL", &settings) {
+            Some(crate::json::Json::String(url)) => Some(url),
+            _ => None,
+        });
+    std::rc::Rc::new(crate::oauth_exec::Env {
+        transport: oauth_transport(),
+        user_agent: user_agent(()),
+        now_ms: std::rc::Rc::new(|| (rt_unix_gettimeofday() * 1000.0) as i64),
+        sleep_ms: std::rc::Rc::new(|ms: i64| rt_unix_sleepf(ms as f64 / 1000.0)),
+        getenv: std::rc::Rc::new(|key: &str| rt_sys_getenv_opt(key)),
+        save: std::rc::Rc::new(
+            move |integration_id: String,
+                  label: Option<String>,
+                  value: crate::credential::Value|
+                  -> Result<(), String> {
+                match &save_wired {
+                    Some(wired) => crate::store_wiring::credential_create(
+                        wired,
+                        None,
+                        label.as_deref(),
+                        Some(true),
+                        &integration_id,
+                        value,
+                    )
+                    .map(|_| ())
+                    .map_err(|error| crate::store_wiring::error_to_string(&error)),
+                    None => {
+                        rt_ignore(crate::credential::create(
+                            &mut save_credentials.borrow_mut(),
+                            None,
+                            label,
+                            Some(true),
+                            integration_id,
+                            value,
+                        ));
+                        Ok(())
+                    }
+                }
+            },
+        ),
+        storage_get: std::rc::Rc::new(|key: &str| {
+            oauth_storage_load(())
+                .into_iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value)
+        }),
+        storage_set: std::rc::Rc::new(|key: String, value: crate::json::Json| {
+            let mut fields = vec![(key.clone(), value)];
+            fields.extend(
+                oauth_storage_load(())
+                    .into_iter()
+                    .filter(|(name, _)| name != &key),
+            );
+            let path = oauth_storage_path(());
+            // RT-TODO: mkdir 0o700 + atomic tmp rename via C shim;
+            // direct write for now, loud on failure.
+            let tmp = format!("{}.{}.tmp", path, rt_unix_getpid());
+            std::fs::write(
+                &tmp,
+                crate::json::to_string(&crate::json::Json::Object(fields)),
+            )
+            .expect("oauth storage write");
+            std::fs::rename(&tmp, &path).expect("oauth storage rename");
+        }),
+        active_credential: std::rc::Rc::new(move |integration_id: &str| {
+            crate::credential::all(&active_credentials.borrow())
+                .into_iter()
+                .find(|entry| entry.integration_id == integration_id && entry.active)
+                .map(|entry| entry.value)
+        }),
+        command_of: std::rc::Rc::new(
+            move |integration_id: String, method_id: String| {
+                let _ = &config_entries;
+                // RT-TODO: needs auth_integrations(ctx) rows; ctx is
+                // not capturable here yet.
+                let _ = (integration_id, method_id);
+                None
+            },
+        ),
+        litellm_base_url,
+    })
+}
+
+pub fn oauth_executor(ctx: &mut Context) -> crate::oauth_exec::Executor {
+    crate::oauth_exec::create(&oauth_env(ctx))
+}
+
+/* Identity token service over the same transport/clock; renewed
+   credentials persist under the identity integration. */
+pub fn build_identity_service(ctx: &mut Context) -> crate::identity::Service {
+    let wired = ctx.wired.clone();
+    let credentials = std::rc::Rc::new(std::cell::RefCell::new(ctx.credentials.clone()));
+    crate::cli_wire::identity_service(
+        &oauth_env(ctx),
+        ctx.config_entries.clone(),
+        ctx.credentials.clone(),
+        std::rc::Rc::new(
+            move |integration_id: &str, value: &crate::credential::Value| {
+                match &wired {
+                    Some(wired) => crate::store_wiring::credential_create(
+                        wired,
+                        None,
+                        None,
+                        Some(true),
+                        integration_id,
+                        value.clone(),
+                    )
+                    .map(|_| ())
+                    .map_err(|error| crate::store_wiring::error_to_string(&error)),
+                    None => {
+                        rt_ignore(crate::credential::create(
+                            &mut credentials.borrow_mut(),
+                            None,
+                            None,
+                            Some(true),
+                            integration_id.to_string(),
+                            value.clone(),
+                        ));
+                        Ok(())
+                    }
+                }
+            },
+        ),
+    )
+}
+
+/* Identity sign-in attempt (identity/oidc.ts authorize): loopback
+   callback or pasted redirect, settled credential stored under
+   the identity integration. */
+thread_local! {
+    pub static identity_attempt: std::cell::RefCell<
+        Option<(String, String, Box<crate::oauth_exec::Authorization>)>,
+    > = std::cell::RefCell::new(None);
+}
+
+pub fn identity_oauth_connect(
+    ctx: &mut Context,
+    integration_id: &str,
+    method_id: &str,
+) -> Option<Result<crate::auth_login::Attempt, String>> {
+    let _ = integration_id;
+    let prefix = "identity:";
+    if method_id.len() <= prefix.len() || !method_id.starts_with(prefix) {
+        None
+    } else {
+        let identity_id = &method_id[prefix.len()..];
+        let entries = crate::cli_wire::entries_configs(ctx.config_entries.clone());
+        let configured = crate::identity_wire::configured(entries);
+        match configured
+            .into_iter()
+            .find(|(id, _)| id == identity_id)
+            .map(|(_, info)| info)
+        {
+            Some(crate::identity::Info::Oidc(identity)) => {
+                match crate::identity::authorize(&oauth_env(ctx), identity_id, &identity) {
+                    Err(message) => Some(Err(message)),
+                    Ok(authorization) => {
+                        let attempt_id = format!(
+                            "con_{}",
+                            crate::message::identifier::ascending()
+                        );
+                        let now = (rt_unix_gettimeofday() * 1000.0) as i64;
+                        let attempt = crate::auth_login::Attempt {
+                            attempt_id: attempt_id.clone(),
+                            url: authorization.url.clone(),
+                            instructions: authorization.instructions.clone(),
+                            mode: "auto".to_string(),
+                            paste: authorization.paste,
+                            notice: authorization.notice.clone(),
+                            created_ms: now,
+                            expires_ms: authorization
+                                .expires_at
+                                .unwrap_or(now + 10 * 60 * 1000),
+                        };
+                        identity_attempt.with(|slot| {
+                            *slot.borrow_mut() = Some((
+                                attempt_id,
+                                identity_id.to_string(),
+                                Box::new(authorization),
+                            ));
+                        });
+                        Some(Ok(attempt))
+                    }
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
+pub fn identity_oauth_status(
+    ctx: &mut Context,
+    attempt_id: &str,
+) -> Option<Result<crate::auth_login::AttemptStatus, String>> {
+    enum Action {
+        None,
+        Pending,
+        Failed(String),
+        Settled(String, Option<String>, crate::credential::Value),
+    }
+    let action = identity_attempt.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        match slot.as_mut() {
+            Some((id, identity_id, authorization)) if id == attempt_id => {
+                match (authorization.poll)() {
+                    None => Action::Pending,
+                    Some(crate::oauth_exec::Outcome::Failed(message)) => {
+                        *slot = None;
+                        Action::Failed(message)
+                    }
+                    Some(crate::oauth_exec::Outcome::Settled(label, value)) => {
+                        let integration_id =
+                            crate::identity::integration_id(identity_id);
+                        *slot = None;
+                        Action::Settled(integration_id, label, value)
+                    }
+                }
+            }
+            _ => Action::None,
+        }
+    });
+    match action {
+        Action::None => None,
+        Action::Pending => Some(Ok(crate::auth_login::AttemptStatus::Pending)),
+        Action::Failed(message) => {
+            Some(Ok(crate::auth_login::AttemptStatus::Failed(message)))
+        }
+        Action::Settled(integration_id, label, value) => Some(Ok(
+            match auth_credential_create(ctx, label, true, &integration_id, value) {
+                Ok(()) => crate::auth_login::AttemptStatus::Complete,
+                Err(message) => crate::auth_login::AttemptStatus::Failed(message),
+            },
+        )),
+    }
 }

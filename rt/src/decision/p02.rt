@@ -1,68 +1,430 @@
-// Ported from lib/decision.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
-fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
-
-
-pub fn decode_cloudflare<T0: Drop, T1: Drop, T2: Drop>(metadata_key: T0, questions: T1, data: T2) /* RT-TODO: labelled/optional params */ {
-match field "result" data { /* RT-TODO: match arms/close */
-  Some(result) =>       let inner =
-        if field "answers" result != None { result
-        } else { option_value((field "result" result), crate::json::Null);
-      decode_system_one metadata_key questions inner
-  None => Err((invalid_output "Cloudflare Run response has no result"))
-
-/* --- generate with injected transport (decision-client.ts) --- */
-}}}
-pub fn path_of_api<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-  "system-one" => "/systemone",
-  "openai-decisions", "google-decisions" => "/decisions",
-  _ => ""
-}}
-pub fn generate<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop, T6: Drop>(send: T0, model: T1, native: T2, http_body: T3, query: T4, parts: T5, questions: T6) /* RT-TODO: labelled/optional params */ {
-result_bind (validate_questions questions) (|()|       let media_input =
-        option_value model.media_input
-          
-            (match model.provider { /* RT-TODO: match arms/close */
-             "openrouter" => "state",
-             "baseten" => "state.messages",
-             "openai-compatible" => "root",
-             _ => "assets");
-      let encoded =
-        match model.api { /* RT-TODO: match arms/close */
-        "system-one" =>             result_map
-              (|body|                 match body { /* RT-TODO: match arms/close */
-                crate::json::Json::Object(fields) => obj (fields + [ ("model", str model.model_id) ]),
-                other => other)
-              (encode_system_one model.provider model.api
-                 media_input native http_body parts questions)
-        "openai-decisions" =>             encode_openai model.provider model.api
-              model.model_id native http_body parts questions
-        "google-decisions" =>             encode_google model.provider model.api
-              model.model_id native http_body parts questions
-        "cloudflare-run-decisions" =>             encode_cloudflare model.provider model.api
-              model.model_id native http_body parts questions
-        api => Err (invalid_request ("unknown decision api: " + api));
-      result_bind encoded (|body|           let url =
-            crate::ai_core::trim_base_url(model.base_url) + path_of_api(model.api);
-          let url =
-            match query { /* RT-TODO: match arms/close */
-            Vec::new() => url,
-            _ =>                 crate::ai_core::apply_query(url)
-                  (list_map((|(k, v)| (k, [ v ])), query));
-          result_bind (send url body) (|data|               let decoded =
-                match model.api { /* RT-TODO: match arms/close */
-                "system-one" =>                     decode_system_one model.metadata_key questions
-                      data
-                "openai-decisions" =>                     decode_openai model.metadata_key questions data,
-                "google-decisions" =>                     decode_google model.metadata_key questions data,
-                _ =>                     decode_cloudflare model.metadata_key questions
-                      data;
-              result_bind decoded (|response|                   if answers_match questions response.answers { Ok(response)
-                  } else {
-                    Err((invalid_output
-                         "Decision answers do not match the requested questions"))))))
+// Ported from lib/decision.ml (ococ 0.1.249).
+use super::p01::*;
+use crate::json::Json;
+// --- OpenAI Decisions (protocols/openai-decisions.ts) ---
+pub fn encode_openai(provider: &str, route: &str, model_id: &str,
+    native: &Option<Json>, http_body: &Option<Json>, parts: &Vec<Part>,
+    questions: &Vec<Json>) -> Result<Json, Error> {
+    let mut content: Vec<Json> = Vec::new();
+    for part in parts {
+        content.push(match part {
+            Part::Text(t) => obj(vec![
+                ("type".to_string(), str_("input_text")),
+                ("text".to_string(), str_(t))]),
+            Part::Json_part(value) => {
+                let is_record = matches!(value, Json::Object(_));
+                let record_array = match value {
+                    Json::Array(items) => items.iter()
+                        .all(|i| matches!(i, Json::Object(_))),
+                    _ => false,
+                };
+                if is_record || record_array {
+                    obj(vec![
+                        ("type".to_string(), str_("input_json")),
+                        ("data".to_string(), value.clone())])
+                } else {
+                    obj(vec![
+                        ("type".to_string(), str_("input_text")),
+                        ("text".to_string(),
+                            str_(&crate::json::to_string(value)))])
+                }
+            }
+            Part::Media_part { media: asset, .. } => {
+                if asset.kind != "image" {
+                    return Err(unsupported(provider, route, &format!(
+                        "OpenAI Decisions takes images only; got {} media",
+                        asset.kind)));
+                }
+                let url = match (&asset.base64, &asset.url) {
+                    (Some(base64), _) => format!(
+                        "data:{};base64,{}", asset.media_type, base64),
+                    (None, Some(url)) => url.clone(),
+                    (None, None) => return Err(invalid_request(
+                        "OpenAI Decisions image input must be inline or a URL")),
+                };
+                obj(vec![
+                    ("type".to_string(), str_("input_image")),
+                    ("image_url".to_string(), str_(&url))])
+            }
+        });
+    }
+    let native_fields: Vec<(String, Json)> = match native {
+        Some(Json::Object(f)) => f.clone(),
+        _ => Vec::new(),
+    };
+    let mapped: Vec<(String, Json)> = [
+        ("promptCacheKey", "prompt_cache_key"),
+        ("promptCacheOptions", "prompt_cache_options"),
+        ("safetyIdentifier", "safety_identifier"),
+    ].iter().filter_map(|(key, wire)| {
+        native_fields.iter().find(|(k, _)| k == key)
+            .map(|(_, v)| (wire.to_string(), v.clone()))
+    }).collect();
+    let rest: Vec<(String, Json)> = native_fields.iter()
+        .filter(|(key, _)| !["promptCacheKey", "promptCacheOptions",
+            "safetyIdentifier"].contains(&key.as_str()))
+        .cloned().collect();
+    let questions_json: Vec<Json> = questions.iter().map(|question| {
+        match str_field("type", question).as_deref() {
+            Some("choice") => {
+                let choices = match field("choices", question) {
+                    Some(Json::Array(choices)) => choices,
+                    _ => Vec::new(),
+                };
+                let choices: Vec<Json> = choices.iter().map(|choice| {
+                    match choice {
+                        Json::Object(fields) => {
+                            let mut fields = fields.clone();
+                            if !fields.iter().any(|(k, _)| k == "description") {
+                                fields.push(("description".to_string(), str_("")));
+                            }
+                            obj(fields)
+                        }
+                        other => other.clone(),
+                    }
+                }).collect();
+                match question {
+                    Json::Object(fields) => obj(fields.iter().map(|(k, v)| {
+                        if k == "choices" {
+                            (k.clone(), Json::Array(choices.clone()))
+                        } else {
+                            (k.clone(), v.clone())
+                        }
+                    }).collect()),
+                    other => other.clone(),
+                }
+            }
+            Some("predicate") => {
+                let criteria = field("criteria", question);
+                let mut meanings: Vec<String> = Vec::new();
+                if let Some(t) = criteria.as_ref()
+                    .and_then(|c| str_field("true", c)) {
+                    meanings.push(format!("True means: {}", t));
+                }
+                if let Some(f) = criteria.as_ref()
+                    .and_then(|c| str_field("false", c)) {
+                    meanings.push(format!("False means: {}", f));
+                }
+                let instructions =
+                    str_field("instructions", question).unwrap_or_default();
+                obj(vec![
+                    ("name".to_string(),
+                        str_(&str_field("name", question).unwrap_or_default())),
+                    ("type".to_string(), str_("predicate")),
+                    ("instructions".to_string(), str_(&if meanings.is_empty() {
+                        instructions
+                    } else {
+                        format!("{}\n\n{}", instructions, meanings.join("\n"))
+                    }))])
+            }
+            _ => question.clone(),
+        }
+    }).collect();
+    let mut base_fields = mapped;
+    base_fields.extend(rest);
+    let mut fields = merge_records(&Some(obj(base_fields)), http_body);
+    fields.push(("model".to_string(), str_(model_id)));
+    fields.push(("input".to_string(), Json::Array(vec![obj(vec![
+        ("role".to_string(), str_("user")),
+        ("content".to_string(), Json::Array(content))])])));
+    fields.push(("questions".to_string(), Json::Array(questions_json)));
+    Ok(obj(fields))
 }
-
-}}}}}}
+pub fn decode_openai(metadata_key: &str, questions: &Vec<Json>, data: &Json)
+    -> Result<Response, Error> {
+    let raw_answers = match field("answers", data) {
+        Some(Json::Array(items)) => items,
+        _ => Vec::new(),
+    };
+    let answers: Vec<Json> = raw_answers.iter().map(|answer| {
+        if str_field("type", answer).as_deref() == Some("refusal") {
+            let mut fields = vec![
+                ("name".to_string(),
+                    field("name", answer).unwrap_or(Json::Null)),
+                ("type".to_string(), str_("error")),
+                ("reason".to_string(), str_("refusal"))];
+            fields.extend(opt_field("message", field("message", answer)));
+            obj(fields)
+        } else {
+            answer.clone()
+        }
+    }).collect();
+    let ordered: Vec<Json> = questions.iter().filter_map(|question| {
+        answers.iter()
+            .find(|answer| str_field("name", answer) == str_field("name", question))
+            .cloned()
+    }).collect();
+    let usage_json = field("usage", data);
+    let usage = usage_json.as_ref().map(|usage| {
+        let input = num_field("input_tokens", usage);
+        let output = num_field("output_tokens", usage);
+        let mut fields: Vec<(String, Json)> = Vec::new();
+        fields.extend(opt_field("inputTokens", input.map(num)));
+        fields.extend(opt_field("outputTokens", output.map(num)));
+        fields.extend(opt_field("totalTokens",
+            total_tokens(input, output, num_field("total_tokens", usage)).map(num)));
+        obj(fields)
+    });
+    let mut native_inner: Vec<(String, Json)> = vec![
+        ("model".to_string(), field("model", data).unwrap_or(Json::Null))];
+    native_inner.extend(opt_field("usage", usage_json));
+    Ok(Response {
+        answers: if ordered.len() == answers.len() { ordered } else { answers },
+        usage,
+        native: Some(obj(vec![
+            (metadata_key.to_string(), obj(native_inner))])),
+    })
+}
+// --- Google Decisions (protocols/google-decisions.ts) ---
+pub fn encode_google(provider: &str, route: &str, model_id: &str,
+    native: &Option<Json>, http_body: &Option<Json>, parts: &Vec<Part>,
+    questions: &Vec<Json>) -> Result<Json, Error> {
+    let resolution = native.as_ref().and_then(|n| str_field("mediaResolution", n));
+    let native_rest: Option<Json> = match native {
+        Some(Json::Object(fields)) => Some(obj(fields.iter()
+            .filter(|(k, _)| k != "mediaResolution").cloned().collect())),
+        other => other.clone(),
+    };
+    let mut blocks: Vec<Json> = Vec::new();
+    for part in parts {
+        blocks.push(match part {
+            Part::Text(t) => obj(vec![
+                ("type".to_string(), str_("text")),
+                ("text".to_string(), str_(t))]),
+            Part::Json_part(value) => obj(vec![
+                ("type".to_string(), str_("text")),
+                ("text".to_string(), str_(&crate::json::to_string(value)))]),
+            Part::Media_part { media: asset, .. } => {
+                let kind: Option<String> =
+                    if ["image", "audio", "video"].contains(&asset.kind.as_str()) {
+                        Some(asset.kind.clone())
+                    } else if asset.media_type.to_ascii_lowercase() == "application/pdf" {
+                        Some("document".to_string())
+                    } else {
+                        None
+                    };
+                let kind = match kind {
+                    None => return Err(unsupported(provider, route, &format!(
+                        "Google Decisions takes images, audio, video and PDFs; got {}",
+                        asset.media_type))),
+                    Some(kind) => kind,
+                };
+                let mut block: Vec<(String, Json)> = vec![
+                    ("type".to_string(), str_(&kind)),
+                    ("mime_type".to_string(),
+                        str_(&asset.media_type.to_ascii_lowercase()))];
+                if let Some(r) = &resolution {
+                    if kind == "image" || (kind == "video" && r != "ultra_high") {
+                        block.push(("resolution".to_string(), str_(r)));
+                    }
+                }
+                if let Some(base64) = &asset.base64 {
+                    block.push(("data".to_string(), str_(base64)));
+                } else if let Some(url) = &asset.url {
+                    if url.to_ascii_lowercase().starts_with("https://") {
+                        block.push(("uri".to_string(), str_(url)));
+                    } else if asset.ref_provider.as_deref() == Some("google") {
+                        match &asset.ref_id {
+                            Some(id) => block.push(("uri".to_string(), str_(id))),
+                            None => return Err(invalid_request(
+                                "Google Decisions accepts inline media, public HTTPS URLs and Google Files API URIs; materialize media first")),
+                        }
+                    } else {
+                        return Err(invalid_request(
+                            "Google Decisions accepts inline media, public HTTPS URLs and Google Files API URIs; materialize media first"));
+                    }
+                } else if asset.ref_provider.as_deref() == Some("google")
+                    && asset.ref_id.is_some() {
+                    block.push(("uri".to_string(),
+                        str_(asset.ref_id.as_ref().unwrap())));
+                } else {
+                    return Err(invalid_request(
+                        "Google Decisions accepts inline media, public HTTPS URLs and Google Files API URIs; materialize media first"));
+                }
+                obj(block)
+            }
+        });
+    }
+    let blocks: Vec<Json> = blocks.iter().enumerate().map(|(i, block)| {
+        if str_field("type", block).as_deref() == Some("text")
+            && i > 0
+            && str_field("type", &blocks[i - 1]).as_deref() == Some("text") {
+            match block {
+                Json::Object(fields) => obj(fields.iter().map(|(k, v)| {
+                    if k == "text" {
+                        match v {
+                            Json::String(t) => (k.clone(), str_(&format!("\n{}", t))),
+                            _ => (k.clone(), v.clone()),
+                        }
+                    } else {
+                        (k.clone(), v.clone())
+                    }
+                }).collect()),
+                other => other.clone(),
+            }
+        } else {
+            block.clone()
+        }
+    }).collect();
+    let questions_json = encode_questions(questions)?;
+    let overrides: Vec<(String, Json)> = questions.iter().filter_map(|question| {
+        if str_field("type", question).as_deref() != Some("predicate") {
+            return None;
+        }
+        let criteria = field("criteria", question)?;
+        let mut crit_fields: Vec<(String, Json)> = Vec::new();
+        crit_fields.extend(opt_field("true_description", field("true", &criteria)));
+        crit_fields.extend(opt_field("false_description", field("false", &criteria)));
+        Some((
+            str_field("name", question).unwrap_or_default(),
+            obj(vec![
+                ("type".to_string(), str_("noul")),
+                ("instructions".to_string(),
+                    str_(&str_field("instructions", question).unwrap_or_default())),
+                ("criteria".to_string(), obj(crit_fields))]),
+        ))
+    }).collect();
+    let questions_json = match questions_json {
+        Json::Object(fields) => obj(fields.iter().map(|(k, v)| {
+            (k.clone(), overrides.iter().find(|(ok, _)| ok == k)
+                .map(|(_, ov)| ov.clone()).unwrap_or_else(|| v.clone()))
+        }).collect()),
+        other => other,
+    };
+    let mut fields = merge_records(&native_rest, http_body);
+    fields.push(("model".to_string(), str_(model_id)));
+    fields.push(("input".to_string(), Json::Array(blocks)));
+    fields.push(("questions".to_string(), questions_json));
+    Ok(obj(fields))
+}
+pub fn decode_google(metadata_key: &str, questions: &Vec<Json>, data: &Json)
+    -> Result<Response, Error> {
+    let answers = field("answers", data);
+    let names: Vec<String> = questions.iter()
+        .filter_map(|q| str_field("name", q)).collect();
+    let keys: Vec<String> = match &answers {
+        Some(Json::Object(entries)) => entries.iter().map(|(k, _)| k.clone()).collect(),
+        _ => Vec::new(),
+    };
+    if keys.len() != names.len() || !names.iter().all(|name| keys.contains(name)) {
+        return Err(invalid_output(
+            "Google Decisions answers do not match the requested questions"));
+    }
+    let usage_json = field("usage", data);
+    Ok(Response {
+        answers: questions.iter().map(|question| {
+            let name = str_field("name", question).unwrap_or_default();
+            let answer = answers.as_ref()
+                .and_then(|a| field(&name, a))
+                .unwrap_or(Json::Null);
+            to_answer(question, &answer)
+        }).collect(),
+        usage: usage_json.as_ref().map(|usage| {
+            let input = num_field("total_input_tokens", usage);
+            let output = num_field("total_output_tokens", usage);
+            let mut fields: Vec<(String, Json)> = Vec::new();
+            fields.extend(opt_field("inputTokens", input.map(num)));
+            fields.extend(opt_field("outputTokens", output.map(num)));
+            fields.extend(opt_field("totalTokens",
+                total_tokens(input, output, num_field("total_tokens", usage))
+                    .map(num)));
+            obj(fields)
+        }),
+        native: usage_json.map(|usage| obj(vec![
+            (metadata_key.to_string(), obj(vec![
+                ("usage".to_string(), usage)]))])),
+    })
+}
+// --- Cloudflare Run (protocols/cloudflare-run-decisions.ts) ---
+pub fn encode_cloudflare(provider: &str, route: &str, model_id: &str,
+    native: &Option<Json>, http_body: &Option<Json>, parts: &Vec<Part>,
+    questions: &Vec<Json>) -> Result<Json, Error> {
+    let input = encode_system_one(provider, route, "root", native, http_body,
+        parts, questions)?;
+    Ok(obj(vec![
+        ("model".to_string(), str_(model_id)),
+        ("input".to_string(), input)]))
+}
+pub fn decode_cloudflare(metadata_key: &str, questions: &Vec<Json>, data: &Json)
+    -> Result<Response, Error> {
+    match field("result", data) {
+        Some(result) => {
+            let inner = if field("answers", &result).is_some() {
+                result.clone()
+            } else {
+                field("result", &result).unwrap_or(Json::Null)
+            };
+            decode_system_one(metadata_key, questions, &inner)
+        }
+        None => Err(invalid_output("Cloudflare Run response has no result")),
+    }
+}
+// --- generate with injected transport (decision-client.ts) ---
+pub fn path_of_api(api: &str) -> &'static str {
+    match api {
+        "system-one" => "/systemone",
+        "openai-decisions" | "google-decisions" => "/decisions",
+        _ => "",
+    }
+}
+pub fn generate(
+    send: &dyn Fn(&str, &Json) -> Result<Json, Error>,
+    model: &Model,
+    native: &Option<Json>,
+    http_body: &Option<Json>,
+    query: &Vec<(String, String)>,
+    parts: &Vec<Part>,
+    questions: &Vec<Json>,
+) -> Result<Response, Error> {
+    validate_questions(questions)?;
+    let media_input = model.media_input.clone().unwrap_or_else(|| {
+        match model.provider.as_str() {
+            "openrouter" => "state".to_string(),
+            "baseten" => "state.messages".to_string(),
+            "openai-compatible" => "root".to_string(),
+            _ => "assets".to_string(),
+        }
+    });
+    let encoded = match model.api.as_str() {
+        "system-one" => {
+            let body = encode_system_one(&model.provider, &model.api,
+                &media_input, native, http_body, parts, questions)?;
+            match body {
+                Json::Object(mut fields) => {
+                    fields.push(("model".to_string(), str_(&model.model_id)));
+                    obj(fields)
+                }
+                other => other,
+            }
+        }
+        "openai-decisions" => encode_openai(&model.provider, &model.api,
+            &model.model_id, native, http_body, parts, questions)?,
+        "google-decisions" => encode_google(&model.provider, &model.api,
+            &model.model_id, native, http_body, parts, questions)?,
+        "cloudflare-run-decisions" => encode_cloudflare(&model.provider,
+            &model.api, &model.model_id, native, http_body, parts, questions)?,
+        api => return Err(invalid_request(&format!("unknown decision api: {}", api))),
+    };
+    let url = format!("{}{}",
+        crate::ai_core::trim_base_url(&model.base_url), path_of_api(&model.api));
+    let url = if query.is_empty() {
+        url
+    } else {
+        let query: Vec<(String, Vec<String>)> = query.iter()
+            .map(|(k, v)| (k.clone(), vec![v.clone()])).collect();
+        crate::ai_core::apply_query(&url, &query)
+    };
+    let data = send(&url, &encoded)?;
+    let response = match model.api.as_str() {
+        "system-one" => decode_system_one(&model.metadata_key, questions, &data)?,
+        "openai-decisions" => decode_openai(&model.metadata_key, questions, &data)?,
+        "google-decisions" => decode_google(&model.metadata_key, questions, &data)?,
+        _ => decode_cloudflare(&model.metadata_key, questions, &data)?,
+    };
+    if answers_match(questions, &response.answers) {
+        Ok(response)
+    } else {
+        Err(invalid_output(
+            "Decision answers do not match the requested questions"))
+    }
+}

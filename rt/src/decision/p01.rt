@@ -1,866 +1,612 @@
-// Ported from lib/decision.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
-fn list_exists<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.into_iter().any(|x| f(&x)) }
-fn list_filter<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
-fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
-fn list_find_opt<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Option<T> { xs.into_iter().find(|x| f(x)) }
-fn list_for_all<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.into_iter().all(|x| f(&x)) }
-fn list_init<T: Drop, F: FnMut(i64) -> T + Drop>(n: i64, mut f: F) -> Vec<T> { (0..n).map(|i| f(i)).collect() }
-fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-fn list_mapi<T: Drop, U: Drop, F: FnMut(i64, T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
-fn option_bind<T: Drop, U: Drop, F: FnOnce(T) -> Option<U> + Drop>(x: Option<T>, f: F) -> Option<U> { x.and_then(f) }
-fn option_map<T: Drop, U: Drop, F: FnOnce(T) -> U + Drop>(f: F, x: Option<T>) -> Option<U> { x.map(f) }
-fn list_assoc_opt<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(key, _)| *key == k).map(|(_, v)| v) }
-fn list_length<T: Drop>(xs: Vec<T>) -> i64 { xs.into_iter().count() as i64 }
-fn list_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool { xs.into_iter().any(|y| y == x) }
-fn list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.into_iter().any(|(key, _)| key == k) }
-fn list_rev<T: Drop>(xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.reverse(); v }
-fn list_sort<T: Ord + Drop>(mut cmp: impl FnMut(&T, &T) -> std::cmp::Ordering, xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.sort_by(|a, b| cmp(a, b)); v }
-fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
-fn snd<A: Drop, B: Drop>(p: (A, B)) -> B { p.1 }
-fn string_lowercase_ascii<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_ascii_lowercase() }
-
-fn float_of_int(n: i64) -> f64 { n as f64 }
-fn int_of_float(x: f64) -> i64 { x as i64 }
-fn string_of_bool(b: bool) -> String { b.to_string() }
-fn string_of_float(x: f64) -> String { x.to_string() }
-fn string_of_int(n: i64) -> String { n.to_string() }
-
-/* Decision APIs from opencode packages/ai (read as text only):
-   src/decision.ts, src/decision-client.ts and
-   src/protocols/{system-one,openai-decisions,google-decisions,
-   cloudflare-run-decisions}.ts. Pure body shaping and answer
-   mapping over Json.t; transport is injected by the caller, as in
-   Embedding. Questions and answers keep their wire Json shape. */
-#[derive(Drop)]
-pub struct Error {
-    pub tag: String,
-    pub message: String,
+// Ported from lib/decision.ml (ococ 0.1.249).
+// Decision APIs from opencode packages/ai (read as text only):
+// src/decision.ts, src/decision-client.ts and
+// src/protocols/{system-one,openai-decisions,google-decisions,
+// cloudflare-run-decisions}.ts. Pure body shaping and answer
+// mapping over Json; transport is injected by the caller, as in
+// Embedding. Questions and answers keep their wire Json shape.
+use crate::json::Json;
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Error { pub tag: String, pub message: String }
+pub fn invalid_request(message: &str) -> Error {
+    Error { tag: "InvalidRequest".to_string(), message: message.to_string() }
 }
-pub fn invalid_request<T0: Drop>(message: T0) {
-Error { tag: "InvalidRequest", message: message }
+pub fn invalid_output(message: &str) -> Error {
+    Error { tag: "InvalidOutput".to_string(), message: message.to_string() }
 }
-pub fn invalid_output<T0: Drop>(message: T0) {
-Error { tag: "InvalidOutput", message: message }
+pub fn unsupported(provider: &str, route: &str, message: &str) -> Error {
+    Error { tag: "Unsupported".to_string(),
+        message: format!("{}/{}: {}", provider, route, message) }
 }
-pub fn unsupported<T0: Drop, T1: Drop, T2: Drop>(provider: T0, route: T1, message: T2) /* RT-TODO: labelled/optional params */ {
-Error { tag: "Unsupported", message: provider + "/" + route + ": " + message }
-}
-#[derive(Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Media {
-    pub kind: String,
-    /* RT-TODO: field / * image | audio | video | file */
-  pub media_type: String,
+    pub kind: String, // image | audio | video | file
+    pub media_type: String,
     pub base64: Option<String>,
     pub url: Option<String>,
     pub ref_provider: Option<String>,
     pub ref_id: Option<String>,
 }
-#[derive(Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Part {
     Text(String),
-    Json_part(crate::json::Json),
+    Json_part(Json),
     Media_part { media: Media, filename: Option<String> },
 }
-#[derive(Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Model {
     pub provider: String,
-    pub api: String,
-    /* RT-TODO: field / * system-one | openai-decisions | google-decisions | cloudflare-run-decisions */
-  pub model_id: String,
+    pub api: String, // system-one | openai-decisions | google-decisions | cloudflare-run-decisions
+    pub model_id: String,
     pub base_url: String,
     pub metadata_key: String,
-    pub media_input: Option<String>,
-    /* RT-TODO: field / * assets | state | root | state.messages */
+    pub media_input: Option<String>, // assets | state | root | state.messages
 }
-#[derive(Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Response {
-    pub answers: Vec<crate::json::Json>,
-    pub usage: Option<crate::json::Json>,
-    pub native: Option<crate::json::Json>,
+    pub answers: Vec<Json>,
+    pub usage: Option<Json>,
+    pub native: Option<Json>,
 }
-pub fn field<T0: Drop>(name: T0) {
-match _arg { /* RT-TODO: function arms/close */
-  crate::json::Json::Object(fields) => list_assoc_opt(name, fields),
-  _ => None
-}}
-pub fn str_field<T0: Drop, T1: Drop>(name: T0, json: T1) {
-match field(name) json { /* RT-TODO: match arms/close */ Some (crate::json::Json::String(s)) => Some(s), _ => None
-}}
-pub fn num_field<T0: Drop, T1: Drop>(name: T0, json: T1) {
-match field(name) json { /* RT-TODO: match arms/close */
-  Some (crate::json::Json::Number(raw)) => float_of_string_opt raw,
-  _ => None
-}}
-pub fn obj<T0: Drop>(fields: T0) {
-crate::json::Json::Object(Fields)
+pub fn field(name: &str, json: &Json) -> Option<Json> {
+    match json {
+        Json::Object(fields) => fields.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()),
+        _ => None,
+    }
 }
-pub fn str<T0: Drop>(s: T0) {
-crate::json::Json::String(S)
+pub fn str_field(name: &str, json: &Json) -> Option<String> {
+    match field(name, json) { Some(Json::String(s)) => Some(s), _ => None }
 }
-pub fn num<T0: Drop>(f: T0) {
-crate::json::Number (if float_is_integer f { format!("{:.0}", f) } else { string_of_float(f) }
+pub fn num_field(name: &str, json: &Json) -> Option<f64> {
+    match field(name, json) {
+        Some(Json::Number(raw)) => raw.parse::<f64>().ok(),
+        _ => None,
+    }
 }
-pub fn opt_field<T0: Drop>(name: T0) {
-match _arg { /* RT-TODO: function arms/close */ None => Vec::new(), Some(v) => [ (name, v) ]
-
-/* mergeJsonRecords: deep merge, patch wins, undefined dropped. */
-}}
-pub fn merge_records<T0: Drop, T1: Drop>(base: T0, patch: T1) {
-let /* RT-TODO: local rec fn */ merge a b =
-    match (a, b) { /* RT-TODO: match arms/close */
-    crate::json::Json::Object(left), crate::json::Json::Object(right) =>         let keys =
-          list_map(fst, left)
-          + list_filter_map
-              (|(k, _)| if list_mem_assoc(k, left) { None } else { Some(k) }
-              right;
-        crate::json::Object
-          (list_filter_map
-             (|k|                match (list_assoc_opt(k, left), list_assoc_opt(k, right)) { /* RT-TODO: match arms/close */
-               _, Some(v) => Some (k, merge (option_value((list_assoc_opt(k, left)), crate::json::Null)) v),
-               Some(v), None => Some((k, v)),
-               None, None => None)
-             keys)
-    _, b => b;
-  match (base, patch) { /* RT-TODO: match arms/close */
-  None, None => Vec::new(),
-  pub crate: :json::Object f => f, _ => Vec::new()),,
-  None, Some (crate::json::Json::Object(f)) => f,
-  pub crate: :json::Object f => f, _ => Vec::new()),,
-  _ => Vec::new()
-
-/* --- request validation (decision.ts DecisionQuestionList) --- */
-}}}}
-pub fn validate_questions<T0: Drop>(questions: T0) {
-if questions == Vec::new() {
-    Err((invalid_request("Decision questions must not be empty")))
-  } else {
-    let names = list_filter_map((str_field "name"), questions);
-    if list_length(names) != list_length((list_sort_uniq compare names)) {
-      Err((invalid_request("Decision question names must be unique")))
-    } else { Ok ( }
-
-/* decision-client answersMatch: host bugs fail the whole call. */
-}}
-pub fn answers_match<T0: Drop, T1: Drop>(questions: T0, answers: T1) {
-let same_members = |expected, received|
-    list_length(expected) = list_length(received)
-    && list_length((list_sort_uniq compare received)) = list_length(received)
-    && list_for_all((|item| list_mem(item, expected)), received);
-  list_length(questions) = list_length(answers)
-  && list_for_all2
-       (|question answer|          if str_field("name", answer) != str_field("name", question) { false
-         } else { if str_field("type", answer) = Some("error") { true
-         } else {
-           match str_field("type", question) { /* RT-TODO: match arms/close */
-           Some("predicate") => str_field("type", answer) = Some("predicate"),
-           Some("choice") =>                if str_field("type", answer) != Some("choice") { false
-               } else {
-                 let values =
-                   match field("choices") question { /* RT-TODO: match arms/close */
-                   Some (crate::json::Json::Array(choices)) =>                        list_filter_map((field("value")), choices),
-                   _ => Vec::new();
-                 let received =
-                   match field("probabilities") answer { /* RT-TODO: match arms/close */
-                   Some (crate::json::Json::Array(items)) =>                        list_filter_map((field("value")), items),
-                   _ => Vec::new();
-                 (match field("choice") answer { /* RT-TODO: match arms/close */
-                  Some(choice) => list_exists((crate::json::equal(choice)), values),
-                  None => false)
-                 && same_members
-                      (list_map(crate::json::to_string, values))
-                      (list_map(crate::json::to_string, received))
-           Some("score") =>                if str_field("type", answer) != Some("score") { false
-               } else {
-                 let levels =
-                   match field("levels") question { /* RT-TODO: match arms/close */
-                   Some (crate::json::Json::Array(levels)) => list_length(levels),
-                   _ => 0;
-                 let score = option_value((num_field("score", answer)), (-1.));
-                 score >= 0. && score <= float_of_int((levels - 1))
-                 && same_members
-                      (list_init(levels, string_of_int))
-                      (match field("probabilities") answer { /* RT-TODO: match arms/close */
-                       Some (crate::json::Json::Array(items)) =>                            list_filter_map
-                             (|item|                                option_map
-                                 (|f| string_of_int((int_of_float(f))))
-                                 (num_field("value", item)))
-                             items
-                       _ => Vec::new()),
-           _ => false)
-       questions answers
-
-/* --- System One (protocols/system-one.ts) --- */
-}}}}}}}}}}}
-pub fn encode_questions<T0: Drop>(questions: T0) {
-let encode = |question|
-    let name = option_value((str_field("name", question)), "");
-    let instructions =
-      option_value((str_field("instructions", question)), "");
-    match str_field("type", question) { /* RT-TODO: match arms/close */
-    Some("predicate") =>         Ok
-          ( name,
-            obj(([ ("type", str("noul")), ("instructions", str(instructions)) ]
-              + opt_field("criteria") (field("criteria") question))) )
-    Some("score") =>         let levels =
-          match field("levels") question { /* RT-TODO: match arms/close */
-          Some (crate::json::Json::Array(levels)) => levels,
-          _ => Vec::new();
-        Ok
-          ( name,
-            obj([
-                ("type", str("score")),
-                ("instructions", str(instructions)),
-                ( "criteria",
-                  crate::json::Array
-                    (list_map
-                       (|level|                          let label =
-                           option_value((str_field "label" level), ""),
-                         str((match str_field "description" level { /* RT-TODO: match arms/close */
+pub fn obj(fields: Vec<(String, Json)>) -> Json { Json::Object(fields) }
+pub fn str_(s: &str) -> Json { Json::String(s.to_string()) }
+pub fn num(f: f64) -> Json {
+    // OCaml: integer -> "%.0f", else string_of_float
+    Json::Number(if f.fract() == 0.0 && f.is_finite() {
+        format!("{:.0}", f)
+    } else {
+        let s = format!("{}", f);
+        if s.contains('.') || s.contains('e') || s.contains("inf") || s.contains("NaN") {
+            s
+        } else {
+            format!("{}.", s)
+        }
+    })
+}
+pub fn opt_field(name: &str, value: Option<Json>) -> Vec<(String, Json)> {
+    match value { None => Vec::new(), Some(v) => vec![(name.to_string(), v)] }
+}
+fn assoc<'a>(key: &str, fields: &'a Vec<(String, Json)>) -> Option<&'a Json> {
+    fields.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+}
+// mergeJsonRecords: deep merge, patch wins, undefined dropped.
+pub fn merge_records(base: &Option<Json>, patch: &Option<Json>) -> Vec<(String, Json)> {
+    fn merge(a: &Json, b: &Json) -> Json {
+        match (a, b) {
+            (Json::Object(left), Json::Object(right)) => {
+                let mut keys: Vec<String> = left.iter().map(|(k, _)| k.clone()).collect();
+                for (k, _) in right {
+                    if assoc(k, left).is_none() { keys.push(k.clone()); }
+                }
+                Json::Object(keys.iter().filter_map(|k| {
+                    match (assoc(k, left), assoc(k, right)) {
+                        (_, Some(v)) => Some((k.clone(),
+                            merge(assoc(k, left).unwrap_or(&Json::Null), v))),
+                        (Some(v), None) => Some((k.clone(), v.clone())),
+                        (None, None) => None,
+                    }
+                }).collect())
+            }
+            (_, b) => b.clone(),
+        }
+    }
+    match (base, patch) {
+        (None, None) => Vec::new(),
+        (Some(Json::Object(f)), None) => f.clone(),
+        (None, Some(Json::Object(f))) => f.clone(),
+        (Some(a), Some(b)) => match merge(a, b) {
+            Json::Object(f) => f,
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
+}
+// --- request validation (decision.ts DecisionQuestionList) ---
+pub fn validate_questions(questions: &Vec<Json>) -> Result<(), Error> {
+    if questions.is_empty() {
+        return Err(invalid_request("Decision questions must not be empty"));
+    }
+    let names: Vec<String> = questions.iter().filter_map(|q| str_field("name", q)).collect();
+    let mut uniq = names.clone();
+    uniq.sort();
+    uniq.dedup();
+    if names.len() != uniq.len() {
+        Err(invalid_request("Decision question names must be unique"))
+    } else {
+        Ok(())
+    }
+}
+// decision-client answersMatch: host bugs fail the whole call.
+pub fn answers_match(questions: &Vec<Json>, answers: &Vec<Json>) -> bool {
+    fn same_members(expected: &Vec<String>, received: &Vec<String>) -> bool {
+        let mut uniq = received.clone();
+        uniq.sort();
+        uniq.dedup();
+        expected.len() == received.len()
+            && uniq.len() == received.len()
+            && received.iter().all(|item| expected.contains(item))
+    }
+    questions.len() == answers.len()
+        && questions.iter().zip(answers.iter()).all(|(question, answer)| {
+            if str_field("name", answer) != str_field("name", question) {
+                false
+            } else if str_field("type", answer).as_deref() == Some("error") {
+                true
+            } else {
+                match str_field("type", question).as_deref() {
+                    Some("predicate") => {
+                        str_field("type", answer).as_deref() == Some("predicate")
+                    }
+                    Some("choice") => {
+                        if str_field("type", answer).as_deref() != Some("choice") {
+                            return false;
+                        }
+                        let values: Vec<Json> = match field("choices", question) {
+                            Some(Json::Array(choices)) => choices.iter()
+                                .filter_map(|c| field("value", c)).collect(),
+                            _ => Vec::new(),
+                        };
+                        let received: Vec<Json> = match field("probabilities", answer) {
+                            Some(Json::Array(items)) => items.iter()
+                                .filter_map(|i| field("value", i)).collect(),
+                            _ => Vec::new(),
+                        };
+                        (match field("choice", answer) {
+                            Some(choice) => values.iter()
+                                .any(|v| crate::json::equal(&choice, v)),
+                            None => false,
+                        }) && same_members(
+                            &values.iter().map(|v| crate::json::to_string(v)).collect(),
+                            &received.iter().map(|v| crate::json::to_string(v)).collect(),
+                        )
+                    }
+                    Some("score") => {
+                        if str_field("type", answer).as_deref() != Some("score") {
+                            return false;
+                        }
+                        let levels = match field("levels", question) {
+                            Some(Json::Array(levels)) => levels.len() as i64,
+                            _ => 0,
+                        };
+                        let score = num_field("score", answer).unwrap_or(-1.0);
+                        score >= 0.0
+                            && score <= (levels - 1) as f64
+                            && same_members(
+                                &(0..levels).map(|i| i.to_string()).collect(),
+                                &match field("probabilities", answer) {
+                                    Some(Json::Array(items)) => items.iter()
+                                        .filter_map(|item| num_field("value", item)
+                                            .map(|f| (f as i64).to_string()))
+                                        .collect(),
+                                    _ => Vec::new(),
+                                },
+                            )
+                    }
+                    _ => false,
+                }
+            }
+        })
+}
+// --- System One (protocols/system-one.ts) ---
+pub fn encode_questions(questions: &Vec<Json>) -> Result<Json, Error> {
+    let mut acc: Vec<(String, Json)> = Vec::new();
+    for question in questions {
+        let name = str_field("name", question).unwrap_or_default();
+        let instructions = str_field("instructions", question).unwrap_or_default();
+        let pair = match str_field("type", question).as_deref() {
+            Some("predicate") => {
+                let mut fields = vec![
+                    ("type".to_string(), str_("noul")),
+                    ("instructions".to_string(), str_(&instructions)),
+                ];
+                fields.extend(opt_field("criteria", field("criteria", question)));
+                (name.clone(), obj(fields))
+            }
+            Some("score") => {
+                let levels = match field("levels", question) {
+                    Some(Json::Array(levels)) => levels,
+                    _ => Vec::new(),
+                };
+                (name.clone(), obj(vec![
+                    ("type".to_string(), str_("score")),
+                    ("instructions".to_string(), str_(&instructions)),
+                    ("criteria".to_string(), Json::Array(levels.iter().map(|level| {
+                        let label = str_field("label", level).unwrap_or_default();
+                        str_(&match str_field("description", level) {
                             None => label,
-                            Some(d) => label + ": " + d)))
-                       levels) ),
-              ] ))
-    Some("choice") =>         let choices =
-          match field("choices") question { /* RT-TODO: match arms/close */
-          Some (crate::json::Json::Array(choices)) => choices,
-          _ => Vec::new();
-        let key_of = |choice|
-          match field("value") choice { /* RT-TODO: match arms/close */
-          Some (crate::json::Json::String(s)) => s,
-          Some((crate::json::bool(b))) => string_of_bool(b),
-          _ => "";
-        let keys = list_map(key_of, choices);
-        if list_length(keys) != list_length((list_sort_uniq compare keys)) {
-          Err
-            (invalid_request((format!("Decision choice options are sent as string keys; {:?} has a boolean and a string with the same text")
-                  name)))
-        } else {
-          Ok
-            ( name,
-              obj([
-                  ("type", str("choice")),
-                  ("instructions", str(instructions)),
-                  ( "criteria",
-                    obj((list_map
-                         (|choice|                            ( key_of choice,
-                             str
-                               (option_value
-                                  (str_field "description" choice)
-                                  "") ))
-                         choices)) ),
-                ]) )
-    _ => Err (invalid_request(("unknown decision question type for " + name)));
-  let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => Ok (obj((list_rev(acc)))),
-    [q, rest @ ..] => (
-        match encode q { /* RT-TODO: match arms/close */ Ok(pair) => go ({ let mut __v = vec![pair]; __v.extend(acc); __v }) rest, Err(e) => Err(e));
-  go Vec::new() questions
-}}}}}}}}}
-pub fn plain<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */ Text(t) => str(t), Part::Json_part(v) => v, Part::Media_part(_) => crate::json::Null
-}}
-pub fn state_of<T0: Drop>(items: T0) {
-match items { /* RT-TODO: match arms/close */ [ single ] => single, _ => crate::json::Json::Array(items)
-}}
-pub fn audio_formats() {
-[
-    ("x-wav", "wav"), ("wave", "wav"), ("vnd.wave", "wav"),
-    ("x-m4a", "m4a"), ("x-aiff", "aiff"), ("x-flac", "flac"),
-  ]
+                            Some(d) => format!("{}: {}", label, d),
+                        })
+                    }).collect())),
+                ]))
+            }
+            Some("choice") => {
+                let choices = match field("choices", question) {
+                    Some(Json::Array(choices)) => choices,
+                    _ => Vec::new(),
+                };
+                let key_of = |choice: &Json| -> String {
+                    match field("value", choice) {
+                        Some(Json::String(s)) => s,
+                        Some(Json::Bool(b)) => b.to_string(),
+                        _ => String::new(),
+                    }
+                };
+                let keys: Vec<String> = choices.iter().map(&key_of).collect();
+                let mut uniq = keys.clone();
+                uniq.sort();
+                uniq.dedup();
+                if keys.len() != uniq.len() {
+                    return Err(invalid_request(&format!(
+                        "Decision choice options are sent as string keys; {:?} has a boolean and a string with the same text",
+                        name
+                    )));
+                }
+                (name.clone(), obj(vec![
+                    ("type".to_string(), str_("choice")),
+                    ("instructions".to_string(), str_(&instructions)),
+                    ("criteria".to_string(), obj(choices.iter().map(|choice| {
+                        (key_of(choice),
+                         str_(&str_field("description", choice).unwrap_or_default()))
+                    }).collect())),
+                ]))
+            }
+            _ => return Err(invalid_request(
+                &format!("unknown decision question type for {}", name))),
+        };
+        acc.push(pair);
+    }
+    Ok(obj(acc))
 }
-pub fn require_inline<T0: Drop, T1: Drop, T2: Drop>(provider: T0, route: T1, asset: T2) /* RT-TODO: labelled/optional params */ {
-match asset.base64 { /* RT-TODO: match arms/close */
-  Some(base64) => Ok(base64),
-  None =>       Err
-        (invalid_request((format!("System One media must be inline; materialize {} media first ({}/{})")
-              (option_value(asset.url, "ref")) provider route)))
-}}
-pub fn state_item<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(provider: T0, route: T1, files: T2, part: T3) /* RT-TODO: labelled/optional params */ {
-match part { /* RT-TODO: match arms/close */
-  Text(_), Part::Json_part(_) => Ok((plain(part))),
-  Media_part { media: asset, filename } =>       if
-        (!files)
-        && !(list_mem(asset.kind, [ "image", "audio", "video" ]))
-      {
-        Err
-          (unsupported provider route
-             ("System One takes images, audio and video here; got "
-             + asset.media_type))
-      } else {
-        result_map
-          (|base64|             let data_url =
-              "data:" + asset.media_type + ";base64," + base64;
-            match asset.kind { /* RT-TODO: match arms/close */
-            "image" =>                 obj([ ("type", str("image_url")), ("image_url", obj([ ("url", str data_url) ])) ]),
-            "video" =>                 obj([ ("type", str("video_url")), ("video_url", obj([ ("url", str data_url) ])) ]),
-            "audio" =>                 let subtype =
-                  let prefix = "audio/";
-                  if string_starts_with(prefix, asset.media_type) {
-                    string_lowercase_ascii((string_sub asset.media_type (string_length(prefix))
-                         (string_length(asset.media_type) - string_length(prefix))))
-                  } else { asset.media_type;
-                let format =
-                  option_value (list_assoc_opt(subtype, audio_formats()))
-                    subtype;
-                obj([
-                    ("type", str("input_audio")),
-                    ("input_audio", obj([ ("data", str base64), ("format", str format) ])),
-                  ])
-            _ =>                 obj([
-                    ("type", str("file")),
-                    ( "file",
-                      obj(([ ("file_data", str data_url) ]
-                        + opt_field "filename" (option_map str filename))) ),
-                  ]))
-          (require_inline(provider, route, asset))
-}}}}}
-pub fn place_media<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(provider: T0, route: T1, media_input: T2, parts: T3) /* RT-TODO: labelled/optional params */ {
-let media =
-    list_filter_map
-      (|_arg| match _arg { /* RT-TODO: function arms/close */ Media_part { media; _ } => Some(media), _ => None)
-      parts;
-  let unsupported = |accepted, asset|
-    unsupported provider route
-      ("System One takes " + accepted + " here; got " + asset.media_type);
-  if media == Vec::new() { Ok([ ("state", state_of((list_map(plain, parts)))) ])
-  } else { if media_input = "state" {
-    let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-      Vec::new() => Ok([ ("state", crate::json::Json::Array((list_rev(acc)))) ]),
-      [part, rest @ ..] => (
-          match state_item provider route true part { /* RT-TODO: match arms/close */
-          Ok(item) => go ({ let mut __v = vec![item]; __v.extend(acc); __v }) rest,
-          Err(e) => Err(e));
-    go Vec::new() parts
-  } else { if media_input = "state.messages" {
-    let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-      Vec::new() =>           Ok
-            [
-              ( "state",
-                obj([
-                    ( "messages",
-                      crate::json::Array
-                        [
-                          obj([
-                              ("role", str "user"),
-                              ("content", crate::json::Json::Array((list_rev acc))),
-                            ]),
-                        ] ),
-                  ]) ),
-            ]
-      [part, rest @ ..] => (
-          let item =
-            match part { /* RT-TODO: match arms/close */
-            Part::Media_part(_) => state_item provider route false part,
-            Text(t) => Ok (obj([ ("type", str("text")), ("text", str(t)) ])),
-            Part::Json_part(v) =>                 Ok (obj([ ("type", str("text")), ("text", str((crate::json::to_string v))) ]));
-          match item { /* RT-TODO: match arms/close */ Ok(i) => go ({ let mut __v = vec![i]; __v.extend(acc); __v }) rest, Err(e) => Err(e));
-    go Vec::new() parts
-  } else { if media_input = "root" {
-    match
-      list_find_opt
-        (|asset| !(list_mem(asset.kind, [ "image", "audio", "video" ])))
-        media
-    with
-    Some(asset) => Err((unsupported "images, audio and video" asset)),
-    None =>         let /* RT-TODO: local rec fn */ inline acc = match _arg { /* RT-TODO: function arms/close */,
-          Vec::new() => Ok((list_rev(acc))),
-          [asset, rest @ ..] => (
-              match require_inline(provider, route, asset) { /* RT-TODO: match arms/close */
-              Ok(b) => inline ({ let mut __v = vec![(asset, b)]; __v.extend(acc); __v }) rest,
-              Err(e) => Err(e));
-        result_map
-          (|inline|             let lists =
-              list_filter_map
-                (|(kind, field_name)|                   let items =
-                    list_filter_map
-                      (|(asset, base64)|                         if asset.kind = kind {
-                          Some
-                            (str(("data:" + asset.media_type + ";base64,"
-                              + base64)))
-                        } else { None }
-                      inline;
-                  if items == Vec::new() { None
-                  } else { Some (field_name, crate::json::Json::Array(items)) }
-                [ ("image", "images"), ("audio", "audio"), ("video", "videos") ];
-            ( "state",
-              state_of((list_filter_map
-                   (|_arg| match _arg { /* RT-TODO: function arms/close */ Part::Media_part(_) => None | part => Some((plain(part))))
-                   parts) ))
-             /* cons */ +  lists)
-          (inline Vec::new() media)
-  } else {
-    /* assets */
-    match list_find_opt((|asset| asset.kind != "image"), media) { /* RT-TODO: match arms/close */
-    Some(asset) => Err((unsupported "images" asset)),
-    None =>         let /* RT-TODO: local rec fn */ inline acc = match _arg { /* RT-TODO: function arms/close */,
-          Vec::new() => Ok((list_rev(acc))),
-          [asset, rest @ ..] => (
-              match require_inline(provider, route, asset) { /* RT-TODO: match arms/close */
-              Ok(b) => inline ({ let mut __v = vec![(asset, b)]; __v.extend(acc); __v }) rest,
-              Err(e) => Err(e));
-        result_map
-          (|inline|             let mut next = 0;
-            let items =
-              list_map
-                (|_arg| match _arg { /* RT-TODO: function arms/close */
-                  Part::Media_part(_) =>                       next += 1;
-                      str((format!("<image-{}>", next)))
-                  part => plain(part))
-                parts;
-            [
-              ("state", crate::json::Json::Array(items)),
-              ( "assets",
-                obj((list_mapi
-                     (|i (asset, base64)|                        let format =
-                         let prefix = "image/",
-                         if string_starts_with(prefix, asset.media_type) {
-                           string_sub asset.media_type (string_length(prefix))
-                             (string_length(asset.media_type) - string_length(prefix))
-                         } else { asset.media_type,
-                       ( format!("<image-{}>", (i + 1)),
-                         obj([
-                             ("type", str "image"),
-                             ("format", str format),
-                             ("data_base64", str base64),
-                           ]) ))
-                     inline) )),
-            ])
-          (inline Vec::new() media)
-}}}}}}}}}}}}}}}}}}}
-pub fn encode_system_one<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop, T6: Drop>(provider: T0, route: T1, media_input: T2, native: T3, http_body: T4, parts: T5, questions: T6) /* RT-TODO: labelled/optional params */ {
-result_bind (encode_questions(questions)) (|questions_json|       result_map
-        (|placed|           obj((merge_records(native, http_body) + placed + [ ("questions", questions_json) ])))
-        (place_media(provider, route, media_input, parts)))
+pub fn plain(part: &Part) -> Json {
+    match part {
+        Part::Text(t) => str_(t),
+        Part::Json_part(v) => v.clone(),
+        Part::Media_part { .. } => Json::Null,
+    }
 }
-pub fn to_answer<T0: Drop, T1: Drop>(question: T0, answer: T1) {
-let name = option_value((str_field("name", question)), "");
-  match str_field("type", answer) { /* RT-TODO: match arms/close */
-  Some("refusal") =>       obj(([ ("name", str(name)), ("type", str("error")), ("reason", str("refusal")) ]
-        + opt_field("message") (field("message") answer)))
-  Some("noul") =>       obj([
-          ("name", str(name)),
-          ("type", str("predicate")),
-          ("probability", option_value((field "noul" answer), crate::json::Null)),
-        ])
-  Some("choice") =>       let choices =
-        match field("choices") question { /* RT-TODO: match arms/close */
-        Some (crate::json::Json::Array(choices)) => choices,
-        _ => Vec::new();
-      let value_of = |key|
-        match
-          list_find_opt
-            (|choice|               match field("value") choice { /* RT-TODO: match arms/close */
-              Some (crate::json::Json::String(s)) => s = key,
-              Some((crate::json::bool(b))) => string_of_bool(b) = key,
-              _ => false)
-            choices
-        with
-        Some(choice) => option_value((field("value") choice), (str(key))),
-        None => str(key);
-      let rank = |key|
-        let /* RT-TODO: local rec fn */ go i = match _arg { /* RT-TODO: function arms/close */
-          Vec::new() => list_length(choices),
-          [choice, rest @ ..] =>               let matches =
-                match field("value") choice { /* RT-TODO: match arms/close */
-                Some (crate::json::Json::String(s)) => s = key,
-                Some((crate::json::bool(b))) => string_of_bool(b) = key,
-                _ => false;
-              if matches { i } else { go (i + 1) rest;
-        go 0 choices;
-      let probabilities =
-        match field("probabilities") answer { /* RT-TODO: match arms/close */
-        Some (crate::json::Json::Object(entries)) =>             list_sort((|(a, _) (b, _)| compare (rank a) (rank b)), entries)
-            list_map (|(key, probability)|                    obj([ ("value", value_of key), ("probability", probability) ]))
-        _ => Vec::new();
-      obj([
-          ("name", str(name)),
-          ("type", str("choice")),
-          ( "choice",
-            value_of (option_value((str_field "choice" answer), "")) ),
-          ("probabilities", crate::json::Json::Array(probabilities)),
-          ("confidence", option_value((field "confidence" answer), crate::json::Null)),
-        ])
-  _ =>       /* score */
-      let levels =
-        match field("levels") question { /* RT-TODO: match arms/close */
-        Some (crate::json::Json::Array(levels)) => levels,
-        _ => Vec::new();
-      let probabilities =
-        match field("probabilities") answer { /* RT-TODO: match arms/close */
-        Some (crate::json::Json::Object(entries)) =>             list_map
-              (|(key, probability)|                 let index = int_of_float((option_value((float_of_string_opt key), 0.)));
-                let label =
-                  match
-                    (if index < 0 { None
-                     } else { list_nth_opt levels index }
-                  with
-                  Some(level) =>                       option_value((str_field("label", level)), key),
-                  None => key;
-                ( index,
-                  obj([
-                      ("value", num((float_of_int index))),
-                      ("label", str(label)),
-                      ("probability", probability),
-                    ]) ))
-              entries
-            list_sort (|(a, _) (b, _)| compare a b)
-            list_map snd(_) => Vec::new();
-      obj([
-          ("name", str(name)),
-          ("type", str("score")),
-          ("score", option_value((field "score" answer), crate::json::Null)),
-          ("probabilities", crate::json::Json::Array(probabilities)),
-          ("confidence", option_value((field "confidence" answer), crate::json::Null)),
-        ])
-}}}}}}}}}}
-pub fn total_tokens<T0: Drop, T1: Drop, T2: Drop>(input: T0, output: T1, total: T2) {
-match total { /* RT-TODO: match arms/close */
-  Some(_) => total,
-  None => (
-      match (input, output) { /* RT-TODO: match arms/close */
-      None, None => None,
-      _ => Some((option_value(input, 0.) + option_value(output, 0.))))
-}}}
-pub fn decode_system_one<T0: Drop, T1: Drop, T2: Drop>(metadata_key: T0, questions: T1, data: T2) /* RT-TODO: labelled/optional params */ {
-let answers = field("answers") data;
-  let names = list_filter_map((str_field "name"), questions);
-  let keys =
-    match answers { /* RT-TODO: match arms/close */ Some (crate::json::Json::Object(entries)) => list_map(fst, entries), _ => Vec::new();
-  if
-    list_length(keys) != list_length(names)
-    || !(list_for_all((|name| list_mem(name, keys)), names))
-  { Err((invalid_output("System One answers do not match the requested questions"))) }
-  else {
-    let usage_json = field("usage") data;
-    let usage =
-      option_map
-        (|usage|           let input = num_field("input_tokens", usage);
-          let output = num_field("output_tokens", usage);
-          obj((opt_field("inputTokens") (option_map(num, input))
-            + opt_field("outputTokens") (option_map(num, output))
-            + opt_field("totalTokens")
-                (option_map(num, (total_tokens input output None)))
-            + opt_field("cost")
-                (option_map
-                   (|cost|                      obj([ ("usd", num cost), ("source", str "provider") ]))
-                   (num_field("cost", usage))))))
-        usage_json;
-    let native_inner =
-      [ ("model", option_value((field("model") data), crate::json::Null)) ]
-      + opt_field("usage") usage_json
-      + opt_field("responseId") (field("id") data)
-      + opt_field("provider") (field("provider") data)
-      + (match field("provider_metadata") data { /* RT-TODO: match arms/close */
-         Some(metadata) => (
-             match field(metadata_key) metadata { /* RT-TODO: match arms/close */
-             Some (crate::json::Json::Object(fields)) => fields,
-             _ => Vec::new()),
-         None => Vec::new());
-    Ok
-      {
-        answers =
-          list_map
-            (|question|               let name = option_value((str_field("name", question)), "");
-              to_answer question
-                (option_value
-                   (option_bind(answers, (field(name))))
-                   crate::json::Null))
-            questions;
-        usage;
-        native = Some (obj([ (metadata_key, obj(native_inner)) ]));
+pub fn state_of(items: Vec<Json>) -> Json {
+    if items.len() == 1 {
+        items.into_iter().next().unwrap()
+    } else {
+        Json::Array(items)
+    }
 }
-
-/* --- OpenAI Decisions (protocols/openai-decisions.ts) --- */
-}}}}
+pub fn audio_formats() -> Vec<(&'static str, &'static str)> {
+    vec![("x-wav", "wav"), ("wave", "wav"), ("vnd.wave", "wav"),
+         ("x-m4a", "m4a"), ("x-aiff", "aiff"), ("x-flac", "flac")]
 }
-pub fn encode_openai<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop, T6: Drop>(provider: T0, route: T1, model_id: T2, native: T3, http_body: T4, parts: T5, questions: T6) /* RT-TODO: labelled/optional params */ {
-let input_part = match _arg { /* RT-TODO: function arms/close */
-    Text(t) => Ok (obj([ ("type", str("input_text")), ("text", str(t)) ])),
-    Part::Json_part(value) =>         let is_record = match _arg { /* RT-TODO: function arms/close */ crate::json::Json::Object(_) => true, _ => false;
-        if
-          is_record value
-          || (match value { /* RT-TODO: match arms/close */
-              crate::json::Json::Array(items) => list_for_all(is_record, items),
-              _ => false)
-        { Ok (obj([ ("type", str("input_json")), ("data", value) ])) }
-        else {
-          Ok
-            (obj([ ("type", str("input_text")), ("text", str((crate::json::to_string value))) ]))
-    Media_part { media: asset, _ } =>         if asset.kind != "image" {
-          Err
-            (unsupported provider route
-               ("OpenAI Decisions takes images only; got " + asset.kind
-              + " media"))
-        } else {
-          let reference =
-            match (asset.base64, asset.url) { /* RT-TODO: match arms/close */
-            Some(base64), _ =>                 Ok(("data:" + asset.media_type + ";base64," + base64)),
-            None, Some(url) => Ok(url),
-            None, None =>                 Err((invalid_request("OpenAI Decisions image input must be inline or a URL")));
-          result_map
-            (|url| obj([ ("type", str("input_image")), ("image_url", str(url)) ]))
-            reference;
-  let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => Ok((list_rev(acc))),
-    [part, rest @ ..] => (
-        match input_part part { /* RT-TODO: match arms/close */
-        Ok(item) => go ({ let mut __v = vec![item]; __v.extend(acc); __v }) rest,
-        Err(e) => Err(e));
-  result_map
-    (|content|       let native_fields =
-        match native { /* RT-TODO: match arms/close */ Some (crate::json::Json::Object(f)) => f, _ => Vec::new();
-      let mapped =
-        list_filter_map
-          (|(key, wire)|             option_map((|v| (wire, v)), (list_assoc_opt(key, native_fields))))
-          [
-            ("promptCacheKey", "prompt_cache_key"),
-            ("promptCacheOptions", "prompt_cache_options"),
-            ("safetyIdentifier", "safety_identifier"),
-          ];
-      let rest =
-        list_filter
-          (|(key, _)|             !(list_mem key
-                 [ "promptCacheKey", "promptCacheOptions", "safetyIdentifier" ]))
-          native_fields;
-      let questions_json =
-        list_map
-          (|question|             match str_field("type", question) { /* RT-TODO: match arms/close */
-            Some("choice") =>                 let choices =
-                  match field("choices") question { /* RT-TODO: match arms/close */
-                  Some (crate::json::Json::Array(choices)) => choices,
-                  _ => Vec::new();
-                let choices =
-                  list_map
-                    (|choice|                       match choice { /* RT-TODO: match arms/close */
-                      crate::json::Json::Object(fields) =>                           obj((fields
-                            +                             if list_mem_assoc("description", fields) { Vec::new()
-                            } else { [ ("description", str("")) ] }
-                      other => other))
-                    choices;
-                (match question { /* RT-TODO: match arms/close */
-                 crate::json::Json::Object(fields) =>                      obj((list_map
-                          (|(k, v)|                             if k = "choices" { (k, crate::json::Json::Array(choices))
-                            } else { (k, v) }
-                          fields)
-                 other => other)),
-            Some("predicate") =>                 let criteria = field("criteria") question;
-                let meanings =
-                  (match option_bind(criteria, (str_field "true")) { /* RT-TODO: match arms/close */
-                   Some(t) => [ "True means: " + t ],
-                   None => Vec::new())
-                  + (match option_bind(criteria, (str_field "false")) { /* RT-TODO: match arms/close */
-                     Some(f) => [ "False means: " + f ],
-                     None => Vec::new());
-                let instructions =
-                  option_value((str_field("instructions", question)), "");
-                obj([
-                    ("name", str((option_value (str_field "name" question) ""))),
-                    ("type", str("predicate")),
-                    ( "instructions",
-                      str((if meanings = Vec::new() { instructions
-                         } else { instructions + "\n\n" + string_concat "\n" meanings) )),
-                  ]
-            _ => question))
-          questions;
-      obj((merge_records((Some (obj (mapped + rest))), http_body)
-        + [
-            ("model", str(model_id)),
-            ( "input",
-              crate::json::Array
-                [ obj([ ("role", str "user"), ("content", crate::json::Json::Array(content)) ]) ] ),
-            ("questions", crate::json::Json::Array(questions_json)),
-          ])))
-    (go Vec::new() parts)
-}}}}}}}}}}}}}}}}
+pub fn require_inline(provider: &str, route: &str, asset: &Media) -> Result<String, Error> {
+    match &asset.base64 {
+        Some(base64) => Ok(base64.clone()),
+        None => Err(invalid_request(&format!(
+            "System One media must be inline; materialize {} media first ({}/{})",
+            asset.url.as_deref().unwrap_or("ref"), provider, route))),
+    }
 }
-pub fn decode_openai<T0: Drop, T1: Drop, T2: Drop>(metadata_key: T0, questions: T1, data: T2) /* RT-TODO: labelled/optional params */ {
-let raw_answers =
-    match field("answers") data { /* RT-TODO: match arms/close */ Some (crate::json::Json::Array(items)) => items, _ => Vec::new();
-  let answers =
-    list_map
-      (|answer|         if str_field("type", answer) = Some("refusal") {
-          obj(([
-               ("name", option_value((field "name" answer), crate::json::Null)),
-               ("type", str("error")),
-               ("reason", str("refusal")),
-             ]
-            + opt_field("message") (field("message") answer)))
-        } else { answer }
-      raw_answers;
-  let ordered =
-    list_filter_map
-      (|question|         list_find_opt
-          (|answer| str_field("name", answer) = str_field("name", question))
-          answers)
-      questions;
-  let usage_json = field("usage") data;
-  let usage =
-    option_map
-      (|usage|         let input = num_field("input_tokens", usage);
+pub fn state_item(provider: &str, route: &str, files: bool, part: &Part)
+    -> Result<Json, Error> {
+    match part {
+        Part::Text(_) | Part::Json_part(_) => Ok(plain(part)),
+        Part::Media_part { media: asset, filename } => {
+            if !files && !["image", "audio", "video"].contains(&asset.kind.as_str()) {
+                return Err(unsupported(provider, route, &format!(
+                    "System One takes images, audio and video here; got {}",
+                    asset.media_type)));
+            }
+            let base64 = require_inline(provider, route, asset)?;
+            let data_url = format!("data:{};base64,{}", asset.media_type, base64);
+            Ok(match asset.kind.as_str() {
+                "image" => obj(vec![
+                    ("type".to_string(), str_("image_url")),
+                    ("image_url".to_string(), obj(vec![
+                        ("url".to_string(), str_(&data_url))]))]),
+                "video" => obj(vec![
+                    ("type".to_string(), str_("video_url")),
+                    ("video_url".to_string(), obj(vec![
+                        ("url".to_string(), str_(&data_url))]))]),
+                "audio" => {
+                    let subtype = if let Some(rest) = asset.media_type.strip_prefix("audio/") {
+                        rest.to_ascii_lowercase()
+                    } else {
+                        asset.media_type.clone()
+                    };
+                    let format = audio_formats().iter()
+                        .find(|(k, _)| *k == subtype)
+                        .map(|(_, v)| v.to_string())
+                        .unwrap_or(subtype);
+                    obj(vec![
+                        ("type".to_string(), str_("input_audio")),
+                        ("input_audio".to_string(), obj(vec![
+                            ("data".to_string(), str_(&base64)),
+                            ("format".to_string(), str_(&format))]))])
+                }
+                _ => {
+                    let mut file_fields = vec![
+                        ("file_data".to_string(), str_(&data_url))];
+                    file_fields.extend(opt_field("filename",
+                        filename.as_ref().map(|f| str_(f))));
+                    obj(vec![
+                        ("type".to_string(), str_("file")),
+                        ("file".to_string(), obj(file_fields))])
+                }
+            })
+        }
+    }
+}
+pub fn place_media(provider: &str, route: &str, media_input: &str, parts: &Vec<Part>)
+    -> Result<Vec<(String, Json)>, Error> {
+    let media: Vec<&Media> = parts.iter().filter_map(|part| match part {
+        Part::Media_part { media, .. } => Some(media),
+        _ => None,
+    }).collect();
+    let unsupported_here = |accepted: &str, asset: &Media| -> Error {
+        unsupported(provider, route, &format!(
+            "System One takes {} here; got {}", accepted, asset.media_type))
+    };
+    if media.is_empty() {
+        return Ok(vec![("state".to_string(),
+            state_of(parts.iter().map(plain).collect()))]);
+    }
+    if media_input == "state" {
+        let mut acc: Vec<Json> = Vec::new();
+        for part in parts {
+            acc.push(state_item(provider, route, true, part)?);
+        }
+        return Ok(vec![("state".to_string(), Json::Array(acc))]);
+    }
+    if media_input == "state.messages" {
+        let mut acc: Vec<Json> = Vec::new();
+        for part in parts {
+            acc.push(match part {
+                Part::Media_part { .. } => state_item(provider, route, false, part)?,
+                Part::Text(t) => obj(vec![
+                    ("type".to_string(), str_("text")),
+                    ("text".to_string(), str_(t))]),
+                Part::Json_part(v) => obj(vec![
+                    ("type".to_string(), str_("text")),
+                    ("text".to_string(), str_(&crate::json::to_string(v)))]),
+            });
+        }
+        return Ok(vec![("state".to_string(), obj(vec![
+            ("messages".to_string(), Json::Array(vec![obj(vec![
+                ("role".to_string(), str_("user")),
+                ("content".to_string(), Json::Array(acc))])]))]))]);
+    }
+    if media_input == "root" {
+        if let Some(asset) = media.iter()
+            .find(|a| !["image", "audio", "video"].contains(&a.kind.as_str())) {
+            return Err(unsupported_here("images, audio and video", asset));
+        }
+        let mut inline: Vec<(&Media, String)> = Vec::new();
+        for asset in &media {
+            inline.push((asset, require_inline(provider, route, asset)?));
+        }
+        let mut lists: Vec<(String, Json)> = Vec::new();
+        for (kind, field_name) in
+            [("image", "images"), ("audio", "audio"), ("video", "videos")] {
+            let items: Vec<Json> = inline.iter()
+                .filter(|(asset, _)| asset.kind == kind)
+                .map(|(asset, base64)| str_(&format!(
+                    "data:{};base64,{}", asset.media_type, base64)))
+                .collect();
+            if !items.is_empty() {
+                lists.push((field_name.to_string(), Json::Array(items)));
+            }
+        }
+        let mut out = vec![("state".to_string(), state_of(parts.iter()
+            .filter(|p| !matches!(p, Part::Media_part { .. }))
+            .map(plain).collect()))];
+        out.extend(lists);
+        return Ok(out);
+    }
+    // assets
+    if let Some(asset) = media.iter().find(|a| a.kind != "image") {
+        return Err(unsupported_here("images", asset));
+    }
+    let mut inline: Vec<(&Media, String)> = Vec::new();
+    for asset in &media {
+        inline.push((asset, require_inline(provider, route, asset)?));
+    }
+    let mut next: i64 = 0;
+    let items: Vec<Json> = parts.iter().map(|part| match part {
+        Part::Media_part { .. } => {
+            next += 1;
+            str_(&format!("<image-{}>", next))
+        }
+        part => plain(part),
+    }).collect();
+    Ok(vec![
+        ("state".to_string(), Json::Array(items)),
+        ("assets".to_string(), obj(inline.iter().enumerate()
+            .map(|(i, (asset, base64))| {
+                let format = asset.media_type.strip_prefix("image/")
+                    .unwrap_or(&asset.media_type);
+                (format!("<image-{}>", i + 1), obj(vec![
+                    ("type".to_string(), str_("image")),
+                    ("format".to_string(), str_(format)),
+                    ("data_base64".to_string(), str_(base64))]))
+            }).collect())),
+    ])
+}
+pub fn encode_system_one(provider: &str, route: &str, media_input: &str,
+    native: &Option<Json>, http_body: &Option<Json>, parts: &Vec<Part>,
+    questions: &Vec<Json>) -> Result<Json, Error> {
+    let questions_json = encode_questions(questions)?;
+    let placed = place_media(provider, route, media_input, parts)?;
+    let mut fields = merge_records(native, http_body);
+    fields.extend(placed);
+    fields.push(("questions".to_string(), questions_json));
+    Ok(obj(fields))
+}
+pub fn to_answer(question: &Json, answer: &Json) -> Json {
+    let name = str_field("name", question).unwrap_or_default();
+    match str_field("type", answer).as_deref() {
+        Some("refusal") => {
+            let mut fields = vec![
+                ("name".to_string(), str_(&name)),
+                ("type".to_string(), str_("error")),
+                ("reason".to_string(), str_("refusal"))];
+            fields.extend(opt_field("message", field("message", answer)));
+            obj(fields)
+        }
+        Some("noul") => obj(vec![
+            ("name".to_string(), str_(&name)),
+            ("type".to_string(), str_("predicate")),
+            ("probability".to_string(),
+                field("noul", answer).unwrap_or(Json::Null))]),
+        Some("choice") => {
+            let choices = match field("choices", question) {
+                Some(Json::Array(choices)) => choices,
+                _ => Vec::new(),
+            };
+            let matches = |choice: &Json, key: &str| -> bool {
+                match field("value", choice) {
+                    Some(Json::String(s)) => s == key,
+                    Some(Json::Bool(b)) => b.to_string() == key,
+                    _ => false,
+                }
+            };
+            let value_of = |key: &str| -> Json {
+                match choices.iter().find(|choice| matches(choice, key)) {
+                    Some(choice) => field("value", choice).unwrap_or_else(|| str_(key)),
+                    None => str_(key),
+                }
+            };
+            let rank = |key: &str| -> usize {
+                choices.iter().position(|choice| matches(choice, key))
+                    .unwrap_or(choices.len())
+            };
+            let mut entries = match field("probabilities", answer) {
+                Some(Json::Object(entries)) => entries,
+                _ => Vec::new(),
+            };
+            entries.sort_by_key(|(a, _)| rank(a));
+            let probabilities: Vec<Json> = entries.iter().map(|(key, probability)| {
+                obj(vec![
+                    ("value".to_string(), value_of(key)),
+                    ("probability".to_string(), probability.clone())])
+            }).collect();
+            obj(vec![
+                ("name".to_string(), str_(&name)),
+                ("type".to_string(), str_("choice")),
+                ("choice".to_string(),
+                    value_of(&str_field("choice", answer).unwrap_or_default())),
+                ("probabilities".to_string(), Json::Array(probabilities)),
+                ("confidence".to_string(),
+                    field("confidence", answer).unwrap_or(Json::Null))])
+        }
+        _ => {
+            // score
+            let levels = match field("levels", question) {
+                Some(Json::Array(levels)) => levels,
+                _ => Vec::new(),
+            };
+            let entries = match field("probabilities", answer) {
+                Some(Json::Object(entries)) => entries,
+                _ => Vec::new(),
+            };
+            let mut indexed: Vec<(i64, Json)> = entries.iter()
+                .map(|(key, probability)| {
+                    let index = key.parse::<f64>().unwrap_or(0.0) as i64;
+                    let label = if index < 0 {
+                        key.clone()
+                    } else {
+                        match levels.get(index as usize) {
+                            Some(level) => str_field("label", level)
+                                .unwrap_or_else(|| key.clone()),
+                            None => key.clone(),
+                        }
+                    };
+                    (index, obj(vec![
+                        ("value".to_string(), num(index as f64)),
+                        ("label".to_string(), str_(&label)),
+                        ("probability".to_string(), probability.clone())]))
+                }).collect();
+            indexed.sort_by_key(|(index, _)| *index);
+            obj(vec![
+                ("name".to_string(), str_(&name)),
+                ("type".to_string(), str_("score")),
+                ("score".to_string(), field("score", answer).unwrap_or(Json::Null)),
+                ("probabilities".to_string(),
+                    Json::Array(indexed.into_iter().map(|(_, v)| v).collect())),
+                ("confidence".to_string(),
+                    field("confidence", answer).unwrap_or(Json::Null))])
+        }
+    }
+}
+pub fn total_tokens(input: Option<f64>, output: Option<f64>, total: Option<f64>)
+    -> Option<f64> {
+    match total {
+        Some(_) => total,
+        None => match (input, output) {
+            (None, None) => None,
+            _ => Some(input.unwrap_or(0.0) + output.unwrap_or(0.0)),
+        },
+    }
+}
+pub fn decode_system_one(metadata_key: &str, questions: &Vec<Json>, data: &Json)
+    -> Result<Response, Error> {
+    let answers = field("answers", data);
+    let names: Vec<String> = questions.iter()
+        .filter_map(|q| str_field("name", q)).collect();
+    let keys: Vec<String> = match &answers {
+        Some(Json::Object(entries)) => entries.iter().map(|(k, _)| k.clone()).collect(),
+        _ => Vec::new(),
+    };
+    if keys.len() != names.len() || !names.iter().all(|name| keys.contains(name)) {
+        return Err(invalid_output(
+            "System One answers do not match the requested questions"));
+    }
+    let usage_json = field("usage", data);
+    let usage = usage_json.as_ref().map(|usage| {
+        let input = num_field("input_tokens", usage);
         let output = num_field("output_tokens", usage);
-        obj((opt_field("inputTokens") (option_map(num, input))
-          + opt_field("outputTokens") (option_map(num, output))
-          + opt_field("totalTokens")
-              (option_map num((total_tokens input output (num_field "total_tokens" usage)))))))
-      usage_json;
-  Ok
-    {
-      answers =
-        (if list_length(ordered) = list_length(answers) { ordered } else { answers);
-      usage;
-      native =
-        Some
-          (obj([
-               ( metadata_key,
-                 obj(([ ("model", option_value (field "model" data) crate::json::Null) ]
-                   + opt_field "usage" usage_json)) ),
-             ]));
-}
-
-/* --- Google Decisions (protocols/google-decisions.ts) --- */
-}}}
-pub fn encode_google<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop, T6: Drop>(provider: T0, route: T1, model_id: T2, native: T3, http_body: T4, parts: T5, questions: T6) /* RT-TODO: labelled/optional params */ {
-let resolution =
-    option_bind(native, (str_field "mediaResolution"));
-  let native_rest =
-    match native { /* RT-TODO: match arms/close */
-    Some (crate::json::Json::Object(fields)) =>         Some
-          (obj((list_filter((|(k, _)| k != "mediaResolution"), fields))))
-    other => other;
-  let input_part = match _arg { /* RT-TODO: function arms/close */
-    Text(t) => Ok (obj([ ("type", str("text")), ("text", str(t)) ])),
-    Part::Json_part(value) =>         Ok (obj([ ("type", str("text")), ("text", str((crate::json::to_string value))) ])),
-    Media_part { media: asset, _ } =>         let kind =
-          if list_mem(asset.kind, [ "image", "audio", "video" ]) {
-            Some(asset).kind
-          } else { if string_lowercase_ascii(asset.media_type) = "application/pdf" { Some("document")
-          } else { None;
-        (match kind { /* RT-TODO: match arms/close */
-         None =>              Err
-               (unsupported provider route
-                  ("Google Decisions takes images, audio, video and PDFs; got "
-                  + asset.media_type))
-         Some(kind) =>              let block =
-               [ ("type", str(kind)), ("mime_type", str((string_lowercase_ascii(asset.media_type)))) ]
-               + (match resolution { /* RT-TODO: match arms/close */
-                  Some(r)
-                    if kind = "image" || (kind = "video" && r != "ultra_high") =>                       [ ("resolution", str(r)) ],
-                  _ => Vec::new());
-             (match asset.base64 { /* RT-TODO: match arms/close */
-              Some(base64) => Ok (obj((block + [ ("data", str(base64)) ]))),
-              None => (
-                  match asset.url { /* RT-TODO: match arms/close */
-                  Some(url)
-                    when string_starts_with "https://"
-                           (string_lowercase_ascii(url)) =>                       Ok (obj((block + [ ("uri", str(url)) ]))),
-                  _ => (
-                      match (asset.ref_provider, asset.ref_id) { /* RT-TODO: match arms/close */
-                      Some("google"), Some(id) =>                           Ok (obj((block + [ ("uri", str(id)) ]))),
-                      _ =>                           Err((invalid_request("Google Decisions accepts inline media, public HTTPS URLs and Google Files API URIs; materialize media first")))))));
-  let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => Ok((list_rev(acc))),
-    [part, rest @ ..] => (
-        match input_part part { /* RT-TODO: match arms/close */
-        Ok(item) => go ({ let mut __v = vec![item]; __v.extend(acc); __v }) rest,
-        Err(e) => Err(e));
-  result_bind (go Vec::new() parts) (|blocks|       let blocks =
-        list_mapi
-          (|i block|             if
-              str_field("type", block) = Some("text")
-              && i > 0
-              && str_field("type", (list_nth(blocks, (i - 1)))) = Some("text")
-            {
-              match block { /* RT-TODO: match arms/close */
-              crate::json::Json::Object(fields) =>                   obj((list_map
-                       (|(k, v)|                          if k = "text" {
-                           match v { /* RT-TODO: match arms/close */
-                           crate::json::Json::String(t) => (k, str(("\n" + t))),
-                           _ => (k, v)
-                         } else { (k, v) }
-                       fields)
-              other => other
-            } else { block }
-          blocks;
-      result_map
-        (|questions_json|           let overrides =
-            list_filter_map
-              (|question|                 if str_field("type", question) != Some("predicate") { None
-                } else {
-                  match field("criteria") question { /* RT-TODO: match arms/close */
-                  None => None,
-                  Some(criteria) =>                       Some
-                        ( option_value((str_field "name" question), ""),
-                          obj([
-                              ("type", str "noul"),
-                              ( "instructions",
-                                str
-                                  (option_value
-                                     (str_field "instructions" question)
-                                     "") ),
-                              ( "criteria",
-                                obj
-                                  (opt_field "true_description"
-                                     (field "true" criteria)
-                                  + opt_field "false_description"
-                                      (field "false" criteria)) ),
-                            ]) ))
-              questions;
-          let questions_json =
-            match questions_json { /* RT-TODO: match arms/close */
-            crate::json::Json::Object(fields) =>                 obj((list_map
-                     (|(k, v)|                        (k, option_value (list_assoc_opt k overrides) v))
-                     fields))
-            other => other;
-          obj((merge_records native_rest http_body
-            + [
-                ("model", str model_id),
-                ("input", crate::json::Json::Array(blocks)),
-                ("questions", questions_json),
-              ])))
-        (encode_questions(questions)))
-}}})}}}}}}}}}}}}}}
-pub fn decode_google<T0: Drop, T1: Drop, T2: Drop>(metadata_key: T0, questions: T1, data: T2) /* RT-TODO: labelled/optional params */ {
-let answers = field("answers") data;
-  let names = list_filter_map((str_field "name"), questions);
-  let keys =
-    match answers { /* RT-TODO: match arms/close */ Some (crate::json::Json::Object(entries)) => list_map(fst, entries), _ => Vec::new();
-  if
-    list_length(keys) != list_length(names)
-    || !(list_for_all((|name| list_mem(name, keys)), names))
-  {
-    Err((invalid_output("Google Decisions answers do not match the requested questions")))
-  } else {
-    let usage_json = field("usage") data;
-    Ok
-      {
-        answers =
-          list_map
-            (|question|               let name = option_value((str_field("name", question)), "");
-              to_answer question
-                (option_value((option_bind(answers, (field name))), crate::json::Null)))
-            questions;
-        usage =
-          option_map
-            (|usage|               let input = num_field("total_input_tokens", usage);
-              let output = num_field("total_output_tokens", usage);
-              obj((opt_field("inputTokens") (option_map(num, input))
-                + opt_field("outputTokens") (option_map(num, output))
-                + opt_field("totalTokens")
-                    (option_map num((total_tokens input output
-                          (num_field "total_tokens" usage)))))))
-            usage_json;
-        native =
-          option_map
-            (|usage| obj([ (metadata_key, obj([ ("usage", usage) ])) ]))
-            usage_json;
-}
-
-/* --- Cloudflare Run (protocols/cloudflare-run-decisions.ts) --- */
-}}}
-pub fn encode_cloudflare<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop, T6: Drop>(provider: T0, route: T1, model_id: T2, native: T3, http_body: T4, parts: T5, questions: T6) /* RT-TODO: labelled/optional params */ {
-result_map
-    (|input| obj([ ("model", str(model_id)), ("input", input) ]))
-    (encode_system_one provider route "root" native http_body
-       parts questions)
+        let mut fields: Vec<(String, Json)> = Vec::new();
+        fields.extend(opt_field("inputTokens", input.map(num)));
+        fields.extend(opt_field("outputTokens", output.map(num)));
+        fields.extend(opt_field("totalTokens",
+            total_tokens(input, output, None).map(num)));
+        fields.extend(opt_field("cost", num_field("cost", usage).map(|cost| {
+            obj(vec![("usd".to_string(), num(cost)),
+                     ("source".to_string(), str_("provider"))])
+        })));
+        obj(fields)
+    });
+    let mut native_inner: Vec<(String, Json)> = vec![
+        ("model".to_string(), field("model", data).unwrap_or(Json::Null))];
+    native_inner.extend(opt_field("usage", usage_json.clone()));
+    native_inner.extend(opt_field("responseId", field("id", data)));
+    native_inner.extend(opt_field("provider", field("provider", data)));
+    if let Some(metadata) = field("provider_metadata", data) {
+        if let Some(Json::Object(fields)) = field(metadata_key, &metadata) {
+            native_inner.extend(fields);
+        }
+    }
+    Ok(Response {
+        answers: questions.iter().map(|question| {
+            let name = str_field("name", question).unwrap_or_default();
+            let answer = answers.as_ref()
+                .and_then(|a| field(&name, a))
+                .unwrap_or(Json::Null);
+            to_answer(question, &answer)
+        }).collect(),
+        usage,
+        native: Some(obj(vec![
+            (metadata_key.to_string(), obj(native_inner))])),
+    })
 }

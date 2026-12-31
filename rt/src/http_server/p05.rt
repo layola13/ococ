@@ -2,84 +2,134 @@
 // part 05 of http_server
 
 use super::*;
-pub fn handle_client(password: RtTodo, handler: Handler, client: Box<dyn Fn(RtTodo) -> RtTodo + Drop>) -> Result<RtTodo, RtTodo> {
-  let upgraded = false ;
-  let remote_loopback = peer_is_loopback( client) ;
-  (
-     let mut loop_ = ||
-       match
-         match rt_try(|| { Raw (read_request password client) }) { Ok(__v) => __v, Err(_) => { Expect (keep_alive, head) } }
-       /*RT-TODO with*/
-       Expect (keep_alive, head) =>
-           write_all( client (expectation_failed_response keep_alive head));
-           if keep_alive { loop_ ()
-       Raw raw => (
-       match parse_request( raw) {
-       Ok( request, if, request.method_) == "CONNECT" =>
-           // No connect handler: Node destroys the socket.
-           (),
-       }
-       | Ok(request)
-         if /*RT-TODO guard*/ upgrade_hook()
-                { request /*RT-TODO with*/
-                  headers: 
-                    (if remote_loopback {
-                       rt_cons(("x-ococ-remote-loopback".to_string(), "1".to_string()), request.headers)
-                     } else { request.headers) }
-                client =>
-           upgraded:  true
-       Ok(request) =>
-           let request =
-             { request /*RT-TODO with*/
-               headers: 
-                 (if remote_loopback( {
-                    rt_cons(("x-ococ-remote-loopback".to_string(), "1".to_string()), request.headers)
-                  }) else { request.headers) }
-           ;
-           let keep_alive = keep_alive_of_request( request) ;
-           write_all( client
-             (render_response keep_alive
-                (handle password handler request)));
-           if keep_alive { loop_ ()
-       Err(_) =>
-           write_all( client
-             (render_response
-                Response { status:  400, headers:  Vec::new(), body:  "".to_string() })))
-     ;
-     loop_ ()
-   /*RT-TODO with*/
-   Header_too_large =>
-       match rt_try(|| { write_all( client
-            (render_response Response { status:  431, headers:  Vec::new(), body:  "".to_string() })) }) { Ok(__v) => __v, Err(_) => { () } }
-   End_of_file => ()
-   rt_unix_unix_error(_) => () // timeout / reset: drop the client
-   exn: >
-       match rt_try(|| { write_all( client
-            (render_response
-               (defect_response
-                  Request { method_:  "".to_string(), path:  "".to_string(), query:  Vec::new(), headers:  Vec::new(), body:  "".to_string() }
-                  exn))) }) { Ok(__v) => __v, Err(_) => { () } });
-  stash_leftover( client, "".to_string());
-  if !upgraded { match rt_try(|| { rt_unix_close(client) }) { Ok(__v) => __v, Err(_) => { () } }}
 
-
-}}}}}
-pub fn accept_one_async(password: RtTodo, handler: Handler, fd: i64) -> bool {
-  let (client, _) = rt_unix_accept(true fd ;
-  rt_thread_create((|| handle_client password handler client), ())
+pub fn handle_client(password: Option<&str>, handler: &Handler,
+                     client: i32) {
+    let mut upgraded = false;
+    let remote_loopback = peer_is_loopback(client);
+    let password_owned = password.map(|s| s.to_string());
+    let result = std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| {
+            let mut upgraded_inner = false;
+            loop {
+                match read_request(password_owned.as_deref(), client) {
+                    Err(ReadRequestError::ExpectationFailed(
+                        keep_alive, head)) => {
+                        write_all(client,
+                            &expectation_failed_response(keep_alive, head));
+                        if !keep_alive {
+                            break;
+                        }
+                    }
+                    Err(e) => return Err(e),
+                    Ok(raw) => {
+                        match parse_request(&raw) {
+                            Ok(request) if request.method_ == "CONNECT" => {
+                                // No connect handler: Node
+                                // destroys the socket.
+                                break;
+                            }
+                            Ok(request) => {
+                                let mut marked = request.clone();
+                                if remote_loopback {
+                                    marked.headers.insert(0, (
+                                        "x-ococ-remote-loopback"
+                                            .to_string(),
+                                        "1".to_string()));
+                                }
+                                if upgrade_hook(marked.clone(), client) {
+                                    upgraded_inner = true;
+                                    break;
+                                }
+                                let keep_alive =
+                                    keep_alive_of_request(&marked);
+                                write_all(client, &render_response(
+                                    keep_alive,
+                                    &handle(password_owned.as_deref(),
+                                            handler, &marked)));
+                                if !keep_alive {
+                                    break;
+                                }
+                            }
+                            Err(_) => {
+                                write_all(client, &render_response(
+                                    false,
+                                    &Response { status: 400,
+                                                headers: Vec::new(),
+                                                body: String::new() }));
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(upgraded_inner)
+        }));
+    match result {
+        Ok(Ok(up)) => upgraded = up,
+        Ok(Err(ReadRequestError::HeaderTooLarge)) => {
+            let _ = std::panic::catch_unwind(|| {
+                write_all(client, &render_response(false,
+                    &Response { status: 431, headers: Vec::new(),
+                                body: String::new() }));
+            });
+        }
+        Ok(Err(ReadRequestError::EndOfFile)) => {}
+        // timeout / reset: drop the client
+        Ok(Err(ReadRequestError::UnixError(_))) => {}
+        Ok(Err(ReadRequestError::ExpectationFailed(_, _))) => {}
+        Err(payload) => {
+            let cause = if let Some(s) = payload.downcast_ref::<&str>() {
+                s.to_string()
+            } else if let Some(s) = payload.downcast_ref::<String>() {
+                s.clone()
+            } else {
+                "OCaml exception".to_string()
+            };
+            let empty = Request {
+                method_: String::new(), path: String::new(),
+                query: Vec::new(), headers: Vec::new(),
+                body: String::new(),
+            };
+            let _ = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    write_all(client, &render_response(false,
+                        &defect_response(&empty, &cause)));
+                }));
+        }
+    }
+    stash_leftover(client, "");
+    if !upgraded {
+        let _ = std::panic::catch_unwind(|| rt_unix_close_fd(client));
+    }
 }
 
-
-pub fn serve_n(password: RtTodo, handler: Handler, fd: i64, count: i64) -> RtTodo {
-  let threads =
-    rt_list_init(count, (|_| accept_one_async password handler fd))
-  ;
-  rt_list_iter(crate::thread::join threads
+pub fn accept_one_async(password: Option<&str>, handler: &Handler,
+                        fd: i32) -> std::thread::JoinHandle<()> {
+    // RT-STUB: Unix.accept is C-shim territory (rt/C-SHIM.md);
+    // loud panic, never fake success.
+    let (client, _) = rt_unix_accept(fd);
+    let password_owned = password.map(|s| s.to_string());
+    let handler = handler.clone();
+    std::thread::spawn(move || {
+        handle_client(password_owned.as_deref(), &handler, client);
+    })
 }
 
+pub fn serve_n(password: Option<&str>, handler: &Handler, fd: i32,
+               count: i64) {
+    let threads: Vec<std::thread::JoinHandle<()>> =
+        (0..count).map(|_| accept_one_async(password, handler, fd))
+            .collect();
+    for thread in threads {
+        let _ = thread.join();
+    }
+}
 
-pub fn serve(password: RtTodo, handler: Handler, host: String, port: Box<dyn Fn(RtTodo) -> RtTodo + Drop>) -> RtTodo {
-  let fd = listen host port () ;
-  while true { 
-    let _ = (accept_one_async password handler fd)
-}}
+pub fn serve(password: Option<&str>, handler: &Handler,
+             host: Option<&str>, port: i64) {
+    let fd = listen(host, port);
+    loop {
+        let _ = accept_one_async(password, handler, fd);
+    }
+}

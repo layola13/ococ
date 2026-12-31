@@ -1,0 +1,602 @@
+// Ported from lib/server_media.ml (ococ 0.1.249)
+// part 03 of server_media
+use super::*;
+use crate::http_server::{Request, Response};
+use crate::json::Json;
+// --- payload schema validation (Effect HttpApi decode wording) ---
+// Field-level decode failures answer before the handler runs (except
+// session-location middleware routes, gated by the caller):
+// {"_tag":"InvalidRequestError","message":"Expected <type>\n  at
+// [\"field\"]","kind":"Payload"} / "Missing key\n  at [\"field\"]".
+// Schema.optional fields accept null and report "<type> | null" on a
+// type mismatch (an enum's wrong string reports just "<type>");
+// optional() helper fields reject null and report plain "<type>".
+// Verified against the v2.5.1 serve binary endpoint by endpoint.
+pub fn pv_segs(segs: Vec<String>) -> String {
+    segs.iter().map(|s| format!("[{}]", s)).collect::<Vec<_>>().join("")
+}
+pub fn pv_k(name: &str) -> String {
+    format!("{:?}", name)
+}
+pub fn pv_expected(expected: String, segs: Vec<String>) -> Option<Response> {
+    Some(payload_error(format!("Expected {}\n  at {}", expected, pv_segs(segs))))
+}
+pub fn pv_missing(segs: Vec<String>) -> Option<Response> {
+    Some(payload_error(format!("Missing key\n  at {}", pv_segs(segs))))
+}
+pub fn pv_first(checks: Vec<Option<Response>>) -> Option<Response> {
+    checks.into_iter().find_map(|check| check)
+}
+pub fn pv_suffix(null_ok: bool, expected: String) -> String {
+    if null_ok {
+        format!("{} | null", expected)
+    } else {
+        expected
+    }
+}
+fn at(prefix: &Vec<String>, name: &str) -> Vec<String> {
+    let mut segs = prefix.clone();
+    segs.push(pv_k(name));
+    segs
+}
+pub fn pv_req_string(
+    expected: Option<String>,
+    prefix: Vec<String>,
+    payload: &Json,
+    name: &str,
+) -> Option<Response> {
+    let expected = expected.unwrap_or_else(|| "string".to_string());
+    match rt_json_find(name.to_string(), payload) {
+        None => pv_missing(at(&prefix, name)),
+        Some(Json::String(_)) => None,
+        Some(_) => pv_expected(expected, at(&prefix, name)),
+    }
+}
+pub fn pv_opt_string(
+    expected: Option<String>,
+    null_ok: bool,
+    prefix: Vec<String>,
+    starts_with: Option<String>,
+    payload: &Json,
+    name: &str,
+) -> Option<Response> {
+    let expected = expected.unwrap_or_else(|| "string".to_string());
+    match rt_json_find(name.to_string(), payload) {
+        None => None,
+        Some(Json::Null) if null_ok => None,
+        Some(Json::String(value)) => match starts_with {
+            Some(start) if !value.starts_with(&start) => pv_expected(
+                format!("a string starting with {:?}", start),
+                at(&prefix, name),
+            ),
+            _ => None,
+        },
+        Some(_) => pv_expected(pv_suffix(null_ok, expected), at(&prefix, name)),
+    }
+}
+pub fn pv_req_bool(
+    expected: Option<String>,
+    payload: &Json,
+    name: &str,
+) -> Option<Response> {
+    let expected = expected.unwrap_or_else(|| "boolean".to_string());
+    match rt_json_find(name.to_string(), payload) {
+        None => pv_missing(vec![pv_k(name)]),
+        Some(Json::Bool(_)) => None,
+        Some(_) => pv_expected(expected, vec![pv_k(name)]),
+    }
+}
+pub fn pv_opt_bool(
+    expected: Option<String>,
+    null_ok: bool,
+    prefix: Vec<String>,
+    payload: &Json,
+    name: &str,
+) -> Option<Response> {
+    let expected = expected.unwrap_or_else(|| "boolean".to_string());
+    match rt_json_find(name.to_string(), payload) {
+        None => None,
+        Some(Json::Null) if null_ok => None,
+        Some(Json::Bool(_)) => None,
+        Some(_) => pv_expected(pv_suffix(null_ok, expected), at(&prefix, name)),
+    }
+}
+pub fn pv_req_number(
+    expected: Option<String>,
+    prefix: Vec<String>,
+    payload: &Json,
+    name: &str,
+) -> Option<Response> {
+    let expected = expected.unwrap_or_else(|| "number".to_string());
+    match rt_json_find(name.to_string(), payload) {
+        None => pv_missing(at(&prefix, name)),
+        Some(Json::Number(_)) => None,
+        Some(_) => pv_expected(expected, at(&prefix, name)),
+    }
+}
+pub fn pv_opt_number(
+    expected: Option<String>,
+    null_ok: bool,
+    payload: &Json,
+    name: &str,
+) -> Option<Response> {
+    let expected = expected.unwrap_or_else(|| "number".to_string());
+    match rt_json_find(name.to_string(), payload) {
+        None => None,
+        Some(Json::Null) if null_ok => None,
+        Some(Json::Number(_)) => None,
+        Some(_) => pv_expected(pv_suffix(null_ok, expected), vec![pv_k(name)]),
+    }
+}
+pub fn pv_req_enum(
+    expected: String,
+    values: Vec<String>,
+    payload: &Json,
+    name: &str,
+) -> Option<Response> {
+    match rt_json_find(name.to_string(), payload) {
+        None => pv_missing(vec![pv_k(name)]),
+        Some(Json::String(value)) if values.contains(&value) => None,
+        Some(_) => pv_expected(expected, vec![pv_k(name)]),
+    }
+}
+pub fn pv_opt_enum(
+    expected: String,
+    null_ok: bool,
+    prefix: Vec<String>,
+    values: Vec<String>,
+    payload: &Json,
+    name: &str,
+) -> Option<Response> {
+    match rt_json_find(name.to_string(), payload) {
+        None => None,
+        Some(Json::Null) if null_ok => None,
+        Some(Json::String(value)) if values.contains(&value) => None,
+        Some(Json::String(_)) => pv_expected(expected, at(&prefix, name)),
+        Some(_) => pv_expected(pv_suffix(null_ok, expected), at(&prefix, name)),
+    }
+}
+pub fn pv_req_object(
+    expected: Option<String>,
+    payload: &Json,
+    name: &str,
+) -> Option<Response> {
+    let expected = expected.unwrap_or_else(|| "object".to_string());
+    match rt_json_find(name.to_string(), payload) {
+        None => pv_missing(vec![pv_k(name)]),
+        Some(Json::Object(_)) => None,
+        Some(_) => pv_expected(expected, vec![pv_k(name)]),
+    }
+}
+pub fn pv_opt_object(
+    expected: Option<String>,
+    null_ok: bool,
+    prefix: Vec<String>,
+    payload: &Json,
+    name: &str,
+) -> Option<Response> {
+    let expected = expected.unwrap_or_else(|| "object".to_string());
+    match rt_json_find(name.to_string(), payload) {
+        None => None,
+        Some(Json::Null) if null_ok => None,
+        Some(Json::Object(_)) => None,
+        Some(_) => pv_expected(pv_suffix(null_ok, expected), at(&prefix, name)),
+    }
+}
+// Array field; [elem] names the element schema for non-object
+// elements, [elem_string] requires string elements.
+pub fn pv_array(
+    expected: Option<String>,
+    elem: Option<String>,
+    elem_string: bool,
+    required: bool,
+    null_ok: bool,
+    prefix: Vec<String>,
+    payload: &Json,
+    name: &str,
+) -> Option<Response> {
+    let expected = expected.unwrap_or_else(|| "array".to_string());
+    match rt_json_find(name.to_string(), payload) {
+        None => {
+            if required {
+                pv_missing(at(&prefix, name))
+            } else {
+                None
+            }
+        }
+        Some(Json::Null) if null_ok => None,
+        Some(Json::Array(items)) => items.iter().enumerate().find_map(|(index, item)| {
+            let mut at = at(&prefix, name);
+            at.push(string_of_int(index as i64));
+            if elem_string {
+                return match item {
+                    Json::String(_) => None,
+                    _ => pv_expected("string".to_string(), at),
+                };
+            }
+            match (&elem, item) {
+                (Some(elem), Json::Object(_)) => match elem.as_str() {
+                    "PromptInput.FileAttachment" => {
+                        match rt_json_find("uri".to_string(), item) {
+                            None => {
+                                let mut segs = at.clone();
+                                segs.push(pv_k("uri"));
+                                pv_missing(segs)
+                            }
+                            Some(Json::String(_)) => None,
+                            Some(_) => {
+                                let mut segs = at.clone();
+                                segs.push(pv_k("uri"));
+                                pv_expected("string".to_string(), segs)
+                            }
+                        }
+                    }
+                    "Form.Field" => match (
+                        rt_json_find("key".to_string(), item),
+                        rt_json_find("type".to_string(), item),
+                    ) {
+                        (Some(Json::String(_)), Some(Json::String(type_)))
+                            if [
+                                "string",
+                                "number",
+                                "integer",
+                                "boolean",
+                                "multiselect",
+                                "external",
+                            ]
+                            .contains(&type_.as_str()) =>
+                        {
+                            None
+                        }
+                        _ => pv_expected(elem.clone(), at),
+                    },
+                    "Generate.File" => pv_first(vec![
+                        pv_req_string(None, at.clone(), item, "data"),
+                        pv_req_string(None, at.clone(), item, "mime"),
+                        pv_opt_string(None, false, at.clone(), None, item, "name"),
+                    ]),
+                    "Permission.Rule" => pv_first(vec![
+                        pv_req_string(None, at.clone(), item, "action"),
+                        pv_req_string(None, at.clone(), item, "resource"),
+                        pv_opt_enum(
+                            "Permission.Effect".to_string(),
+                            false,
+                            at.clone(),
+                            vec![
+                                "allow".to_string(),
+                                "deny".to_string(),
+                                "ask".to_string(),
+                            ],
+                            item,
+                            "effect",
+                        ),
+                        match rt_json_find("effect".to_string(), item) {
+                            None => {
+                                let mut segs = at.clone();
+                                segs.push(pv_k("effect"));
+                                pv_missing(segs)
+                            }
+                            Some(_) => None,
+                        },
+                    ]),
+                    _ => None,
+                },
+                (Some(elem), _) => pv_expected(elem.clone(), at),
+                (None, _) => None,
+            }
+        }),
+        Some(_) => pv_expected(pv_suffix(null_ok, expected), at(&prefix, name)),
+    }
+}
+// Record<string,string> field (environment variables, pty env).
+pub fn pv_record(required: bool, payload: &Json, name: &str) -> Option<Response> {
+    match rt_json_find(name.to_string(), payload) {
+        None => {
+            if required {
+                pv_missing(vec![pv_k(name)])
+            } else {
+                None
+            }
+        }
+        Some(Json::Object(fields)) => fields.iter().find_map(|(key, value)| match value {
+            Json::String(_) => None,
+            _ => pv_expected("string".to_string(), vec![pv_k(name), pv_k(key)]),
+        }),
+        Some(_) => pv_expected("object".to_string(), vec![pv_k(name)]),
+    }
+}
+// Model.Ref: {id, providerID, variant?}, all plain strings nested.
+pub fn pv_model(
+    required: bool,
+    null_ok: bool,
+    payload: &Json,
+    name: &str,
+) -> Option<Response> {
+    match rt_json_find(name.to_string(), payload) {
+        None => {
+            if required {
+                pv_missing(vec![pv_k(name)])
+            } else {
+                None
+            }
+        }
+        Some(Json::Null) if null_ok => None,
+        Some(model @ Json::Object(_)) => pv_first(vec![
+            pv_req_string(None, vec![pv_k(name)], &model, "id"),
+            pv_req_string(
+                Some("Provider.ID".to_string()),
+                vec![pv_k(name)],
+                &model,
+                "providerID",
+            ),
+            pv_opt_string(None, false, vec![pv_k(name)], None, &model, "variant"),
+        ]),
+        Some(_) => pv_expected(pv_suffix(null_ok, "Model.Ref".to_string()), vec![pv_k(name)]),
+    }
+}
+// Location.PublicRef: {directory: AbsolutePath, ...}.
+pub fn pv_location(
+    required: bool,
+    null_ok: bool,
+    payload: &Json,
+    name: &str,
+) -> Option<Response> {
+    match rt_json_find(name.to_string(), payload) {
+        None => {
+            if required {
+                pv_missing(vec![pv_k(name)])
+            } else {
+                None
+            }
+        }
+        Some(Json::Null) if null_ok => None,
+        Some(location @ Json::Object(_)) => pv_req_string(
+            Some("AbsolutePath".to_string()),
+            vec![pv_k(name)],
+            &location,
+            "directory",
+        ),
+        Some(_) => pv_expected(
+            pv_suffix(null_ok, "Location.PublicRef".to_string()),
+            vec![pv_k(name)],
+        ),
+    }
+}
+pub fn pv_delivery(required: bool, payload: &Json) -> Option<Response> {
+    if required {
+        pv_req_enum(
+            "Session.Inbox.Delivery".to_string(),
+            vec!["steer".to_string(), "queue".to_string()],
+            payload,
+            "delivery",
+        )
+    } else {
+        pv_opt_enum(
+            "Session.Inbox.Delivery".to_string(),
+            true,
+            Vec::new(),
+            vec!["steer".to_string(), "queue".to_string()],
+            payload,
+            "delivery",
+        )
+    }
+}
+// Parse the request body for validation; [None] payload means the
+// body itself failed decode and the response is ready.
+pub fn pv_payload(request: &Request) -> (Option<Json>, Option<Response>) {
+    if crate::http_server::trim(request.body.clone()) == "" {
+        (None, Some(payload_error("Expected object".to_string())))
+    } else {
+        match parse_body(request) {
+            Ok(payload) => (Some(payload), None),
+            Err(response) => (None, Some(response)),
+        }
+    }
+}
+// Payload decode table for generate / voice / space operations, in
+// schema field order. Speech and transcription are live routes
+// in v2.6.6 (protocol groups/generate.ts + handlers/generate.ts
+// handle both), so they decode against their schemas like the
+// rest (46051850).
+pub fn pv_validate(operation: &str, request: &Request) -> Option<Response> {
+    let (payload, error) = pv_payload(request);
+    let p = match payload {
+        None => return error,
+        Some(payload) => payload,
+    };
+    // Generate.File: {data, mime, name?}
+    let pv_file = |name: &str| match rt_json_find(name.to_string(), &p) {
+        None => pv_missing(vec![pv_k(name)]),
+        Some(file @ Json::Object(_)) => pv_first(vec![
+            pv_req_string(None, vec![pv_k(name)], &file, "data"),
+            pv_req_string(None, vec![pv_k(name)], &file, "mime"),
+            pv_opt_string(None, false, vec![pv_k(name)], None, &file, "name"),
+        ]),
+        Some(_) => pv_expected("Generate.File".to_string(), vec![pv_k(name)]),
+    };
+    let opt_string = |name: &str| pv_opt_string(None, false, Vec::new(), None, &p, name);
+    match operation {
+        "generate.transcription" => pv_first(vec![
+            pv_model(true, false, &p, "model"),
+            pv_file("audio"),
+            opt_string("language"),
+            opt_string("prompt"),
+            pv_opt_enum(
+                "\"segment\" | \"word\"".to_string(),
+                false,
+                Vec::new(),
+                vec!["segment".to_string(), "word".to_string()],
+                &p,
+                "timestamps",
+            ),
+            pv_array(
+                None,
+                Some("Generate.File".to_string()),
+                false,
+                false,
+                false,
+                Vec::new(),
+                &p,
+                "images",
+            ),
+        ]),
+        "generate.speech" => pv_first(vec![
+            pv_model(true, false, &p, "model"),
+            pv_req_string(None, Vec::new(), &p, "text"),
+            opt_string("voice"),
+            opt_string("format"),
+            pv_opt_number(None, false, &p, "speed"),
+            opt_string("language"),
+            opt_string("instructions"),
+        ]),
+        "generate.text" | "generate.textLegacy" => pv_first(vec![
+            pv_req_string(None, Vec::new(), &p, "prompt"),
+            pv_model(false, true, &p, "model"),
+        ]),
+        "generate.image" => pv_first(vec![
+            pv_model(true, false, &p, "model"),
+            pv_req_string(None, Vec::new(), &p, "prompt"),
+            opt_string("aspect"),
+            pv_array(None, None, false, false, false, Vec::new(), &p, "images"),
+            pv_opt_number(None, false, &p, "n"),
+        ]),
+        "generate.video.create" => pv_first(vec![
+            pv_model(true, false, &p, "model"),
+            pv_req_string(None, Vec::new(), &p, "prompt"),
+            match rt_json_find("aspect".to_string(), &p) {
+                None => None,
+                Some(Json::String(aspect))
+                    if aspect == "auto"
+                        || {
+                            let parts: Vec<&str> = aspect.split(':').collect();
+                            match parts.as_slice() {
+                                [w, h] => {
+                                    !w.is_empty()
+                                        && !h.is_empty()
+                                        && format!("{}{}", w, h)
+                                            .bytes()
+                                            .all(|c| c.is_ascii_digit())
+                                }
+                                _ => false,
+                            }
+                        } =>
+                {
+                    None
+                }
+                Some(_) => {
+                    pv_expected("Generate.VideoAspect".to_string(), vec![pv_k("aspect")])
+                }
+            },
+        ]),
+        "generate.decisions" => pv_first(vec![
+            pv_model(true, false, &p, "model"),
+            pv_array(None, None, false, true, false, Vec::new(), &p, "input"),
+            pv_array(None, None, false, true, false, Vec::new(), &p, "questions"),
+        ]),
+        "voice.session" => pv_first(vec![
+            pv_req_string(None, Vec::new(), &p, "model"),
+            match rt_json_find("transport".to_string(), &p) {
+                None => pv_missing(vec![pv_k("transport")]),
+                Some(transport @ Json::Object(_)) => {
+                    match rt_json_find("type".to_string(), &transport) {
+                        Some(Json::String(type_)) if type_ == "websocket" => None,
+                        Some(Json::String(type_))
+                            if type_ == "webrtc"
+                                && matches!(
+                                    rt_json_find("sdp".to_string(), &transport),
+                                    Some(Json::String(_))
+                                ) =>
+                        {
+                            None
+                        }
+                        _ => pv_expected(
+                            "VoiceTransportInput".to_string(),
+                            vec![pv_k("transport")],
+                        ),
+                    }
+                }
+                Some(_) => {
+                    pv_expected("VoiceTransportInput".to_string(), vec![pv_k("transport")])
+                }
+            },
+        ]),
+        "space.write" => pv_array(
+            None,
+            Some("Space.Change".to_string()),
+            false,
+            true,
+            false,
+            Vec::new(),
+            &p,
+            "changes",
+        ),
+        "space.sync" => pv_array(
+            None,
+            Some("object".to_string()),
+            false,
+            true,
+            false,
+            Vec::new(),
+            &p,
+            "spaces",
+        ),
+        "space.subscribe" => pv_first(vec![
+            pv_req_string(None, Vec::new(), &p, "stream"),
+            pv_array(
+                None,
+                Some("object".to_string()),
+                false,
+                true,
+                false,
+                Vec::new(),
+                &p,
+                "spaces",
+            ),
+        ]),
+        "space.unsubscribe" => pv_first(vec![
+            pv_req_string(None, Vec::new(), &p, "stream"),
+            pv_array(None, None, true, true, false, Vec::new(), &p, "spaces"),
+        ]),
+        _ => None,
+    }
+}
+pub fn handler(
+    state: &State,
+    request: &Request,
+    route: &crate::protocol::Route,
+    params: Vec<(String, String)>,
+) -> Option<Response> {
+    let prefix = "experimental.";
+    let operation = if route.operation.len() > prefix.len()
+        && route.operation.starts_with(prefix)
+    {
+        route.operation[prefix.len()..].to_string()
+    } else {
+        route.operation.clone()
+    };
+    if let Some(response) = pv_validate(&operation, request) {
+        return Some(response);
+    }
+    if operation.starts_with("space.") {
+        space_handler(&state.space, &operation, request)
+    } else if operation.starts_with("generate.") {
+        let ops = state.generate_ops.lock().take().unwrap_or_else(unavailable_ops);
+        let result = generate_handler(&ops, &operation, request, params);
+        *state.generate_ops.lock() = Some(ops);
+        result
+    } else if operation.starts_with("voice.") {
+        let ops = state.voice_ops.lock().take().unwrap_or_else(unavailable_voice_ops);
+        let result = voice_handler(&ops, &operation, request);
+        *state.voice_ops.lock() = Some(ops);
+        result
+    } else {
+        None
+    }
+}
+pub fn default_handler(
+    request: &Request,
+    route: &crate::protocol::Route,
+    params: Vec<(String, String)>,
+) -> Option<Response> {
+    handler(&default_state(), request, route, params)
+}

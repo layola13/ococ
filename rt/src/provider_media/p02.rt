@@ -551,7 +551,7 @@ pub fn minimax_images_body(r: &ImageRequest) -> Result<Json, Error> {
     ];
     fields.extend(sizing);
     let body = merge_native(obj(fields), native);
-    Ok(match crate::json::find("response_format".to_string(), body.clone()) {
+    Ok(match crate::json::find("response_format", body) {
         Some(_) => body,
         None => merge(body, obj(vec![kv("response_format", str_("base64"))])),
     })

@@ -21,7 +21,7 @@ pub fn entry_of_json(json: &Json) -> Option<HistoryEntry> {
             _ => None,
         }
     };
-    let (entry_text, pasted_items) = match (json.find("text"), json.find("pasted")) {
+    let (entry_text, pasted_items) = match (crate::json::find("text", &json), crate::json::find("pasted", &json)) {
         (Some(Json::String(text)), Some(Json::Array(pasted_items)))
             if prompt_files_well_formed(json) =>
         {
@@ -32,17 +32,17 @@ pub fn entry_of_json(json: &Json) -> Option<HistoryEntry> {
     let pasted: Vec<Pasted> = pasted_items
         .iter()
         .filter_map(|item| {
-            let (item_text, source) = match (item.find("text"), item.find("source")) {
+            let (item_text, source) = match (crate::json::find("text", &item), crate::json::find("source", &item)) {
                 (Some(Json::String(t)), Some(source)) => (t.clone(), source),
                 _ => return None,
             };
             match (
-                source.find("start"),
-                source.find("end"),
-                source.find("text"),
+                crate::json::find("start", &source),
+                crate::json::find("end", &source),
+                crate::json::find("text", &source),
             ) {
                 (Some(start), Some(stop), Some(Json::String(label))) => {
-                    match (offset(start), offset(stop)) {
+                    match (offset(&start), offset(&stop)) {
                         (Some(start), Some(stop)) => Some(Pasted {
                             text: item_text,
                             label: label.clone(),
@@ -56,45 +56,45 @@ pub fn entry_of_json(json: &Json) -> Option<HistoryEntry> {
             }
         })
         .collect();
-    let files: Vec<FileChip> = match json.find("files") {
+    let files: Vec<FileChip> = match crate::json::find("files", &json) {
         Some(Json::Array(items)) => items
             .iter()
             .filter_map(|item| {
-                let uri = match item.find("uri") {
+                let uri = match crate::json::find("uri", &item) {
                     Some(Json::String(uri)) => uri.clone(),
                     _ => return None,
                 };
-                let mention = item.find("mention");
-                let get = |key: &str| mention.and_then(|m| m.find(key));
+                let mention = crate::json::find("mention", &item);
+                let get = |key: &str| mention.clone().and_then(|m| crate::json::find(key, &m));
                 let start = match get("start") {
-                    Some(value) => offset(value).unwrap_or(0),
+                    Some(value) => offset(&value).unwrap_or(0),
                     None => 0,
                 };
                 let stop = match get("end") {
-                    Some(value) => offset(value).unwrap_or(start),
+                    Some(value) => offset(&value).unwrap_or(start),
                     None => start,
                 };
                 let label = match get("text") {
                     Some(Json::String(s)) => s.clone(),
                     _ => String::new(),
                 };
-                let name = match item.find("name") {
+                let name = match crate::json::find("name", &item) {
                     Some(Json::String(s)) => Some(s.clone()),
                     _ => None,
                 };
-                let description = match item.find("description") {
+                let description = match crate::json::find("description", &item) {
                     Some(Json::String(s)) => Some(s.clone()),
                     _ => None,
                 };
                 // !file.path in isServerFile: "" is no path
-                let path = match item.find("path") {
+                let path = match crate::json::find("path", &item) {
                     Some(Json::String(s)) if !s.is_empty() => Some(s.clone()),
                     _ => None,
                 };
                 // parsePromptInfo: a server file keeps where
                 // it came from, "" for an entry written before
                 // that was recorded
-                let server = match item.find("server") {
+                let server = match crate::json::find("server", &item) {
                     Some(Json::String(s)) => Some(s.clone()),
                     _ => {
                         if starts_with(&uri, "file:")
@@ -133,14 +133,14 @@ pub fn entry_of_json(json: &Json) -> Option<HistoryEntry> {
     // chip, or resubmitting and rewriting history would lose
     // the attachment itself.
     let mention_of = |item: &Json| -> Option<(i64, i64, String)> {
-        let mention = item.find("mention")?;
+        let mention = crate::json::find("mention", &item)?;
         match (
-            mention.find("start"),
-            mention.find("end"),
-            mention.find("text"),
+            crate::json::find("start", &mention),
+            crate::json::find("end", &mention),
+            crate::json::find("text", &mention),
         ) {
             (Some(start), Some(stop), Some(Json::String(text_))) => {
-                match (offset(start), offset(stop)) {
+                match (offset(&start), offset(&stop)) {
                     (Some(start), Some(stop)) => {
                         Some((start, stop, text_.clone()))
                     }
@@ -155,11 +155,11 @@ pub fn entry_of_json(json: &Json) -> Option<HistoryEntry> {
     // absent) survives the load and is sent as-is; empty
     // mention text is that shape here
     let named_mentions = |key: &str, id_key: &str, kind: MentionKind| -> Vec<Mention> {
-        match json.find(key) {
+        match crate::json::find(key, &json) {
             Some(Json::Array(items)) => items
                 .iter()
                 .filter_map(|item| {
-                    let name = match item.find(id_key) {
+                    let name = match crate::json::find(id_key, &item) {
                         Some(Json::String(name)) => name.clone(),
                         _ => return None,
                     };
@@ -245,7 +245,7 @@ pub fn entry_of_json(json: &Json) -> Option<HistoryEntry> {
     let mut mentions = file_mentions;
     mentions.extend(named_mentions("agents", "name", MentionKind::Agent));
     mentions.extend(named_mentions("skills", "id", MentionKind::Skill));
-    let mode = match json.find("mode") {
+    let mode = match crate::json::find("mode", &json) {
         Some(Json::String(s)) if s == "shell" => Mode::Shell,
         _ => Mode::Normal,
     };
@@ -419,7 +419,7 @@ pub fn parse_history(text_: &str) -> Vec<HistoryEntry> {
     let mut kept = 0i64;
     let mut acc: Vec<HistoryEntry> = Vec::new();
     for line in lines.iter().rev() {
-        if kept >= tui_input::max_history_entries() {
+        if kept >= tui_input::max_history_entries {
             break;
         }
         let entry = if line.is_empty() {

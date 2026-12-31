@@ -82,7 +82,7 @@ pub const package: &str = "@opencode/claude-agent";
 // OCaml Proc.reverse_reply; alias, not a mirror type, so handlers
 // passed to claude_agent_proc share its Reply type.
 pub type Reply = crate::claude_agent_proc::ReverseReply;
-pub fn string_field(name: &str, json: crate::json::Json) -> Option<String> {
+pub fn string_field(name: &str, json: &crate::json::Json) -> Option<String> {
     match crate::json::find(name, json) {
         Some(crate::json::Json::String(value)) => Some(value),
         _ => None,
@@ -154,7 +154,7 @@ pub fn file_storage(path: String) -> Storage {
         {
             use std::io::Write as _;
             let mut oc = fd;
-            oc.write_all(crate::json::to_string(crate::json::Json::Object(fields)).as_bytes())
+            oc.write_all(crate::json::to_string(&crate::json::Json::Object(fields)).as_bytes())
                 .expect("output_string");
             oc.flush().expect("flush"); }
         std::fs::rename(&tmp, path).expect("Unix.rename"); }
@@ -203,20 +203,20 @@ pub fn record_key(session_id: String, config_dir: Option<String>) -> String {
         None => format!("sessions/{}", session_id), } }
 pub fn record_of_json(json: crate::json::Json) -> Option<Record> {
     use crate::json::Json;
-    match crate::json::find("claudeSessionID", json.clone()) {
+    match crate::json::find("claudeSessionID", &json) {
         Some(Json::String(claude_session_id)) => {
-            let history = match crate::json::find("history", json.clone()) {
+            let history = match crate::json::find("history", &json) {
                 Some(Json::Array(items)) => items.iter().cloned().filter_map(|item| {
-                    match crate::json::find("hash", item.clone()) {
+                    match crate::json::find("hash", &item) {
                         Some(Json::String(hash)) => Some(Checkpoint { hash,
-                            claude_message_id: match crate::json::find("claudeMessageID", item) {
+                            claude_message_id: match crate::json::find("claudeMessageID", &item) {
                                 Some(Json::String(id)) => Some(id), _ => None,
                             } }),
                         _ => None, }
                 }).collect(),
                 _ => Vec::new(), };
             Some(Record { claude_session_id, history,
-                interrupted: match crate::json::find("interrupted", json) {
+                interrupted: match crate::json::find("interrupted", &json) {
                     Some(Json::Bool(flag)) => flag, _ => false,
                 } }) }
         _ => None, } }
@@ -303,7 +303,7 @@ pub fn fork_transcript(getenv: &dyn Fn(&str) -> Option<String>, config_dir: Opti
     let entries: Vec<Option<crate::json::Json>> = lines.iter()
         .map(|line| crate::json::parse(line.as_str()).ok()).collect();
     let end_index = entries.iter().position(|entry| match entry {
-        Some(entry) => string_field("uuid", entry.clone())
+        Some(entry) => string_field("uuid", &entry)
             == Some(message_id.clone()),
         None => false,
     });
@@ -332,10 +332,10 @@ pub fn fork_transcript(getenv: &dyn Fn(&str) -> Option<String>, config_dir: Opti
     let verified = copied.len() == end_index + 1
         && prefix.iter().zip(copied.iter()).all(|(before, after)| match (before, after) {
             (Some(before), Some(after)) =>
-                string_field("type", before.clone())
-                    == string_field("type", after.clone())
-                && crate::json::find("message", before.clone())
-                    == crate::json::find("message", after.clone()),
+                string_field("type", &before)
+                    == string_field("type", &after)
+                && crate::json::find("message", &before)
+                    == crate::json::find("message", &after),
             (None, None) => true,
             _ => false,
         });
@@ -351,7 +351,7 @@ pub fn fork_transcript(getenv: &dyn Fn(&str) -> Option<String>, config_dir: Opti
         let mut oc = std::fs::File::create(&target_path).expect("open_out_bin");
         for (line, entry) in lines[..=end_index].iter().zip(copied.iter()) {
             let text = match entry {
-                Some(json) => crate::json::to_string(json.clone()),
+                Some(json) => crate::json::to_string(&json),
                 None => line.clone(), };
             oc.write_all(format!("{}\n", text).as_bytes()).expect("output_string"); } }
     mapping.reverse();
@@ -526,9 +526,9 @@ pub fn canonical(value: crate::json::Json) -> String {
             let mut fields = fields;
             fields.sort_by(|a, b| cmp_i64(&a.0, &b.0).cmp(&0));
             format!("{{{}}}", fields.into_iter().map(|(name, value)| format!("{}:{}",
-                crate::json::to_string(Json::String(name)), canonical(value)))
+                crate::json::to_string(&Json::String(name)), canonical(value)))
                 .collect::<Vec<_>>().join(",")) }
-        value => crate::json::to_string(value), } }
+        value => crate::json::to_string(&value), } }
 pub fn hash_json(value: crate::json::Json) -> String {
     crate::provider_bedrock::sha256_hex(&canonical(value)) }
 pub fn visible_parts(message: PromptMessage) -> Vec<crate::json::Json> {
@@ -758,7 +758,7 @@ pub fn file_block(history: bool, media_type: String, data: String,
        the user just pasted; an image inside a document block
        reaches Claude as it is. */
     let block = if history
-        && string_field("type", block.clone())
+        && string_field("type", &block)
             == Some("image".to_string()) {
         Json::Object(vec![
             ("type".to_string(), Json::String("document".to_string())),
@@ -766,7 +766,7 @@ pub fn file_block(history: bool, media_type: String, data: String,
                 ("type".to_string(), Json::String("content".to_string())),
                 ("content".to_string(), Json::Array(vec![block]))]))])
     } else { block };
-    match (string_field("type", block.clone()), filename) {
+    match (string_field("type", &block), filename) {
         (Some(kind), Some(filename)) if kind == "document" => match block {
             Json::Object(mut fields) => {
                 fields.push(("title".to_string(), Json::String(filename)));
@@ -810,20 +810,20 @@ pub fn content_blocks(prompt: Vec<PromptMessage>) -> Vec<crate::json::Json> {
                 Part::Text(text) => blocks.push(text_block(text)),
                 Part::File { media_type, data, filename } => {
                     let block = file_block(history, media_type, data, filename.clone());
-                    if string_field("type", block.clone())
+                    if string_field("type", &block)
                         == Some("image".to_string()) {
                         if let Some(filename) = filename {
                             blocks.push(text_block(format!("Attached image: {}", filename))); } }
                     blocks.push(block); }
                 Part::Tool_call { id, name, input } => {
                     blocks.push(text_block(format!("<tool-call>\n{}\n</tool-call>",
-                        crate::json::to_string(Json::Object(vec![
+                        crate::json::to_string(&Json::Object(vec![
                             ("id".to_string(), Json::String(id)),
                             ("name".to_string(), Json::String(name)),
                             ("input".to_string(), input)]))))); }
                 Part::Tool_result { id, name, output, .. } => {
                     blocks.push(text_block(format!("<tool-result>\n{}\n</tool-result>",
-                        crate::json::to_string(Json::Object(vec![
+                        crate::json::to_string(&Json::Object(vec![
                             ("id".to_string(), Json::String(id)),
                             ("name".to_string(), Json::String(name)),
                             ("output".to_string(), output_json(output))]))))); } } }
@@ -864,7 +864,7 @@ pub fn convert_tool_result(output: ToolOutput) -> ToolResult {
     let parts: Vec<Part> = match output {
         ToolOutput::Text_output(value) | ToolOutput::Error_text(value) =>
             vec![Part::Text(value)],
-        ToolOutput::Json_output(value) => vec![Part::Text(crate::json::to_string(value))],
+        ToolOutput::Json_output(value) => vec![Part::Text(crate::json::to_string(&value))],
         ToolOutput::Denied(reason) => vec![Part::Text(
             reason.unwrap_or_else(|| "Tool execution was denied by the user.".to_string()))],
         ToolOutput::Content_output(parts) => parts, };
@@ -872,25 +872,25 @@ pub fn convert_tool_result(output: ToolOutput) -> ToolResult {
     let mut replace = false;
     let mut mcp_content: Vec<Json> = Vec::new();
     for block in &blocks {
-        let kind = string_field("type", block.clone());
+        let kind = string_field("type", &block);
         match kind.as_deref() {
             Some("text") => mcp_content.push(Json::Object(vec![
                 ("type".to_string(), Json::String("text".to_string())),
                 ("text".to_string(), Json::String(
-                    string_field("text", block.clone())
+                    string_field("text", &block)
                         .unwrap_or_default()))])),
             Some("image") => {
-                let source = crate::json::find("source", block.clone());
+                let source = crate::json::find("source", &block);
                 match source {
                     Some(source) if string_field(
-                        "type", source.clone()) == Some("base64".to_string()) => {
+                        "type", &source) == Some("base64".to_string()) => {
                         mcp_content.push(Json::Object(vec![
                             ("type".to_string(), Json::String("image".to_string())),
                             ("mimeType".to_string(), Json::String(
-                                string_field("media_type", source.clone())
+                                string_field("media_type", &source)
                                     .unwrap_or_else(|| "image/png".to_string()))),
                             ("data".to_string(), Json::String(
-                                string_field("data", source)
+                                string_field("data", &source)
                                     .unwrap_or_default()))])); }
                     _ => {
                         replace = true;

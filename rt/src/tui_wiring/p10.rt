@@ -1,297 +1,32 @@
 // Ported from lib/tui_wiring.ml (ococ 0.1.249) — part 10 of 14,
-// source lines 3068-9688 (fragment of run; stitch with neighbouring parts in compile phase).
+// source lines 3068-9688 (run body, global fragment lines 3837-4242 and epilogue 6795-6856).
 // Copy phase: script-assisted OCaml -> Rattle transliteration;
 // RT-TODO marks untranslatable shapes for the compile/fix loop.
+//
+// run continuation fragment, stitched into the compiled unit as a
+// macro_rules fragment (rattle has no include!): invoked from p05.rt
+// inside run, expanding to the next segment of that function body
+// (original copy-phase text verbatim except $ident substitution,
+// segment-boundary splits, and the execute_action delegation wrapper
+// in p11-p13). Cross-boundary locals are $ident parameters: plain
+// lets inside a macro do not leak to the caller, $ident definitions
+// do. Names not passed as parameters resolve in this module scope
+// (use super::*), as in the original stitch function. The rest of
+// run is passed as a token-tree continuation and expands inside the
+// blocks this segment leaves open; the closers after it close those
+// blocks, replacing the corresponding closers at the end of run.
 use super::*;
 
-// RT-TODO: stitch prefix for run fragment (part 10 of 14): dummy
-// constructs recreating the delimiter stack at this split point so
-// the fragment parses as items; remove when run is reassembled
-// into callable parts. Original fragment text follows verbatim.
-pub fn run_part10_stitch() {
-{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
-{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
-{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
-{ { { { { { { { { { { { { match rt_stitch { _ => { { { { { { { { { { { { { { { { { { { { {
-{ { { { match rt_stitch { _ => { { { rt_stitch( match rt_stitch { _ => {
-
-                                            }, 3 => { { edit_rate("Output price", price.base.output, ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::models_catalog::CompiledSnapshot /* RT-TODO: record type inferred (ambiguous) */ {
-                                            base: crate::ai_loop::Meter /* RT-TODO: record type inferred (ambiguous) */ {
-                                            output: v, .. (price.base).clone()
-                                            }
-                                            /* RT-TODO: record update */, .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))); loop_(index)
-                                            }
-                                            }, 4 => { { edit_rate("Cache read price", price.base.cache_read,
-                                            ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::models_catalog::CompiledSnapshot /* RT-TODO: record type inferred (ambiguous) */ {
-                                            base: crate::token_price::Rates /* RT-TODO: record type inferred (ambiguous) */ {
-                                            cache_read: v, .. (price.base).clone()
-                                            }
-                                            /* RT-TODO: record update */, .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))); loop_(index)
-                                            }
-                                            }, 5 => { { edit_rate("Cache write price", price.base.cache_write,
-                                            ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::models_catalog::CompiledSnapshot /* RT-TODO: record type inferred (ambiguous) */ {
-                                            base: crate::token_price::Rates /* RT-TODO: record type inferred (ambiguous) */ {
-                                            cache_write: v, .. (price.base).clone()
-                                            }
-                                            /* RT-TODO: record update */, .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))); loop_(index)
-                                            }
-                                            }, 6 => { { edit_amount("Tier threshold tokens", "Step context (input + cache read + cache write) above this many tokens uses the tier prices. Empty turns the tier off.",
-                                            (match tier_threshold {
-                                            None => { ""
-                                            }, Some(threshold) => {
-                                            amount(threshold)
-                                            }
-                                            }), true, ((| __arg | match __arg {
-                                            None => { update(crate::token_price::Source /* RT-TODO: record type inferred (ambiguous) */ {
-                                            tier: None, .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */)
-                                            }, Some(threshold) => {
-                                            update(crate::token_price::Source /* RT-TODO: record type inferred (ambiguous) */ {
-                                            tier: Some((threshold, tier_rates)), .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */)
-                                            }
-                                            }))); loop_(index)
-                                            }
-                                            }, 7 | 8 | 9 | 10 => {
-                                            { let mut (title, value, set) = match index {
-                                            7 => { ("Tier input price", tier_rates.input, (| mut v: String /* RT-TODO: param type */ | {
-                                            crate::ai_freeform::Parsed /* RT-TODO: record type inferred (ambiguous) */ {
-                                            input: v, .. (tier_rates).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))
-                                            }, 8 => { ("Tier output price", tier_rates.output, (| mut v: String /* RT-TODO: param type */ | {
-                                            crate::ai_loop::Meter /* RT-TODO: record type inferred (ambiguous) */ {
-                                            output: v, .. (tier_rates).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))
-                                            }, 9 => { ("Tier cache read price", tier_rates.cache_read, (| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Rates /* RT-TODO: record type inferred (ambiguous) */ {
-                                            cache_read: v, .. (tier_rates).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))
-                                            }, _ => { ("Tier cache write price", tier_rates.cache_write, (| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Rates /* RT-TODO: record type inferred (ambiguous) */ {
-                                            cache_write: v, .. (tier_rates).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))
-                                            }
-                                            }; { edit_rate(title, value, ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Source /* RT-TODO: record type inferred (ambiguous) */ {
-                                            tier: Some((option_value(tier_threshold, 272000.0), set(v))),
-                                            .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))); loop_(index)
-                                            }
-                                            }
-                                            }, 11 => { { let mut result =
-                                            /* fetch OpenRouter top-100 prices on a worker thread; the
-                                               loading dialog polls completion and Esc cancels (the result
-                                               is then discarded, nothing is written) */
-                                            ref_new(None); {
-                                            let mut _thread = thread_create(((| (): () | {
-                                            result = Some((match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                            crate::token_price::fetch_openrouter(())
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            Error((printexc_to_string(exn)))
-                                            }
-                                            }
-                                            /* RT-TODO: try/with arms: exn -> Error((printexc_to_string(exn))) */))
-                                            })), ()); { let mut _ = plugin_dialog_answer(crate::tui_plugin_js::DialogRequest {
-                                            description: Some("Fetching https://openrouter.ai/api/v1/models ... Esc cancels."),
-                                            options: vec![option("[running] Fetching OpenRouter prices", None)],
-                                            current_index: Some(0), clear_poll: ((| (): () | {
-                                            if ((result).clone() /* deref */ != None) {
-                                            Clear
-                                            }  else { None
-                                            }
-                                            })), .. ((request("select", (crate::i18n::tr("Fetch OpenRouter prices"))))).clone()
-                                            }
-                                            /* RT-TODO: record update */); {
-                                            (match (result).clone() /* deref */ {
-                                            None => { state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
-                                            "OpenRouter fetch cancelled")))
-                                            }, Some(Error(message)) => {
-                                            state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            (string_cat("OpenRouter fetch failed: ", string_cat(message, (match (or_entries).clone() /* deref */ {
-                                            Some((fetched_at, _)) => {
-                                            string_cat("; using cached list from ", crate::token_price::format_fetched_at(fetched_at))
-                                            }, None => { ""
-                                            }
-                                            })))))))
-                                            }, Some(Ok((total, fetched_at, entries))) => {
-                                            ({ or_entries = Some((fetched_at, entries)); {
-                                            let mut (merged, added, skipped) = crate::token_price::merge_openrouter((store).clone() /* deref */,
-                                            entries); { store = merged; (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                            { crate::token_price::save((store).clone() /* deref */); crate::token_price::save_openrouter_cache(fetched_at,
-                                            entries); crate::token_price::invalidate_cache(()); hashtbl_iter((/* unedited drafts follow the fresh prices at once */ (| mut name: String /* RT-TODO: param type */,
-                                            _: String /* RT-TODO: param type */ | {
-                                            if (!(hashtbl_mem(edited, name))) {
-                                            hashtbl_remove(drafts, name);
-                                            }
-                                            })), drafts); state = refresh_sidebar_usage((state).clone() /* deref */,
-                                            data); state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
-                                            (format!("OpenRouter prices fetched: {} of {} models set ({} manual kept)",
-                                            added, total, skipped)))))
-                                            }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            (string_cat("Failed to save OpenRouter prices: ", printexc_to_string(exn))))))
-                                            }
-                                            }
-                                            /* RT-TODO: try/with arms: exn -> state =
-                                               crate::tui_app::show_toast((state).clone() / * deref * /,
-                                               (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
-                                               (string_cat("Failed to save OpenRouter prices: ",
-                                               printexc_to_string(exn)))))) */
-                                            )
-                                            }
-                                            }
-                                            })
-                                            }
-                                            }); loop_(index)
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }, 12 => { { (/* apply one fetched model's prices to this draft; Save then makes it hand-set */ match (or_entries).clone() /* deref */ {
-                                            None => { state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
-                                            "Fetch OpenRouter prices first")))
-                                            }, Some((_, entries)) => {
-                                            (match select((crate::i18n::tr("Apply OpenRouter price")), "Type to search. Copies USD prices (incl. tier) into the draft; edit freely, then Save.",
-                                            (Some(0)), (list_map(((| mut entry: crate::token_price::OpenrouterEntry | {
-                                            { let mut p = entry.or_price; option(entry.or_id, (Some((format!("{} · ${} in / ${} out per M{}",
-                                            entry.or_name, (crate::token_price::amount_text(p.base.input)),
-                                            (crate::token_price::amount_text(p.base.output)), (match p.tier {
-                                            Some((threshold, _)) => {
-                                            string_cat(" · tier >", crate::token_price::amount_text(threshold))
-                                            }, None => { ""
-                                            }
-                                            }))))))
-                                            }
-                                            })), entries))) {
-                                            Some(picked) => {
-                                            (match list_nth_opt(entries, picked) {
-                                            Some(entry) => {
-                                            update(entry.or_price)
-                                            }, None => { ()
-                                            }
-                                            })
-                                            }, None => { ()
-                                            }
-                                            })
-                                            }
-                                            }); loop_(index)
-                                            }
-                                            }, 13 => { { hashtbl_iter((/* save every edited model, then recompute */ (| mut name: String /* RT-TODO: param type */,
-                                            (): () | { store = crate::token_price::set((store).clone() /* deref */,
-                                            name, crate::token_price::Source {
-                                            source: crate::token_price::Source::Manual, fetched_at: None,
-                                            .. (/* saving an edited/fetched price makes it hand-set: later fetches keep it */ (draft_of(name))).clone()
-                                            }
-                                            /* RT-TODO: record update */)
-                                            })), edited); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                            { crate::token_price::save((store).clone() /* deref */); crate::token_price::invalidate_cache(()); state = refresh_sidebar_usage((state).clone() /* deref */,
-                                            data); state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
-                                            (string_cat("Token prices saved for ", string_cat(model, string_cat(" · session cost ",
-                                            preview(model, (draft_of(model))))))))))
-                                            }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            (string_cat("Failed to save token prices: ", printexc_to_string(exn))))))
-                                            }
-                                            }
-                                            /* RT-TODO: try/with arms: exn -> state =
-                                               crate::tui_app::show_toast((state).clone() / * deref * /,
-                                               (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
-                                               (string_cat("Failed to save token prices: ",
-                                               printexc_to_string(exn)))))) */
-                                            )
-                                            }
-                                            }, 14 => { { store = crate::token_price::remove((store).clone() /* deref */,
-                                            model); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                            { crate::token_price::save((store).clone() /* deref */); crate::token_price::invalidate_cache(()); state = refresh_sidebar_usage((state).clone() /* deref */,
-                                            data); state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
-                                            (string_cat("Hand-set price cleared for ", string_cat(model, "; catalog cost restored"))))))
-                                            }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            (string_cat("Failed to clear token price: ", printexc_to_string(exn))))))
-                                            }
-                                            }
-                                            /* RT-TODO: try/with arms: exn -> state =
-                                               crate::tui_app::show_toast((state).clone() / * deref * /,
-                                               (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
-                                               (string_cat("Failed to clear token price: ",
-                                               printexc_to_string(exn)))))) */
-                                            )
-                                            }
-                                            }, _ => { loop_(index)
-                                            }
-                                            })
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        /* RT-TODO: local rec captures */;
-                                        loop_(2)
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }; { let mut form_presenter = | mut session_id: String /* RT-TODO: param type */,
+#[macro_export]
+macro_rules! tui_wiring_run_p10 {
+    (
+        $agent:ident, $auto:ident, $cleanup:ident, $color_enabled:ident, $crash_restart:ident, $data:ident,
+        $directory:ident, $draw:ident, $epilogue_updated_version:ident, $execute_action_ref:ident,
+        $hooks:ident, $model:ident, $needs_draw:ident, $provider:ident, $refresh:ident, $run:ident,
+        $state:ident, $transport:ident, $variant:ident,
+        {$($rest:tt)*}
+    ) => {
+ { let mut form_presenter = | mut session_id: String /* RT-TODO: param type */,
                                         mut title: String /* RT-TODO: param type */, mut message: String /* RT-TODO: param type */,
                                         mut fields: String /* RT-TODO: param type */, mut timeout_ms: String /* RT-TODO: param type */ | {
                                         {
@@ -318,7 +53,7 @@ pub fn run_part10_stitch() {
                                             /* RT-TODO: record update */; {
                                             let mut pasting = false; {
                                             let mut paste_buffer = buffer_create(256); {
-                                            state = crate::tui_app::set_form_prompt((state).clone() /* deref */,
+                                            $state = crate::tui_app::set_form_prompt(($state).clone() /* deref */,
                                             (Some((view).clone() /* deref */))); {
                                             let mut owner =
                                             /* Pending per session: navigation (tab switch, leader
@@ -326,25 +61,25 @@ pub fn run_part10_stitch() {
                                                hides it, returning re-shows it. The presenter used to
                                                swallow every non-form event, so the options were
                                                unreachable after switching interface. */
-                                            option_value(session_id, (crate::session::id((crate::tui_app::tui((state).clone() /* deref */)).session))); {
-                                            state = crate::tui_app::set_form_owner((state).clone() /* deref */,
+                                            option_value(session_id, (crate::session::id((crate::tui_app::tui(($state).clone() /* deref */)).session))); {
+                                            $state = crate::tui_app::set_form_owner(($state).clone() /* deref */,
                                             (Some(owner))); {
                                             let mut in_owner = | (): () | {
-                                            /* form.rs SessionForms: the form shows (and takes keys) in the asker's session and every ancestor of it */ crate::tui_app::form_visible_for((state).clone() /* deref */,
+                                            /* form.rs SessionForms: the form shows (and takes keys) in the asker's session and every ancestor of it */ crate::tui_app::form_visible_for(($state).clone() /* deref */,
                                             owner)
                                             }; { let mut overlay_open = | (): () | {
-                                            ((((state.dialog).clone() /* deref */ != None) || ((state.panel).clone() /* deref */ != None)) || ((state.connect_view).clone() /* deref */ != None))
+                                            (((($state.dialog).clone() /* deref */ != None) || (($state.panel).clone() /* deref */ != None)) || (($state.connect_view).clone() /* deref */ != None))
                                             }; { let mut navigate = | mut event: String /* RT-TODO: param type */ | {
-                                            { let mut (next, action) = crate::tui_app::step_term_event((state).clone() /* deref */,
-                                            event); { state = next; match
+                                            { let mut (next, action) = crate::tui_app::step_term_event(($state).clone() /* deref */,
+                                            event); { $state = next; match
                                             /* every dialog/panel action executes through the shared
                                                executor while the asking tool blocks; submits park as
                                                steer for their session's drive */
                                             action { crate::tui_app::Action::Submit(text) => {
-                                            state = crate::tui_app::queue_submitted((state).clone() /* deref */,
+                                            $state = crate::tui_app::queue_submitted(($state).clone() /* deref */,
                                             text)
                                             }, action => { {
-                                            let _ = ((execute_action_ref(false, action)).clone() /* deref */);
+                                            let _ = (($execute_action_ref(false, action)).clone() /* deref */);
                                             }
                                             }
                                             }
@@ -352,12 +87,12 @@ pub fn run_part10_stitch() {
                                             }
                                             }; { let mut mouse_outside_form = | mut x: String /* RT-TODO: param type */,
                                             mut y: String /* RT-TODO: param type */ | {
-                                            { let mut layout = crate::tui_app::layout_of((crate::tui_app::width((state).clone() /* deref */)),
-                                            (state).clone() /* deref */); {
+                                            { let mut layout = crate::tui_app::layout_of((crate::tui_app::width(($state).clone() /* deref */)),
+                                            ($state).clone() /* deref */); {
                                             let mut strip = if layout.tabs_horizontal {
                                             1
                                             }  else { 0
-                                            }; { let mut pad = if crate::tui_app::is_home((state).clone() /* deref */) {
+                                            }; { let mut pad = if crate::tui_app::is_home(($state).clone() /* deref */) {
                                             2
                                             }  else { if (layout.content_width<44) {
                                             1
@@ -365,9 +100,9 @@ pub fn run_part10_stitch() {
                                             }
                                             }; { let mut inner = max_generic(1, ((layout.content_width -((2 *pad))))); {
                                             let mut form_len = list_length((crate::tui_app::form_lines(false,
-                                            (crate::tui_app::height((state).clone() /* deref */)), inner,
-                                            (state).clone() /* deref */, (view).clone() /* deref */))); {
-                                            let mut form_top = (((strip + ((crate::tui_app::height((state).clone() /* deref */) - strip))) -1) - form_len); (((y<form_top) || (x<layout.tabs_width)) || (x >= (layout.tabs_width + layout.content_width)))
+                                            (crate::tui_app::height(($state).clone() /* deref */)), inner,
+                                            ($state).clone() /* deref */, (view).clone() /* deref */))); {
+                                            let mut form_top = (((strip + ((crate::tui_app::height(($state).clone() /* deref */) - strip))) -1) - form_len); (((y<form_top) || (x<layout.tabs_width)) || (x >= (layout.tabs_width + layout.content_width)))
                                             }
                                             }
                                             }
@@ -375,8 +110,8 @@ pub fn run_part10_stitch() {
                                             }
                                             }
                                             }; { let mut finish = | mut outcome: String /* RT-TODO: param type */ | {
-                                            { state = crate::tui_app::set_form_prompt((state).clone() /* deref */,
-                                            None); draw(true, ()); Some(outcome)
+                                            { $state = crate::tui_app::set_form_prompt(($state).clone() /* deref */,
+                                            None); $draw(true, ()); Some(outcome)
                                             }
                                             }; { let mut run_effect = | (): () | {
                                             /* form.tsx openExternal/copyExternal side effects: ready only
@@ -404,7 +139,7 @@ pub fn run_part10_stitch() {
                                             }
                                             }; if crate::tui_effects::copy_to_clipboard(url) {
                                             { { view = crate::form_present::external_copied((view).clone() /* deref */,
-                                            key); state = crate::tui_app::show_toast((state).clone() /* deref */,
+                                            key); $state = crate::tui_app::show_toast(($state).clone() /* deref */,
                                             (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
                                             "Copied URL to clipboard")))
                                             }
@@ -412,7 +147,7 @@ pub fn run_part10_stitch() {
                                             }  else { { { view = crate::form_present::View {
                                             effect: None, .. ((view).clone() /* deref */).clone()
                                             }
-                                            /* RT-TODO: record update */; state = crate::tui_app::show_toast((state).clone() /* deref */,
+                                            /* RT-TODO: record update */; $state = crate::tui_app::show_toast(($state).clone() /* deref */,
                                             (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             "Could not copy URL to clipboard")))
                                             }
@@ -684,47 +419,83 @@ pub fn run_part10_stitch() {
                                         }
                                         }; { crate::form_present::presenter = Some(form_presenter);
                                         (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                            { let mut last_session_id = (crate::session::id((crate::tui_app::tui((state).clone() /* deref */)).session)); {
+                                            { let mut last_session_id = (crate::session::id((crate::tui_app::tui(($state).clone() /* deref */)).session)); {
                                             let mut notify_session_changed = | (): () | {
-                                            { let mut session = (crate::tui_app::tui((state).clone() /* deref */)).session; if (crate::session::id(session) != (last_session_id).clone() /* deref */) {
-                                            { { last_session_id = crate::session::id(session); state = crate::tui_app::set_goal((state).clone() /* deref */,
+                                            { let mut session = (crate::tui_app::tui(($state).clone() /* deref */)).session; if (crate::session::id(session) != (last_session_id).clone() /* deref */) {
+                                            { { last_session_id = crate::session::id(session); $state = crate::tui_app::set_goal(($state).clone() /* deref */,
                                             None);
                                             /* goal.tsx createEffect on sessionID: clear, then load; the
                                                refresh below is the load, so the previous session's goal
                                                never shows on the new one */
-                                            hooks.on_session_changed(session); refresh(())
+                                            $hooks.on_session_changed(session); $refresh(())
                                             }
                                             };
                                             }
                                             }
-                                            }; { let mut needs_draw = true; {
-                                            let mut apply_goal_changed = | (): () | {
-                                            /* goal.tsx rpc changed subscription: apply the current session's change at once, ignore other sessions' */ {
-                                            let mut before = (state).clone() /* deref */; {
-                                            state = crate::tui_app::apply_goal_changed((state).clone() /* deref */); state = crate::tui_app::apply_btw_results((state).clone() /* deref */); /* btw.tsx: a landed side-question answer opens its dialog (or toasts the error) on the same tick */ if ((state).clone() /* deref */ != before) {
-                                            needs_draw = true;
+                                            }; { let mut $needs_draw = true;
+        $($rest)*
+}
+                                            }
+                                            }
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: Exit_loop -> ();
+                                               crate::sys::Sys::Break -> (); e -> { let mut backtrace =
+                                               printexc_get_backtrace(()); (match (match
+                                               std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                               crash_screen(e, backtrace) })) { Ok(__v) => __v, Err(_) =>
+                                               { { cleanup(()); panic!("{:?}", e) / * RT-TODO:
+                                               exception->Result * / } } } / * RT-TODO: try/with arms: _ ->
+                                               { cleanup(()); panic!("{:?}", e) / * RT-TODO:
+                                               exception->Result * / } * /) { Restart => { crash_restart =
+                                               Some((crate::tui_app::tui((state).clone() / * deref *
+                                               /)).session) }, Quit => { () } }) } */
+                                            ); $cleanup(());
+                                        (match ($crash_restart).clone() /* deref */ {
+                                            Some(_) => { ()
+                                            }, None => { { let mut session =
+                                            /* app.tsx epilogue: session route title (truncated to 50) +
+                                               continue id, unless home; updated version from a local
+                                               install or an installed notice */
+                                            if crate::tui_app::is_home(($state).clone() /* deref */) {
+                                            None
+                                            }  else { { let mut current = (crate::tui_app::tui(($state).clone() /* deref */)).session; {
+                                            let mut title = option_value(current.title, ""); {
+                                            let mut title = {
+                                            let mut chars = crate::tui_util::codepoints(title); if (list_length(chars) <= 50) {
+                                            title
+                                            }  else { string_cat(string_concat("", (list_map(snd_pair, (list_filteri(((| mut i: String /* RT-TODO: param type */,
+                                            _: String /* RT-TODO: param type */ | {
+                                            (i<49)
+                                            })), chars))))), "\u{2026}")
+                                            }
+                                            }; Some((title, crate::session::id(current)))
                                             }
                                             }
                                             }
-                                            }; { let mut pending_event =
-                                            /* Idle CPU: only paint when something changed. The old loop
-                                               force-drew the full frame on every 500ms poll; with a long
-                                               transcript that alone was ~5% CPU at rest (official idles
-                                               ~1%). Events, animation, toast expiry, terminal output and
-                                               landed async data mark dirty. */
-                                            /* one-event stash for motion coalescing below */ ref_new(None); {
-                                            let mut last_activity =
-                                            /* last input event or busy tick: idle compaction
-                                               (Gc_policy.idle_tick) only runs once this is old enough, so
-                                               its stop-the-world pause never lands on a keypress or a
-                                               streaming frame */
-                                            ref_new((unix_gettimeofday())); {
-// RT-TODO: stitch suffix: closers for the delimiter stack open
-// at this split point (see prefix note); remove on reassembly.
-}; }; }; }; }; }; }; }, ), ), ); }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
-}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
-}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
-}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
-}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
-}; }; }; }; }; }; }
-} // RT-TODO: stitch wrapper close (run_part10_stitch)
+                                            }; { let mut updated_version = match ($epilogue_updated_version).clone() /* deref */ {
+                                            version @ Some(_) => {
+                                            version
+                                            }, None => { (match ($state.screens.update_state).clone() /* deref */ {
+                                            crate::tui_screens::UpdateState::Update_installed_version(version) if (!($state.screens.update_remote).clone() /* deref */) =>
+                                            { Some(version)
+                                            }, _ => { None
+                                            }
+                                            })
+                                            }
+                                            }; *epilogue_result().lock() = Some((session, updated_version))
+                                            }
+                                            }
+                                            }
+                                            }); match ($crash_restart).clone() /* deref */ {
+                                        Some(session) => { $run($agent, $model, $provider, $variant, $directory,
+                                            $color_enabled, $auto, $data, $hooks, $transport, session)
+                                        }, /* ErrorComponent reset: re-enter the TUI on the same session instead of exiting */ None =>
+                                        { 0
+                                        }
+                                        }
+} }
+    };
+}

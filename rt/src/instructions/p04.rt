@@ -666,8 +666,7 @@ pub fn yaml_to_json(value: &YamlValue) -> Json {
             if value.fract() == 0.0 && value.abs() < 1e15 {
                 format!("{}", *value as i64)
             } else {
-                // RT-TODO: OCaml Printf "%.15g" spelling.
-                format!("{}", value)
+                crate::codemode_ocaml::format_g_prec(*value, 15)
             },
         ),
         YamlValue::YNull | YamlValue::YOther | YamlValue::YInvalid => Json::Null,

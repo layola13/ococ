@@ -7,13 +7,13 @@ let project_id =
 
       let not_found = std::sync::Arc::new(move |_rt_unit| { 
     error("ProjectNotFoundError", 
-      vec![("projectID", crate::json::Json::String(project_id))], 
+      vec![("projectID".to_string(), crate::json::Json::String(project_id))], 
       (rt_concat(&("Project not found: "), &(project_id)))) }); match 
 
         parse_body(request) { 
-    Error(response) => { response } 
+    Err(response) => { response } 
     Ok(payload) => { (
-      { let canonical = string_field(payload, "canonical"); 
+      { let canonical = string_field(&payload, "canonical"); 
       (match canonical { 
          Some(value) if ((value == "") || (rt_byte_at(&(value), 0) != b'/')) => { 
            // AbsolutePath is a branded string; the DB column
@@ -22,7 +22,7 @@ let project_id =
 // global id with a relative canonical is a 500, not
 // ProjectNotFoundError (par183).
 error("UnknownError", 
-             vec![("ref", crate::json::Json::String((unknown_error_ref(()))))], 
+             vec![("ref".to_string(), crate::json::Json::String((unknown_error_ref(()))))], 
              "Server failed to handle the request. Check \
               server logs for details.") } 
          _ => { 
@@ -36,16 +36,16 @@ error("UnknownError",
                         (if (value == "") { "NULL" } else { 
                               crate::sqlite_store::sql_text(value) }))] }  }) }); 
 
-                  let icon = crate::json::find("icon", payload); 
+                  let icon = crate::json::find("icon", &payload); 
                   let icon_field = std::sync::Arc::new(move |key| { 
                       match icon { 
-                  Some(icon) => { string_field(icon, key) } 
+                  Some(icon) => { string_field(&icon, key) } 
                   None => { None }  } }); 
 
                   let commands_set = match 
-                      crate::json::find("commands", payload) { 
+                      crate::json::find("commands", &payload) { 
                   Some(commands) => { (match 
-                          string_field(commands, "start") { 
+                          string_field(&commands, "start") { 
                       None => { vec![] } 
                       Some("") => { vec!["commands = NULL"] } 
                       Some(start) => { 
@@ -53,7 +53,7 @@ error("UnknownError",
                             (crate::sqlite_store::sql_text(
                                (crate::json::to_string(
                                 (crate::json::Json::Object(
-                                vec![("start", crate::json::Json::String(start))])))))))] }  }) } 
+                                vec![("start".to_string(), crate::json::Json::String(start))])))))))] }  }) } 
                   None => { vec![] }  }; 
 
                   let sets = 
@@ -63,7 +63,7 @@ error("UnknownError",
                          (crate::sqlite_store::sql_text(value)))] } 
                    None => { vec![] }  }), 
 
-                rt_list_append(set_text("name", (string_field(payload, "name"))), 
+                rt_list_append(set_text("name", (string_field(&payload, "name"))), 
                 rt_list_append(set_text("icon_url_override", (icon_field("override"))), 
                 rt_list_append(set_text("icon_color", (icon_field("color"))), 
                 rt_list_append(commands_set, vec![format!("time_updated = {}", (now_ms(())))]))))); 
@@ -82,7 +82,7 @@ error("UnknownError",
                   let mut projects = collection(state, "project"); 
               (match 
                  rt_list_find_opt(
-                   (std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(project_id)) })), 
+                   (move |item| { (string_field(&item, "id") == Some(project_id)) }), 
                     (*projects.lock()).clone()) { 
 
                  None => { not_found(()) } 
@@ -90,10 +90,10 @@ error("UnknownError",
                        let updated = merge(payload, item); 
                             *projects.lock() = 
                      rt_list_map(
-                       (std::sync::Arc::new(move |candidate| { 
-                         if (string_field(candidate, "id") == Some(project_id)) { 
+                       (move |candidate| { 
+                         if (string_field(&candidate, "id") == Some(project_id)) { 
                               updated } else { 
-                              candidate } })), 
+                              candidate } }), 
                         (*projects.lock()).clone()); 
                    record_event(state, "project.updated", updated); 
                    json(None, updated) }  }) }  }) }  }) }) }  }
@@ -115,8 +115,8 @@ let from_db =
       Some(db) => { (match 
 
           crate::sqlite_store::query(db, 
-            vec!["id", "project_id", "action", "resource", "time_created", 
-              "time_updated"], 
+            vec!["id".to_string(), "project_id".to_string(), "action".to_string(), "resource".to_string(), "time_created".to_string(), 
+              "time_updated".to_string()], 
             (match project_id { 
                Some(project_id) => { 
                  format!("FROM permission WHERE project_id = {} ORDER BY \
@@ -127,7 +127,7 @@ let from_db =
 
           Ok(rows) => { 
             rt_list_filter_map(
-              (std::sync::Arc::new(move |rt_arg| match (rt_arg).as_slice() { 
+              (move |rt_arg| match (rt_arg).as_slice() { 
                   [Some(id), Some(project), Some(action), Some(resource), 
                     created, updated] => { 
                         let number = std::sync::Arc::new(move |rt_arg| match rt_arg { 
@@ -137,48 +137,47 @@ let from_db =
                     Some(
                       (crate::json::Json::Object(
                          vec![
-                           ("id", crate::json::Json::String(id)), 
-                           ("projectID", crate::json::Json::String(project)), 
-                           ("action", crate::json::Json::String(action)), 
-                           ("resource", crate::json::Json::String(resource)), 
-                           ("time", 
-                             crate::json::Json::Object(
+                           ("id".to_string(), crate::json::Json::String(id)), 
+                           ("projectID".to_string(), crate::json::Json::String(project)), 
+                           ("action".to_string(), crate::json::Json::String(action)), 
+                           ("resource".to_string(), crate::json::Json::String(resource)), 
+                           ("time".to_string(), crate::json::Json::Object(
                                vec![
                                 ("created", number(created)), 
                                 ("updated", number(updated))]))]))) } 
 
                   _ => { 
-                       None }  })), 
+                       None }  }), 
               rows) } 
-          Error(_) => { vec![] }  }) }  }; 
+          Err(_) => { vec![] }  }) }  }; 
 
       let cached = 
 
-       rt_list_filter((std::sync::Arc::new(move |item| { 
+       rt_list_filter((move |item| { 
 
            ((match project_id { Some(project_id) => { 
-                                (string_field(item, "projectID") == Some(project_id)) } 
+                                (string_field(&item, "projectID") == Some(project_id)) } 
               None => { true }  }) && 
               !(
                 (rt_list_exists(
-                   (std::sync::Arc::new(move |row| { (string_field(row, "id") == string_field(item, "id")) })), 
-                   from_db)))) })), (*((collection(state, "permission_saved"))).lock()).clone()); 
+                   (std::sync::Arc::new(move |row| { (string_field(&row, "id") == string_field(&item, "id")) })), 
+                   from_db)))) }), (*((collection(state, "permission_saved"))).lock()).clone()); 
 
         match project_id { 
     None => { rt_list_append(from_db, cached) } 
     Some(_) => { 
       rt_list_sort(
-        (std::sync::Arc::new(move |a, b| { match 
+        (move |a, b| { match 
 
             rt_compare(
-              (rt_option_value((string_field(a, "action")), "")), 
-              (rt_option_value((string_field(b, "action")), ""))) { 
+              (rt_option_value((string_field(&a, "action")), "")), 
+              (rt_option_value((string_field(&b, "action")), ""))) { 
 
             0 => { 
               rt_compare(
-                (rt_option_value((string_field(a, "resource")), "")), 
-                (rt_option_value((string_field(b, "resource")), ""))) } 
-            order => { order }  } })), 
+                (rt_option_value((string_field(&a, "resource")), "")), 
+                (rt_option_value((string_field(&b, "resource")), ""))) } 
+            order => { order }  } }), 
         (rt_list_append(from_db, cached))) }  }
 }
 
@@ -196,52 +195,50 @@ let directory = requested_directory(state, request);
 
       let requests = 
     rt_list_map(
-      (std::sync::Arc::new(move |request| { 
+      (move |request| { 
         crate::json::Json::Object(
           (
 
-          rt_list_append(vec![("id", crate::json::Json::String(request.id)), ("sessionID", crate::json::Json::String(request.session_id)), 
-             ("action", crate::json::Json::String(request.action)), 
-             ("resources", 
-               crate::json::Json::Array(
+          rt_list_append(vec![("id".to_string(), crate::json::Json::String(request.id)), ("sessionID".to_string(), crate::json::Json::String(request.session_id)), 
+             ("action".to_string(), crate::json::Json::String(request.action)), 
+             ("resources".to_string(), crate::json::Json::Array(
                  (rt_list_map((std::sync::Arc::new(move |r| { crate::json::Json::String(r) })), request.resources))))], 
 
           rt_list_append((match request.save { 
               Some(save) => { 
-                vec![("save", crate::json::Json::Array((rt_list_map((std::sync::Arc::new(move |s| { crate::json::Json::String(s) })), save))))] } 
+                vec![("save".to_string(), crate::json::Json::Array((rt_list_map((std::sync::Arc::new(move |s| { crate::json::Json::String(s) })), save))))] } 
               None => { vec![] }  }), 
 
           rt_list_append(({ let metadata_fields = 
 
-             rt_list_append(crate::permission::metadata_json_of_request(request), (if request.required { vec![("required", crate::json::Json::Bool(true))] } else { 
+             rt_list_append(crate::permission::metadata_json_of_request(request), (if request.required { vec![("required".to_string(), crate::json::Json::Bool(true))] } else { 
                      vec![] })); 
 
                  match (metadata_fields).as_slice() { 
              [] => { vec![] } 
-             fields => { vec![("metadata", crate::json::Json::Object(fields))] }  } }), 
+             fields => { vec![("metadata".to_string(), crate::json::Json::Object(fields))] }  } }), 
 
           rt_list_append((match request.source { Some(source) => { 
                 vec![
-                  ("source", 
-                    crate::json::Json::Object(
+                  ("source".to_string(), crate::json::Json::Object(
                       vec![
-                        ("type", crate::json::Json::String("tool")), 
-                        ("messageID", crate::json::Json::String(source.message_id)), 
-                        ("id", crate::json::Json::String(source.id))]))] } 
+                        ("type".to_string(), crate::json::Json::String("tool".to_string())), 
+                        ("messageID".to_string(), crate::json::Json::String(source.message_id)), 
+                        ("id".to_string(), crate::json::Json::String(source.id))]))] } 
 
               None => { 
                       vec![] }  }), 
             (match request.message { 
-              Some(message) => { vec![("message", crate::json::Json::String(message))] } 
-              None => { vec![] }  }))))))) })), 
+              Some(message) => { vec![("message".to_string(), crate::json::Json::String(message))] } 
+              None => { vec![] }  }))))))) }), 
       (rt_list_filter(
-         (std::sync::Arc::new(move |request| { 
+         (move |request| { 
                         match request.scope { 
              Some(scope) => { (scope == project_id) } 
              None => { 
 
                (project_id == (if (state.project_id != "") { state.project_id } else { 
-                       crate::project_id::resolve(state.directory) })) }  } })), 
+                       crate::project_id::resolve(state.directory) })) }  } }), 
          (crate::permission::pending_requests(()))))); 
 
   location_data_for(state, request, (crate::json::Json::Array(requests)))
@@ -252,34 +249,34 @@ let id = rt_option_value((rt_list_assoc_opt("id", params)), "");
       let mut saved = collection(state, "permission_saved"); 
   // Rows written by always-replies live in the table; pull them
 // into the cache so update/remove see them.
-if !((rt_list_exists((std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(id)) })), (*saved.lock()).clone()))) { 
+if !((rt_list_exists((move |item| { (string_field(&item, "id") == Some(id)) }), (*saved.lock()).clone()))) { 
 
           *saved.lock() = 
 
       rt_list_append(permission_saved_rows(state, (Some(state.project_id))), rt_list_filter(
-          (std::sync::Arc::new(move |item| { 
+          (move |item| { 
             !(
               (rt_list_exists(
-                 (std::sync::Arc::new(move |row| { (string_field(row, "id") == string_field(item, "id")) })), 
-                 (permission_saved_rows(state, (Some(state.project_id))))))) })), 
+                 (std::sync::Arc::new(move |row| { (string_field(&row, "id") == string_field(&item, "id")) })), 
+                 (permission_saved_rows(state, (Some(state.project_id))))))) }), 
            (*saved.lock()).clone())) }; match 
-        rt_list_find_opt((std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(id)) })), (*saved.lock()).clone()) { 
+        rt_list_find_opt((move |item| { (string_field(&item, "id") == Some(id)) }), (*saved.lock()).clone()) { 
     None => { 
       error("PermissionSavedNotFoundError", 
-        vec![("id", crate::json::Json::String(id))], 
+        vec![("id".to_string(), crate::json::Json::String(id))], 
         (rt_concat(&("Saved permission not found: "), &(id)))) } 
     Some(item) => { (match 
             parse_body(request) { 
-        Error(response) => { response } 
+        Err(response) => { response } 
         Ok(payload) => { 
           // Every update bumps time.updated, even a no-op patch
 // (dual-serve par169); the DB write below uses the same
 // instant so the cached row and the table agree.
 let now = (((rt_gettimeofday(()) * 1000.0)) as i64); 
               let created = match 
-                  crate::json::find("time", item) { 
+                  crate::json::find("time", &item) { 
               Some(time) => { (match 
-                      crate::json::find("created", time) { 
+                      crate::json::find("created", &time) { 
                   Some(created) => { created } 
                   None => { crate::json::Json::Number(((now).to_string())) }  }) } 
               None => { crate::json::Json::Number(((now).to_string())) }  }; 
@@ -289,48 +286,47 @@ let now = (((rt_gettimeofday(()) * 1000.0)) as i64);
               (crate::json::Json::Object(
                  (
 
-                 rt_list_append((match string_field(payload, "action") { Some(action) => { vec![("action", crate::json::Json::String(action))] } None => { vec![] }  }), 
+                 rt_list_append((match string_field(&payload, "action") { Some(action) => { vec![("action".to_string(), crate::json::Json::String(action))] } None => { vec![] }  }), 
 
-                 rt_list_append((match string_field(payload, "resource") { Some(resource) => { vec![("resource", crate::json::Json::String(resource))] } 
+                 rt_list_append((match string_field(&payload, "resource") { Some(resource) => { vec![("resource".to_string(), crate::json::Json::String(resource))] } 
                       None => { vec![] }  }), 
                    vec![
-                     ("time", 
-                       crate::json::Json::Object(
+                     ("time".to_string(), crate::json::Json::Object(
                          vec![
                            ("created", created), 
-                           ("updated", crate::json::Json::Number(((now).to_string())))]))]))))), 
+                           ("updated".to_string(), crate::json::Json::Number(((now).to_string())))]))]))))), 
 
               item); 
 
               let action = 
 
-            rt_option_value((string_field(updated, "action")), ""); 
+            rt_option_value((string_field(&updated, "action")), ""); 
 
               let resource = 
-            rt_option_value((string_field(updated, "resource")), ""); 
+            rt_option_value((string_field(&updated, "resource")), ""); 
 
               let duplicate = 
             rt_list_exists(
-              (std::sync::Arc::new(move |candidate| { 
+              (move |candidate| { 
 
                 (
 
-                (((string_field(candidate, "id") != Some(id)) && (string_field(candidate, "projectID") == string_field(updated, "projectID"))) && (string_field(candidate, "action") == Some(action))) && 
-                                (string_field(candidate, "resource") == Some(resource))) })), 
+                (((string_field(&candidate, "id") != Some(id)) && (string_field(&candidate, "projectID") == string_field(&updated, "projectID"))) && (string_field(&candidate, "action") == Some(action))) && 
+                                (string_field(&candidate, "resource") == Some(resource))) }), 
                (*saved.lock()).clone()); 
 
           if duplicate { 
             error("ConflictError", 
-              vec![("resource", crate::json::Json::String(id))], 
+              vec![("resource".to_string(), crate::json::Json::String(id))], 
               (format!("A saved permission already allows {} for {}", 
                                 action, 
                  resource))) } else { 
                { 
                   *saved.lock() = 
               rt_list_map(
-                (std::sync::Arc::new(move |candidate| { 
-                  if (string_field(candidate, "id") == Some(id)) { updated } else { 
-                       candidate } })), 
+                (move |candidate| { 
+                  if (string_field(&candidate, "id") == Some(id)) { updated } else { 
+                       candidate } }), 
                  (*saved.lock()).clone()); 
             (match state.db { 
                Some(db) => { 
@@ -359,7 +355,7 @@ let now = (((rt_gettimeofday(()) * 1000.0)) as i64);
 
 
 pub fn pv_segs(segs: Vec<String>) -> RtValue {
-rt_string_concat("", (rt_list_map((std::sync::Arc::new(move |s| { rt_concat(&("["), &(rt_concat(&(s), &("]")))) })), segs)))
+rt_string_concat("", (rt_list_map((move |s| { rt_concat(&("["), &(rt_concat(&(s), &("]")))) }), segs)))
 }
 
 pub fn pv_k(name: String) -> RtValue {
@@ -377,7 +373,7 @@ Some((payload_error((rt_concat(&("Missing key\n  at "), &(pv_segs(segs)))))))
 }
 
 pub fn pv_first(checks: Vec<Option<String>>) -> RtValue {
-rt_list_find_map((std::sync::Arc::new(move |check| { check })), checks)
+rt_list_find_map((move |check| { check }), checks)
 }
 
 pub fn pv_suffix(null_ok: bool, expected: String) -> RtValue {
@@ -493,7 +489,7 @@ let json_ok = std::sync::Arc::new(move |rt_arg| match rt_arg {
           Some(value) => { (value).is_finite() } 
           None => { false }  }) } 
       crate::json::Json::Array(items) => { rt_list_for_all(json_ok, items) } 
-      crate::json::Json::Object(fields) => { rt_list_for_all((std::sync::Arc::new(move |_rt_arg0| { let (_, v) = _rt_arg0; json_ok(v) })), fields) } 
+      crate::json::Json::Object(fields) => { rt_list_for_all((move |_rt_arg0| { let (_, v) = _rt_arg0; json_ok(v) }), fields) } 
       _ => { true }  }); match 
 
         crate::json::find(name, payload) { 
@@ -501,9 +497,9 @@ let json_ok = std::sync::Arc::new(move |rt_arg| match rt_arg {
     Some(crate::json::Json::Null) if null_ok => { None } 
     Some(crate::json::Json::Object(fields)) => { 
       rt_list_find_map(
-        (std::sync::Arc::new(move |_rt_arg0| { let (key, value) = _rt_arg0; 
+        (move |_rt_arg0| { let (key, value) = _rt_arg0; 
           if json_ok(value) { None } else { 
-               pv_expected("JSON value", vec![pv_k(name), pv_k(key)]) } })), 
+               pv_expected("JSON value", vec![pv_k(name), pv_k(key)]) } }), 
         fields) } 
     Some(_) => { pv_expected((pv_suffix(null_ok, "object")), vec![pv_k(name)]) }  }
 }
@@ -517,7 +513,7 @@ match
     Some(crate::json::Json::Null) if null_ok => { None } 
     Some(crate::json::Json::Array(items)) => { 
       rt_list_find_map(
-        (std::sync::Arc::new(move |_rt_arg0| { let (index, item) = _rt_arg0; 
+        (move |_rt_arg0| { let (index, item) = _rt_arg0; 
               let at = rt_list_append(prefix, vec![pv_k(name), (index).to_string()]); 
           if elem_string { 
                   match item { 
@@ -528,12 +524,12 @@ match
               Some(elem), crate::json::Json::Object(_)) => { (
                       match (elem).as_str() { 
                   "PromptInput.FileAttachment" => { (match 
-                          crate::json::find("uri", item) { 
+                          crate::json::find("uri", &item) { 
                       None => { pv_missing((rt_list_append(at, vec![pv_k("uri")]))) } 
                       Some(crate::json::Json::String(_)) => { None } 
                       Some(_) => { pv_expected("string", (rt_list_append(at, vec![pv_k("uri")]))) }  }) } 
                   "Form.Field" => { (
-                          match (crate::json::find("key", item), crate::json::find("type", item)) { (
+                          match (crate::json::find("key", &item), crate::json::find("type", &item)) { (
                       Some(crate::json::Json::String(_)), Some(crate::json::Json::String(type_))) if 
                            rt_list_mem(type_, 
                              vec!["string", "number", "integer", "boolean", 
@@ -546,13 +542,13 @@ match
                         pv_req_string("string", at, None, item, "resource"), 
                         pv_opt_enum("Permission.Effect", false, at, 
                           vec!["allow", "deny", "ask"], item, "effect"), 
-                        (match crate::json::find("effect", item) { 
+                        (match crate::json::find("effect", &item) { 
                            None => { pv_missing((rt_list_append(at, vec![pv_k("effect")]))) } 
                            Some(_) => { None }  })]) } 
                   _ => { None }  }) } (
               Some(elem), _) => { pv_expected(elem, at) } (
-              None, _) => { None }  } } })), 
-        (rt_list_mapi((std::sync::Arc::new(move |index, item| { (index, item) })), items))) } 
+              None, _) => { None }  } } }), 
+        (rt_list_mapi((move |index, item| { (index, item) }), items))) } 
     Some(_) => { pv_expected((pv_suffix(null_ok, expected)), (rt_list_append(prefix, vec![pv_k(name)]))) }  }
 }
 
@@ -562,10 +558,10 @@ match crate::json::find(name, payload) {
     None => { if required { pv_missing(vec![pv_k(name)]) } else { None } } 
     Some(crate::json::Json::Object(fields)) => { 
       rt_list_find_map(
-        (std::sync::Arc::new(move |_rt_arg0| { let (key, value) = _rt_arg0; 
+        (move |_rt_arg0| { let (key, value) = _rt_arg0; 
                 match value { 
             crate::json::Json::String(_) => { None } 
-            _ => { pv_expected("string", vec![pv_k(name), pv_k(key)]) }  } })), 
+            _ => { pv_expected("string", vec![pv_k(name), pv_k(key)]) }  } }), 
         fields) } 
     Some(_) => { pv_expected("object", vec![pv_k(name)]) }  }
 }
@@ -614,15 +610,15 @@ if (crate::http_server::trim(request.body) == "") {
 
         parse_body(request) { 
     Ok(payload) => { (Some(payload), None) } 
-    Error(response) => { (None, Some(response)) }  } }
+    Err(response) => { (None, Some(response)) }  } }
 }
 
 // Kind-tagged decode failures beyond Payload (Query / Params).
 pub fn pv_kind_error(kind: String, message: String) -> crate::http_server::Response {
 json(Some(400), 
     (crate::json::Json::Object(
-       vec![("_tag", crate::json::Json::String("InvalidRequestError")), 
-         ("message", crate::json::Json::String(message)), ("kind", crate::json::Json::String(kind))])))
+       vec![("_tag".to_string(), crate::json::Json::String("InvalidRequestError".to_string())), 
+         ("message".to_string(), crate::json::Json::String(message)), ("kind".to_string(), crate::json::Json::String(kind))])))
 }
 
 // Record<string,string> field (mcp environment/headers): object
@@ -632,23 +628,23 @@ match crate::json::find(name, config) {
     None => { None } 
     Some(crate::json::Json::Object(fields)) => { 
       rt_list_find_map(
-        (std::sync::Arc::new(move |_rt_arg0| { let (key, value) = _rt_arg0; 
+        (move |_rt_arg0| { let (key, value) = _rt_arg0; 
                 match value { 
             crate::json::Json::String(_) => { None } 
             _ => { 
-              pv_expected("string", vec![pv_k("config"), pv_k(name), pv_k(key)]) }  } })), 
+              pv_expected("string", vec![pv_k("config"), pv_k(name), pv_k(key)]) }  } }), 
         fields) } 
     Some(_) => { pv_expected("object", vec![pv_k("config"), pv_k(name)]) }  }
 }
 
 // mcp timeout: object with PositiveInt startup/catalog/execution.
 pub fn pv_mcp_timeout(config: crate::json::Json) -> RtValue {
-match crate::json::find("timeout", config) { 
+match crate::json::find("timeout", &config) { 
     None => { None } 
     Some(timeout @ crate::json::Json::Object(_)) => { 
       pv_first(
         (rt_list_map(
-           (std::sync::Arc::new(move |field| { match 
+           (move |field| { match 
                    crate::json::find(field, timeout) { 
                None => { None } 
                Some(crate::json::Json::Number(raw)) => { (match 
@@ -664,7 +660,7 @@ match crate::json::find("timeout", config) {
                    _ => { None }  }) } 
                Some(_) => { 
                  pv_expected("number", 
-                   vec![pv_k("config"), pv_k("timeout"), pv_k(field)]) }  } })), 
+                   vec![pv_k("config"), pv_k("timeout"), pv_k(field)]) }  } }), 
            vec!["startup", "catalog", "execution"]))) } 
     Some(_) => { pv_expected("object", vec![pv_k("config"), pv_k("timeout")]) }  }
 }
@@ -683,22 +679,22 @@ let union =
     "{ readonly \"type\": \"local\", ... } | { readonly \"type\": \
      \"remote\", ... }"; match 
 
-        crate::json::find("config", payload) { 
+        crate::json::find("config", &payload) { 
     None => { pv_missing(vec![pv_k("config")]) } 
     Some(config @ crate::json::Json::Object(_)) => { (match 
-            crate::json::find("type", config) { 
-        Some(crate::json::Json::String("local")) => { 
+            crate::json::find("type", &config) { 
+        Some(crate::json::Json::String("local".to_string())) => { 
           pv_first(
             (
 
             rt_list_append(vec![pv_array("array", None, true, true, false, vec![pv_k("config")], config, "command"), pv_opt_string("string", false, vec![pv_k("config")], None, config, "cwd"), 
                pv_string_record(config, "environment")], 
               pv_mcp_common(config)))) } 
-        Some(crate::json::Json::String("remote")) => { 
+        Some(crate::json::Json::String("remote".to_string())) => { 
           pv_first(
             (
 
-            rt_list_append(vec![pv_req_string("string", vec![pv_k("config")], None, config, "url"), pv_string_record(config, "headers"), (match crate::json::find("oauth", config) { 
+            rt_list_append(vec![pv_req_string("string", vec![pv_k("config")], None, config, "url"), pv_string_record(config, "headers"), (match crate::json::find("oauth", &config) { 
                   None | Some(crate::json::Json::Bool(false)) => { None } 
                   Some(oauth @ crate::json::Json::Object(_)) => { 
                     pv_first(
@@ -711,7 +707,7 @@ let union =
                         pv_opt_string("string", false, 
                                 vec![pv_k("config"), pv_k("oauth")], None, oauth, 
                           "scope"), 
-                        (match crate::json::find("callback_port", oauth) { 
+                        (match crate::json::find("callback_port", &oauth) { 
                            None => { None } 
                            Some(crate::json::Json::Number(raw)) => { (match 
                                 rt_float_of_string_opt(raw) { 
@@ -748,13 +744,13 @@ let union =
 }
 
 pub fn pv_credential_value(payload: crate::json::Json) -> RtValue {
-match crate::json::find("value", payload) { 
+match crate::json::find("value", &payload) { 
     None => { pv_missing(vec![pv_k("value")]) } 
     Some(value @ crate::json::Json::Object(_)) => { (match 
-            crate::json::find("type", value) { 
-        Some(crate::json::Json::String("key")) => { 
+            crate::json::find("type", &value) { 
+        Some(crate::json::Json::String("key".to_string())) => { 
           pv_req_string("string", vec![pv_k("value")], None, value, "key") } 
-        Some(crate::json::Json::String("oauth")) => { 
+        Some(crate::json::Json::String("oauth".to_string())) => { 
           pv_req_string("string", vec![pv_k("value")], None, value, "methodID") } 
         Some(crate::json::Json::String("external" | "command")) => { None } 
         _ => { pv_expected("Credential.Value", vec![pv_k("value")]) }  }) } 
@@ -764,20 +760,20 @@ match crate::json::find("value", payload) {
 pub fn pv_config_patch(payload: crate::json::Json) -> RtValue {
 pv_first(
     vec![pv_opt_string("string", true, vec![], None, payload, "shell"), 
-      (match crate::json::find("agents", payload) { 
+      (match crate::json::find("agents", &payload) { 
          None => { None } 
          Some(crate::json::Json::Object(agents)) => { 
            rt_list_find_map(
-             (std::sync::Arc::new(move |_rt_arg0| { let (name, agent) = _rt_arg0; 
+             (move |_rt_arg0| { let (name, agent) = _rt_arg0; 
                      match agent { 
                  crate::json::Json::Object(_) => { 
                    pv_opt_string("Config.ModelShort", 
                               true, vec![pv_k("agents"), pv_k(name)], None, 
                      agent, "model") } 
-                 _ => { pv_expected("object", vec![pv_k("agents"), pv_k(name)]) }  } })), 
+                 _ => { pv_expected("object", vec![pv_k("agents"), pv_k(name)]) }  } }), 
              agents) } 
          Some(_) => { pv_expected("object", vec![pv_k("agents")]) }  }), 
-      (match crate::json::find("experimental", payload) { 
+      (match crate::json::find("experimental", &payload) { 
          None => { None } 
          Some(experimental @ crate::json::Json::Object(_)) => { 
            pv_first(
@@ -816,7 +812,7 @@ match crate::json::find(name, payload) {
 // Push.DeviceSettings { default: Push.Level }: optional on
 // register and device.update, null rejected.
 pub fn pv_push_device_settings(payload: crate::json::Json) -> RtValue {
-match crate::json::find("settings", payload) { 
+match crate::json::find("settings", &payload) { 
     None => { None } 
     Some(settings @ crate::json::Json::Object(_)) => { 
       pv_req_enum("Push.Level", vec![pv_k("settings")], 
@@ -825,7 +821,7 @@ match crate::json::find("settings", payload) {
 }
 
 pub fn pv_size(cols_first: bool, payload: crate::json::Json) -> RtValue {
-match crate::json::find("size", payload) { 
+match crate::json::find("size", &payload) { 
     None => { None } 
     Some(size @ crate::json::Json::Object(_)) => { 
           let positive = std::sync::Arc::new(move |name| { match 
@@ -850,7 +846,7 @@ match crate::json::find("size", payload) {
 pub fn pv_min_string(required: bool, prefix: String, payload: crate::json::Json, name: String) -> RtValue {
 match crate::json::find(name, payload) { 
     None => { if required { pv_missing((rt_list_append(prefix, vec![pv_k(name)]))) } else { None } } 
-    Some(crate::json::Json::String("")) => { 
+    Some(crate::json::Json::String("".to_string())) => { 
       pv_expected("a value with a length of at least 1", 
         (rt_list_append(prefix, vec![pv_k(name)]))) } 
     Some(crate::json::Json::String(_)) => { None } 

@@ -278,9 +278,9 @@ pub fn events_stream(
                         ))));
                     }
                     match crate::platform::process::select(
-                        vec![stream.wake_r], vec![], vec![], remaining,
+                        &[stream.wake_r as i32], &[], &[], remaining,
                     ) {
-                        Ok((ready, _, _)) if !ready.is_empty() => {
+                        (ready, _, _) if !ready.is_empty() => {
                             let mut chunk = [0u8; 64];
                             let _ = unix_read(stream.wake_r, &mut chunk);
                         }

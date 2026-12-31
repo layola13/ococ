@@ -1,84 +1,6 @@
-/* RT-TODO: continuation of previous part (split mid-declaration)
-      (Int64.to_float session.crate::session::TimeUpdated, crate::session::Id session)
-    in
-    let before_anchor session anchor_time anchor_id =
-      let time, id = key session in
-      match order {
-      Session_store.Asc =>
-          time < anchor_time || (time = anchor_time && id < AnchorId)
-      Session_store.Desc =>
-          time > anchor_time || (time = anchor_time && id > anchor_id)
-    in
-    let after_anchor session anchor_time anchor_id =
-      let time, id = key session in
-      match order {
-      Session_store.Asc =>
-          time > anchor_time || (time = anchor_time && id > anchor_id)
-      Session_store.Desc =>
-          time < anchor_time || (time = anchor_time && id < AnchorId)
-    in
-    let page =
-      match cursor {
-      None => crate::session_store::Take limit all
-      Some(c) when c.anchor_direction = "next" =>
-          all
-          |> List.filter (|s| after_anchor s c.anchor_time c.anchor_id)
-          |> crate::session_store::Take limit
-      Some(c) =>
-          /* previous: nearest page before anchor, in sort order */
-          let before =
-            List.filter
-              (|s| before_anchor s c.anchor_time c.anchor_id)
-              all
-
-}}}
-*/
-pub type RtAny = String; // RT-TODO: placeholder type
-/* RT-TODO: continuation fragment (split mid-declaration), preserved verbatim:
-          in
-          let n = List.length before in
-          List.filteri (fun i _ -> i >= n - limit) before
-    in
-    let make_cursor direction session =
-      list_cursor_make
-        {
-          search;
-          order =
-            match (match cursor {
-             Some(c) => c.order
-             None => crate::http_server::QueryParam request "order");
-          parent_id =
-            (match parent {
-             Session_store.All => None
-             Session_store.Root => Some(None)
-             Session_store.Parent parent => Some (Some(parent)));
-          archived;
-          directory;
-          project;
-          subpath;
-          anchor_id = crate::session::Id session;
-          anchor_time = Int64.to_float session.crate::session::TimeUpdated;
-          anchor_direction = direction;
-        }
-    in
-    /* Both cursors always present; empty page: both null. */
-    let cursor_fields =
-      match page {
-      [] => [ ("previous", Json.Null); ("next", Json.Null) ]
-      first :: RtAny =>
-          let last = List.nth page (List.length page - 1) in
-          [
-            ("previous", Json.String (make_cursor "previous" first));
-            ("next", Json.String (make_cursor "next" last));
-          ]
-    in
-    Ok
-      (crate::http_server::JsonResponse
-         (Json.Object
-            [
-              ("data", Json.Array (List.map (info_json ctx) page));
-              ("cursor", Json.Object cursor_fields);
-            ]))
+// Ported from lib/server_handlers.ml (ococ 0.1.249), part 02.
+use super::*;
+use crate::json::Json;
 
 /* --- session create / get / remove / update --- */
 
@@ -90,744 +12,718 @@ pub type RtAny = String; // RT-TODO: placeholder type
    Shared by session.create, session.update, and the
    session.permissions event publish in Server_events. Rule
    field validation itself lives in pv_permissions. */
-*/
-pub fn permissions_ruleset(value: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
+pub fn permissions_ruleset(value: &Json) -> Json {
   match value {
-  crate::json::Json::Array(rules) =>
-      crate::json::Json::Array((crate::server_handlers::rt_list_map(,rule,
-             crate::json::Json::Object
-               (crate::server_handlers::rt_list_filter_map(,name|
-                    crate::server_handlers::rt_option_map(|field| (name, Field),crate::json::find(name,rule)),[ "action", "resource", "effect" ])),rules)))
-  _ => value
+    Json::Array(rules) => Json::Array(rules.iter().map(|rule| {
+      Json::Object(["action", "resource", "effect"].iter()
+        .filter_map(|name| crate::json::find(name, rule).map(|field| (name.to_string(), field)))
+        .collect())
+    }).collect()),
+    _ => value.clone(),
+  }
+}
 
 /* projectID for a session location: the server project when the
    directory is in the same project (same git root, or under the
    server directory), else that directory's own project id
    (project.ts resolve, dual-serve v2.5.1 par115: create/import
    outside the server project carry the other project's id). */
-}}
-pub fn project_id_for_directory(ctx: super::Context, directory: String) -> RtAny /*RT-TODO: return type*/ {
-  if ctx.project_id = "" { None }
-  else {
-    let directory = crate::session_deep::normalize_path(directory) } ;
-    let server = crate::session_deep::normalize_path(ctx.directory) ;
-    let same_project =
-      directory = server
-      || (match
-            ( crate::session_deep::find_git_root(directory),
-              match crate::session_deep::find_git_root(server) ) {
-         Some(a) }, Some((b)) => a = b, _ =>
-             crate::server_handlers::rt_string_length(&directory) > crate::server_handlers::rt_string_length(&server)
-             && crate::server_handlers::rt_string_sub(&directory,0,crate::server_handlers::rt_string_length(&server) + 1)
-                == server + "/")
-    ;
-    if same_project { Some((ctx).project_id) }
-    else { Some((crate::project_id::resolve(directory))) }
+pub fn project_id_for_directory(ctx: &Context, directory: &str) -> Option<String> {
+  if ctx.project_id.is_empty() { return None; }
+  let directory = crate::session_deep::normalize_path(directory);
+  let server = crate::session_deep::normalize_path(&ctx.directory);
+  let same_project = directory == server || match (
+    crate::session_deep::find_git_root(&directory),
+    crate::session_deep::find_git_root(&server),
+  ) {
+    (Some(a), Some(b)) => a == b,
+    _ => directory.len() > server.len()
+      && directory[..server.len() + 1] == format!("{}/", server),
+  };
+  if same_project { Some(ctx.project_id.clone()) }
+  else { Some(crate::project_id::resolve(&directory)) }
 }
-pub fn session_create(ctx: super::Context, request: crate::http_server::Request) -> RtAny /*RT-TODO: return type*/ {
-  let payload = parse_body(request)? ;
-  let id = string_field(payload,"id")? ;
-  let parentID = string_field(payload,"parentID")? ;
-  let title = string_field(payload,"title")? ;
-  let agent =
-    string_field("Agent.ID | null",payload,"agent")?
-  ;
-  let* location =
-    match crate::json::find("location",payload) {
-    None | Some((Json).Null) => Ok(None,Some) (crate::json::Json::Object(_) as loc) => (
-        match crate::json::find("directory",loc) { Some((crate::json::Json::String directory))
-          if parentID == None
-               && (directory == ""
-               || (directory([0]) != '/'
-                   && !
-                        (crate::server_handlers::rt_string_length(&directory) >= 3
-                         && ((directory([0]) >= 'A' && directory([0]) <= 'Z')
-                             || (directory([0]) >= 'a'
-                                 && directory([0]) <= 'z'))
-                         && directory([1]) == ':'
-                         && (directory([2]) == '\\' || directory([2]) == '/'))
-                   && !
-                        (crate::server_handlers::rt_string_length(&directory) >= 2
-                         && directory([0]) == '\\'
-                         && directory([1]) == '\\'))) =>
-            /* AbsolutePath brand passes decode, then location
-               resolution defects: 500 UnknownError (v2.5.1).
-               With parentID the payload location is ignored
-               (protocol annotation; handler drops it), so even a
-               relative/empty directory never resolves. Decode
-               shape errors above still reject first. */,
-            Err(defect_error())
-        _ =>
-        Ok((Some({
-               crate::session::Directory ==
-                 match (match crate::json::find("directory",loc) {
-                  Some(crate::json::Json::String directory) => directory, _ => (pub ctx: Context).directory),
-               /* Location.PublicRef omits workspaceID
-                  (schema/src/location.ts), so a client-sent
-                  workspaceID is excess at decode and never
-                  reaches the row; only directory is picked.
-                  A stored-row workspaceID likewise never
-                  echoes: crate::session::info_json emits PublicRef
-                  (par749). */
-               workspaceID == None;
-             })))
-    Some(_) =>
-        Err(payload_expected("Location.PublicRef | null",[ "location" ]))
-  in
-  let model = model_ref_field(payload)? ;
+
+pub fn session_create(ctx: &Context, request: &crate::http_server::Request) -> RespResult {
+  let payload = parse_body(request)?;
+  let id = string_field(None, &payload, "id")?;
+  let parent_id = string_field(None, &payload, "parentID")?;
+  let title = string_field(None, &payload, "title")?;
+  let agent = string_field(Some("Agent.ID | null"), &payload, "agent")?;
+  let location = match crate::json::find("location", &payload) {
+    None | Some(Json::Null) => None,
+    Some(loc @ Json::Object(_)) => {
+      match crate::json::find("directory", &loc) {
+        Some(Json::String(directory))
+          if parent_id.is_none()
+            && (directory.is_empty()
+              || (!directory.starts_with('/')
+                && !(directory.len() >= 3
+                  && directory.as_bytes()[0].is_ascii_alphabetic()
+                  && directory.as_bytes()[1] == b':'
+                  && (directory.as_bytes()[2] == b'\\' || directory.as_bytes()[2] == b'/'))
+                && !(directory.len() >= 2
+                  && directory.as_bytes()[0] == b'\\'
+                  && directory.as_bytes()[1] == b'\\'))) => {
+          /* AbsolutePath brand passes decode, then location
+             resolution defects: 500 UnknownError (v2.5.1).
+             With parentID the payload location is ignored
+             (protocol annotation; handler drops it), so even a
+             relative/empty directory never resolves. Decode
+             shape errors above still reject first. */
+          return Err(defect_error());
+        }
+        _ => Some(crate::session::Location {
+          directory: match crate::json::find("directory", &loc) {
+            Some(Json::String(directory)) => directory,
+            _ => ctx.directory.clone(),
+          },
+          /* Location.PublicRef omits workspaceID
+             (schema/src/location.ts), so a client-sent
+             workspaceID is excess at decode and never
+             reaches the row; only directory is picked.
+             A stored-row workspaceID likewise never
+             echoes: Session.info_json emits PublicRef
+             (par749). */
+          workspaceID: None,
+        }),
+      }
+    }
+    Some(_) => return Err(payload_expected("Location.PublicRef | null", &["location"])),
+  };
+  let model = model_ref_field(&payload)?;
   /* No explicit location: the session row takes the server location
      (info_json reads the row, par52), not the process cwd. With
      parentID the explicit location is dropped entirely (original
      handler passes only parentID; core create takes
      parent.location), so location/projectID/subpath all inherit
      from the parent row in the store. */
-  let location =
-    match (location, parentID) {
-    _, Some((_)) => None,
-    Some(_), None => location(None), None =>
-        Some({ crate::session::Directory == (pub ctx: Context).directory, workspaceID == None })
-  in
+  let location = match (location, &parent_id) {
+    (_, Some(_)) => None,
+    (Some(loc), None) => Some(loc),
+    (None, None) => Some(crate::session::Location {
+      directory: ctx.directory.clone(), workspaceID: None,
+    }),
+  };
   /* Project resolves from the session location (dual-serve
      v2.5.1, par115): a location in another project carries that
      project's id, not the server's; a child without a location
      inherits the parent's. Same-project locations keep the
      server project id. */
-  let projectID =
-    match location {
+  let project_id = match &location {
     None => None,
-    Some(loc) => project_id_for_directory(ctx,loc.directory)
-  in
-  let permissions =
-    match crate::json::find("permissions",payload) {
-    Some((crate::json::Json::Array _ as value)) => Some((permissions_ruleset(value))),
-    _ => None
-  in
-  let metadata =
-    match crate::json::find("metadata",payload) {
-    Some((crate::json::Json::Object fields)) => Some((fields)),
-    _ => None
-  in
+    Some(loc) => project_id_for_directory(ctx, &loc.directory),
+  };
+  let permissions = match crate::json::find("permissions", &payload) {
+    Some(value @ Json::Array(_)) => Some(permissions_ruleset(&value)),
+    _ => None,
+  };
+  let metadata = match crate::json::find("metadata", &payload) {
+    Some(Json::Object(fields)) => Some(fields),
+    _ => None,
+  };
   /* session.ts create: subpath = location relative to project
      root ("" at root, omitted from Info, carried by created). */
-  let subpath =
-    crate::server_handlers::rt_option_map(,pub loc: crate::session::Location,
-        crate::session_deep::subpath_of_directory(loc.directory),location)
-  ;
-  match
-    match crate::session_store::create(ctx.store,id,parentID,projectID,agent,model,title,location) subpath, (metadata,permissions,) {
-  Ok(session) =>
-      crate::server_handlers::rt_option_iter(,persist, persist(session),ctx.persist_session) },
-      Ok(data_response(info_json(ctx,session)),Error) (Session_store.Not_found parent_id) =>
-      Err(session_not_found(parent_id))
-}}}}})}}}
-pub fn with_session(ctx: super::Context, params: Vec<(String, String)>, f: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  match param(params,"sessionID") {
-  None => Err(invalid_request("sessionID is required")),
-  Some(session_id) => (
-      match crate::session_store::get(ctx.store,session_id) {
-      None => Err(session_not_found(session_id)),
-      Some(session) => f(session_id,session))
-}}}
-pub fn session_get(ctx: super::Context, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
-  with_session(ctx,params,|_, session|
-      Ok(data_response(info_json(ctx,session))))
+  let subpath = location.as_ref().map(|loc| crate::session_deep::subpath_of_directory(&loc.directory));
+  match crate::session_store::create(&ctx.store, id, parent_id, project_id, agent, model, title, location, subpath, metadata, permissions) {
+    Ok(session) => {
+      if let Some(persist) = ctx.persist_session { persist(&session); }
+      Ok(data_response(None, info_json(ctx, &session)))
+    }
+    Err(crate::session_store::Error::Not_found(parent_id)) => Err(session_not_found(&parent_id)),
+  }
 }
-pub fn session_remove(ctx: super::Context, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
-  match param(params,"sessionID") {
-  None => Err(invalid_request("sessionID is required")),
-  Some(session_id) => (
-      let result =
-        match ctx.remove_session {
-        Some((remove)) => (
-            match remove(session_id) {
-            Ok(()) => Ok(no_content,Error) _ => Err(session_not_found(session_id))),
-        None => (
-            match crate::session_store::remove(ctx.store,session_id) {
-            Ok(()) => Ok(no_content,Error) (Session_store.Not_found id) =>
-                Err(session_not_found(id)))
-      in
-      match (match result {
-       Ok((_)) => crate::goal_wire::notify_deleted(session_id,Error) _ => ());
-      result)
-}}}}}}
-pub fn session_update(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
-  with_session(ctx,params,|_, session|
-      let payload = parse_body(request)? ;
-      let title = string_field(payload,"title")? ;
-      let changed = crate::server_handlers::rt_ref(false) ;
-      match (match title {
-       Some(title) if title != "" =>
-           session.title = Some(title);*
-           changed == true,
-       _ => ());
-      match (match crate::json::find("permissions",payload) {
-       Some(crate::json::Json::Array _ as value) =>
-           session.permissions = Some(permissions_ruleset(value));*
-           changed == true,
-       _ => ());
-      match (match crate::json::find("metadata",payload) {
-       Some(crate::json::Json::Object fields) =>
-           /* cwd-store writeStored: a metadata update preserves
-              the stored session cwd. */
-           let cwd = crate::session::cwd(session) ;
-           session.metadata =
-             (if fields == [] { None } else { Some(fields) });
-           crate::session::set_cwd(session,cwd);*
-           changed == true,
-       _ => ());
-      /* session.archive/unarchive (session/session.ts): idempotent
-         -- archiving an archived session (or unarchiving a live
-         one) is a no-op with no stamp change and no event; a real
-         transition stamps/clears time.archived and bumps
-         time.updated (dual-serve v2.5.1, par113). */
-      match (match crate::json::find("archived",payload) {
-       Some(crate::json::Json::Bool true) if session.time_archived == None =>
-           session.time_archived = Some(crate::message::now_ms());*
-           changed == true
-       Some (crate::json::Json::Bool false) if session.time_archived != None =>
-           session.time_archived = None;*
-           changed == true,
-       _ => ());
-      if !changed({ {
-        crate::session::touch(session);
-        crate::server_handlers::rt_option_iter(|persist| persist(session),ctx.persist_session)
-      } });
-      Ok(no_content))
-}}}}}
-pub fn session_switch_agent(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
-  with_session(ctx,params,|_, session|
-      let payload = parse_body(request)? ;
-      let agent = string_field(payload,"agent")? ;
-      match agent {
-      Some(agent) =>
-          if crate::session::switch_agent(session,agent) {
-            crate::server_handlers::rt_option_iter(|persist| persist(session),ctx.persist_session) };,
-          Ok(no_content)
-      None =>
-          Err(invalid_request("agent","agent is required")))
-}}
-pub fn session_switch_model(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
-  with_session(ctx,params,|_, session|
-      let payload = parse_body(request)? ;
-      let model = model_ref_field(payload)? ;
-      match model {
-      Some(model) =>
-          if crate::session::switch_model(session,model) {
-            crate::server_handlers::rt_option_iter(|persist| persist(session),ctx.persist_session) };,
-          Ok(no_content)
-      None =>
-          Err(invalid_request("model","model is required")))
+
+pub fn with_session<F: FnOnce(&str, &mut crate::session::T) -> RespResult + Drop>(
+  ctx: &Context, params: &[(String, String)], f: F,
+) -> RespResult {
+  match param(params, "sessionID") {
+    None => Err(invalid_request(None, "sessionID is required".to_string())),
+    Some(session_id) => match crate::session_store::get(&ctx.store, &session_id) {
+      None => Err(session_not_found(&session_id)),
+      Some(mut session) => {
+        let before = session.clone();
+        let result = f(&session_id, &mut session);
+        /* OCaml mutates the stored row in place; the store hands
+           out clones, so write back only when the handler changed
+           the row (an unchanged write-back could clobber inner
+           store writes made during the handler).
+           RT-TODO: capture state unresolved if both changed. */
+        if session != before { crate::session_store::put(&ctx.store, session); }
+        result
+      }
+    },
+  }
+}
+
+pub fn session_get(ctx: &Context, params: &[(String, String)]) -> RespResult {
+  with_session(ctx, params, |_, session| Ok(data_response(None, info_json(ctx, session))))
+}
+
+pub fn session_remove(ctx: &Context, params: &[(String, String)]) -> RespResult {
+  match param(params, "sessionID") {
+    None => Err(invalid_request(None, "sessionID is required".to_string())),
+    Some(session_id) => {
+      let result = match ctx.remove_session {
+        Some(remove) => match remove(&session_id) {
+          Ok(()) => Ok(no_content()),
+          Err(_) => Err(session_not_found(&session_id)),
+        },
+        None => match crate::session_store::remove(&ctx.store, &session_id) {
+          Ok(()) => Ok(no_content()),
+          Err(crate::session_store::Error::Not_found(id)) => Err(session_not_found(&id)),
+        },
+      };
+      if result.is_ok() { crate::goal_wire::notify_deleted(&session_id); }
+      result
+    }
+  }
+}
+
+pub fn session_update(ctx: &Context, request: &crate::http_server::Request, params: &[(String, String)]) -> RespResult {
+  with_session(ctx, params, |_, session| {
+    let payload = parse_body(request)?;
+    let title = string_field(None, &payload, "title")?;
+    let mut changed = false;
+    if let Some(title) = title {
+      if !title.is_empty() {
+        session.title = Some(title);
+        changed = true;
+      }
+    }
+    if let Some(value @ Json::Array(_)) = crate::json::find("permissions", &payload) {
+      session.permissions = Some(permissions_ruleset(&value));
+      changed = true;
+    }
+    if let Some(Json::Object(fields)) = crate::json::find("metadata", &payload) {
+      /* cwd-store writeStored: a metadata update preserves
+         the stored session cwd. */
+      let cwd = crate::session::cwd(session);
+      session.metadata = if fields.is_empty() { None } else { Some(fields) };
+      crate::session::set_cwd(session, cwd);
+      changed = true;
+    }
+    /* session.archive/unarchive (session/session.ts): idempotent
+       -- archiving an archived session (or unarchiving a live
+       one) is a no-op with no stamp change and no event; a real
+       transition stamps/clears time.archived and bumps
+       time.updated (dual-serve v2.5.1, par113). */
+    match crate::json::find("archived", &payload) {
+      Some(Json::Bool(true)) if session.time_archived.is_none() => {
+        session.time_archived = Some(crate::message::now_ms());
+        changed = true;
+      }
+      Some(Json::Bool(false)) if session.time_archived.is_some() => {
+        session.time_archived = None;
+        changed = true;
+      }
+      _ => {}
+    }
+    if changed {
+      crate::session::touch(session);
+      if let Some(persist) = ctx.persist_session { persist(session); }
+    }
+    Ok(no_content())
+  })
+}
+
+pub fn session_switch_agent(ctx: &Context, request: &crate::http_server::Request, params: &[(String, String)]) -> RespResult {
+  with_session(ctx, params, |_, session| {
+    let payload = parse_body(request)?;
+    let agent = string_field(None, &payload, "agent")?;
+    match agent {
+      Some(agent) => {
+        if crate::session::switch_agent(session, agent) {
+          if let Some(persist) = ctx.persist_session { persist(session); }
+        }
+        Ok(no_content())
+      }
+      None => Err(invalid_request(Some("agent"), "agent is required".to_string())),
+    }
+  })
+}
+
+pub fn session_switch_model(ctx: &Context, request: &crate::http_server::Request, params: &[(String, String)]) -> RespResult {
+  with_session(ctx, params, |_, session| {
+    let payload = parse_body(request)?;
+    let model = model_ref_field(&payload)?;
+    match model {
+      Some(model) => {
+        if crate::session::switch_model(session, model) {
+          if let Some(persist) = ctx.persist_session { persist(session); }
+        }
+        Ok(no_content())
+      }
+      None => Err(invalid_request(Some("model"), "model is required".to_string())),
+    }
+  })
+}
 
 /* --- prompt admission --- */
-}}
-pub fn find_message_owner(ctx: super::Context, message_id: String) -> RtAny /*RT-TODO: return type*/ {
-  crate::session_store::find_message_owner(ctx.store,message_id)
 
+pub fn find_message_owner(ctx: &Context, message_id: &str) -> Option<(String, crate::message::T)> {
+  crate::session_store::find_message_owner(&ctx.store, message_id)
+}
 
 /* session/prompt.ts materialize: PromptInput files (data: / file:
    URIs) become stored FileAttachments {data, mime, source, name?,
    description?, mention?} at admission; unreadable or unsupported
    attachments fail with InvalidRequestError field "files" (prompt)
    or the bare message (command execution error). */
-}
 pub const max_attachment_bytes: i64 = 20 * 1024 * 1024;
-pub fn attachment_mime_of_name(name: String) -> RtAny /*RT-TODO: return type*/ {
-  let ext =
-    match crate::server_handlers::rt_string_rindex_opt(&name,'.') {
-    Some((i)) =>
-        crate::server_handlers::rt_string_lowercase_ascii((crate::server_handlers::rt_string_sub(&name,i,crate::server_handlers::rt_string_length(&name,- i)))),
-    None => ""
-  in
-  match ext {
-  ".zip" => Some(("application/zip")),
-  ".tar" => Some(("application/x-tar")),
-  ".gz" => Some(("application/gzip")),
-  ".bz2" => Some(("application/x-bzip2")),
-  ".xz" => Some(("application/x-xz")),
-  ".7z" => Some(("application/x-7z-compressed")),
-  ".rar" => Some(("application/vnd.rar")),
-  ".mp3" => Some(("audio/mpeg")),
-  ".wav" => Some(("audio/wav")),
-  ".ogg" => Some(("audio/ogg")),
-  ".flac" => Some(("audio/flac")),
-  ".mp4" => Some(("video/mp4")),
-  ".mov" => Some(("video/quicktime")),
-  ".webm" => Some(("video/webm")),
-  ".doc" => Some(("application/msword")),
-  ".docx" =>,
-      Some(("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
-  ".xls" => Some(("application/vnd.ms-excel")),
-  ".xlsx" =>,
-      Some(("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-  ".ppt" => Some(("application/vnd.ms-powerpoint")),
-  ".pptx" =>
-      Some("application/vnd.openxmlformats-officedocument.presentationml.presentation",".bin"), ".exe", ".dll", ".so" | ".dylib" =>,
-      Some(("application/octet-stream"))
-  _ => crate::prompt_attach::mime_of_path(name)
-}}}
-pub fn attachment_is_textual(mime: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  mime = ""
-  || (crate::server_handlers::rt_string_length(&mime) >= 5 && crate::server_handlers::rt_string_sub(&mime,0,5) == "text/")
-  || mime == "application/json"
-  || mime == "application/xml"
-  || mime == "application/javascript"
-  || mime == "application/x-javascript"
-  ||
-  let suffix s =
-    crate::server_handlers::rt_string_length(&mime) >= crate::server_handlers::rt_string_length(&s)
-    && crate::server_handlers::rt_string_sub(&mime,crate::server_handlers::rt_string_length(&mime,- crate::server_handlers::rt_string_length,s),crate::server_handlers::rt_string_length(&s))
-       == s
-  ;
-  suffix("+json") || suffix("+xml")
-}
-pub fn attachment_fallback_mime(candidates: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let go = |__arg| match __arg {
-    [] => "application/octet-stream", crate::server_handlers::rt_cons(Some((mime)), _rest)
-      if mime != ""
-           && mime != "application/octet-stream"
-           && !
-                (crate::server_handlers::rt_string_length(&mime) >= 6 && crate::server_handlers::rt_string_sub(&mime,0,6) == "image/")
-           && mime != "application/pdf"
-           && ! (attachment_is_textual(mime)) =>
-        mime(crate::server_handlers::rt_cons(_, rest)) => go(rest)}
-  ;
-  go(candidates)
-}
-pub fn attachment_label(item: crate::json::Json, uri: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  match crate::server_handlers::rt_option_bind(crate::json::find("name",item),crate::json::as_string) {
-  Some((name)) => name,
-  None =>
-      if crate::server_handlers::rt_string_length(&uri) >= 5 && crate::server_handlers::rt_string_sub(&uri,0,5) == "data:" {
-        "inline attachment" }
-      else { uri }
-}}
-pub fn prompt_mention_field(item: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
-  match crate::json::find("mention",item) {
-  Some((crate::json::Json::Object _ as mention)) =>
-      [
-        ( "mention",
-          crate::json::Json::Object((crate::server_handlers::rt_list_filter_map(,key,
-                 crate::server_handlers::rt_option_map(,value| (key, Value),crate::json::find(key,mention)),[ "start", "end", "text" ]))) ),
-      ]
-  _ => []
-}}
-pub fn prompt_file_source(value: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
-  match value {
-  crate::json::Json::Object, _ => (
-      match crate::json::find("type",value) {
-      Some((crate::json::Json::String "inline")) =>
-          crate::json::Json::Object([ ("type", crate::json::Json::String "inline") ],Some) (crate::json::Json::String("uri")) =>
-          match crate::json::Json::Object(crate::server_handlers::rt_cons(("type", crate::json::Json::String "uri"), (match crate::json::find("uri",value) {
-            Some(crate::json::Json::String _ as uri) => [ ("uri", Uri) ],
-            _ => [])),Some) (crate::json::Json::String(other)) =>
-          crate::json::Json::Object([ ("type", crate::json::Json::String other) ]),
-      _ => value),
-  _ => value
-}}}}
-pub fn materialize_one_file(item: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
-  let uri =
-    crate::server_handlers::rt_option_value(crate::server_handlers::rt_option_bind(crate::json::find("uri",item),crate::json::as_string),"")
-  ;
-  let label = attachment_label(item,uri) ;
-  let name_field =
-    crate::server_handlers::rt_option_bind(crate::json::find("name",item),crate::json::as_string)
-  ;
-  let finish ~bytes ~base64 ~source ~resolved_name ~declared ~start ~end_
-      ~detected_mime =
-    if crate::server_handlers::rt_string_length(&bytes) > max_attachment_bytes({
-      Error
-        (format!( "Attachment exceeds the {} byte limit: {}",max_attachment_bytes,label)) })
-    else {
-      let detected =
-        crate::server_handlers::rt_option_value(detected_mime,(crate::mime::detect(bytes))) }
-      ;
-      let file_name =
-        match resolved_name { Some((_)) as n => n, None => name_field
-      in
-      let mime =
-        if detected = "application/octet-stream" {
-          attachment_fallback_mime([
-              declared,
-              crate::server_handlers::rt_option_bind(file_name,attachment_mime_of_name),
-            ]) }
-        else { detected }
-      ;
-      let content, base64 =
-        if mime == "text/plain" && start != None {
-          let start = crate::server_handlers::rt_option_get(start) } ;
-          let lines = crate::server_handlers::rt_string_split_on_char('\n',&bytes) ;
-          let sliced =
-            crate::server_handlers::rt_pipe(lines, crate::server_handlers::rt_list_filteri) (,i, _,
-                   i >= start - 1
-                   && (match end_ { None => true, Some((e)) => i < e))
-          in
-          (crate::server_handlers::rt_string_concat("\n",sliced), None)
-        else (bytes, base64)
-      in
-      let data =
-        match base64 {
-        Some((value)) => value,
-        None => crate::image_resize::base64_encode(content)
-      in
-      let resizable =
-        crate::server_handlers::rt_list_mem(mime,[ "image/png", "image/jpeg", "image/gif", "image/webp",
-            "image/bmp" ])
-      ;
-      let normalized =
-        if ! resizable({ Ok(data, Mime) })
-        else {
-          match
-            crate::image_resize::normalize(crate::image_resize::default_limits,label) { crate::image_resize::Mime; base64 = data }
-          with
-          Ok(result) } => Ok(result.base64, result.mime,Error) Image_resize.Resizer_unavailable => Ok(data, Mime,Error) error => Err(crate::image_resize::error_message(error))
-      ;
-      match normalized {
-      Err(_) as error => error(Ok) (data, Mime) =>
-          Ok((crate::json::Json::Object
-               (crate::server_handlers::rt_append(crate::server_handlers::rt_append(crate::server_handlers::rt_append([
-                  ("data", crate::json::Json::String data),
-                  ("mime", crate::json::Json::String mime),
-                  ("source", Source),
-                match ], (match match name_field {
-                    Some(_) as n => n,
-                    None => resolved_name
-                  with,
-                 Some(name) => [ ("name", crate::json::Json::String name) ],
-                 match None => [])), (match crate::json::find("description",item) {
-                 Some(value) => [ ("description", Value) ],
-                 None => [])), prompt_mention_field) item)))
-  in
-  let starts prefix =
-    crate::server_handlers::rt_string_length(&uri) >= crate::server_handlers::rt_string_length(&prefix)
-    && crate::server_handlers::rt_string_sub(&uri,0,crate::server_handlers::rt_string_length(&prefix)) == prefix
-  ;
-  if starts("data:") {
-    match crate::server_handlers::rt_string_index_opt(&uri,',') {
-    None => Err(format!("{}{}", "Invalid attachment data URL: ", label)),
-    Some(comma) =>
-        let metadata = crate::server_handlers::rt_string_sub(&uri,5,comma - 5) ;
-        let payload =
-          crate::server_handlers::rt_string_sub(&uri,comma + 1,crate::server_handlers::rt_string_length(&uri,- comma,- 1))
-        ;
-        let declared =
-          match crate::server_handlers::rt_string_split_on_char(';',&metadata) {
-          crate::server_handlers::rt_cons(first, RtAny) =>
-              Some((crate::server_handlers::rt_string_lowercase_ascii(crate::server_handlers::rt_string_trim(&first)))),
-          [] => None
-        in
-        let is_base64 =
-          crate::server_handlers::rt_pipe(crate::server_handlers::rt_string_split_on_char(';',&metadata), crate::server_handlers::rt_list_exists) (,part,
-                 crate::server_handlers::rt_string_lowercase_ascii((crate::server_handlers::rt_string_trim(&part))) == "base64")
-        ;
-        let decoded =
-          if is_base64 {
-            match crate::image_resize::base64_decode(payload) { Some((bytes))
-              if crate::image_resize::base64_encode(bytes) == payload =>,
-                Ok((bytes, Some(payload)))
-            _ => Err(format!("{}{}", "Invalid attachment data URL: ", label))
-          else
-            /* decodeURIComponent: %XX only, '+' stays literal */
-            let mut buf = crate::server_handlers::rt_buffer_create((crate::server_handlers::rt_string_length(&payload))) ;
-            let go i =
-              if i >= crate::server_handlers::rt_string_length(&payload) then Ok((crate::server_handlers::rt_buffer_contents(&buf)))
-              else if payload([i]) = '%' then
-                if i + 2 < crate::server_handlers::rt_string_length(&payload) then
-                  match
-                    crate::server_handlers::rt_int_of_string_opt((format!("{}{}", "0x", crate::server_handlers::rt_string_sub(&payload,i + 1,2)))) { },
-                  Some(value) =>
-                      crate::server_handlers::rt_buffer_add_char(&mut buf,crate::server_handlers::rt_char_chr(value));
-                      go((i + 3)),
-                  None => Err()
-                else Err()
-              else {
-                crate::server_handlers::rt_buffer_add_char(&mut buf,payload([i]));
-                go((i + 1))
-              }
-            ;
-            match go(0) {
-            Ok((bytes)) => Ok(bytes, None,Error) () => Err(format!("{}{}", "Invalid attachment data URL: ", label))
-        in
-        match (match decoded {
-        Err(_) as error => error(Ok) (bytes, base64) =>
-            finish(bytes,base64,
-                (prompt_file_source(crate::server_handlers::rt_option_value(crate::json::find("source",item),
-                        (crate::json::Json::Object [ ("type", crate::json::Json::String "inline") ])))),None ~declared,None ~end_:None
-              ~detected_mime:None))
-  else
-    let media_ref =
-      crate::server_handlers::rt_string_length(&uri) = 70
-      && starts("media:")
-      &&
-      let hex i =
-        i >= 70
-        || ((uri([i]) >= '0' && uri([i]) <= '9')
-            || (uri([i]) >= 'a' && uri([i]) <= 'f'))
-           && hex((i + 1))
-      ;
-      hex(6)
-    ;
-    if media_ref then Err(format!("{}{}", "Attachment is no longer stored: ", uri))
-    else
-      let scheme =
-        match crate::server_handlers::rt_string_index_opt(&uri,':') {
-        Some((i)) if i > 0 =>
-            let candidate = crate::server_handlers::rt_string_sub(&uri,0,i) ;
-            let valid =
-              let go j =
-                j >= crate::server_handlers::rt_string_length(&candidate)
-                || ((candidate([j]) >= 'a' && candidate([j]) <= 'z')
-                    || (candidate([j]) >= 'A' && candidate([j]) <= 'Z')
-                    || (candidate([j]) >= '0' && candidate([j]) <= '9')
-                    || candidate([j]) = '+' || candidate([j]) = '-'
-                    || candidate([j]) = '.')
-                   && go((j + 1))
-              in
-              (candidate([0]) >= 'a' && candidate([0]) <= 'z')
-              || (candidate([0]) >= 'A' && candidate([0]) <= 'Z')
-              && go(1)
-            ;
-            if valid then Some((crate::server_handlers::rt_string_lowercase_ascii(&candidate)))
-            else None,
-        _ => None
-      ;
-      match scheme {
-      None => Err(format!("{}{}", "Invalid attachment URI: ", uri)),
-      Some(scheme) if scheme != "file" =>
-          Err(format!("{}{}", "Unsupported attachment URI: ", uri)),
-      Some(_) =>
-          let rest =
-            crate::server_handlers::rt_string_sub(&uri,5,crate::server_handlers::rt_string_length(&uri,- 5))
-          ;
-          let path_part, query =
-            match crate::server_handlers::rt_string_index_opt(&rest,'?') {
-            Some((i)) =>
-                ( crate::server_handlers::rt_string_sub(&rest,0,i),
-                  crate::server_handlers::rt_string_sub(&rest,i + 1,crate::server_handlers::rt_string_length(&rest,- i,- 1)) ),
-            None => (rest, "")
-          in
-          let path_part =
-            match crate::server_handlers::rt_string_index_opt(&path_part,'#') {
-            Some((i)) => crate::server_handlers::rt_string_sub(&path_part,0,i),
-            None => path_part
-          in
-          /* WHATWG file URL: a non-local host is an invalid file
-             URI; a relative path (file:file.txt, file:., file:,
-             file:./) resolves against the root, with dot segments
-             normalized away (dual-serve v2.5.1, par178). */
-          let normalize_path path =
-            let segments =
-              crate::server_handlers::rt_pipe(crate::server_handlers::rt_string_split_on_char('/',&path), crate::server_handlers::rt_list_fold_left)
-                   (,acc, segment,
-                     match segment {
-                     "" | "." => acc("..") => (
-                         match acc { crate::server_handlers::rt_cons(_, rest) => rest, [] => [])
-                     segment => crate::server_handlers::rt_cons(segment, Acc))
-                   crate::server_handlers::rt_pipe([], crate::server_handlers::rt_list_rev)
-            in
-            format!("{}{}", "/", crate::server_handlers::rt_string_concat("/",segments))
-          in
-          let target =
-            if
-              crate::server_handlers::rt_string_length(&path_part) >= 2
-              && crate::server_handlers::rt_string_sub(&path_part,0,2) == "//"
-            then
-              let after = crate::server_handlers::rt_string_sub(&path_part,2,crate::server_handlers::rt_string_length(&path_part,- 2)) ;
-              match crate::server_handlers::rt_string_index_opt(&after,'/') {
-              Some((i)) =>
-                  let host = crate::server_handlers::rt_string_sub(&after,0,i) ;
-                  if host = "" || host == "localhost" then
-                    Ok((normalize_path(crate::http_server::percent_decode(crate::server_handlers::rt_string_sub(&after,i,crate::server_handlers::rt_string_length(after,- i))))))
-                  else Err(format!("{}{}", "Invalid file URI: ", uri)),
-              None =>
-                  if after = "" || after == "localhost" then Ok(("/"))
-                  else Err(format!("{}{}", "Invalid file URI: ", uri))
-            else
-              Ok((normalize_path(crate::http_server::percent_decode(format!("{}{}", "/", path_part)))))
-          ;
-          match (match target {
-          Err(_) as error => error(Ok(target)) => (
-              let positive_int key =
-                crate::server_handlers::rt_pipe(query, crate::server_handlers::rt_string_split_on_char) '&'crate::server_handlers::rt_pipe(, crate::server_handlers::rt_list_find_map) (,pair,
-                       match crate::server_handlers::rt_string_split_on_char('=',&pair) {
-                       [ k, v ] if k == key => (
-                           match crate::server_handlers::rt_float_of_string_opt(&v) { Some((value))
-                             if value == crate::server_handlers::rt_float_floor(value) && value > 0. =>
-                               Some((crate::server_handlers::rt_int_of_float(value))),
-                           _ => None),
-                       _ => None)
-              in
-              let start = positive_int("start") ;
-              let end_ = positive_int("end") ;
-              match crate::server_handlers::rt_unix_stat(&target) {
-              exception _ => Err(format!("{}{}", "Unable to read attachment: ", uri))
-              st => (
-                  match st.Unix.st_kind {
-                  crate::server_handlers::rt_unix_S_DIR => (
-                      match crate::server_handlers::rt_sys_readdir(&target) {
-                      exception _ =>
-                          Err(format!("{}{}", "Unable to read attachment: ", uri))
-                      entries =>
-                          let entries =
-                            crate::server_handlers::rt_pipe(crate::server_handlers::rt_array_to_list(entries), crate::server_handlers::rt_list_filter_map) crate::server_handlers::rt_pipe((,entry,
-                                   match
-                                     crate::server_handlers::rt_unix_lstat((crate::server_handlers::rt_filename_concat(&target,&entry))) {
-                                   { crate::server_handlers::rt_unix_st_kind: crate::server_handlers::rt_unix_S_REG, _ } =>
-                                       Some((false, Entry))
-                                   { crate::server_handlers::rt_unix_st_kind: crate::server_handlers::rt_unix_S_DIR, _ } => },
-                                       Some((true, Entry))
-                                   _ => None
-                                   exception _ => None), crate::server_handlers::rt_list_sort) (fun(a_dir, a,b_dir, b) =>
-                                   if a_dir = b_dir then
-                                     crate::fuzzy::locale_compare(a,b)
-                                   else if a_dir then -1
-                                   else 1)
-                          ;
-                          let bytes =
-                            crate::server_handlers::rt_pipe(entries, crate::server_handlers::rt_list_map) crate::server_handlers::rt_pipe((,is_dir, entry,
-                                   entry + if is_dir then "/" else ""), crate::server_handlers::rt_string_concat) "\n"
-                          ;
-                          finish(bytes,None
-                            ~source:
-                              (crate::json::Json::Object
-                                 [
-                                   ("type", crate::json::Json::String "uri"),
-                                   ("uri", crate::json::Json::String uri),
-                                 ]),
-                              (Some(if target == "/" then ""
-                                  else crate::server_handlers::rt_filename_basename(&target))),None ~start:None ~end_:None
-                            ~detected_mime:
-                              (Some("application/x-directory"))))
-                  crate::server_handlers::rt_unix_S_REG =>
-                      if st.Unix.st_size > max_attachment_bytes then
-                        Error
-                          (format!("Attachment exceeds the {} byte limit: {}",max_attachment_bytes,uri))
-                      else
-                        (match
-                           let ic = open_in_bin(target) ;
-                           crate::fun::Protect
-                             ~finally:(|| close_in_noerr(ic))
-                             (||
-                               really_input_string(ic,st.Unix.st_size))
-                         with
-                        exception _ =>
-                            Err(format!("{}{}", "Unable to read attachment: ", uri))
-                        bytes =>
-                            finish(bytes,None
-                              ~source:
-                                (crate::json::Json::Object
-                                   [
-                                     ("type", crate::json::Json::String "uri"),
-                                     ("uri", crate::json::Json::String uri),
-                                   ]),
-                                (Some(crate::server_handlers::rt_filename_basename(&target))),None ~start,end_,None)),
-                  _ => Err(format!("{}{}", "Attachment is not a file: ", uri)))))
 
-/* Ok None: no files field. Err(message): AttachmentError wording. */
-}}}}}}}}}}}}}}}} }}} }}}}}}}}
-pub fn materialize_prompt_files(payload: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
-  match crate::json::find("files",payload) {
-  Some((crate::json::Json::Array items)) =>
-      let go acc =,__arg, match __arg {
-        [] => Ok((Some(crate::json::Json::Array (crate::server_handlers::rt_list_rev(acc)))))
-        crate::server_handlers::rt_cons(item, rest) => (
-            match materialize_one_file(item) {
-            Ok((file)) => go(crate::server_handlers::rt_cons(file, Acc),rest,Err(_)) as error => error)
-      in
-      go([],items),
-  _ => Ok((None))
+pub fn attachment_mime_of_name(name: &str) -> Option<String> {
+  let ext = match name.rfind('.') {
+    Some(i) => name[i..].to_ascii_lowercase(),
+    None => String::new(),
+  };
+  let known = match ext.as_str() {
+    ".zip" => Some("application/zip"),
+    ".tar" => Some("application/x-tar"),
+    ".gz" => Some("application/gzip"),
+    ".bz2" => Some("application/x-bzip2"),
+    ".xz" => Some("application/x-xz"),
+    ".7z" => Some("application/x-7z-compressed"),
+    ".rar" => Some("application/vnd.rar"),
+    ".mp3" => Some("audio/mpeg"),
+    ".wav" => Some("audio/wav"),
+    ".ogg" => Some("audio/ogg"),
+    ".flac" => Some("audio/flac"),
+    ".mp4" => Some("video/mp4"),
+    ".mov" => Some("video/quicktime"),
+    ".webm" => Some("video/webm"),
+    ".doc" => Some("application/msword"),
+    ".docx" => Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    ".xls" => Some("application/vnd.ms-excel"),
+    ".xlsx" => Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ".ppt" => Some("application/vnd.ms-powerpoint"),
+    ".pptx" => Some("application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+    ".bin" | ".exe" | ".dll" | ".so" | ".dylib" => Some("application/octet-stream"),
+    _ => None,
+  };
+  match known {
+    Some(mime) => Some(mime.to_string()),
+    None => crate::prompt_attach::mime_of_path(name).map(|m| m.to_string()),
+  }
+}
+
+pub fn attachment_is_textual(mime: &str) -> bool {
+  mime.is_empty()
+    || mime.starts_with("text/")
+    || mime == "application/json"
+    || mime == "application/xml"
+    || mime == "application/javascript"
+    || mime == "application/x-javascript"
+    || mime.ends_with("+json")
+    || mime.ends_with("+xml")
+}
+
+pub fn attachment_fallback_mime(candidates: &[Option<String>]) -> String {
+  for candidate in candidates {
+    if let Some(mime) = candidate {
+      if !mime.is_empty()
+        && mime != "application/octet-stream"
+        && !mime.starts_with("image/")
+        && mime != "application/pdf"
+        && !attachment_is_textual(mime) {
+        return mime.clone();
+      }
+    }
+  }
+  "application/octet-stream".to_string()
+}
+
+pub fn attachment_label(item: &Json, uri: &str) -> String {
+  match crate::json::find("name", item).and_then(|v| crate::json::as_string(&v)) {
+    Some(name) => name,
+    None => if uri.starts_with("data:") { "inline attachment".to_string() } else { uri.to_string() },
+  }
+}
+
+/* PromptInput nested Structs decode with excess stripped
+   (schema/src/prompt-input.ts, prompt.ts): mention is
+   Prompt.PromptMention { start, end, text } on files, agents
+   and skills alike; a file source is the Prompt.FileSource
+   tagged union { type: "inline" } | { type: "uri", uri }, so
+   uri on the inline variant is excess. Schema field order is
+   kept. A source/mention of the wrong shape is left for the
+   payload validation face, not rewritten here. */
+pub fn prompt_mention_field(item: &Json) -> Vec<(String, Json)> {
+  match crate::json::find("mention", item) {
+    Some(mention @ Json::Object(_)) => vec![
+      ("mention".to_string(), Json::Object(
+        ["start", "end", "text"].iter()
+          .filter_map(|key| crate::json::find(key, &mention).map(|value| (key.to_string(), value)))
+          .collect())),
+    ],
+    _ => Vec::new(),
+  }
+}
+
+pub fn prompt_file_source(value: &Json) -> Json {
+  match value {
+    Json::Object(_) => match crate::json::find("type", value) {
+      Some(Json::String(t)) if t == "inline" =>
+        Json::Object(vec![("type".to_string(), Json::String("inline".to_string()))]),
+      Some(Json::String(t)) if t == "uri" => {
+        let mut fields = vec![("type".to_string(), Json::String("uri".to_string()))];
+        if let Some(uri @ Json::String(_)) = crate::json::find("uri", value) {
+          fields.push(("uri".to_string(), uri));
+        }
+        Json::Object(fields)
+      }
+      Some(Json::String(other)) =>
+        Json::Object(vec![("type".to_string(), Json::String(other))]),
+      _ => value.clone(),
+    },
+    _ => value.clone(),
+  }
+}
+
+pub fn materialize_one_file(item: &Json) -> Result<Json, String> {
+  let uri = crate::json::find("uri", item)
+    .and_then(|v| crate::json::as_string(&v)).unwrap_or_default();
+  let label = attachment_label(item, &uri);
+  let name_field = crate::json::find("name", item).and_then(|v| crate::json::as_string(&v));
+  let finish = |bytes: Vec<u8>, base64: Option<String>, source: Json,
+                resolved_name: Option<String>, declared: Option<String>,
+                start: Option<i64>, end_: Option<i64>,
+                detected_mime: Option<String>| -> Result<Json, String> {
+    if bytes.len() as i64 > max_attachment_bytes {
+      return Err(format!("Attachment exceeds the {} byte limit: {}", max_attachment_bytes, label));
+    }
+    let detected = detected_mime.unwrap_or_else(|| crate::mime::detect(&bytes));
+    let file_name = match &resolved_name { Some(_) => resolved_name.clone(), None => name_field.clone() };
+    let mime = if detected == "application/octet-stream" {
+      attachment_fallback_mime(&[
+        declared,
+        file_name.as_deref().and_then(attachment_mime_of_name),
+      ])
+    } else { detected };
+    let (content, base64): (Vec<u8>, Option<String>) = if mime == "text/plain" && start.is_some() {
+      let start = start.unwrap();
+      let text = String::from_utf8_lossy(&bytes).to_string();
+      let sliced: Vec<&str> = text.split('\n').enumerate()
+        .filter(|(i, _)| (*i as i64) >= start - 1 && match end_ { None => true, Some(e) => (*i as i64) < e })
+        .map(|(_, line)| line).collect();
+      (sliced.join("\n").into_bytes(), None)
+    } else { (bytes, base64) };
+    let data = match base64 {
+      Some(value) => value,
+      None => crate::image_resize::base64_encode(&content),
+    };
+    let resizable = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp"].contains(&mime.as_str());
+    let (data, mime) = if !resizable { (data, mime) } else {
+      match crate::image_resize::normalize(
+        crate::image_resize::default_limits(), &label,
+        &crate::image_resize::Content { mime: mime.clone(), base64: data.clone() },
+      ) {
+        Ok(result) => (result.base64, result.mime),
+        Err(crate::image_resize::Error::ResizerUnavailable) => (data, mime),
+        Err(error) => return Err(crate::image_resize::error_message(&error)),
+      }
+    };
+    let mut fields = vec![
+      ("data".to_string(), Json::String(data)),
+      ("mime".to_string(), Json::String(mime)),
+      ("source".to_string(), source),
+    ];
+    let shown_name = match &name_field { Some(_) => name_field.clone(), None => resolved_name };
+    if let Some(name) = shown_name { fields.push(("name".to_string(), Json::String(name))); }
+    if let Some(value) = crate::json::find("description", item) {
+      fields.push(("description".to_string(), value));
+    }
+    fields.extend(prompt_mention_field(item));
+    Ok(Json::Object(fields))
+  };
+  if uri.starts_with("data:") {
+    let comma = match uri.find(',') {
+      None => return Err(format!("Invalid attachment data URL: {}", label)),
+      Some(comma) => comma,
+    };
+    let metadata = &uri[5..comma];
+    let payload = &uri[comma + 1..];
+    let declared = metadata.split(';').next()
+      .map(|first| first.trim().to_ascii_lowercase());
+    let is_base64 = metadata.split(';')
+      .any(|part| part.trim().to_ascii_lowercase() == "base64");
+    let decoded: Result<(Vec<u8>, Option<String>), String> = if is_base64 {
+      match crate::image_resize::base64_decode(payload) {
+        Some(bytes) if crate::image_resize::base64_encode(&bytes) == payload =>
+          Ok((bytes, Some(payload.to_string()))),
+        _ => Err(format!("Invalid attachment data URL: {}", label)),
+      }
+    } else {
+      /* decodeURIComponent: %XX only, '+' stays literal */
+      let bytes = payload.as_bytes();
+      let mut buf: Vec<u8> = Vec::new();
+      let mut i = 0usize;
+      let mut bad = false;
+      while i < bytes.len() {
+        if bytes[i] == b'%' {
+          if i + 2 < bytes.len() {
+            match i64::from_str_radix(&payload[i + 1..i + 3], 16) {
+              Ok(value) => { buf.push(value as u8); i += 3; }
+              Err(_) => { bad = true; break; }
+            }
+          } else { bad = true; break; }
+        } else { buf.push(bytes[i]); i += 1; }
+      }
+      if bad { Err(format!("Invalid attachment data URL: {}", label)) }
+      else { Ok((buf, None)) }
+    };
+    let (bytes, base64) = decoded?;
+    let source = prompt_file_source(
+      &crate::json::find("source", item)
+        .unwrap_or(Json::Object(vec![("type".to_string(), Json::String("inline".to_string()))])));
+    finish(bytes, base64, source, None, declared, None, None, None)
+  } else {
+    let media_ref = uri.len() == 70 && uri.starts_with("media:")
+      && uri[6..].bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c));
+    if media_ref {
+      return Err(format!("Attachment is no longer stored: {}", uri));
+    }
+    let scheme = match uri.find(':') {
+      Some(i) if i > 0 => {
+        let candidate = &uri[..i];
+        let valid = candidate.as_bytes()[0].is_ascii_alphabetic()
+          && candidate.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'-' || c == b'.');
+        if valid { Some(candidate.to_ascii_lowercase()) } else { None }
+      }
+      _ => None,
+    };
+    match scheme {
+      None => Err(format!("Invalid attachment URI: {}", uri)),
+      Some(scheme) if scheme != "file" => Err(format!("Unsupported attachment URI: {}", uri)),
+      Some(_) => {
+        let rest = &uri[5..];
+        let (path_part, query) = match rest.find('?') {
+          Some(i) => (&rest[..i], &rest[i + 1..]),
+          None => (rest, ""),
+        };
+        let path_part = match path_part.find('#') {
+          Some(i) => &path_part[..i],
+          None => path_part,
+        };
+        /* WHATWG file URL: a non-local host is an invalid file
+           URI; a relative path (file:file.txt, file:., file:,
+           file:./) resolves against the root, with dot segments
+           normalized away (dual-serve v2.5.1, par178). */
+        fn normalize_path(path: &str) -> String {
+          let mut segments: Vec<&str> = Vec::new();
+          for segment in path.split('/') {
+            match segment {
+              "" | "." => {}
+              ".." => { segments.pop(); }
+              segment => segments.push(segment),
+            }
+          }
+          format!("/{}", segments.join("/"))
+        }
+        let target: Result<String, String> = if path_part.starts_with("//") {
+          let after = &path_part[2..];
+          match after.find('/') {
+            Some(i) => {
+              let host = &after[..i];
+              if host.is_empty() || host == "localhost" {
+                Ok(normalize_path(&crate::http_server::percent_decode(&after[i..])))
+              } else { Err(format!("Invalid file URI: {}", uri)) }
+            }
+            None => if after.is_empty() || after == "localhost" { Ok("/".to_string()) }
+              else { Err(format!("Invalid file URI: {}", uri)) },
+          }
+        } else {
+          Ok(normalize_path(&crate::http_server::percent_decode(&format!("/{}", path_part))))
+        };
+        let target = target?;
+        let positive_int = |key: &str| -> Option<i64> {
+          query.split('&').find_map(|pair| {
+            let mut parts = pair.split('=');
+            match (parts.next(), parts.next(), parts.next()) {
+              (Some(k), Some(v), None) if k == key => match v.parse::<f64>() {
+                Ok(value) if value == value.floor() && value > 0.0 => Some(value as i64),
+                _ => None,
+              },
+              _ => None,
+            }
+          })
+        };
+        let start = positive_int("start");
+        let end_ = positive_int("end");
+        let metadata = match std::fs::metadata(&target) {
+          Err(_) => return Err(format!("Unable to read attachment: {}", uri)),
+          Ok(metadata) => metadata,
+        };
+        if metadata.is_dir() {
+          let entries = match std::fs::read_dir(&target) {
+            Err(_) => return Err(format!("Unable to read attachment: {}", uri)),
+            Ok(entries) => entries,
+          };
+          let mut listed: Vec<(bool, String)> = entries.filter_map(|entry| {
+            let entry = entry.ok()?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            let kind = std::fs::symlink_metadata(format!("{}/{}", target, name)).ok()?;
+            if kind.is_file() { Some((false, name)) }
+            else if kind.is_dir() { Some((true, name)) }
+            else { None }
+          }).collect();
+          listed.sort_by(|(a_dir, a), (b_dir, b)| {
+            if a_dir == b_dir {
+              crate::fuzzy::locale_compare(a.clone(), b.clone()).cmp(&0)
+            } else if *a_dir { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater }
+          });
+          let bytes = listed.iter()
+            .map(|(is_dir, entry)| if *is_dir { format!("{}/", entry) } else { entry.clone() })
+            .collect::<Vec<_>>().join("\n");
+          finish(bytes.into_bytes(), None,
+            Json::Object(vec![
+              ("type".to_string(), Json::String("uri".to_string())),
+              ("uri".to_string(), Json::String(uri.clone())),
+            ]),
+            Some(if target == "/" { String::new() } else {
+              std::path::Path::new(&target).file_name()
+                .map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+            }),
+            None, None, None, Some("application/x-directory".to_string()))
+        } else if metadata.is_file() {
+          if metadata.len() as i64 > max_attachment_bytes {
+            Err(format!("Attachment exceeds the {} byte limit: {}", max_attachment_bytes, uri))
+          } else {
+            match std::fs::read(&target) {
+              Err(_) => Err(format!("Unable to read attachment: {}", uri)),
+              Ok(bytes) => finish(bytes, None,
+                Json::Object(vec![
+                  ("type".to_string(), Json::String("uri".to_string())),
+                  ("uri".to_string(), Json::String(uri.clone())),
+                ]),
+                Some(std::path::Path::new(&target).file_name()
+                  .map(|n| n.to_string_lossy().to_string()).unwrap_or_default()),
+                None, start, end_, None),
+            }
+          }
+        } else {
+          Err(format!("Attachment is not a file: {}", uri))
+        }
+      }
+    }
+  }
+}
+
+/* Ok None: no files field. Error message: AttachmentError wording. */
+pub fn materialize_prompt_files(payload: &Json) -> Result<Option<Json>, String> {
+  match crate::json::find("files", payload) {
+    Some(Json::Array(items)) => {
+      let mut acc: Vec<Json> = Vec::new();
+      for item in &items {
+        acc.push(materialize_one_file(item)?);
+      }
+      Ok(Some(Json::Array(acc)))
+    }
+    _ => Ok(None),
+  }
+}
 
 /* session/prompt.ts prepare: requested skill attachments resolve by
    id; the first mention materializes as {id, name, text:
    Skill.prepare output, mention?}, repeats keep only {id, name,
    mention?}; skills: [] omits the field; an unknown or policy-denied
    id fails the prompt with InvalidRequestError field "skills". */
-}}}}
-pub fn skill_load_error(id: String, message: String) -> RtAny /*RT-TODO: return type*/ {
-  error("SkillLoadError",[ ("skill", crate::json::Json::String id) ],message)
+pub fn skill_load_error(id: &str, message: String) -> Resp {
+  error("SkillLoadError", vec![("skill".to_string(), Json::String(id.to_string()))], message)
 }
-pub fn registry_skills(ctx: super::Context, directory: String) -> RtAny /*RT-TODO: return type*/ {
+
+pub fn registry_skills(ctx: &Context, directory: &str) -> Vec<crate::instructions::Skill> {
   match ctx.skill_registry {
-  Some((registry)) => registry(directory),
-  None =>
-      !crate::server_handlers::rt_pipe((crate::server_gap::collection(crate::server_gap::default_state,"skill")), crate::server_handlers::rt_list_filter_map) (,item,
-             match crate::server_handlers::rt_option_bind(crate::json::find("id",item),crate::json::as_string) {
-             None => None,
-             Some(id) =>
-                 (match
-                    crate::server_handlers::rt_option_bind(crate::json::find("origin",item),origin,
-                        match crate::server_handlers::rt_option_bind(crate::json::find("version",origin),crate::json::as_string)) {
-                 Some(version) =>
-                     crate::instructions::register_origin_version(id,version) },
-                 None => ());
-                 Some(({
-                      crate::instructions::Id;
-                      name =
-                        crate::server_handlers::rt_option_value(crate::server_handlers::rt_option_bind(crate::json::find("name",item),crate::json::as_string),id);
-                      description =
-                        crate::server_handlers::rt_option_bind(crate::json::find("description",item),crate::json::as_string);
-                      autoinvoke = None;
-                      path =
-                        crate::server_handlers::rt_option_value(crate::server_handlers::rt_option_bind(crate::json::find("path",item),crate::json::as_string),(format!("{}{}", "skill://", id) + "/SKILL.md"));
-                      content =
-                        crate::server_handlers::rt_option_value(crate::server_handlers::rt_option_bind(crate::json::find("content",item),crate::json::as_string),"");
-                      files =
-                        match (match crate::json::find("files",item) {
-                         Some(crate::json::Json::Array files) =>
-                             crate::server_handlers::rt_list_filter_map(,file,
-                                 crate::server_handlers::rt_option_map(,name| (name, ""),crate::json::as_string(file)),files)
-                         _ => []);
-                      origin_server =
-                        crate::server_handlers::rt_option_bind(crate::json::find("origin",item),origin,
-                            crate::server_handlers::rt_option_bind(crate::json::find("server",origin),crate::json::as_string));
-                    }
-                     : crate::instructions::Skill)))
-}}}}
-pub fn materialize_prompt_skills(ctx: super::Context, directory: String, payload: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
-  match crate::json::find("skills",payload) {
-  Some((crate::json::Json::Array [])) => Ok(None,Some) (crate::json::Json::Array(items)) =>
-      let seen = crate::server_handlers::rt_ref([]) ;
-      let mention item = prompt_mention_field(item) ;
-      let go acc =,__arg, match __arg {
-        [] => Ok((Some(crate::json::Json::Array (crate::server_handlers::rt_list_rev(acc)))))
-        crate::server_handlers::rt_cons(item, rest) => (
-            match crate::server_handlers::rt_option_bind(crate::json::find("id",item),crate::json::as_string) {
-            None => go(acc,rest),
-            Some(id) => (
-                match crate::server_handlers::rt_list_assoc_opt(id,!seen) {
-                Some((canonical, Name)) =>
-                    go(crate::server_handlers::rt_cons(crate::json::Json::Object
-                         (crate::server_handlers::rt_append([
-                            ("id", crate::json::Json::String canonical),
-                            ("name", crate::json::Json::String name),
-                          ], mention) item), Acc),rest),
-                None => (
-                    let resolved =
-                      if
-                        crate::server_gap::policy_effect(crate::server_gap::default_state,"skill.use",id)
-                        == Some(("deny"))
-                      { Ok((None)) }
-                      else {
-                        match
-                          crate::server_handlers::rt_list_find_opt(|skill : crate::instructions::Skill|
-                              match skill.id == id,registry_skills(ctx,directory)) {
-                        Some(_) as found } } => Ok((found)),
-                        None => (
-                            match ctx.skill_resolve {
-                            Some((resolve)) => resolve(directory,id),
-                            None => Ok((None)))
-                    in
-                    match resolved {
-                    Err(message) => Err(skill_load_error(id,message)),
-                    Ok(None) =>
-                        Error
-                          (invalid_request("skills",format!("{}{}", "Skill not found: ", id))),
-                    Ok(Some((skill))) =>
-                        if
-                          crate::server_gap::policy_effect(crate::server_gap::default_state,"skill.use",skill.id)
-                          == Some(("deny"))
-                        {
-                          Error
-                            (invalid_request("skills",format!("{}{}", "Skill not found: ", id))) }
-                        else { (*
-                          seen ==
-                            crate::server_handlers::rt_cons(crate::server_handlers::rt_cons((id, (skill.id, skill.name)), (skill.id, (skill.id, skill.name))), !seen);))))}}}}}}}}
+    Some(registry) => registry(directory),
+    None => {
+      let collection = crate::server_gap::collection(&crate::server_gap::default_state.lock(), "skill");
+      let items = collection.lock().clone();
+      items.iter().filter_map(|item| {
+        let id = crate::json::find("id", item).and_then(|v| crate::json::as_string(&v))?;
+        if let Some(version) = crate::json::find("origin", item)
+          .and_then(|origin| crate::json::find("version", &origin))
+          .and_then(|v| crate::json::as_string(&v)) {
+          crate::instructions::register_origin_version(&id, &version);
+        }
+        Some(crate::instructions::Skill {
+          name: crate::json::find("name", item)
+            .and_then(|v| crate::json::as_string(&v)).unwrap_or_else(|| id.clone()),
+          description: crate::json::find("description", item).and_then(|v| crate::json::as_string(&v)),
+          autoinvoke: None,
+          path: crate::json::find("path", item)
+            .and_then(|v| crate::json::as_string(&v))
+            .unwrap_or_else(|| format!("skill://{}/SKILL.md", id)),
+          content: crate::json::find("content", item)
+            .and_then(|v| crate::json::as_string(&v)).unwrap_or_default(),
+          files: match crate::json::find("files", item) {
+            Some(Json::Array(files)) => files.iter()
+              .filter_map(|file| crate::json::as_string(file).map(|name| (name, String::new())))
+              .collect(),
+            _ => Vec::new(),
+          },
+          origin_server: crate::json::find("origin", item)
+            .and_then(|origin| crate::json::find("server", &origin))
+            .and_then(|v| crate::json::as_string(&v)),
+          id,
+        })
+      }).collect()
+    }
+  }
+}
+
+pub fn materialize_prompt_skills(ctx: &Context, directory: &str, payload: &Json) -> Result<Option<Json>, Resp> {
+  match crate::json::find("skills", payload) {
+    Some(Json::Array(items)) if items.is_empty() => Ok(None),
+    Some(Json::Array(items)) => {
+      let mut seen: Vec<(String, (String, String))> = Vec::new();
+      let mut acc: Vec<Json> = Vec::new();
+      for item in &items {
+        let id = match crate::json::find("id", item).and_then(|v| crate::json::as_string(&v)) {
+          None => continue,
+          Some(id) => id,
+        };
+        if let Some((canonical, name)) = seen.iter().find(|(k, _)| *k == id).map(|(_, v)| v.clone()) {
+          let mut fields = vec![
+            ("id".to_string(), Json::String(canonical)),
+            ("name".to_string(), Json::String(name)),
+          ];
+          fields.extend(prompt_mention_field(item));
+          acc.push(Json::Object(fields));
+          continue;
+        }
+        let resolved: Result<Option<crate::instructions::Skill>, String> =
+          if crate::server_gap::policy_effect(&crate::server_gap::default_state.lock(), "skill.use", &id).as_deref() == Some("deny") {
+            Ok(None)
+          } else {
+            match registry_skills(ctx, directory).into_iter().find(|skill| skill.id == id) {
+              Some(found) => Ok(Some(found)),
+              None => match ctx.skill_resolve {
+                Some(resolve) => resolve(directory, &id),
+                None => Ok(None),
+              },
+            }
+          };
+        let skill = match resolved {
+          Err(message) => return Err(skill_load_error(&id, message)),
+          Ok(None) => return Err(invalid_request(Some("skills"), format!("Skill not found: {}", id))),
+          Ok(Some(skill)) => skill,
+        };
+        if crate::server_gap::policy_effect(&crate::server_gap::default_state.lock(), "skill.use", &skill.id).as_deref() == Some("deny") {
+          return Err(invalid_request(Some("skills"), format!("Skill not found: {}", id)));
+        }
+        seen.push((id.clone(), (skill.id.clone(), skill.name.clone())));
+        seen.push((skill.id.clone(), (skill.id.clone(), skill.name.clone())));
+        let (_directory, text) = crate::instructions::prepare(&skill);
+        let mut fields = vec![
+          ("id".to_string(), Json::String(skill.id.clone())),
+          ("name".to_string(), Json::String(skill.name.clone())),
+          ("text".to_string(), Json::String(text)),
+        ];
+        fields.extend(prompt_mention_field(item));
+        acc.push(Json::Object(fields));
+      }
+      Ok(Some(Json::Array(acc)))
+    }
+    _ => Ok(None),
+  }
+}

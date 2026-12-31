@@ -236,7 +236,7 @@ pub fn js_whitespace_at(value: &str, i: usize) -> bool {
             4
         };
         i + width <= value.len()
-            && tui_input::is_whitespace_cp(tui_input::cp_at(value, i))
+            && tui_input::is_whitespace_cp(tui_input::cp_at(value, i as i64))
     }
 }
 
@@ -262,7 +262,7 @@ pub fn parse_filepaths(value: &str) -> Vec<String> {
                 // trimStart is JS whitespace: NBSP/U+3000/U+FEFF too
                 let mut start = 0;
                 while start < line.len() && js_whitespace_at(&line, start) {
-                    start = tui_input::next_cp(&line, start) as usize;
+                    start = tui_input::next_cp(&line, start as i64) as usize;
                 }
                 if start < line.len() && line.as_bytes()[start] == b'#' {
                     None
@@ -316,7 +316,7 @@ pub fn parse_filepaths(value: &str) -> Vec<String> {
                     if result.len() as i64 > MAX_PASTED_FILEPATHS {
                         ok = false;
                     }
-                    i = tui_input::next_cp(value, i) as usize;
+                    i = tui_input::next_cp(value, i as i64) as usize;
                 } else {
                     current.push(c);
                     i += 1;
@@ -422,6 +422,7 @@ pub fn resolve_pasted(video: bool, text_: &str) -> Option<Vec<Attachment>> {
 // video also crosses, and a single-path reading whose sizes are
 // known settles the question without the list reading.
 pub fn oversized_video(text_: &str) -> Option<String> {
+    #[derive(Drop)]
     enum Check {
         Unknown,
         Settled(Option<String>),

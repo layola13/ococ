@@ -206,7 +206,7 @@ pub fn sanitize_json(json: &Json) -> Json {
                 items.iter().map(sanitize_json).collect();
             if sanitized.len() == items.len()
                 && sanitized.iter().zip(items.iter())
-                    .all(|(a, b)| crate::json::equal(a.clone(), b.clone()))
+                    .all(|(a, b)| crate::json::equal(&a, &b))
             {
                 json.clone()
             } else {
@@ -222,7 +222,7 @@ pub fn sanitize_json(json: &Json) -> Json {
                 .collect();
             if sanitized.len() == fields.len()
                 && sanitized.iter().zip(fields.iter()).all(|((ka, va), (kb, vb))| {
-                    ka == kb && crate::json::equal(va.clone(), vb.clone())
+                    ka == kb && crate::json::equal(&va, &vb)
                 })
             {
                 json.clone()
@@ -325,7 +325,7 @@ pub fn repair_json(input: &str) -> String {
 }
 
 fn try_complete(s: &str) -> Option<Json> {
-    crate::json::parse(s.to_string()).ok()
+    crate::json::parse(s).ok()
 }
 
 // OCaml: parse_partial ?(allow = Allow.all) json_string

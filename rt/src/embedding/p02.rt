@@ -67,7 +67,7 @@ pub fn native_obj(req: &Request, fields: Vec<(String, Json)>) -> Option<Json> {
 }
 
 fn find_clone(key: &str, json: &Json) -> Option<Json> {
-    crate::json::find(key, json).cloned()
+    crate::json::find(key, json)
 }
 
 pub fn decode_openai(req: &Request, json: &Json) -> Result<Response, Error> {
@@ -80,7 +80,7 @@ pub fn decode_openai(req: &Request, json: &Json) -> Result<Response, Error> {
         .enumerate()
         .map(|(position, item)| {
             let index = match crate::json::find("index", &item) {
-                Some(v) => crate::json::as_int(v).unwrap_or(position as i64),
+                Some(v) => crate::json::as_int(&v).unwrap_or(position as i64),
                 None => position as i64,
             };
             (index, find_clone("embedding", &item))
@@ -119,11 +119,11 @@ pub fn decode_openai(req: &Request, json: &Json) -> Result<Response, Error> {
     let prompt = usage_json
         .as_ref()
         .and_then(|u| crate::json::find("prompt_tokens", u))
-        .and_then(|v| crate::json::as_float(v));
+        .and_then(|v| crate::json::as_float(&v));
     let total = usage_json
         .as_ref()
         .and_then(|u| crate::json::find("total_tokens", u))
-        .and_then(|v| crate::json::as_float(v));
+        .and_then(|v| crate::json::as_float(&v));
     let usage = prompt.map(|p| Usage {
         input_tokens: Some(p),
         total_tokens: total,
@@ -145,7 +145,7 @@ pub fn decode_openai(req: &Request, json: &Json) -> Result<Response, Error> {
 pub fn gemini_usage(metadata: Option<&Json>) -> Option<Usage> {
     let count = metadata
         .and_then(|m| crate::json::find("promptTokenCount", m))
-        .and_then(|v| crate::json::as_float(v))?;
+        .and_then(|v| crate::json::as_float(&v))?;
     Some(Usage {
         input_tokens: Some(count),
         total_tokens: None,
@@ -222,7 +222,7 @@ pub fn decode_vertex_predict(req: &Request, json: &Json) -> Result<Response, Err
     let tokens: Vec<Option<f64>> = statistics
         .iter()
         .map(|s| {
-            crate::json::find("token_count", s).and_then(|v| crate::json::as_float(v))
+            crate::json::find("token_count", s).and_then(|v| crate::json::as_float(&v))
         })
         .collect();
     let usage = if !tokens.is_empty() && tokens.iter().all(|t| t.is_some()) {
@@ -330,7 +330,6 @@ pub fn join_responses(responses: Vec<Response>) -> Response {
                         .iter()
                         .map(|r| match &r.native {
                             Some(native) => crate::json::find(&key, native)
-                                .cloned()
                                 .unwrap_or_else(|| obj(Vec::new())),
                             None => obj(Vec::new()),
                         })

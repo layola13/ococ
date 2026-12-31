@@ -177,10 +177,10 @@ pub fn cost_matches(
                     Fact::FactBool(b) => Json::Bool(*b),
                 };
                 let holds = match (&equals, &in_) {
-                    (Some(value), _) => crate::json::equal(fact_json.clone(), value.clone()),
+                    (Some(value), _) => crate::json::equal(&fact_json, &value),
                     (_, Some(Json::Array(values))) => values
                         .iter()
-                        .any(|v| crate::json::equal(fact_json.clone(), v.clone())),
+                        .any(|v| crate::json::equal(&fact_json, &v)),
                     _ => {
                         let check = |name: &str,
                                      pred: &dyn Fn(f64) -> bool|

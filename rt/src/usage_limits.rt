@@ -1,55 +1,32 @@
-// Ported from lib/usage_limits.ml (ococ 0.1.249)
-// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
-// translation, samples inspected. RT-TODO marks unannotated param/return
-// types, labelled/optional-arg order, global-value accessors, local-rec
-// captures, cons/record-update shapes and exception->Result sites for the
-// compile/fix loop. RT-STUB helpers panic loud. Strings/comments preserved.
+// Ported from lib/usage_limits.ml (ococ 0.1.249).
+
+/* UsageLimits (core/src/usage-limits.ts): the OpenCode Console
+   workspace's Go allowance and member budgets for a location
+   signed in to Console. Budgets come from the Console API, Go
+   from the inference API sharing the Console origin; either
+   refusing with 403 means nothing to show for that half, any
+   other failure is Unavailable. The first read reporting Go asks
+   the provider plugin to reload, at most once a minute per
+   workspace. Connection resolution, HTTP, refresh requests and
+   the clock are injected; the 15 second overall timeout belongs
+   to the transport.  */
 use crate::json::Json;
-// ---- copy-phase helpers (OCaml stdlib shapes; compile loop refines types) ----
-pub fn cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> { let mut v = vec![head]; v.extend(tail); v }
-pub fn float_abs(x: f64) -> f64 { x.abs() }
-pub fn float_is_finite(x: f64) -> bool { x.is_finite() }
-pub fn float_is_integer(x: f64) -> bool { x.fract() == 0.0 }
-pub fn float_of_int(n: i64) -> f64 { n as f64 }
-pub fn hashtbl_create<K: Eq + std::hash::Hash, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
-pub fn hashtbl_find_opt<K: Eq + std::hash::Hash, V: Clone>(tbl: std::collections::HashMap<K, V>, k: K) -> Option<V> { tbl.get(&k).cloned() }
-pub fn hashtbl_replace<K: Eq + std::hash::Hash, V>(tbl: &mut std::collections::HashMap<K, V>, k: K, v: V) { tbl.insert(k, v); }
-pub fn int_of_float(x: f64) -> i64 { x as i64 }
-pub fn list_append<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
-pub fn list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
-pub fn list_concat_map<T, U, F: Fn(T) -> Vec<U>>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().flat_map(f).collect() }
-pub fn list_fold_right<T, A, F: Fn(T, A) -> A>(f: F, xs: Vec<T>, init: A) -> A { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
-pub fn list_map<T, U, F: Fn(T) -> U>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(f).collect() }
-pub fn list_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
-pub fn option_bind<T, U, F: Fn(T) -> Option<U>>(opt: Option<T>, f: F) -> Option<U> { opt.and_then(f) }
-pub fn option_value<T>(opt: Option<T>, default: T) -> T { opt.unwrap_or(default) }
-pub fn string_cat(a: impl AsRef<str>, b: impl AsRef<str>) -> String { format!("{}{}", a.as_ref(), b.as_ref()) }
-pub fn string_get(s: impl AsRef<str>, i: i64) -> u8 { s.as_ref().as_bytes().get(i as usize).copied().unwrap_or(0) }
-pub fn string_index_from_opt(s: impl AsRef<str>, start: i64, c: u8) -> Option<i64> { let b = s.as_ref().as_bytes(); let st = start.max(0) as usize; b.get(st..).and_then(|t| t.iter().position(|x| *x == c)).map(|i| (st + i) as i64) }
-pub fn string_index_opt(s: impl AsRef<str>, c: u8) -> Option<i64> { s.as_ref().as_bytes().iter().position(|b| *b == c).map(|i| i as i64) }
-pub fn string_length(s: impl AsRef<str>) -> i64 { s.as_ref().len() as i64 }
-pub fn string_of_int(n: i64) -> String { n.to_string() }
-pub fn string_sub(s: impl AsRef<str>, start: i64, len: i64) -> String { let s = s.as_ref(); let a = start.max(0) as usize; let b = (start + len).max(0) as usize; s.get(a..b).unwrap_or("").to_string() /* RT-TODO: byte indices */ }
-pub fn string_trim(s: impl AsRef<str>) -> String { s.as_ref().trim().to_string() }
-pub fn unix_gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
 
-// UsageLimits (core/src/usage-limits.ts): the OpenCode Console
-// workspace's Go allowance and member budgets for a location
-// signed in to Console. Budgets come from the Console API, Go
-// from the inference API sharing the Console origin; either
-// refusing with 403 means nothing to show for that half, any
-// other failure is Unavailable. The first read reporting Go asks
-// the provider plugin to reload, at most once a minute per
-// workspace. Connection resolution, HTTP, refresh requests and
-// the clock are injected; the 15 second overall timeout belongs
-// to the transport.
-#[derive(Clone, Debug)]
-pub struct Meter { pub percent: f64, pub limited: bool, pub resets_at: i64, }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Meter {
+    pub percent: f64,
+    pub limited: bool,
+    pub resets_at: i64,
+}
 
-#[derive(Clone, Debug)]
-pub struct Go { pub rolling: Meter, pub weekly: Meter, pub monthly: Meter, }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Go {
+    pub rolling: Meter,
+    pub weekly: Meter,
+    pub monthly: Meter,
+}
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct BudgetModel {
     pub provider_id: String,
     pub model_id: String,
@@ -57,17 +34,14 @@ pub struct BudgetModel {
     pub spent: Option<f64>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Budget {
     pub id: String,
     pub limit: f64,
     pub spent: f64,
-    pub scope: String,
-    // "each" | "combined"
-    pub per: String,
-    // "set" | "model"
-    pub coverage: String,
-    // "all" | "models"
+    pub scope: String,    // "each" | "combined"
+    pub per: String,      // "set" | "model"
+    pub coverage: String, // "all" | "models"
     pub models: Vec<BudgetModel>,
     pub vendors: Vec<String>,
     pub input_price_at_least: Option<f64>,
@@ -76,7 +50,7 @@ pub struct Budget {
     pub resets_at: i64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Info {
     pub workspace_id: String,
     pub workspace_name: Option<String>,
@@ -85,529 +59,730 @@ pub struct Info {
     pub budgets: Vec<Budget>,
 }
 
-#[derive(Clone, Debug)]
-pub struct Unavailable { pub tag: String, pub message: String, }
-
-pub fn unavailable(mut message: String) { Unavailable { tag: "UsageLimits.UnavailableError", message: message } }
-
-// GET returning (status, body); Error is the transport failure.
-#[derive(Clone, Debug)]
-pub struct Http {
-        pub get: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(Vec<(String, String)>) -> Result<(i64,
-        String), String> + Send + Sync + Drop> + Send + Sync + Drop>,
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Unavailable {
+    pub tag: String,
+    pub message: String,
 }
 
-#[derive(Clone, Debug)]
+pub fn unavailable(message: String) -> Unavailable {
+    Unavailable {
+        tag: "UsageLimits.UnavailableError".to_string(),
+        message,
+    }
+}
+
+// GET returning (status, body); Err is the transport failure.
+#[derive(Clone, Drop)]
+pub struct Http {
+    pub get: std::sync::Arc<
+        dyn Fn(&str, &[(String, String)]) -> Result<(i64, String), String>
+            + Send
+            + Sync
+            + Drop,
+    >,
+}
+
+#[derive(Clone, Drop)]
 pub struct Service {
     // The active OpenCode Console credential, if signed in. An
-    // Error is a resolution failure, reported as Unavailable.
-    pub credential: std::sync::Arc<dyn Fn(()) -> Result<Option<crate::credential::Value>, String> + Send + Sync + Drop>,
+    // Err is a resolution failure, reported as Unavailable.
+    pub credential: std::sync::Arc<
+        dyn Fn() -> Result<Option<crate::credential::Value>, String>
+            + Send
+            + Sync
+            + Drop,
+    >,
     pub http: Http,
-    pub refresh: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
-    pub now_ms: std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync + Drop>,
-    pub announced: std::collections::HashMap<String, i64>,
+    pub refresh: std::sync::Arc<dyn Fn(&str) + Send + Sync + Drop>,
+    pub now_ms: std::sync::Arc<dyn Fn() -> i64 + Send + Sync + Drop>,
+    pub announced: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, i64>>>,
 }
 
-pub fn make_service(mut credential: String /* RT-TODO: param type */, mut http: Http, mut refresh: String /* RT-TODO: param type */, mut now_ms: i64) {
-    Service { credential: credential, http: http, refresh: refresh, now_ms: now_ms, announced: hashtbl_create(4) }
-}
-
-pub fn metadata_of(__arg: String /* RT-TODO: param type */) {
-    match __arg {
-        crate::credential::Credential::Key { metadata, _ }
-        | crate::credential::Credential::OAuth { metadata, _ }
-        | crate::credential::Credential::External { metadata, _ }
-        => { option_value(metadata, Vec::new()) }
+pub fn make_service(
+    credential: std::sync::Arc<
+        dyn Fn() -> Result<Option<crate::credential::Value>, String>
+            + Send
+            + Sync
+            + Drop,
+    >,
+    http: Http,
+    refresh: std::sync::Arc<dyn Fn(&str) + Send + Sync + Drop>,
+    now_ms: std::sync::Arc<dyn Fn() -> i64 + Send + Sync + Drop>,
+) -> Service {
+    Service {
+        credential,
+        http,
+        refresh,
+        now_ms,
+        announced: std::sync::Arc::new(std::sync::Mutex::new(
+            std::collections::HashMap::new(),
+        )),
     }
 }
 
-pub fn access_of(__arg: String /* RT-TODO: param type */) {
-    match __arg {
-        crate::credential::Credential::Key { key, _ }
-        => { key },
-        crate::credential::Credential::OAuth { access, _ }
-        => { access },
-        crate::credential::Credential::External(_) => { "" }
+pub fn metadata_of(
+    credential: &crate::credential::Value,
+) -> Vec<(String, Json)> {
+    let metadata = match credential {
+        crate::credential::Value::Key { metadata, .. } => metadata,
+        crate::credential::Value::OAuth { metadata, .. } => metadata,
+        crate::credential::Value::External { metadata, .. } => metadata,
+    };
+    metadata.clone().unwrap_or_default()
+}
+
+pub fn access_of(credential: &crate::credential::Value) -> String {
+    match credential {
+        crate::credential::Value::Key { key, .. } => key.clone(),
+        crate::credential::Value::OAuth { access, .. } => access.clone(),
+        crate::credential::Value::External { .. } => String::new(),
     }
 }
 
-pub fn origin_of(mut url: String) {
-    match string_index_opt(url, '/') {
-        None => { url },
+pub fn origin_of(url: &str) -> String {
+    match url.find('/') {
+        None => url.to_string(),
         Some(first) => {
-            ( {
-                let mut rest = string_sub(url, ((first + 1)), (((string_length(url) - first) - 1)));
-                if ((string_length(rest) > 0) && (string_get(rest, 0) == '/')) {
-                    let mut authority_start = (first + 2);
-                    match string_index_from_opt(url, authority_start, '/') {
-                        Some(slash) => { string_sub(url, 0, slash) },
-                        None => { url }
+            let rest = &url[first + 1..];
+            if rest.starts_with('/') {
+                let authority_start = first + 2;
+                match url[authority_start..].find('/') {
+                    Some(slash) => url[..authority_start + slash].to_string(),
+                    None => url.to_string(),
+                }
+            } else {
+                url.to_string()
+            }
+        }
+    }
+}
+
+fn field<'a>(fields: &'a [(String, Json)], name: &str) -> Option<&'a Json> {
+    fields
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value)
+}
+
+pub fn finite_field(fields: &[(String, Json)], name: &str) -> Option<f64> {
+    field(fields, name)
+        .and_then(crate::json::as_float)
+        .filter(|number| number.is_finite())
+}
+
+pub fn string_field(
+    fields: &[(String, Json)],
+    name: &str,
+) -> Option<String> {
+    field(fields, name).and_then(crate::json::as_string)
+}
+
+pub fn bool_field(fields: &[(String, Json)], name: &str) -> Option<bool> {
+    field(fields, name).and_then(crate::json::as_bool)
+}
+
+pub fn date_field(fields: &[(String, Json)], name: &str) -> Option<i64> {
+    string_field(fields, name)
+        .and_then(|text| crate::identity::parse_iso8601_ms(&text))
+}
+
+pub fn literal_field(
+    fields: &[(String, Json)],
+    name: &str,
+    allowed: &[&str],
+) -> Option<String> {
+    string_field(fields, name)
+        .filter(|value| allowed.contains(&value.as_str()))
+}
+
+fn models_of(
+    fields: &[(String, Json)],
+    spent_name: &str,
+) -> Option<Vec<BudgetModel>> {
+    match field(fields, "models") {
+        Some(Json::Array(items)) => {
+            let mut models = Vec::new();
+            for item in items {
+                let model = match item {
+                    Json::Object(model) => model,
+                    _ => return None,
+                };
+                match (
+                    string_field(model, "providerID"),
+                    string_field(model, "modelID"),
+                    string_field(model, "name"),
+                ) {
+                    (Some(provider_id), Some(model_id), Some(name)) => {
+                        models.push(BudgetModel {
+                            provider_id,
+                            model_id,
+                            name,
+                            spent: finite_field(model, spent_name),
+                        })
                     }
-                }
-                else { url }
-            })
-        }
-    }
-}
-
-pub fn finite_field(mut fields: String /* RT-TODO: param type */, mut name: String) {
-    match list_assoc_opt(name, fields) {
-        Some(value) => {
-            (match crate::json::as_float(value) { Some(number) if float_is_finite(number) => { Some(number) }, _ => { None } })
-        },
-        None => { None }
-    }
-}
-
-pub fn string_field(mut fields: String /* RT-TODO: param type */, mut name: String) {
-    option_bind((list_assoc_opt(name, fields)), crate::json::as_string)
-}
-
-pub fn bool_field(mut fields: String /* RT-TODO: param type */, mut name: String) {
-    option_bind((list_assoc_opt(name, fields)), crate::json::as_bool)
-}
-
-pub fn date_field(mut fields: String /* RT-TODO: param type */, mut name: String) {
-    option_bind((string_field(fields, name)), crate::identity::parse_iso8601_ms)
-}
-
-pub fn literal_field(mut fields: String /* RT-TODO: param type */, mut name: String, mut allowed: String /* RT-TODO: param type */) {
-    match string_field(fields, name) { Some(value) if list_mem(value, allowed) => { Some(value) }, _ => { None } }
-}
-
-pub fn budget_of_json(__arg: String /* RT-TODO: param type */) {
-    match __arg {
-        Json::Object(fields) => {
-            let mut models = match list_assoc_opt("models", fields) {
-                Some(Json::Array(items)) => {
-                    list_fold_right(|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
-                        match (item, acc) {
-                            (Json::Object(model), Some(rest)) => {
-                                (match (string_field(model, "providerID"), string_field(model, "modelID"), string_field(model, "name")) {
-                                    (Some(provider_id), Some(model_id), Some(name)) => {
-                                        Some((cons(BudgetModel {
-                                                                                        provider_id: provider_id,
-                                                model_id: model_id, name: name, spent: finite_field(model,
-                                                "spentDollars")
-                                        },
-                                        rest)))
-                                    },
-                                    _ => { None }
-                                })
-                            },
-                            _ => { None }
-                        }
-                    }, items, (Some(Vec::new())))
-                },
-                _ => { None }
-            };
-            let mut vendors = match list_assoc_opt("vendors", fields) {
-                Some(Json::Array(items)) => {
-                    list_fold_right(|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
-                        match (item, acc) {
-                            (Json::Object(vendor), Some(rest)) => {
-                                (match string_field(vendor, "name") {
-                                    Some(name) => { Some((cons(name, rest))) },
-                                    None => { None }
-                                })
-                            },
-                            _ => { None }
-                        }
-                    }, items, (Some(Vec::new())))
-                },
-                _ => { None }
-            };
-                        (match (string_field(fields, "ruleID"), finite_field(fields, "limitDollars"),
-                finite_field(fields, "spentDollars"), literal_field(fields, "scope", vec!["each", "combined"]),
-                literal_field(fields, "per", vec!["set", "model"]), literal_field(fields, "coverage", vec!["all", "models"]),
-                models, vendors, bool_field(fields, "picked"), bool_field(fields, "shared"), date_field(fields,
-                "resetsAt")) {
-                                (Some(id), Some(limit), Some(spent), Some(scope), Some(per), Some(coverage),
-                    Some(models), Some(vendors), Some(picked), Some(shared), Some(resets_at)) => {
-                    Some(Budget {
-                                                id: id, limit: limit, spent: spent, scope: scope, per: per,
-                            coverage: coverage, models: models, vendors: vendors, input_price_at_least: finite_field(fields,
-                            "inputPriceAtLeast"), picked: picked, shared: shared, resets_at: resets_at
-                    })
-                },
-                _ => { None }
-            })
-        },
-        _ => { None }
-    }
-}
-
-pub fn meter_of_json(__arg: String /* RT-TODO: param type */) {
-    match __arg {
-        Json::Object(fields) => {
-                        (match (literal_field(fields, "status", vec!["ok", "rate-limited"]), finite_field(fields,
-                "percent"), date_field(fields, "resetsAt")) {
-                (Some(status), Some(percent), Some(resets_at)) => {
-                    Some(Meter { percent: percent, limited: (status == "rate-limited"), resets_at: resets_at })
-                },
-                _ => { None }
-            })
-        },
-        _ => { None }
-    }
-}
-
-// Console refuses budgets to a service account's key with 403,
-// and it has no budgets.
-pub fn read_budgets(mut service: Service, mut server: String, mut credential: String /* RT-TODO: param type */) {
-    let mut url = string_cat(server, "/api/policies/current-budgets");
-        let mut headers = cons(("accept", "application/json"), crate::connect::console_headers((access_of(credential)),
-        (metadata_of(credential))));
-    match service.http.get(url, headers) {
-        Error(cause) => { Error((unavailable((format!("OpenCode Console budgets are unavailable: {}", cause))))) },
-        Ok((403, _)) => { Ok(Vec::new()) },
-        Ok((status, _)) if ((status < 200) || (status >= 300)) => {
-            Error((unavailable((format!("OpenCode Console budgets are unavailable: status {}", status)))))
-        },
-        Ok((_, body)) => {
-            (match crate::json::parse(body) {
-                Ok(Json::Array(items)) => {
-                    ( {
-                        let mut budgets = list_fold_right(|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
-                            match (budget_of_json(item), acc) {
-                                (Some(budget), Some(rest)) => { Some((cons(budget, rest))) },
-                                _ => { None }
-                            }
-                        }, items, (Some(Vec::new())));
-                        match budgets {
-                            Some(budgets) => { Ok(budgets) },
-                            None => { Error((unavailable("OpenCode Console budgets are unavailable: invalid response"))) }
-                        }
-                    })
-                },
-                _ => { Error((unavailable("OpenCode Console budgets are unavailable: invalid response"))) }
-            })
-        }
-    }
-}
-
-// Go refuses (403) a workspace the member doesn't subscribe to
-// Go in, which has no allowance to show.
-pub fn read_go(mut service: Service, mut server: String, mut credential: String /* RT-TODO: param type */, mut workspace_id: String) {
-    let mut url = string_cat(origin_of(server), "/zen/go/v1/usage");
-        let mut headers = vec![("accept", "application/json"), ("authorization", string_cat("Bearer ",
-        access_of(credential))), ("x-opencode-org-id", workspace_id)];
-    match service.http.get(url, headers) {
-        Error(cause) => { Error((unavailable((format!("OpenCode Go usage is unavailable: {}", cause))))) },
-        Ok((403, _)) => { Ok(None) },
-        Ok((status, _)) if ((status < 200) || (status >= 300)) => {
-            Error((unavailable((format!("OpenCode Go usage is unavailable: status {}", status)))))
-        },
-        Ok((_, body)) => {
-            ( {
-                let mut parsed = match crate::json::parse(body) {
-                    Ok(value) => {
-                        (match crate::json::find("usage", value) {
-                            Some(usage) => {
-                                                                (match (option_bind((crate::json::find("rolling", usage)),
-                                    meter_of_json), option_bind((crate::json::find("weekly", usage)), meter_of_json),
-                                    option_bind((crate::json::find("monthly", usage)), meter_of_json)) {
-                                    (Some(rolling), Some(weekly), Some(monthly)) => {
-                                        Some(Go { rolling: rolling, weekly: weekly, monthly: monthly })
-                                    },
-                                    _ => { None }
-                                })
-                            },
-                            None => { None }
-                        })
-                    },
-                    Error(_) => { None }
-                };
-                match parsed {
-                    Some(go) => { Ok((Some(go))) },
-                    None => { Error((unavailable("OpenCode Go usage is unavailable: invalid response"))) }
-                }
-            })
-        }
-    }
-}
-
-// A Console config fetched before the workspace subscribed to Go
-// still lacks its provider, so the first read that reports Go
-// asks the provider plugin to reload, once a minute per
-// workspace.
-pub fn announce(mut service: Service, mut workspace_id: String) {
-    let mut now = service.now_ms();
-    match hashtbl_find_opt(service.announced, workspace_id) {
-        Some(last) if ((now - last) < 60_000) => { () },
-        _ => { hashtbl_replace(service.announced, workspace_id, now); service.refresh("opencode") }
-    }
-}
-
-pub fn get(mut service: Service) {
-    match service.credential() {
-        Error(message) => { Error((unavailable(message))) },
-        Ok(None) => { Ok(None) },
-        Ok(Some(crate::credential::Credential::External(_))) => { Ok(None) },
-        Ok(Some(credential)) => {
-            ( {
-                let mut metadata = metadata_of(credential);
-                match list_assoc_opt("orgID", metadata) {
-                    Some(Json::String(workspace_id)) => {
-                        ( {
-                            let mut server = crate::connect::console_server(metadata);
-                            match read_budgets(service, server, credential) {
-                                error @ Error(_) => { error },
-                                Ok(budgets) => {
-                                    (match read_go(service, server, credential, workspace_id) {
-                                        error @ Error(_) => { error },
-                                        Ok(go) => {
-                                            if (go != None) { announce(service, workspace_id); };
-                                            Ok((Some(Info {
-                                                workspace_id: workspace_id, workspace_name: (match list_assoc_opt("orgName", metadata) {
-                                                    Some(Json::String(name)) => { Some(name) },
-                                                    _ => { None }
-                                                }),
-                                                                                                usage_url: format!("{}/{}/activity/overview",
-                                                    server, workspace_id), go: go, budgets: budgets
-                                            })))
-                                        }
-                                    })
-                                }
-                            }
-                        })
-                    },
-                    _ => { Ok(None) }
-                }
-            })
-        }
-    }
-}
-
-// --- schema/usage-limits.ts Info JSON (the usage.limits wire
-// shape): workspace{id,name?,usageURL}, go?{rolling,weekly,
-// monthly} meters {percent,limited,resetsAt ms}, budgets[] with
-// money as plain dollar numbers and resetsAt as epoch ms.
-// Optional fields are omitted, never null. ---
-pub fn number(mut value: String /* RT-TODO: param type */) {
-    if (float_is_integer(value) && (float_abs(value) < 9.007199254740992e15)) { Json::Number((format!("{.0}", value))) }
-    else { Json::Number((format!("{.17}", value))) }
-}
-
-pub fn meter_to_json(mut meter: Meter) {
-        Json::Object(vec![("percent", number(meter.percent)), ("limited", Json::Bool(meter.limited)),
-        ("resetsAt", Json::Number((string_of_int(meter.resets_at))))])
-}
-
-pub fn budget_to_json(mut budget: Budget) {
-    Json::Object((list_append(vec![("id", Json::String(budget.id)), ("limit", number(budget.limit)), ("spent", number(budget.spent)), ("scope", Json::String(budget.scope)), ("per", Json::String(budget.per)), ("coverage", Json::String(budget.coverage)), ("models", Json::Array((list_map(|mut model: BudgetModel| {
-                Json::Object((list_append(vec![("providerID", Json::String(model.provider_id)), ("modelID", Json::String(model.model_id)), ("name", Json::String(model.name))],
-            match model.spent {
-            Some(spent) => { vec![("spent", number(spent))] },
-            None => { Vec::new() }
-        })))
-    }, budget.models)))), ("vendors", Json::Array((list_map(|mut name: String| { Json::String(name)
-    }, budget.vendors))))], list_append((match budget.input_price_at_least {
-        Some(price) => { vec![("inputPriceAtLeast", number(price))] },
-        None => { Vec::new() }
-    }),
-        vec![("picked", Json::Bool(budget.picked)), ("shared", Json::Bool(budget.shared)), ("resetsAt",
-        Json::Number((string_of_int(budget.resets_at))))]))))
-}
-
-pub fn info_to_json(mut info: Info) {
-    Json::Object((list_append(vec![("workspace", Json::Object((list_append(vec![("id", Json::String(info.workspace_id))], list_append((match info.workspace_name {
-        Some(name) => { vec![("name", Json::String(name))] },
-        None => { Vec::new() }
-    }),
-    vec![("usageURL", Json::String(info.usage_url))])))))], list_append((match info.go {
-        Some(go) => {
-            vec![("go", Json::Object(vec![("rolling", meter_to_json(go.rolling)), ("weekly", meter_to_json(go.weekly)), ("monthly", meter_to_json(go.monthly))]))]
-        },
-        None => { Vec::new() }
-    }),
-    vec![("budgets", Json::Array((list_map(budget_to_json, info.budgets))))]))))
-}
-
-// resetsAt is a finite f64 on the wire (schema Instant); the
-// dialogs read it as i64, saturating, so a value past the int
-// range keeps its sign and magnitude class here instead of
-// wrapping through int_of_float to the epoch -- the usage
-// dialog then reads it as Invalid Date, as dialogs/usage.rs
-// format_reset does
-pub fn resets_at_of_wire(mut value: String /* RT-TODO: param type */) {
-    if (value >= float_of_int(max_int)) { max_int }
-    else { if (value <= float_of_int(min_int)) { min_int } else { int_of_float(value) } }
-}
-
-pub fn meter_of_wire(__arg: String /* RT-TODO: param type */) {
-    match __arg {
-        Json::Object(fields) => {
-            (match (finite_field(fields, "percent"), bool_field(fields, "limited"), finite_field(fields, "resetsAt")) {
-                (Some(percent), Some(limited), Some(resets_at)) if ((percent >= 0.0) && (percent <= 100.0)) => {
-                    Some(Meter { percent: percent, limited: limited, resets_at: resets_at_of_wire(resets_at) })
-                },
-                _ => { None }
-            })
-        },
-        _ => { None }
-    }
-}
-
-pub fn budget_of_wire(__arg: String /* RT-TODO: param type */) {
-    match __arg {
-        Json::Object(fields) => {
-            let mut models = match list_assoc_opt("models", fields) {
-                Some(Json::Array(items)) => {
-                    list_fold_right(|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
-                        match (item, acc) {
-                            (Json::Object(model), Some(rest)) => {
-                                (match (string_field(model, "providerID"), string_field(model, "modelID"), string_field(model, "name")) {
-                                    (Some(provider_id), Some(model_id), Some(name)) => {
-                                        Some((cons(BudgetModel {
-                                            provider_id: provider_id, model_id: model_id, name: name, spent: finite_field(model, "spent")
-                                        },
-                                        rest)))
-                                    },
-                                    _ => { None }
-                                })
-                            },
-                            _ => { None }
-                        }
-                    }, items, (Some(Vec::new())))
-                },
-                _ => { None }
-            };
-            let mut vendors = match list_assoc_opt("vendors", fields) {
-                Some(Json::Array(items)) => {
-                    list_fold_right(|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
-                        match (crate::json::as_string(item), acc) {
-                            (Some(name), Some(rest)) => { Some((cons(name, rest))) },
-                            _ => { None }
-                        }
-                    }, items, (Some(Vec::new())))
-                },
-                _ => { None }
-            };
-                        (match (string_field(fields, "id"), finite_field(fields, "limit"), finite_field(fields,
-                "spent"), literal_field(fields, "scope", vec!["each", "combined"]), literal_field(fields,
-                "per", vec!["set", "model"]), literal_field(fields, "coverage", vec!["all", "models"]), models,
-                vendors, bool_field(fields, "picked"), bool_field(fields, "shared"), finite_field(fields,
-                "resetsAt")) {
-                                (Some(id), Some(limit), Some(spent), Some(scope), Some(per), Some(coverage),
-                    Some(models), Some(vendors), Some(picked), Some(shared), Some(resets_at)) => {
-                    Some(Budget {
-                                                id: id, limit: limit, spent: spent, scope: scope, per: per,
-                            coverage: coverage, models: models, vendors: vendors, input_price_at_least: finite_field(fields,
-                            "inputPriceAtLeast"), picked: picked, shared: shared, resets_at: resets_at_of_wire(resets_at)
-                    })
-                },
-                _ => { None }
-            })
-        },
-        _ => { None }
-    }
-}
-
-pub fn info_of_json(__arg: String /* RT-TODO: param type */) {
-    match __arg {
-        Json::Object(fields) => {
-            ( {
-                let mut workspace = match list_assoc_opt("workspace", fields) {
-                    Some(Json::Object(workspace)) => {
-                        (match (string_field(workspace, "id"), string_field(workspace, "usageURL")) {
-                            (Some(id), Some(usage_url)) => { Some((id, string_field(workspace, "name"), usage_url)) },
-                            _ => { None }
-                        })
-                    },
-                    _ => { None }
-                };
-                let mut go = match list_assoc_opt("go", fields) {
-                    None => { Some(None) },
-                    Some(Json::Object(windows)) => {
-                                                (match (option_bind((list_assoc_opt("rolling", windows)),
-                            meter_of_wire), option_bind((list_assoc_opt("weekly", windows)), meter_of_wire),
-                            option_bind((list_assoc_opt("monthly", windows)), meter_of_wire)) {
-                            (Some(rolling), Some(weekly), Some(monthly)) => {
-                                Some((Some(Go { rolling: rolling, weekly: weekly, monthly: monthly })))
-                            },
-                            _ => { None }
-                        })
-                    },
-                    Some(_) => { None }
-                };
-                let mut budgets = match list_assoc_opt("budgets", fields) {
-                    Some(Json::Array(items)) => {
-                        list_fold_right(|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
-                            match (budget_of_wire(item), acc) {
-                                (Some(budget), Some(rest)) => { Some((cons(budget, rest))) },
-                                _ => { None }
-                            }
-                        }, items, (Some(Vec::new())))
-                    },
-                    _ => { None }
-                };
-                match (workspace, go, budgets) {
-                    (Some((workspace_id, workspace_name, usage_url)), Some(go), Some(budgets)) => {
-                        Some(Info {
-                            workspace_id: workspace_id, workspace_name: workspace_name, usage_url: usage_url, go: go, budgets: budgets
-                        })
-                    },
-                    _ => { None }
-                }
-            })
-        },
-        _ => { None }
-    }
-}
-
-// Signed in to Console for usage purposes: an active opencode
-// credential that is not external and names a workspace
-// (usage-limits.ts get() returning undefined otherwise).
-pub fn signed_in(__arg: String /* RT-TODO: param type */) {
-    match __arg {
-        None | Some(crate::credential::Credential::External(_)) => { false },
-        Some(credential) => {
-            (match list_assoc_opt("orgID", (metadata_of(credential))) { Some(Json::String(_)) => { true }, _ => { false } })
-        }
-    }
-}
-
-// The production transport: Http_engine GET with the 15 second
-// overall deadline usage-limits.ts puts on the pair of reads
-// (each read carries it here; they run sequentially).
-// RT-TODO: global value as accessor fn (call sites add ())
-pub fn engine_http() -> Http {
-    Http {
-        get: (|mut url: String, mut headers: Vec<String>| {
-            let mut curl_argv = |mut _config: String /* RT-TODO: param type */| {
-                list_append(vec!["curl", "-sSL", "-i", "--max-time", "15"], list_append(list_concat_map(|(name, value): String /* RT-TODO: param type */| {
-                    vec!["-H", string_cat(name, string_cat(": ", value))]
-                }, headers), vec![url]))
-            };
-            match crate::http_engine::request("GET", url, headers, None, 5, curl_argv, ((unix_gettimeofday() + 15.0)), ()) {
-                Error(message) => { Error(message) },
-                Ok(collected) if collected.timed_out => { Error("OpenCode Console usage limits timed out") },
-                Ok(collected) => {
-                    ( {
-                        fn final_(mut raw: String) {
-                            match crate::http_engine::split_head(raw) {
-                                                                Some((status, _headers, body)) if ((((status >= 300) && (status < 400)) && (string_length(body) >= 5)) && (string_sub(body,
-                                    0, 5) == "HTTP/")) => {
-                                    final_(body)
-                                },
-                                other => { other }
-                            }
-                        }
-                        /* RT-TODO: local rec captures */;
-                        match final_(collected.raw) {
-                            Some((status, _headers, body)) => { Ok((status, body)) },
-                            None => {
-                                Error(( {
-                                    let mut stderr = string_trim(collected.stderr);
-                                    if (stderr != "") { stderr }
-                                    else { "usage limits request failed" }
-                                }))
-                            }
-                        }
-                    })
+                    _ => return None,
                 }
             }
-        })
+            Some(models)
+        }
+        _ => None,
+    }
+}
+
+pub fn budget_of_json(node: &Json) -> Option<Budget> {
+    let fields = match node {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let models = models_of(fields, "spentDollars")?;
+    let vendors = match field(fields, "vendors") {
+        Some(Json::Array(items)) => {
+            let mut vendors = Vec::new();
+            for item in items {
+                match item {
+                    Json::Object(vendor) => {
+                        vendors.push(string_field(vendor, "name")?)
+                    }
+                    _ => return None,
+                }
+            }
+            vendors
+        }
+        _ => return None,
+    };
+    Some(Budget {
+        id: string_field(fields, "ruleID")?,
+        limit: finite_field(fields, "limitDollars")?,
+        spent: finite_field(fields, "spentDollars")?,
+        scope: literal_field(fields, "scope", &["each", "combined"])?,
+        per: literal_field(fields, "per", &["set", "model"])?,
+        coverage: literal_field(fields, "coverage", &["all", "models"])?,
+        models,
+        vendors,
+        input_price_at_least: finite_field(fields, "inputPriceAtLeast"),
+        picked: bool_field(fields, "picked")?,
+        shared: bool_field(fields, "shared")?,
+        resets_at: date_field(fields, "resetsAt")?,
+    })
+}
+
+pub fn meter_of_json(node: &Json) -> Option<Meter> {
+    let fields = match node {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let status = literal_field(fields, "status", &["ok", "rate-limited"])?;
+    Some(Meter {
+        percent: finite_field(fields, "percent")?,
+        limited: status == "rate-limited",
+        resets_at: date_field(fields, "resetsAt")?,
+    })
+}
+
+/* Console refuses budgets to a service account's key with 403,
+   and it has no budgets.  */
+pub fn read_budgets(
+    service: &Service,
+    server: &str,
+    credential: &crate::credential::Value,
+) -> Result<Vec<Budget>, Unavailable> {
+    let url = format!("{}/api/policies/current-budgets", server);
+    let mut headers = vec![(
+        "accept".to_string(),
+        "application/json".to_string(),
+    )];
+    headers.extend(crate::connect::console_headers(
+        access_of(credential),
+        metadata_of(credential),
+    ));
+    match (service.http.get)(&url, &headers) {
+        Err(cause) => Err(unavailable(format!(
+            "OpenCode Console budgets are unavailable: {}",
+            cause
+        ))),
+        Ok((403, _)) => Ok(Vec::new()),
+        Ok((status, _)) if status < 200 || status >= 300 => {
+            Err(unavailable(format!(
+                "OpenCode Console budgets are unavailable: status {}",
+                status
+            )))
+        }
+        Ok((_, body)) => match crate::json::parse(&body) {
+            Ok(Json::Array(items)) => {
+                let mut budgets = Vec::new();
+                for item in &items {
+                    match budget_of_json(item) {
+                        Some(budget) => budgets.push(budget),
+                        None => {
+                            return Err(unavailable(
+                                "OpenCode Console budgets are unavailable: invalid response"
+                                    .to_string(),
+                            ))
+                        }
+                    }
+                }
+                Ok(budgets)
+            }
+            _ => Err(unavailable(
+                "OpenCode Console budgets are unavailable: invalid response"
+                    .to_string(),
+            )),
+        },
+    }
+}
+
+/* Go refuses (403) a workspace the member doesn't subscribe to
+   Go in, which has no allowance to show.  */
+pub fn read_go(
+    service: &Service,
+    server: &str,
+    credential: &crate::credential::Value,
+    workspace_id: &str,
+) -> Result<Option<Go>, Unavailable> {
+    let url = format!("{}/zen/go/v1/usage", origin_of(server));
+    let headers = vec![
+        ("accept".to_string(), "application/json".to_string()),
+        (
+            "authorization".to_string(),
+            format!("Bearer {}", access_of(credential)),
+        ),
+        ("x-opencode-org-id".to_string(), workspace_id.to_string()),
+    ];
+    match (service.http.get)(&url, &headers) {
+        Err(cause) => Err(unavailable(format!(
+            "OpenCode Go usage is unavailable: {}",
+            cause
+        ))),
+        Ok((403, _)) => Ok(None),
+        Ok((status, _)) if status < 200 || status >= 300 => {
+            Err(unavailable(format!(
+                "OpenCode Go usage is unavailable: status {}",
+                status
+            )))
+        }
+        Ok((_, body)) => {
+            let parsed = crate::json::parse(&body).ok().and_then(|value| {
+                let usage = crate::json::find("usage", &value)?;
+                Some(Go {
+                    rolling: crate::json::find("rolling", &usage)
+                        .and_then(|node| meter_of_json(&node))?,
+                    weekly: crate::json::find("weekly", &usage)
+                        .and_then(|node| meter_of_json(&node))?,
+                    monthly: crate::json::find("monthly", &usage)
+                        .and_then(|node| meter_of_json(&node))?,
+                })
+            });
+            match parsed {
+                Some(go) => Ok(Some(go)),
+                None => Err(unavailable(
+                    "OpenCode Go usage is unavailable: invalid response"
+                        .to_string(),
+                )),
+            }
+        }
+    }
+}
+
+/* A Console config fetched before the workspace subscribed to Go
+   still lacks its provider, so the first read that reports Go
+   asks the provider plugin to reload, once a minute per
+   workspace.  */
+pub fn announce(service: &Service, workspace_id: &str) {
+    let now = (service.now_ms)();
+    let mut announced = service.announced.lock();
+    match announced.get(workspace_id) {
+        Some(last) if now - *last < 60_000 => {}
+        _ => {
+            announced.insert(workspace_id.to_string(), now);
+            drop(announced);
+            (service.refresh)("opencode");
+        }
+    }
+}
+
+pub fn get(service: &Service) -> Result<Option<Info>, Unavailable> {
+    let credential = match (service.credential)() {
+        Err(message) => return Err(unavailable(message)),
+        Ok(None) => return Ok(None),
+        Ok(Some(crate::credential::Value::External { .. })) => {
+            return Ok(None)
+        }
+        Ok(Some(credential)) => credential,
+    };
+    let metadata = metadata_of(&credential);
+    let workspace_id = match field(&metadata, "orgID") {
+        Some(Json::String(workspace_id)) => workspace_id.clone(),
+        _ => return Ok(None),
+    };
+    let server = crate::connect::console_server(metadata.clone());
+    let budgets = read_budgets(service, &server, &credential)?;
+    let go = read_go(service, &server, &credential, &workspace_id)?;
+    if go.is_some() {
+        announce(service, &workspace_id);
+    }
+    Ok(Some(Info {
+        workspace_name: match field(&metadata, "orgName") {
+            Some(Json::String(name)) => Some(name.clone()),
+            _ => None,
+        },
+        usage_url: format!("{}/{}/activity/overview", server, workspace_id),
+        workspace_id,
+        go,
+        budgets,
+    }))
+}
+
+/* --- schema/usage-limits.ts Info JSON (the usage.limits wire
+   shape): workspace{id,name?,usageURL}, go?{rolling,weekly,
+   monthly} meters {percent,limited,resetsAt ms}, budgets[] with
+   money as plain dollar numbers and resetsAt as epoch ms.
+   Optional fields are omitted, never null. ---  */
+
+pub fn number(value: f64) -> Json {
+    if value.fract() == 0.0 && value.abs() < 9.007199254740992e15 {
+        Json::Number(format!("{:.0}", value))
+    } else {
+        // OCaml Printf "%.17g": 17 significant digits, %g layout.
+        Json::Number(format_g17(value))
+    }
+}
+
+fn format_g17(value: f64) -> String {
+    if value == 0.0 {
+        return "0".to_string();
+    }
+    let exponent = value.abs().log10().floor() as i64;
+    let trim = |text: String| -> String {
+        if text.contains('.') {
+            text.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            text
+        }
+    };
+    if (-4..17).contains(&exponent) {
+        let decimals = (16 - exponent).max(0) as usize;
+        trim(format!("{:.*}", decimals, value))
+    } else {
+        let text = format!("{:.16e}", value);
+        let (mantissa, _) = text.split_once('e').unwrap();
+        format!(
+            "{}e{}{:02}",
+            trim(mantissa.to_string()),
+            if exponent < 0 { "-" } else { "+" },
+            exponent.abs()
+        )
+    }
+}
+
+pub fn meter_to_json(meter: &Meter) -> Json {
+    Json::Object(vec![
+        ("percent".to_string(), number(meter.percent)),
+        ("limited".to_string(), Json::Bool(meter.limited)),
+        (
+            "resetsAt".to_string(),
+            Json::Number(meter.resets_at.to_string()),
+        ),
+    ])
+}
+
+pub fn budget_to_json(budget: &Budget) -> Json {
+    let mut fields: Vec<(String, Json)> = vec![
+        ("id".to_string(), Json::String(budget.id.clone())),
+        ("limit".to_string(), number(budget.limit)),
+        ("spent".to_string(), number(budget.spent)),
+        ("scope".to_string(), Json::String(budget.scope.clone())),
+        ("per".to_string(), Json::String(budget.per.clone())),
+        (
+            "coverage".to_string(),
+            Json::String(budget.coverage.clone()),
+        ),
+        (
+            "models".to_string(),
+            Json::Array(
+                budget
+                    .models
+                    .iter()
+                    .map(|model| {
+                        let mut fields = vec![
+                            (
+                                "providerID".to_string(),
+                                Json::String(model.provider_id.clone()),
+                            ),
+                            (
+                                "modelID".to_string(),
+                                Json::String(model.model_id.clone()),
+                            ),
+                            (
+                                "name".to_string(),
+                                Json::String(model.name.clone()),
+                            ),
+                        ];
+                        if let Some(spent) = model.spent {
+                            fields.push(("spent".to_string(), number(spent)));
+                        }
+                        Json::Object(fields)
+                    })
+                    .collect(),
+            ),
+        ),
+        (
+            "vendors".to_string(),
+            Json::Array(
+                budget
+                    .vendors
+                    .iter()
+                    .map(|name| Json::String(name.clone()))
+                    .collect(),
+            ),
+        ),
+    ];
+    if let Some(price) = budget.input_price_at_least {
+        fields.push(("inputPriceAtLeast".to_string(), number(price)));
+    }
+    fields.push(("picked".to_string(), Json::Bool(budget.picked)));
+    fields.push(("shared".to_string(), Json::Bool(budget.shared)));
+    fields.push((
+        "resetsAt".to_string(),
+        Json::Number(budget.resets_at.to_string()),
+    ));
+    Json::Object(fields)
+}
+
+pub fn info_to_json(info: &Info) -> Json {
+    let mut workspace: Vec<(String, Json)> = vec![(
+        "id".to_string(),
+        Json::String(info.workspace_id.clone()),
+    )];
+    if let Some(name) = &info.workspace_name {
+        workspace.push(("name".to_string(), Json::String(name.clone())));
+    }
+    workspace.push((
+        "usageURL".to_string(),
+        Json::String(info.usage_url.clone()),
+    ));
+    let mut fields: Vec<(String, Json)> =
+        vec![("workspace".to_string(), Json::Object(workspace))];
+    if let Some(go) = &info.go {
+        fields.push((
+            "go".to_string(),
+            Json::Object(vec![
+                ("rolling".to_string(), meter_to_json(&go.rolling)),
+                ("weekly".to_string(), meter_to_json(&go.weekly)),
+                ("monthly".to_string(), meter_to_json(&go.monthly)),
+            ]),
+        ));
+    }
+    fields.push((
+        "budgets".to_string(),
+        Json::Array(info.budgets.iter().map(budget_to_json).collect()),
+    ));
+    Json::Object(fields)
+}
+
+/* resetsAt is a finite f64 on the wire (schema Instant); the
+   dialogs read it as i64, saturating, so a value past the int
+   range keeps its sign and magnitude class here instead of
+   wrapping through int_of_float to the epoch -- the usage
+   dialog then reads it as Invalid Date, as dialogs/usage.rs
+   format_reset does  */
+pub fn resets_at_of_wire(value: f64) -> i64 {
+    // OCaml max_int/min_int are 63-bit.
+    const MAX_INT: i64 = (1i64 << 62) - 1;
+    const MIN_INT: i64 = -(1i64 << 62);
+    if value >= MAX_INT as f64 {
+        MAX_INT
+    } else if value <= MIN_INT as f64 {
+        MIN_INT
+    } else {
+        value as i64
+    }
+}
+
+pub fn meter_of_wire(node: &Json) -> Option<Meter> {
+    let fields = match node {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let percent = finite_field(fields, "percent")?;
+    if !(0.0..=100.0).contains(&percent) {
+        return None;
+    }
+    Some(Meter {
+        percent,
+        limited: bool_field(fields, "limited")?,
+        resets_at: resets_at_of_wire(finite_field(fields, "resetsAt")?),
+    })
+}
+
+pub fn budget_of_wire(node: &Json) -> Option<Budget> {
+    let fields = match node {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let models = models_of(fields, "spent")?;
+    let vendors = match field(fields, "vendors") {
+        Some(Json::Array(items)) => {
+            let mut vendors = Vec::new();
+            for item in items {
+                vendors.push(crate::json::as_string(item)?);
+            }
+            vendors
+        }
+        _ => return None,
+    };
+    Some(Budget {
+        id: string_field(fields, "id")?,
+        limit: finite_field(fields, "limit")?,
+        spent: finite_field(fields, "spent")?,
+        scope: literal_field(fields, "scope", &["each", "combined"])?,
+        per: literal_field(fields, "per", &["set", "model"])?,
+        coverage: literal_field(fields, "coverage", &["all", "models"])?,
+        models,
+        vendors,
+        input_price_at_least: finite_field(fields, "inputPriceAtLeast"),
+        picked: bool_field(fields, "picked")?,
+        shared: bool_field(fields, "shared")?,
+        resets_at: resets_at_of_wire(finite_field(fields, "resetsAt")?),
+    })
+}
+
+pub fn info_of_json(node: &Json) -> Option<Info> {
+    let fields = match node {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let (workspace_id, workspace_name, usage_url) =
+        match field(fields, "workspace") {
+            Some(Json::Object(workspace)) => (
+                string_field(workspace, "id")?,
+                string_field(workspace, "name"),
+                string_field(workspace, "usageURL")?,
+            ),
+            _ => return None,
+        };
+    let go = match field(fields, "go") {
+        None => None,
+        Some(Json::Object(windows)) => Some(Go {
+            rolling: field(windows, "rolling")
+                .and_then(meter_of_wire)?,
+            weekly: field(windows, "weekly").and_then(meter_of_wire)?,
+            monthly: field(windows, "monthly")
+                .and_then(meter_of_wire)?,
+        }),
+        Some(_) => return None,
+    };
+    let budgets = match field(fields, "budgets") {
+        Some(Json::Array(items)) => {
+            let mut budgets = Vec::new();
+            for item in items {
+                budgets.push(budget_of_wire(item)?);
+            }
+            budgets
+        }
+        _ => return None,
+    };
+    Some(Info {
+        workspace_id,
+        workspace_name,
+        usage_url,
+        go,
+        budgets,
+    })
+}
+
+/* Signed in to Console for usage purposes: an active opencode
+   credential that is not external and names a workspace
+   (usage-limits.ts get() returning undefined otherwise).  */
+pub fn signed_in(credential: Option<crate::credential::Value>) -> bool {
+    match credential {
+        None => false,
+        Some(crate::credential::Value::External { .. }) => false,
+        Some(credential) => matches!(
+            field(&metadata_of(&credential), "orgID"),
+            Some(Json::String(_))
+        ),
+    }
+}
+
+/* The production transport: Http_engine GET with the 15 second
+   overall deadline usage-limits.ts puts on the pair of reads
+   (each read carries it here; they run sequentially).  */
+pub fn engine_http() -> Http {
+    Http {
+        get: std::sync::Arc::new(
+            |url: &str,
+             headers: &[(String, String)]|
+             -> Result<(i64, String), String> {
+                let curl_argv = |_config: &str| -> Vec<String> {
+                    let mut argv: Vec<String> = [
+                        "curl", "-sSL", "-i", "--max-time", "15",
+                    ]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect();
+                    for (name, value) in headers {
+                        argv.push("-H".to_string());
+                        argv.push(format!("{}: {}", name, value));
+                    }
+                    argv.push(url.to_string());
+                    argv
+                };
+                let deadline = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs_f64())
+                    .unwrap_or(0.0)
+                    + 15.0;
+                match crate::http_engine::request(
+                    None,
+                    None,
+                    Some(deadline),
+                    None,
+                    None,
+                    "GET",
+                    url,
+                    headers,
+                    None,
+                    5,
+                    &curl_argv,
+                ) {
+                    Err(message) => Err(message),
+                    Ok(collected) if collected.timed_out => Err(
+                        "OpenCode Console usage limits timed out".to_string(),
+                    ),
+                    Ok(collected) => {
+                        fn final_head(
+                            raw: &str,
+                        ) -> Option<(i64, Vec<(String, String)>, String)>
+                        {
+                            match crate::http_engine::split_head(raw) {
+                                Some((status, _headers, body))
+                                    if (300..400).contains(&status)
+                                        && body.len() >= 5
+                                        && &body[..5] == "HTTP/" =>
+                                {
+                                    final_head(&body)
+                                }
+                                other => other,
+                            }
+                        }
+                        match final_head(&collected.raw) {
+                            Some((status, _headers, body)) => {
+                                Ok((status, body))
+                            }
+                            None => {
+                                let stderr =
+                                    collected.stderr.trim().to_string();
+                                Err(if !stderr.is_empty() {
+                                    stderr
+                                } else {
+                                    "usage limits request failed".to_string()
+                                })
+                            }
+                        }
+                    }
+                }
+            },
+        ),
     }
 }

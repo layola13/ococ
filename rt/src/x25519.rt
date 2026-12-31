@@ -186,7 +186,9 @@ pub fn check_length(name: &str, s: &str) {
 }
 
 /* RFC 7748 Montgomery ladder, a24 = 121665 */
-pub fn scalar_mult(k: &str, u: &str) -> String {
+pub fn scalar_mult<K: AsRef<str> + Drop, U: AsRef<str> + Drop>(k: K, u: U) -> String {
+    let k = k.as_ref();
+    let u = u.as_ref();
     check_length("scalar", k);
     check_length("u-coordinate", u);
     let scalar = clamp(k);
@@ -231,7 +233,8 @@ pub fn scalar_mult(k: &str, u: &str) -> String {
     cswap(swap, &mut z2, &mut z3);
     encode(&mulmod(&x2, &invmod(&z2)))
 }
-pub fn derive_public_key(k: &str) -> String {
+pub fn derive_public_key<K: AsRef<str> + Drop>(k: K) -> String {
+    let k = k.as_ref();
     check_length("private key", k);
-    scalar_mult(k, &base_point())
+    scalar_mult(k, base_point())
 }

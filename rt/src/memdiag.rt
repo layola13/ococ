@@ -132,6 +132,7 @@ pub fn memprof_untrack(id: i64) {
 }
 
 // RT-STUB: Gc.quick_stat / Gc.stat fields
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct GcStat {
     pub heap_words: i64,
     pub top_heap_words: i64,

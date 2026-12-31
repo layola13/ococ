@@ -635,6 +635,25 @@ pub fn close_find_if_prompt_replaced(state: State) -> State {
     }
 }
 
+// Local raw-event helpers: tui_notty::is_ctrl/text_of_event still take
+// RtTodo placeholders; canonical app event is TermEvent (p31), this raw
+// notty::Event stays local, so do not adopt the owner stub shapes here.
+pub fn rt_is_ctrl(letter: u8, event: &crate::tui_app::notty::Event) -> bool {
+    use crate::tui_app::notty::{Event, Key, Mod};
+    match event {
+        Event::Key((Key::ASCII(c), mods)) => mods.contains(&Mod::Ctrl) && c.to_ascii_lowercase() == letter,
+        _ => false,
+    }
+}
+pub fn rt_text_of_event(event: &crate::tui_app::notty::Event) -> Option<String> {
+    use crate::tui_app::notty::{Event, Key, Mod};
+    match event {
+        Event::Key((Key::ASCII(c), mods)) if !mods.contains(&Mod::Ctrl) && !mods.contains(&Mod::Meta) => Some((*c as char).to_string()),
+        Event::Key((Key::Uchar(u), mods)) if !mods.contains(&Mod::Ctrl) && !mods.contains(&Mod::Meta) => Some(u.to_string()),
+        _ => None,
+    }
+}
+
 pub fn step_find_key(
     mut state: State,
     event: crate::tui_app::notty::unescape::Event,
@@ -718,21 +737,21 @@ pub fn step_find_key(
             state.find_cursor = query.len() as i64;
             Some((state, Action::Continue))
         }
-        _ if crate::tui_notty::is_ctrl(b'a', event.clone()) => {
+        _ if rt_is_ctrl(b'a', &event) => {
             state.find_cursor = 0;
             Some((state, Action::Continue))
         }
-        _ if crate::tui_notty::is_ctrl(b'e', event.clone()) => {
+        _ if rt_is_ctrl(b'e', &event) => {
             state.find_cursor = query.len() as i64;
             Some((state, Action::Continue))
         }
-        _ if crate::tui_notty::is_ctrl(b'u', event.clone()) => {
+        _ if rt_is_ctrl(b'u', &event) => {
             Some((search_find(state, String::new(), 0), Action::Continue))
         }
-        _ if crate::tui_notty::is_ctrl(b'c', event.clone()) && !query.is_empty() => {
+        _ if rt_is_ctrl(b'c', &event) && !query.is_empty() => {
             Some((search_find(state, String::new(), 0), Action::Continue))
         }
-        _ => match crate::tui_notty::text_of_event(event) {
+        _ => match rt_text_of_event(&event) {
             Some(text) => {
                 let new_cursor = cursor + text.len() as i64;
                 let text = format!(
@@ -889,7 +908,7 @@ pub fn tab_menu_geometry(
     }
 }
 
-pub fn set_permission_owner(mut state: State, permission_owner: String) -> State {
+pub fn set_permission_owner(mut state: State, permission_owner: Option<String>) -> State {
     state.permission_owner = permission_owner;
     state
 }

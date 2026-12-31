@@ -1,92 +1,27 @@
 // Ported from lib/session_store.ml (ococ 0.1.249)
+//
+// In-memory session store mirroring opencode core session semantics
+// (packages/core/src/session.ts create/get/list/remove and
+// session/store.ts list ordering/filters, messages paging), with a
+// lazy backend (installed by Store_wiring over SQLite) and a hydrate
+// LRU: at most max_hydrated sessions / ~max_hydrated_bytes of history
+// stay materialized; eviction drops only history, never the shell.
+//
+// Shape notes (round4): the store is interior-mutable
+// (Arc<Mutex<Inner>>) so callers hold &SessionStore like the OCaml
+// record reference, and sessions cross the API by value (Clone).
+// OCaml object identity ("same object, direct field mutation visible
+// to every holder") therefore does NOT carry over: get/put/create
+// return clones, and mutations land only via put/update/
+// append_message/remove. Callers that mutate a fetched session must
+// put it back. Backend callbacks are Arc<dyn Fn + Send + Sync> so
+// they can run with the store lock released where the OCaml code
+// runs them outside with_lock (reload/load_uncached/get_metadata/
+// fresh_metadata/find_message_owner/remove); get/create/list keep
+// the OCaml lock scope (backend.load/list under the lock, which
+// never calls back into the store).
 
 pub mod p01;
 pub use p01::*;
 pub mod p02;
 pub use p02::*;
-
-// RT helpers: OCaml stdlib shapes mapped to std equivalents.
-// RtTodo marks signature types not yet pinned to real types.
-// RT helpers: OCaml stdlib shapes mapped to std equivalents.
-// RtTodo marks signature types not yet pinned to real types.
-pub type RtTodo = String;
-pub fn rt_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
-pub fn rt_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
-pub fn rt_compare<T: Ord + Drop>(a: T, b: T) -> i64 {
-    match a.cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 }
-}
-pub fn exit(code: i64) -> ! { std::process::exit(code as i32) }
-pub fn rt_string_compare<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> i64 { rt_compare(a.as_ref(), b.as_ref()) }
-pub fn rt_list_map<A: Drop, B: Drop, F: FnMut(A) -> B + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(|x| f(x)).collect() }
-pub fn rt_list_filter<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Vec<A> {
-    xs.into_iter().filter(|x| f(x)).collect()
-}
-pub fn rt_list_iteri<A: Drop, F: FnMut(i64, A) + Drop>(mut f: F, xs: Vec<A>) {
-    for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); }
-}
-pub fn rt_list_fold_left<A: Drop, B: Drop, F: FnMut(B, A) -> B + Drop>(mut f: F, init: B, xs: Vec<A>) -> B {
-    xs.into_iter().fold(init, |acc, x| f(acc, x))
-}
-pub fn rt_list_rev<A: Drop>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
-pub fn rt_list_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
-pub fn rt_list_mem<A: PartialEq + Drop>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
-pub fn rt_list_find_opt<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Option<A> {
-    xs.into_iter().find(|x| f(x))
-}
-pub fn rt_list_find_map<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(mut f: F, xs: Vec<A>) -> Option<B> {
-    xs.into_iter().find_map(|x| f(x))
-}
-pub fn rt_list_concat_map<A: Drop, B: Drop, F: FnMut(A) -> Vec<B> + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> {
-    xs.into_iter().flat_map(|x| f(x)).collect()
-}
-pub fn rt_list_sort<A: Drop, F: FnMut(&A, &A) -> i64 + Drop>(mut f: F, mut xs: Vec<A>) -> Vec<A> {
-    xs.sort_by(|a, b| f(a, b).cmp(&0)); xs
-}
-pub fn rt_option_value<A: Drop>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
-pub fn rt_option_map<A: Drop, B: Drop, F: FnMut(A) -> B + Drop>(mut f: F, x: Option<A>) -> Option<B> { x.map(|v| f(v)) }
-pub fn rt_option_bind<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(x: Option<A>, mut f: F) -> Option<B> {
-    x.and_then(|v| f(v))
-}
-pub fn rt_option_fold<A: Drop, B: Drop, F: FnMut(B, A) -> B + Drop>(mut f: F, init: B, x: Option<A>) -> B {
-    match x { Some(v) => f(init, v), None => init }
-}
-pub fn rt_option_iter<A: Drop, F: FnMut(A) + Drop>(mut f: F, x: Option<A>) { if let Some(v) = x { f(v); } }
-pub fn rt_hashtbl_create<K: std::hash::Hash + Drop, V: Drop>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
-pub fn rt_hashtbl_replace<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) {
-    t.insert(k, v);
-}
-pub fn rt_hashtbl_add<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) {
-    t.insert(k, v); // RT-TODO: OCaml add shadows; replace semantics differ on find
-}
-pub fn rt_hashtbl_remove<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K) { t.remove(&k); }
-pub fn rt_hashtbl_find_opt<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: K) -> Option<V> {
-    t.get(&k).cloned()
-}
-pub fn rt_hashtbl_mem<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &std::collections::HashMap<K, V>, k: K) -> bool {
-    t.contains_key(&k)
-}
-pub fn rt_hashtbl_fold<K: std::hash::Hash + Drop, V: Drop, A: Drop, F: FnMut(&K, &V, A) -> A + Drop>(mut f: F, t: &std::collections::HashMap<K, V>, init: A) -> A {
-    t.iter().fold(init, |acc, (k, v)| f(k, v, acc))
-}
-pub fn rt_hashtbl_length<K: std::hash::Hash + Drop, V: Drop>(t: &std::collections::HashMap<K, V>) -> i64 { t.len() as i64 }
-pub fn rt_array_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
-pub fn rt_array_of_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
-pub fn rt_mutex_create() -> std::sync::Arc<std::sync::Mutex<()>> {
-    std::sync::Arc::new(std::sync::Mutex::new(()))
-}
-// RT-STUB: Mutex.lock/unlock guard lifetime across statements (C shim /
-// scoped-guard rewrite pending); loud panic, never fake success.
-pub fn rt_mutex_lock<T: Drop>(_m: T) { panic!("RT-STUB: Mutex.lock guard lifetime"); }
-pub fn rt_mutex_unlock<T: Drop>(_m: T) { panic!("RT-STUB: Mutex.unlock guard lifetime"); }
-pub fn rt_fun_protect<A: Drop, F: FnOnce() -> A + Drop, G: FnOnce() + Drop>(finally: G, f: F) -> A {
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
-    finally();
-    match r { Ok(v) => v, Err(e) => std::panic::resume_unwind(e) }
-}
-pub fn rt_int64_to_string(v: i64) -> String { v.to_string() }
-pub fn rt_int64_compare(a: i64, b: i64) -> i64 { rt_compare(a, b) }
-pub fn rt_obj_repr<T: Drop>(x: T) -> T { x }
-pub fn rt_obj_reachable_words<T: Drop>(_x: T) -> i64 { panic!("RT-STUB: Obj.reachable_words, heap traversal not mapped"); }
-pub fn rt_str_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String { let mut s = a.as_ref().to_string(); s.push_str(b.as_ref()); s }
-// Unix shapes: real std equivalents where they exist; socket/pty/fork
-// routes are RT-STUB loud panics (C shim, rt/C-SHIM.md) until landed.

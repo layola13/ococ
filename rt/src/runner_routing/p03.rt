@@ -65,7 +65,7 @@ pub fn gemini_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
         match message {
             Message::User { .. } => match rp::user_parts(paths, message) {
                 Some(parts) => {
-                    out.push(crate::provider_gemini::Message::UserContent(parts))
+                    out.push(crate::provider_gemini::Message::User_content(parts))
                 }
                 None => {
                     let text = rp::user_text(message);
@@ -115,9 +115,9 @@ pub fn gemini_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
                         .or_else(|| assoc(&id, &names))
                         .unwrap_or_else(|| id.clone());
                     match parts {
-                        Some(parts) => out.push( crate::provider_gemini::Message::ToolResultContent {
+                        Some(parts) => out.push( crate::provider_gemini::Message::Tool_result_content {
                                 id, name, content: parts, }, ), None => out.push(
-                            crate::provider_gemini::Message::ToolResult {
+                            crate::provider_gemini::Message::Tool_result {
                                 id, name, content, }, ), }
                 }
             }
@@ -137,7 +137,7 @@ pub fn bedrock_messages( paths: Option<&crate::media_lowering::AttachmentPaths>,
         match message {
             Message::User { .. } => match rp::user_parts(paths, message) {
                 Some(parts) => {
-                    out.push(crate::provider_bedrock::Message::UserContent(parts))
+                    out.push(crate::provider_bedrock::Message::User_content(parts))
                 }
                 None => {
                     let text = rp::user_text(message);
@@ -169,14 +169,14 @@ pub fn bedrock_messages( paths: Option<&crate::media_lowering::AttachmentPaths>,
                     }
                     _ => (None, None), };
                 if !(text.is_empty() && reasoning.is_none() && calls.is_empty()) {
-                    out.push(crate::provider_bedrock::Message::Assistant( crate::provider_bedrock::AssistantMessage {
-                            text, reasoning, signature, redacted: None, tool_calls: calls, }, ));
+                    out.push(crate::provider_bedrock::Message::Assistant {
+                            text, reasoning, signature, redacted: None, tool_calls: calls, });
                 }
                 for (id, content, is_error, parts) in results {
                     match parts {
-                        Some(parts) => out.push( crate::provider_bedrock::Message::ToolResultContent {
+                        Some(parts) => out.push( crate::provider_bedrock::Message::Tool_result_content {
                                 id, content: parts, is_error, }, ), None => out.push(
-                            crate::provider_bedrock::Message::ToolResult {
+                            crate::provider_bedrock::Message::Tool_result {
                                 id, content, json: None, is_error, }, ), }
                 }
             }
@@ -316,7 +316,7 @@ pub fn venice_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
     for message in crate::compaction::window_history(&request.history) {
         match message {
             Message::User { .. } => match rp::user_parts(paths, message) {
-                Some(parts) => out.push(VeniceMessage::ChatMessage( ChatMessage::UserContent(parts), )), None => {
+                Some(parts) => out.push(VeniceMessage::ChatMessage( ChatMessage::User_content(parts), )), None => {
                     let text = rp::user_text(message);
                     if !text.is_empty() {
                         out.push(VeniceMessage::ChatMessage( ChatMessage::User(text), ));
@@ -368,8 +368,8 @@ pub fn venice_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
                             .collect(), }, ));
                 for (id, text, _is_error, parts) in results {
                     out.push(VeniceMessage::ChatMessage(match parts {
-                        Some(parts) => ChatMessage::ToolResultContent {
-                            id, content: parts, }, None => ChatMessage::ToolResult { id, content: text }, }));
+                        Some(parts) => ChatMessage::Tool_result_content {
+                            id, content: parts, }, None => ChatMessage::Tool_result { id, content: text }, }));
                 }
             }
             Message::AgentSelected { .. }

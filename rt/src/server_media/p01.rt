@@ -1,905 +1,968 @@
 // Ported from lib/server_media.ml (ococ 0.1.249)
 // part 01 of server_media
-
 // Media routes: generate / voice / space, 1:1 semantic replica of
 // opencode packages/server/src/handlers/{generate,voice,space}.ts
-// over packages/core/src/{generate,voice}.ts,
-// packages/server/src/space-store.ts + core/src/space.ts, and
-// packages/ai/src/experimental/realtime.ts.
-//
-// Space is a real store here (rows, revisions, tombstones, epoch,
-// sync pages, subscribe catch-up + live delivery to attached event
-// streams). With [attach_db] rows persist in the [space] table
-// (core/src/space.ts SpaceRows: meta rows for the epoch and each
-// space's floor live in the empty space, revision 0), reloaded on
-// attach so cursors and revisions survive a restart. Generate and voice run through injected ops: the
-// handler layer owns payload validation, model-ref_ checks, error
-// mapping and envelopes exactly like the original; the ops are the
-// seam where cli feeds the runner / catalog / credentials (the
-// original Generate.Service / Voice.Service). Default ops answer
-// with the original unavailable wording instead of inventing
-// results.
-
-// --- envelopes / errors (same shapes as Server_gap) ---
-
-
+// over packages/core/src/{generate,voice}.ts, space-store.ts +
+// core/src/space.ts, and packages/ai/src/experimental/realtime.ts.
+// Space is a real store (rows, revisions, tombstones, epoch, sync
+// pages, subscribe catch-up + live delivery). With [attach_db] rows
+// persist in the [space] table, reloaded on attach. Generate/voice
+// run through injected ops; default ops answer unavailable wording.
 use super::*;
-pub fn json(status: Option<i64>, value: crate::json::Json) -> crate::http_server::Response {
- crate::http_server::json_response(status, value)
+use crate::http_server::{Request, Response};
+use crate::json::Json;
+pub fn json(status: Option<i64>, value: Json) -> Response {
+    crate::http_server::json_response(status, value)
 }
-
-
-pub fn data(value: crate::json::Json) -> crate::http_server::Response {
- json(None, crate::json::Json::Object(vec![ ("data".to_string(), value) ]))
+pub fn data(value: Json) -> Response {
+    json(None, Json::Object(vec![("data".to_string(), value)]))
 }
-
-
-pub fn no_content() -> crate::http_server::Response {
- crate::http_server::Response { status: 204, headers: Vec::new(), body: "".to_string()  }
-
+pub fn no_content() -> Response {
+    Response { status: 204, headers: Vec::new(), body: "".to_string() }
+}
 // TaggedError encode order: protocol/errors.ts field order.
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn error(tag: String, fields: RtTodo, message: String) -> crate::http_server::Response {
-  let status = rt_option_value(crate::protocol::error_status(tag), 500);
-  let ordered =
-    match tag {
-    | "InvalidRequestError" | "ConflictError" | "ServiceUnavailableError"
-    | "UnknownError" =>
-        rt_cons(("message".to_string(), crate::json::Json::String(message)), fields),
-    "RpcError" | "RpcInternalError" =>
-        let type_field = rt_list_filter((|(k, _)| k == "type_"), fields) ;
-        let rest = rt_list_filter((|(k, _)| k != "type_"), fields) ;
-        rt_append(rt_append(type_field, vec![ ("message".to_string(), crate::json::Json::String(message)) ]), rest),
-    _ => rt_append(fields, vec![ ("message".to_string(), crate::json::Json::String(message)) ]),
-    }
-  ;
-  json( status (crate::json::Json::Object((rt_cons(("_tag".to_string(), crate::json::Json::String(tag)), ordered)))))
+pub fn error(tag: String, fields: Vec<(String, Json)>, message: String) -> Response {
+    let status = crate::protocol::error_status(&tag).unwrap_or(500);
+    let ordered = match tag.as_str() {
+        "InvalidRequestError" | "ConflictError" | "ServiceUnavailableError"
+        | "UnknownError" => {
+            let mut ordered = vec![("message".to_string(), Json::String(message))];
+            ordered.extend(fields);
+            ordered
+        }
+        "RpcError" | "RpcInternalError" => {
+            let mut ordered: Vec<(String, Json)> =
+                fields.iter().filter(|(k, _)| k == "type").cloned().collect();
+            ordered.push(("message".to_string(), Json::String(message)));
+            ordered.extend(fields.into_iter().filter(|(k, _)| k != "type"));
+            ordered
+        }
+        _ => {
+            let mut ordered = fields;
+            ordered.push(("message".to_string(), Json::String(message)));
+            ordered
+        }
+    };
+    let mut all = vec![("_tag".to_string(), Json::String(tag))];
+    all.extend(ordered);
+    json(Some(status), Json::Object(all))
 }
-
-
-pub fn invalid(field: Option<String>, kind: Option<String>, message: String) -> crate::http_server::Response {
-  error( "InvalidRequestError"
-    (rt_append((match kind {
-      Some(kind) => vec![ ("kind".to_string(), crate::json::Json::String(kind)) ],
-      None => Vec::new(),
-    }, match) field {
-    Some(field) => vec![ ("field".to_string(), crate::json::Json::String(field)) ],
-    None => Vec::new())),
+pub fn invalid(field: Option<String>, kind: Option<String>, message: String) -> Response {
+    let mut fields = Vec::new();
+    if let Some(kind) = kind {
+        fields.push(("kind".to_string(), Json::String(kind)));
     }
-    message
+    if let Some(field) = field {
+        fields.push(("field".to_string(), Json::String(field)));
+    }
+    error("InvalidRequestError".to_string(), fields, message)
 }
-
-
-pub fn unavailable(service: Option<String>, message: String) -> crate::http_server::Response {
-  error( "ServiceUnavailableError"
-    (match service {
-     Some(service) => vec![ ("service".to_string(), crate::json::Json::String(service)) ],
-     None => Vec::new())),
-    }
-    message
-
+pub fn unavailable(service: Option<String>, message: String) -> Response {
+    let fields = match service {
+        Some(service) => vec![("service".to_string(), Json::String(service))],
+        None => Vec::new(),
+    };
+    error("ServiceUnavailableError".to_string(), fields, message)
+}
 // Payload decode failures: message first, then kind:"Payload".
+pub fn payload_error(message: String) -> Response {
+    json(
+        Some(400),
+        Json::Object(vec![
+            ("_tag".to_string(), Json::String("InvalidRequestError".to_string())),
+            ("message".to_string(), Json::String(message)),
+            ("kind".to_string(), Json::String("Payload".to_string())),
+        ]),
+    )
 }
-
-
-pub fn payload_error(message: String) -> crate::http_server::Response {
-  json(Some(400), (crate::json::Json::Object(vec![ ("_tag".to_string(), crate::json::Json::String("InvalidRequestError".to_string())),
-         ("message".to_string(), crate::json::Json::String(message)),
-         ("kind".to_string(), crate::json::Json::String("Payload".to_string())) ]))
-}
-
-
-pub fn parse_body(request: crate::http_server::Request) -> Result<RtTodo, RtTodo> {
-  let body = crate::http_server::trim(request.body) ;
-  if body == "" { Ok(crate::json::Json::Object(Vec::new()))
-  } else {
-    match crate::json::parse_strict(body) {
-    Ok(value @ crate::json::Json::Object(_)) => Ok(value),
-    Ok(_) => Err(payload_error( "Expected object")),
-    Err(_) => Err(payload_error( "Expected a valid JSON body")),
-}}
-
-
-}
-pub fn string_field(payload: crate::json::Json, name: String) -> Option<String> {
-  match rt_json_find(name, &payload) {
-  Some(crate::json::Json::String(value)) => Some(value),
-  _ => None,
-}}
-
-
-pub fn now_ms() -> i64 {
- int_of_float (rt_unix_gettimeofday() * 1000.0)
-}
-
-
-pub fn random_uuid() -> String {
-  let hex = "0123456789abcdef" ;
-  let mut buf = rt_buffer_create(36) ;
-  for i in (0)..=(35) { 
-    match i {
-    8 | 13 | 18 | 23 => rt_buffer_add_char(&mut buf, b'-'),
-    14 => rt_buffer_add_char(&mut buf, b'4'),
-    19 => rt_buffer_add_char(&mut buf, hex.as_bytes()[(8 + rt_random_int(4)) as usize]),
-    _ => rt_buffer_add_char(&mut buf, hex.as_bytes()[(rt_random_int(16)) as usize]),
+pub fn parse_body(request: &Request) -> Result<Json, Response> {
+    let body = crate::http_server::trim(request.body.clone());
+    if body == "" {
+        Ok(Json::Object(Vec::new()))
+    } else {
+        match crate::json::parse_strict(&body) {
+            Ok(value @ Json::Object(_)) => Ok(value),
+            Ok(_) => Err(payload_error("Expected object".to_string())),
+            Err(_) => Err(payload_error("Expected a valid JSON body".to_string())),
+        }
     }
-  };
-  rt_buffer_contents(&buf)
 }
-
-
+pub fn string_field(payload: &Json, name: String) -> Option<String> {
+    match rt_json_find(name, payload) {
+        Some(Json::String(value)) => Some(value),
+        _ => None,
+    }
+}
+pub fn now_ms() -> i64 {
+    (rt_unix_gettimeofday() * 1000.0) as i64
+}
+pub fn random_uuid() -> String {
+    let hex = "0123456789abcdef";
+    let mut buf = String::new();
+    for i in 0..=35 {
+        match i {
+            8 | 13 | 18 | 23 => buf.push('-'),
+            14 => buf.push('4'),
+            19 => buf.push(hex.as_bytes()[(8 + rt_random_int(4)) as usize] as char),
+            _ => buf.push(hex.as_bytes()[rt_random_int(16) as usize] as char),
+        }
+    }
+    buf
+}
 pub fn create_event_id() -> String {
- rt_str_concat("evt_".to_string(), crate::message::identifier::ascending(()))
-
-// ================= space (space-store.ts + core/space.ts) =================
+    format!("evt_{}", crate::message::identifier::ascending())
 }
-
-
-pub const SPACE_BATCH_SIZE: i64 = 500; // RT-TODO: value SPACE_BATCH_SIZE
-
-
-pub const SPACE_MAX_CHANGES: i64 = 1024; // RT-TODO: value SPACE_MAX_CHANGES
-
-
-pub const SPACE_MAX_SPACES: i64 = 100; // RT-TODO: value SPACE_MAX_SPACES
-
-
-pub fn space_max_value_bytes() -> i64 {
- 1024 * 1024
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn space_tombstone_limit() -> i64 {
- 10_000
-} // RT-TODO: value binding, call-site shape
-
-
-pub const SPACE_PURGE_INTERVAL: i64 = 64; // RT-TODO: value SPACE_PURGE_INTERVAL
-
-
+// ================= space (space-store.ts + core/space.ts) =================
+pub const SPACE_BATCH_SIZE: i64 = 500;
+pub const SPACE_MAX_CHANGES: i64 = 1024;
+pub const SPACE_MAX_SPACES: i64 = 100;
+pub const SPACE_MAX_VALUE_BYTES: i64 = 1024 * 1024;
+pub const SPACE_TOMBSTONE_LIMIT: i64 = 10_000;
+pub const SPACE_PURGE_INTERVAL: i64 = 64;
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub struct SpaceRow {
     pub stored: Option<String>,
     pub revision: i64,
 }
-
-
-#[derive(Drop)]
+pub type SpaceSend = std::sync::Arc<dyn Fn(Json) + Send + Sync + Drop>;
+#[derive(Clone, Drop)]
 pub struct SpaceStream {
-    pub send: Box<dyn Fn(crate::json::Json) -> () + Drop>,
+    pub send: SpaceSend,
     pub covered: std::collections::HashMap<String, i64>,
 }
-
-
 #[derive(Drop)]
-pub struct SpaceState {
-    pub db: std::sync::Arc<std::sync::Mutex<Option<crate::sqlite_store::SqliteStore>>>, // RT-TODO ref_
+pub struct SpaceInner {
+    pub db: Option<crate::sqlite_store::SqliteStore>,
     pub epoch: String,
     pub rows: std::collections::HashMap<(String, String), SpaceRow>,
     pub heads: std::collections::HashMap<String, i64>,
     pub floors: std::collections::HashMap<String, i64>,
     pub deletes_since_purge: std::collections::HashMap<String, i64>,
     pub streams: std::collections::HashMap<String, SpaceStream>,
-    pub listeners: Vec<Box<dyn Fn(crate::json::Json) -> () + Drop>>,
+    pub listeners: Vec<SpaceSend>,
 }
-
-
+#[derive(Clone, Drop)]
+pub struct SpaceState {
+    pub inner: std::sync::Arc<std::sync::Mutex<SpaceInner>>,
+}
 pub fn make_space_state() -> SpaceState {
-  SpaceState { db:  None, epoch:  random_uuid (), rows:  rt_hashtbl_create(64), heads:  rt_hashtbl_create(16), floors:  rt_hashtbl_create(16), deletes_since_purge:  rt_hashtbl_create(16), streams:  rt_hashtbl_create(8), listeners:  Vec::new() }}
-
-
-pub fn space_head(mut state: SpaceState, space: RtTodo) -> Option<RtTodo> {
-  rt_option_value(rt_hashtbl_find_opt(&state.heads, space), 0)}
-
-
-pub fn space_floor<T0, T1>(mut state: T0, space: T1) {
-  rt_option_value(rt_hashtbl_find_opt(&state.floors, space), 0
-
-// --- persistence (core/src/space.ts SpaceRows) ---)}
-
-
-} // RT-TODO: close unclosed brace(s) before next item
-pub fn space_meta() -> String {
- "".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn space_floor_key(space: String) -> String {
- rt_str_concat("floor:".to_string(), space)
+    SpaceState {
+        inner: std::sync::Arc::new(std::sync::Mutex::new(SpaceInner {
+            db: None,
+            epoch: random_uuid(),
+            rows: std::collections::HashMap::new(),
+            heads: std::collections::HashMap::new(),
+            floors: std::collections::HashMap::new(),
+            deletes_since_purge: std::collections::HashMap::new(),
+            streams: std::collections::HashMap::new(),
+            listeners: Vec::new(),
+        })),
+    }
 }
-
-
-pub fn space_persist(mut state: SpaceState, script: RtTodo) -> Option<RtTodo> {
-  match state.db {
-  None => (),
-  Some(db) => let _ = (crate::sqlite_store::exec(db, script)),
-}}
-
-
-pub fn space_persist_epoch(mut state: SpaceState) -> String {
-  space_persist( state
-    (rt_str_concat("INSERT INTO space (space, key, value, revision) VALUES (".to_string(), rt_string_concat(", "))
-        rt_str_concat(vec![
-          crate::sqlite_store::sql_text(space_meta()),
-          crate::sqlite_store::sql_text("epoch"),
-          crate::sqlite_store::sql_text(state.epoch),
-          "0".to_string(),
-        ], ") ON CONFLICT(space, key) DO UPDATE SET value = excluded.value;".to_string())))
-
+pub fn space_head(state: &SpaceState, space: &str) -> i64 {
+    state.inner.lock().heads.get(space).copied().unwrap_or(0)
+}
+pub fn space_floor(state: &SpaceState, space: &str) -> i64 {
+    state.inner.lock().floors.get(space).copied().unwrap_or(0)
+}
+// --- persistence (core/src/space.ts SpaceRows) ---
+pub fn space_meta() -> String {
+    "".to_string()
+}
+pub fn space_floor_key(space: String) -> String {
+    format!("floor:{}", space)
+}
+pub fn space_persist(state: &SpaceState, script: String) {
+    let db = state.inner.lock().db.clone();
+    if let Some(db) = db {
+        let _ = crate::sqlite_store::exec(db, script);
+    }
+}
+fn epoch_script(epoch: &str, conflict: &str) -> String {
+    format!(
+        "INSERT INTO space (space, key, value, revision) VALUES ({}) {}",
+        [
+            crate::sqlite_store::sql_text(space_meta()),
+            crate::sqlite_store::sql_text("epoch".to_string()),
+            crate::sqlite_store::sql_text(epoch.to_string()),
+            "0".to_string(),
+        ]
+        .join(", "),
+        conflict
+    )
+}
+pub fn space_persist_epoch(state: &SpaceState) {
+    let epoch = state.inner.lock().epoch.clone();
+    space_persist(
+        state,
+        epoch_script(
+            &epoch,
+            "ON CONFLICT(space, key) DO UPDATE SET value = excluded.value;",
+        ),
+    );
+}
 // SpaceRows.epoch + row/floor reload: the stored epoch wins (created
 // once, then kept); a database that cannot be read keeps this
 // process's epoch, so cursors only fall back to snapshots. Attach
 // before serving, as the original layer reads the epoch at startup.
-}
-
-
-pub fn space_attach_db(mut state: SpaceState, db: RtTodo) -> Result<RtTodo, RtTodo> {
-  state.db = Some(db);
-  (match
-     crate::sqlite_store::exec(db)
-       (rt_str_concat("INSERT INTO space (space, key, value, revision) VALUES (".to_string(), rt_string_concat(", "))
-           rt_str_concat(vec![
-             crate::sqlite_store::sql_text(space_meta()),
-             crate::sqlite_store::sql_text("epoch"),
-             crate::sqlite_store::sql_text(state.epoch),
-             "0".to_string(),
-           ], ") ON CONFLICT(space, key) DO NOTHING;".to_string()))
-   /*RT-TODO with*/
-   Ok(_) => (
-       match
-         crate::sqlite_store::query_one(db, vec![ "value" ])
-           (rt_str_concat(rt_str_concat(rt_str_concat("FROM space WHERE space = ".to_string(), crate::sqlite_store::sql_text(space_meta())), " AND key = ".to_string()), crate::sqlite_store::sql_text("epoch")))
-       /*RT-TODO with*/
-       Ok(Some( vec![ Some(epoch) ])) => state.epoch == epoch
-       _ => ())
-   Err(_) => ());
-  (match
-     crate::sqlite_store::query(db, vec![ "key".to_string(), "value" ])
-       (rt_str_concat("FROM space WHERE space = ".to_string(), crate::sqlite_store::sql_text(space_meta())))
-   /*RT-TODO with*/
-   Ok(rows) =>
-       rt_list_iter
-         (match arg0 {
-           | [ Some(key), Some(value) ]
-             if /*RT-TODO guard*/ rt_string_length(key) > 6 && rt_string_sub(key, 0, 6) == "floor:" => (
-               match int_of_string_opt( value) {
-               Some(floor) =>
-                   rt_hashtbl_replace(state.floors)
-                     (rt_string_sub(key, 6, (rt_string_length(key) - 6)))
-                     floor,
-               None => ()),
-               }
-           _ => ()),
-         }
-         rows
-   Err(_) => ());
-  match
-    crate::sqlite_store::query(db, vec![ "space".to_string(), "key".to_string(), "value".to_string(), "revision" ])
-      (rt_str_concat(rt_str_concat("FROM space WHERE space <> ".to_string(), crate::sqlite_store::sql_text(space_meta())), " ORDER BY space, revision".to_string()))
-  /*RT-TODO with*/
-  Ok(rows) =>
-      rt_list_iter
-        (match arg0 {
-          [ Some(space), Some(key), value, Some(revision) ] => (
-              match int_of_string_opt( revision) {
-              Some(revision) =>
-                  rt_hashtbl_replace(&mut state.rows, (space, key))
-                    { stored:  value, revision };
-                  if revision > space_head( state, space) {
-                    rt_hashtbl_replace(&mut state.heads, space, revision),
-              None => ()),
-              }
-          _ => ()),
+pub fn space_attach_db(state: &SpaceState, db: crate::sqlite_store::SqliteStore) {
+    let epoch = {
+        let mut inner = state.inner.lock();
+        inner.db = Some(db.clone());
+        inner.epoch.clone()
+    };
+    if crate::sqlite_store::exec(
+        db.clone(),
+        epoch_script(&epoch, "ON CONFLICT(space, key) DO NOTHING;"),
+    )
+    .is_ok()
+    {
+        if let Ok(Some(row)) = crate::sqlite_store::query_one(
+            db.clone(),
+            vec!["value".to_string()],
+            format!(
+                "FROM space WHERE space = {} AND key = {}",
+                crate::sqlite_store::sql_text(space_meta()),
+                crate::sqlite_store::sql_text("epoch".to_string())
+            ),
+        ) {
+            if let [Some(epoch)] = row.as_slice() {
+                state.inner.lock().epoch = epoch.clone();
+            }
         }
-        rows
-  Err(_) => ()
+    }
+    if let Ok(rows) = crate::sqlite_store::query(
+        db.clone(),
+        vec!["key".to_string(), "value".to_string()],
+        format!(
+            "FROM space WHERE space = {}",
+            crate::sqlite_store::sql_text(space_meta())
+        ),
+    ) {
+        let mut inner = state.inner.lock();
+        for row in rows {
+            if let [Some(key), Some(value)] = row.as_slice() {
+                if key.len() > 6 && &key[..6] == "floor:" {
+                    if let Some(floor) = int_of_string_opt(value.clone()) {
+                        inner.floors.insert(key[6..].to_string(), floor);
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(rows) = crate::sqlite_store::query(
+        db,
+        vec![
+            "space".to_string(),
+            "key".to_string(),
+            "value".to_string(),
+            "revision".to_string(),
+        ],
+        format!(
+            "FROM space WHERE space <> {} ORDER BY space, revision",
+            crate::sqlite_store::sql_text(space_meta())
+        ),
+    ) {
+        let mut inner = state.inner.lock();
+        for row in rows {
+            if let [Some(space), Some(key), value, Some(revision)] = row.as_slice() {
+                if let Some(revision) = int_of_string_opt(revision.clone()) {
+                    inner.rows.insert(
+                        (space.clone(), key.clone()),
+                        SpaceRow { stored: value.clone(), revision },
+                    );
+                    let head = inner.heads.get(space).copied().unwrap_or(0);
+                    if revision > head {
+                        inner.heads.insert(space.clone(), revision);
+                    }
+                }
+            }
+        }
+    }
 }
-
-
-}
-pub fn space_event(type_: String, data: crate::json::Json) -> crate::json::Json {
-  crate::json::Json::Object(vec![
-      ("id".to_string(), crate::json::Json::String((create_event_id ()))),
-      ("created".to_string(), crate::json::Json::Number((string_of_int (now_ms ())))),
-      ("type_".to_string(), crate::json::Json::String(type_)),
-      ("data".to_string(), data),
+pub fn space_event(type_: String, data: Json) -> Json {
+    Json::Object(vec![
+        ("id".to_string(), Json::String(create_event_id())),
+        ("created".to_string(), Json::Number(string_of_int(now_ms()))),
+        ("type".to_string(), Json::String(type_)),
+        ("data".to_string(), data),
     ])
 }
-
-
-pub fn space_change_event(space: RtTodo, key: String, row: SpaceRow) -> Option<RtTodo> {
-  match row.stored {
-  Some(value) =>
-      space_event("experimental.space.updated"
-        (crate::json::Json::Object(vec![
-             ("space".to_string(), crate::json::Json::String(space)),
-             ("key".to_string(), crate::json::Json::String(key)),
-             ("value".to_string(), crate::json::Json::String(value)),
-             ("revision".to_string(), crate::json::Json::Number((string_of_int( row.revision)))),
-           ])),
-  None =>
-      space_event("experimental.space.deleted"
-        (crate::json::Json::Object(vec![
-             ("space".to_string(), crate::json::Json::String(space)),
-             ("key".to_string(), crate::json::Json::String(key)),
-             ("revision".to_string(), crate::json::Json::Number((string_of_int( row.revision)))),
-           ])),
-}}
-
-
-pub fn space_resync_event(space: RtTodo) -> RtTodo {
-  space_event("experimental.space.resync"
-    (crate::json::Json::Object(vec![ ("space".to_string(), crate::json::Json::String(space)) ]))
-
+pub fn space_change_event(space: String, key: String, row: &SpaceRow) -> Json {
+    match &row.stored {
+        Some(value) => space_event(
+            "experimental.space.updated".to_string(),
+            Json::Object(vec![
+                ("space".to_string(), Json::String(space)),
+                ("key".to_string(), Json::String(key)),
+                ("value".to_string(), Json::String(value.clone())),
+                ("revision".to_string(), Json::Number(string_of_int(row.revision))),
+            ]),
+        ),
+        None => space_event(
+            "experimental.space.deleted".to_string(),
+            Json::Object(vec![
+                ("space".to_string(), Json::String(space)),
+                ("key".to_string(), Json::String(key)),
+                ("revision".to_string(), Json::Number(string_of_int(row.revision))),
+            ]),
+        ),
+    }
+}
+pub fn space_resync_event(space: String) -> Json {
+    space_event(
+        "experimental.space.resync".to_string(),
+        Json::Object(vec![("space".to_string(), Json::String(space))]),
+    )
+}
 // SpaceRows.purge: drop oldest tombstones past the limit, raise the
 // floor to the highest purged revision.
+pub fn space_purge(state: &SpaceState, space: &str) {
+    let script = {
+        let mut inner = state.inner.lock();
+        let mut tombstones: Vec<(String, i64)> = inner
+            .rows
+            .iter()
+            .filter(|((sp, _), row)| sp == space && row.stored.is_none())
+            .map(|((_, key), row)| (key.clone(), row.revision))
+            .collect();
+        tombstones.sort_by_key(|(_, revision)| *revision);
+        let stored = tombstones.len() as i64;
+        if stored <= SPACE_TOMBSTONE_LIMIT {
+            None
+        } else {
+            let purged: Vec<(String, i64)> = tombstones
+                .into_iter()
+                .take((stored - SPACE_TOMBSTONE_LIMIT) as usize)
+                .collect();
+            for (key, _) in &purged {
+                inner.rows.remove(&(space.to_string(), key.clone()));
+            }
+            purged.last().map(|(_, highest)| {
+                let highest = *highest;
+                inner.floors.insert(space.to_string(), highest);
+                format!(
+                    "DELETE FROM space WHERE space = {} AND value IS NULL AND revision <= {}; INSERT INTO space (space, key, value, revision) VALUES ({}) ON CONFLICT(space, key) DO UPDATE SET value = excluded.value;",
+                    crate::sqlite_store::sql_text(space.to_string()),
+                    highest,
+                    [
+                        crate::sqlite_store::sql_text(space_meta()),
+                        crate::sqlite_store::sql_text(space_floor_key(space.to_string())),
+                        crate::sqlite_store::sql_text(string_of_int(highest)),
+                        "0".to_string(),
+                    ]
+                    .join(", ")
+                )
+            })
+        }
+    };
+    if let Some(script) = script {
+        space_persist(state, script);
+    }
 }
-
-
-pub fn space_purge(mut state: SpaceState, space: String) -> String {
-  let tombstones =
-    rt_hashtbl_fold
-      (|(sp, key, row, acc)|
-        if sp == space && row.stored == None { rt_cons((key, row.revision), acc)
-        } else { acc)
-      state.rows rt_list_sort((|(_, a, _, b)| compare a b), Vec::new())
-  ;
-  let stored = rt_list_length(&tombstones) ;
-  if stored > space_tombstone_limit() { {
-    let purged = rt_list_filteri((|i, _| i < stored - space_tombstone_limit()), tombstones) ;
-    rt_list_iter((|(key, _)| rt_hashtbl_remove(&mut state.rows, (space, key))), purged);
-    match rt_list_rev(purged) {
-    [(_, highest), _ @ ..] =>
-        rt_hashtbl_replace(&mut state.floors, space, highest);
-        space_persist( state
-          (rt_str_concat(rt_str_concat(rt_str_concat("DELETE FROM space WHERE space = ".to_string(), crate::sqlite_store::sql_text(space)), " AND value IS NULL AND revision <= ".to_string()), string_of_int) rt_str_concat(rt_str_concat(highest, "; INSERT INTO space (space, key, value, revision) VALUES (".to_string()), rt_string_concat(".to_string(), "))
-              rt_str_concat(vec![
-                crate::sqlite_store::sql_text(space_meta()),
-                crate::sqlite_store::sql_text((space_floor_key space)),
-                crate::sqlite_store::sql_text((string_of_int highest)),
-                "0".to_string(),
-              ], ") ON CONFLICT(space, key) DO UPDATE SET value = excluded.value;".to_string()))),
-    Vec::new() => (),
-}}}
-
-
-}}
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub struct SpaceChange {
     pub space: String,
     pub key: String,
     pub value: Option<String>,
 }
-
-
-pub fn space_write(mut state: SpaceState, changes: RtTodo) -> Option<RtTodo> {
-  let written = Vec::new() ;
-  rt_list_iter
-    (|change|
-      let existing = rt_hashtbl_find_opt(&state.rows, (change.space, change.key)) ;
-      match (change.value, existing) {
-      None, (None | Some { stored:  None, _ }) => (),
-      _ =>
-          let revision = space_head( state, change.space) + 1 ;
-          rt_hashtbl_replace(&mut state.heads, change.space, revision);
-          let row = { stored:  change.value, revision } ;
-          rt_hashtbl_replace(&mut state.rows, (change.space, change.key), row);
-          rt_cons(written:  (change.space, change.key, row), written)),
-      }
-    changes;
-  let written = rt_list_rev(written) ;
-  // SpaceRows.write commits in one transaction before listeners and
-// streams hear the changes.
-  (match state.db {
-   None => (),
-   Some(db) =>
-       let script =
-         rt_str_concat("BEGIN IMMEDIATE;\n".to_string(), rt_string_concat("\n"))
-             rt_str_concat((rt_list_map
-                (|(space, key, row)|
-                  rt_str_concat("INSERT INTO space (space, key, value, revision) VALUES (".to_string(), rt_string_concat(", "))
-                      rt_str_concat(rt_str_concat(vec![
-                        crate::sqlite_store::sql_text(space),
-                        crate::sqlite_store::sql_text(key),
-                        crate::sqlite_store::sql_text_opt(row.stored),
-                        string_of_int( row.revision),
-                      ], ".to_string()) ON CONFLICT(space, key) DO UPDATE SET value = "), "excluded.value, revision = excluded.revision;".to_string()))
-                written), "\nCOMMIT;".to_string())
-       ;
-       let mut _ = (crate::sqlite_store::exec(db, script)));
-  // tombstone purge checks, PurgeInterval cadence per space,
-  }
-  let delete_counts =
-    rt_list_fold_left
-      (|(acc, space, _, row, space_row)|
-        if row.stored == None {
-          rt_cons((space, rt_option_value(rt_list_assoc_opt(space, acc), 0 + 1)), rt_list_remove_assoc(space, acc))
-        } else { acc)
-      Vec::new() written
-  ;
-  rt_list_iter
-    (|(space, count)|
-      let since =
-        rt_option_value(rt_hashtbl_find_opt(&state.deletes_since_purge, space), (SPACE_PURGE_INTERVAL - 1)
-        + count);
-      if since < SPACE_PURGE_INTERVAL {
-        rt_hashtbl_replace(&mut state.deletes_since_purge, space, since)
-      } else { {
-        space_purge( state, space);
-        rt_hashtbl_replace(&mut state.deletes_since_purge, space, 0)
-      })
-    delete_counts;
-  rt_list_iter
-    (|(space, key, row)|
-      let event = space_change_event( space, key, row) ;
-      rt_list_iter((|listener| listener event), state.listeners);
-      rt_hashtbl_iter
-        (|_, stream|
-          match rt_hashtbl_find_opt(&stream.covered, space) {
-          Some(covered) if row.revision > covered => stream.send event,
-          _ => ()),
-          }
-        state.streams)
-    written;
-  let order =
-    rt_list_fold_left
-      (|acc, change|
-        if rt_list_mem(change.space, acc) { acc } else { rt_append(acc, vec![ change.space ]))
-      Vec::new() changes
-  ;
-  rt_list_map
-    (|space|
-      let revision =
-        match
-          rt_list_find_opt((|(sp, _, _)| sp == space), (rt_list_rev(written)))
-        /*RT-TODO with*/
-        Some((_, _, row)) => row.revision
-        None => space_head( state, space)
-      ;
-      (space, revision, rt_str_concat(rt_str_concat(state.epoch, ".".to_string()), string_of_int( revision))))
+// SpaceRows.write + SpaceStore.write: apply in order, each change
+// that changes a row takes the space's next revision; listeners and
+// subscribed streams hear them in revision order before return.
+pub fn space_write(
+    state: &SpaceState,
+    changes: Vec<SpaceChange>,
+) -> Vec<(String, i64, String)> {
+    let (written, db, listeners, streams, epoch) = {
+        let mut inner = state.inner.lock();
+        let mut written: Vec<(String, String, SpaceRow)> = Vec::new();
+        for change in &changes {
+            let existing = inner
+                .rows
+                .get(&(change.space.clone(), change.key.clone()))
+                .cloned();
+            let skip = change.value.is_none()
+                && match &existing {
+                    None => true,
+                    Some(row) => row.stored.is_none(),
+                };
+            if !skip {
+                let revision =
+                    inner.heads.get(&change.space).copied().unwrap_or(0) + 1;
+                inner.heads.insert(change.space.clone(), revision);
+                let row = SpaceRow { stored: change.value.clone(), revision };
+                inner.rows.insert(
+                    (change.space.clone(), change.key.clone()),
+                    row.clone(),
+                );
+                written.push((change.space.clone(), change.key.clone(), row));
+            }
+        }
+        (
+            written,
+            inner.db.clone(),
+            inner.listeners.clone(),
+            inner.streams.clone(),
+            inner.epoch.clone(),
+        )
+    };
+    // SpaceRows.write commits in one transaction before listeners and
+    // streams hear the changes.
+    if let Some(db) = db {
+        let script = format!(
+            "BEGIN IMMEDIATE;\n{}\nCOMMIT;",
+            written
+                .iter()
+                .map(|(space, key, row)| {
+                    format!(
+                        "INSERT INTO space (space, key, value, revision) VALUES ({}) ON CONFLICT(space, key) DO UPDATE SET value = excluded.value, revision = excluded.revision;",
+                        [
+                            crate::sqlite_store::sql_text(space.clone()),
+                            crate::sqlite_store::sql_text(key.clone()),
+                            crate::sqlite_store::sql_text_opt(row.stored.clone()),
+                            string_of_int(row.revision),
+                        ]
+                        .join(", ")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        let _ = crate::sqlite_store::exec(db, script);
+    }
+    // tombstone purge checks, PurgeInterval cadence per space
+    let mut delete_counts: Vec<(String, i64)> = Vec::new();
+    for (space, _, row) in &written {
+        if row.stored.is_none() {
+            match delete_counts.iter_mut().find(|(sp, _)| sp == space) {
+                Some((_, count)) => *count += 1,
+                None => delete_counts.push((space.clone(), 1)),
+            }
+        }
+    }
+    for (space, count) in delete_counts {
+        let since = {
+            let inner = state.inner.lock();
+            inner
+                .deletes_since_purge
+                .get(&space)
+                .copied()
+                .unwrap_or(SPACE_PURGE_INTERVAL - 1)
+                + count
+        };
+        if since < SPACE_PURGE_INTERVAL {
+            state
+                .inner
+                .lock()
+                .deletes_since_purge
+                .insert(space, since);
+        } else {
+            space_purge(state, &space);
+            state.inner.lock().deletes_since_purge.insert(space, 0);
+        }
+    }
+    for (space, key, row) in &written {
+        let event = space_change_event(space.clone(), key.clone(), row);
+        for listener in &listeners {
+            listener(event.clone());
+        }
+        for stream in streams.values() {
+            if let Some(covered) = stream.covered.get(space) {
+                if row.revision > *covered {
+                    (stream.send)(event.clone());
+                }
+            }
+        }
+    }
+    let mut order: Vec<String> = Vec::new();
+    for change in &changes {
+        if !order.contains(&change.space) {
+            order.push(change.space.clone());
+        }
+    }
     order
+        .into_iter()
+        .map(|space| {
+            let revision = written
+                .iter()
+                .rev()
+                .find(|(sp, _, _)| *sp == space)
+                .map(|(_, _, row)| row.revision)
+                .unwrap_or_else(|| space_head(state, &space));
+            let cursor = format!("{}.{}", epoch, revision);
+            (space, revision, cursor)
+        })
+        .collect()
 }
-
-
-}}}
-pub fn space_rows_of(mut state: SpaceState, space: RtTodo) -> bool {
-  rt_hashtbl_fold
-    (|(sp, key, row, acc)|
-      if sp == space { rt_cons((key, row), acc) } else { acc)
-    state.rows rt_list_sort((|(_, a, _, b)| compare a.revision b.revision), Vec::new())
-
+pub fn space_rows_of(state: &SpaceState, space: &str) -> Vec<(String, SpaceRow)> {
+    let inner = state.inner.lock();
+    let mut rows: Vec<(String, SpaceRow)> = inner
+        .rows
+        .iter()
+        .filter(|((sp, _), _)| sp == space)
+        .map(|((_, key), row)| (key.clone(), row.clone()))
+        .collect();
+    rows.sort_by_key(|(_, row)| row.revision);
+    rows
+}
 // Cursor: epoch.revision[.head]; another epoch or unparsable is
 // unusable (space-store parse).
+pub fn space_parse_cursor(state: &SpaceState, cursor: &str) -> Option<(i64, Option<i64>)> {
+    let epoch = state.inner.lock().epoch.clone();
+    let prefix = format!("{}.", epoch);
+    if cursor.len() <= prefix.len() || !cursor.starts_with(&prefix) {
+        return None;
+    }
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    let parts: Vec<&str> = cursor[prefix.len()..].split('.').collect();
+    match parts.as_slice() {
+        [since] if digits(since) => Some((since.parse().ok()?, None)),
+        [since, head] if digits(since) && digits(head) => {
+            Some((since.parse().ok()?, Some(head.parse().ok()?)))
+        }
+        _ => None,
+    }
 }
-
-
-}
-pub fn space_parse_cursor(mut state: SpaceState, cursor: String) -> Option<RtTodo> {
-  let prefix = rt_str_concat(state.epoch, ".".to_string()) ;
-  let lp = rt_string_length(prefix) ;
-  if rt_string_length(cursor) <= lp || rt_string_sub(cursor, 0, lp) != prefix { None
-  } else {
-    let parts =
-      rt_string_split_on_char(b'.')
-        (rt_string_sub(cursor, lp, (rt_string_length(cursor) - lp)))
-    ;
-    let mut digits = |s|
-      s != ""
-      && rt_string_for_all((|c| c >= b'0' && c <= b'9'), s)
-    ;
-    match parts {
-    [ since ] if digits( since) => Some(int_of_string( since), None),
-    [ since, head ] if digits( since) && digits( head) =>
-        Some(int_of_string( since), Some(int_of_string( head))),
-    _ => None
-
 // SpaceStore.page: delta when the cursor is usable and every
 // deletion after it is still held, else snapshot.
-}}
-
-
-}
-pub fn space_page(mut state: SpaceState, space: RtTodo, cursor: RtTodo, limit: i64) -> (RtTodo, RtTodo) {
-  let head = space_head( state, space) ;
-  let position =
-    match cursor {
-    None => None,
-    Some(cursor) => space_parse_cursor( state, cursor),
-    }
-  ;
-  let rows = space_rows_of( state, space) ;
-  let mut entries = |kept|
-    rt_list_filter_map
-      (|(key, row)|
-        rt_option_map
-          (|value|
-            crate::json::Json::Object(vec![ ("key".to_string(), crate::json::Json::String(key)), ("value".to_string(), crate::json::Json::String(value)) ]))
-          row.stored)
-      kept
-  ;
-  let mut page_json = |type_, revision, kept, deleted, next|
-    crate::json::Json::Object
-      (vec!rt_append(rt_append(rt_append([
-         ("type_".to_string(), crate::json::Json::String(type_)),
-         ("space".to_string(), crate::json::Json::String(space)),
-         ("epoch".to_string(), crate::json::Json::String(state.epoch)),
-         ("revision".to_string(), crate::json::Json::Number((string_of_int( revision)))),
-         ("entries".to_string(), crate::json::Json::Array((entries( kept)))),
-       ], (match deleted {
-         Some(deleted) =>
-             vec![
-               ("deleted".to_string(),
-                 crate::json::Json::Array((rt_list_map((|k| crate::json::Json::String(k)), deleted))) ),
-             ],
-         None => Vec::new())),
-      }, vec![
-          ("cursor".to_string(),
-            crate::json::Json::String((rt_str_concat(rt_str_concat(state.epoch, ".".to_string()), string_of_int( revision)))) ),
-        ]), match) next {
-      Some(next) => vec![ ("next".to_string(), crate::json::Json::String(next)) ],
-      None => Vec::new(),
-      }
-  ;
-  let mut take = |limit, rows|
-    let mut go = |n, acc| match arg0 {
-      Vec::new() => (rt_list_rev(acc), false),
-      [row, rest @ ..] =>
-          if n <= 0 { (rt_list_rev(acc), true) } else { go (n - 1) (rt_cons(row, acc)) rest,
-    }
-    ;
-    go( limit, Vec::new(), rows)
-  ;
-  match position {
-  | Some((since, None))
-    if /*RT-TODO guard*/ head >= since && space_floor( state, space) <= since =>
-      let delta =
-        rt_list_filter((|(_, row)| row.revision > since), rows)
-      ;
-      let (kept, more) = take( limit, delta) ;
-      let revision =
-        match rt_list_rev(kept) {
-        [(_, row), _ @ ..] => row.revision,
-        Vec::new() => since,
+pub fn space_page(
+    state: &SpaceState,
+    space: String,
+    cursor: Option<String>,
+    limit: i64,
+) -> (Json, i64) {
+    let head = space_head(state, &space);
+    let position = cursor
+        .as_deref()
+        .and_then(|cursor| space_parse_cursor(state, cursor));
+    let rows = space_rows_of(state, &space);
+    let epoch = state.inner.lock().epoch.clone();
+    let page_json = |type_: &str,
+                     revision: i64,
+                     kept: &Vec<(String, SpaceRow)>,
+                     deleted: Option<Vec<String>>,
+                     next: Option<String>| {
+        let entries: Vec<Json> = kept
+            .iter()
+            .filter_map(|(key, row)| {
+                row.stored.as_ref().map(|value| {
+                    Json::Object(vec![
+                        ("key".to_string(), Json::String(key.clone())),
+                        ("value".to_string(), Json::String(value.clone())),
+                    ])
+                })
+            })
+            .collect();
+        let mut fields = vec![
+            ("type".to_string(), Json::String(type_.to_string())),
+            ("space".to_string(), Json::String(space.clone())),
+            ("epoch".to_string(), Json::String(epoch.clone())),
+            ("revision".to_string(), Json::Number(string_of_int(revision))),
+            ("entries".to_string(), Json::Array(entries)),
+        ];
+        if let Some(deleted) = deleted {
+            fields.push((
+                "deleted".to_string(),
+                Json::Array(deleted.into_iter().map(Json::String).collect()),
+            ));
         }
-      ;
-      let deleted =
-        rt_list_filter_map
-          (|(key, row)| if row.stored == None { Some( key) } else { None)
-          kept
-      ;
-      ( page_json("delta" revision kept , (Some(deleted))
-          , 
-            (if more {
-               Some(rt_str_concat(rt_str_concat(state.epoch, ".".to_string()), string_of_int( revision)))
-             } else { None),
-        rt_list_length(&kept) )
-  _ =>
-      let (since, until) =
-        match position {
-        | Some(since, Some(head_cursor))
-          if /*RT-TODO guard*/ since <= head_cursor && head >= head_cursor =>
-            (since, head_cursor)
-        _ => (0, head),
+        fields.push((
+            "cursor".to_string(),
+            Json::String(format!("{}.{}", epoch, revision)),
+        ));
+        if let Some(next) = next {
+            fields.push(("next".to_string(), Json::String(next)));
         }
-      ;
-      let live =
-        rt_list_filter
-          (|(_, row)|
-            row.stored != None && row.revision > since
-            && row.revision <= until)
-          rows
-      ;
-      let (kept, more) = take( limit, live) ;
-      let revision =
-        if more {
-          match rt_list_rev(kept) {
-          [(_, row), _ @ ..] => row.revision,
-          Vec::new() => since,
-          }
-        } else { until
-      ;
-      let next =
-        if more {
-          Some
-            (format!("{{}}.{{}}.{{}}", state.epoch, revision, until))
-        } else { if head > until {
-          Some(rt_str_concat(rt_str_concat(state.epoch, ".".to_string()), string_of_int( until)))
-        } else { None
-      ;
-      ( page_json("snapshot" revision kept , None next,
-        rt_list_length(&kept) ),
-}}
-
-
-}}}}}}
-pub fn space_sync(mut state: RtTodo, requests: RtTodo) -> Vec<RtTodo> {
-  let mut budget = SPACE_BATCH_SIZE ;
-  let pages = Vec::new() ;
-  rt_list_iter
-    (|(space, cursor)|
-      if budget > 0 { {
-        let (page, used) = space_page( state, space, cursor, budget) ;
-        budget = budget - used;
-        pages:  rt_cons(page, pages)
-      })
-    requests;
-  rt_list_rev(pages)
+        Json::Object(fields)
+    };
+    let take = |rows: Vec<(String, SpaceRow)>| {
+        let more = rows.len() as i64 > limit.max(0);
+        let kept: Vec<(String, SpaceRow)> =
+            rows.into_iter().take(limit.max(0) as usize).collect();
+        (kept, more)
+    };
+    match position {
+        Some((since, None)) if head >= since && space_floor(state, &space) <= since => {
+            let delta: Vec<(String, SpaceRow)> =
+                rows.into_iter().filter(|(_, row)| row.revision > since).collect();
+            let (kept, more) = take(delta);
+            let revision = kept.last().map(|(_, row)| row.revision).unwrap_or(since);
+            let deleted: Vec<String> = kept
+                .iter()
+                .filter(|(_, row)| row.stored.is_none())
+                .map(|(key, _)| key.clone())
+                .collect();
+            let used = kept.len() as i64;
+            (
+                page_json(
+                    "delta",
+                    revision,
+                    &kept,
+                    Some(deleted),
+                    if more {
+                        Some(format!("{}.{}", epoch, revision))
+                    } else {
+                        None
+                    },
+                ),
+                used,
+            )
+        }
+        _ => {
+            let (since, until) = match position {
+                Some((since, Some(head_cursor)))
+                    if since <= head_cursor && head >= head_cursor =>
+                {
+                    (since, head_cursor)
+                }
+                _ => (0, head),
+            };
+            let live: Vec<(String, SpaceRow)> = rows
+                .into_iter()
+                .filter(|(_, row)| {
+                    row.stored.is_some()
+                        && row.revision > since
+                        && row.revision <= until
+                })
+                .collect();
+            let (kept, more) = take(live);
+            let revision = if more {
+                kept.last().map(|(_, row)| row.revision).unwrap_or(since)
+            } else {
+                until
+            };
+            let next = if more {
+                Some(format!("{}.{}.{}", epoch, revision, until))
+            } else if head > until {
+                Some(format!("{}.{}", epoch, until))
+            } else {
+                None
+            };
+            let used = kept.len() as i64;
+            (page_json("snapshot", revision, &kept, None, next), used)
+        }
+    }
 }
-
-
+pub fn space_sync(
+    state: &SpaceState,
+    requests: Vec<(String, Option<String>)>,
+) -> Vec<Json> {
+    let mut budget = SPACE_BATCH_SIZE;
+    let mut pages = Vec::new();
+    for (space, cursor) in requests {
+        if budget > 0 {
+            let (page, used) = space_page(state, space, cursor, budget);
+            budget -= used;
+            pages.push(page);
+        }
+    }
+    pages
 }
-pub fn space_attach(mut state: SpaceState, stream: RtTodo, send: RtTodo) -> RtTodo {
-  rt_hashtbl_replace(&mut state.streams, stream)
-    { send, covered:  rt_hashtbl_create(8) }
+pub fn space_attach(state: &SpaceState, stream: String, send: SpaceSend) {
+    state.inner.lock().streams.insert(
+        stream,
+        SpaceStream { send, covered: std::collections::HashMap::new() },
+    );
 }
-
-
-pub fn space_detach(mut state: SpaceState, stream: RtTodo) -> RtTodo {
- rt_hashtbl_remove(&mut state.streams, stream)
-
+pub fn space_detach(state: &SpaceState, stream: &str) {
+    state.inner.lock().streams.remove(stream);
+}
 // SpaceStore.subscribe catch-up: budget across spaces, resync when
 // the changes do not fit or the cursor is unusable.
-}
-
-
-pub fn space_subscribe(mut state: SpaceState, stream: RtTodo, requests: RtTodo) -> Vec<RtTodo> {
-  match rt_hashtbl_find_opt(&state.streams, stream) {
-  None => false,
-  Some(attached) =>
-      let mut budget = SPACE_BATCH_SIZE ;
-      rt_list_iter
-        (|(space, cursor)|
-          let position = space_parse_cursor( state, cursor) ;
-          let head = space_head( state, space) ;
-          let mut resync = |read|
-            budget = max( 0 (budget - read));
-            rt_hashtbl_replace(&mut attached.covered, space, 0);
-            attached.send (space_resync_event( space))
-          ;
-          match position {
-          | Some((since, None))
-            if /*RT-TODO guard*/ budget > 0 && head >= since
-                 && space_floor( state, space) <= since =>
-              let delta =
-                rt_list_filter
-                  (|(_, row)| row.revision > since)
-                  (space_rows_of( state, space))
-              ;
-              if rt_list_length(&delta) > budget {
-                resync (rt_list_length(&delta))
-              } else { {
-                budget:  budget - rt_list_length(&delta),
-                let covered =
-                  match rt_list_rev(delta) {
-                  [(_, row), _ @ ..] => row.revision,
-                  Vec::new() => since,
-                  }
-                ;
-                rt_hashtbl_replace(&mut attached.covered, space, covered);
-                rt_list_iter
-                  (|(key, row)|
-                    attached.send (space_change_event( space, key, row)))
-                  delta
-              }
-          _ => resync( 0)),
-          }
-        requests;
-      true,
-}}
-
-
-}
-pub fn space_unsubscribe(mut state: SpaceState, stream: RtTodo, spaces: RtTodo) -> Option<RtTodo> {
-  match rt_hashtbl_find_opt(&state.streams, stream) {
-  None => false,
-  Some(attached) =>
-      rt_list_iter((rt_hashtbl_remove(attached.covered)), spaces);
-      true,
-}}
-
-
-pub fn space_reset(mut state: SpaceState) -> RtTodo {
-  state.epoch = random_uuid ();
-  space_persist_epoch( state)
-
-// --- space handler validation (handlers/space.ts + schema) ---
-}
-
-
-pub fn valid_space_name(name: String) -> bool {
-  let len = rt_string_length(name) ;
-  len >= 1 && len <= 128
-  && rt_string_for_all
-       (|c|
-         (c >= b'A' && c <= b'Z')
-         || (c >= b'a' && c <= b'z')
-         || (c >= b'0' && c <= b'9')
-         || c == b'.' || c == b'_' || c == b'-')
-       name
-}
-
-
-pub fn valid_space_key(key: String) -> bool {
-  let len = rt_string_length(key) ;
-  len >= 1 && len <= 1024
-}
-
-
-pub fn repeated(names: Vec<RtTodo>) -> bool {
-  rt_list_length((rt_list_sort_uniq(crate::string::compare names)) != rt_list_length(&names)
-}
-
-
-pub fn repeated_space() -> RtTodo {
-  invalid("spaces" "Each space may appear only once"
-}
-
-
-pub fn stream_not_found() -> RtTodo {
-  invalid("stream_not_found".to_string(), "stream"
-    "No open event stream has this ID"
-}
-
-
-pub fn space_handler(mut state: RtTodo, operation: crate::json::Json, request: RtTodo) -> Result<RtTodo, RtTodo> {
-  match operation {
-  "space.write" => (
-      match parse_body( request) {
-      Err(response) => Some(response),
-      Ok(payload) => (
-          match rt_json_find("changes".to_string(), &payload) {
-          | Some(crate::json::Json::Array(items))
-            if /*RT-TODO guard*/ items != Vec::new() && rt_list_length(&items) <= SPACE_MAX_CHANGES =>
-              let changes =
-                rt_list_filter_map
-                  (|item|
-                    match
-                      ( string_field( item, "space".to_string()),
-                        string_field( item, "key".to_string()),
-                        rt_json_find("value".to_string(), &item) )
-                    /*RT-TODO with*/
-                    | Some(space), Some(key), Some(crate::json::Json::String(value))
-                      if /*RT-TODO guard*/ valid_space_name( space) && valid_space_key( key) =>
-                        Some { space, key, value:  Some( value) }
-                    | Some(space), Some(key), Some( crate::json::Json::Null, if) /*RT-TODO guard*/ valid_space_name( space) && valid_space_key( key) =>
-                        Some { space, key, value:  None }
-                    _ => None)
-                  items
-              ;
-              if rt_list_length(&changes) != rt_list_length(&items) {
-                Some(invalid("changes" "Invalid space change")
-              } else {
-                let bytes =
-                  rt_list_fold_left
-                    (|total, change|
-                      total
-                      + match change.value {
-                        None => 0,
-                        Some(value) => rt_string_length(value)),
-                      }
-                    0 changes
-                ;
-                if bytes > space_max_value_bytes( {
-                  Some
-                    (invalid("changes"
-                       "Values exceed 1 MiB of UTF-8 in total")
-                }) else {
-                  let heads = space_write( state, changes) ;
-                  Some
-                    (json(None, crate::json::Json::Object(vec![
-                            ("spaces".to_string(),
-                              crate::json::Json::Array
-                                (rt_list_map
-                                   (|(space, revision, cursor)|
-                                     crate::json::Json::Object(vec![
-                                         ("space".to_string(), crate::json::Json::String(space)),
-                                         ("revision".to_string(),
-                                           crate::json::Json::Number
-                                             (string_of_int( revision)) ),
-                                         ("cursor".to_string(), crate::json::Json::String(cursor)),
-                                       ]))
-                                   heads) ),
-                          ])))
-          _ =>
-              Some
-                (invalid("changes"
-                   "changes must hold 1 to 1024 changes"))),
-          },
-      },
-  "space.sync" => (
-      match parse_body( request) {
-      Err(response) => Some(response),
-      Ok(payload) => (
-          match rt_json_find("spaces".to_string(), &payload) {
-          | Some(crate::json::Json::Array(items))
-            if /*RT-TODO guard*/ items != Vec::new() && rt_list_length(&items) <= SPACE_MAX_SPACES =>
-              let requests =
-                rt_list_filter_map
-                  (|item|
-                    match string_field( item, "space".to_string()) {
-                    Some(space) if valid_space_name( space) =>
-                        Some(space, string_field( item, "cursor".to_string())),
-                    _ => None,
+pub fn space_subscribe(
+    state: &SpaceState,
+    stream: String,
+    requests: Vec<(String, String)>,
+) -> bool {
+    let send = match state.inner.lock().streams.get(&stream) {
+        None => return false,
+        Some(attached) => attached.send.clone(),
+    };
+    let mut budget = SPACE_BATCH_SIZE;
+    for (space, cursor) in requests {
+        let position = space_parse_cursor(state, &cursor);
+        let head = space_head(state, &space);
+        let mut resync = |budget: &mut i64, read: i64| {
+            *budget = (*budget - read).max(0);
+            if let Some(attached) = state.inner.lock().streams.get_mut(&stream) {
+                attached.covered.insert(space.clone(), 0);
+            }
+            send(space_resync_event(space.clone()));
+        };
+        match position {
+            Some((since, None))
+                if budget > 0
+                    && head >= since
+                    && space_floor(state, &space) <= since =>
+            {
+                let delta: Vec<(String, SpaceRow)> = space_rows_of(state, &space)
+                    .into_iter()
+                    .filter(|(_, row)| row.revision > since)
+                    .collect();
+                if delta.len() as i64 > budget {
+                    resync(&mut budget, delta.len() as i64);
+                } else {
+                    budget -= delta.len() as i64;
+                    let covered =
+                        delta.last().map(|(_, row)| row.revision).unwrap_or(since);
+                    if let Some(attached) =
+                        state.inner.lock().streams.get_mut(&stream)
+                    {
+                        attached.covered.insert(space.clone(), covered);
                     }
-                  items
-              ;
-              if rt_list_length(&requests) != rt_list_length(&items) {
-                Some(invalid("spaces" "Invalid space")
-              } else { if repeated (rt_list_map(fst, requests)) {
-                Some(repeated_space ())
-              } else {
-                Some
-                  (json(None, crate::json::Json::Object(vec![ ("pages".to_string(), crate::json::Json::Array((space_sync( state, requests)))) ])))
-          _ =>
-              Some
-                (invalid("spaces" "spaces must hold 1 to 100 spaces"))),
-          },
-      },
-  "space.subscribe" => (
-      match parse_body( request) {
-      Err(response) => Some(response),
-      Ok(payload) => (
-          match (string_field( payload, "stream".to_string()), rt_json_find("spaces".to_string(), &payload)) {
-          | Some(stream), Some(crate::json::Json::Array(items))
-            if /*RT-TODO guard*/ items != Vec::new() && rt_list_length(&items) <= SPACE_MAX_SPACES =>
-              let requests =
-                rt_list_filter_map
-                  (|item|
-                    match
-                      (string_field( item, "space".to_string()), string_field( item, "cursor".to_string()))
-                    /*RT-TODO with*/
-                    Some(space), Some( cursor, if) /*RT-TODO guard*/ valid_space_name( space) =>
-                        Some((space, cursor))
-                    _ => None)
-                  items
-              ;
-              if rt_list_length(&requests) != rt_list_length(&items) {
-                Some(invalid("spaces" "Invalid space")
-              } else { if repeated (rt_list_map(fst, requests)) {
-                Some(repeated_space ())
-              } else { if space_subscribe( state, stream, requests) {
-                Some(no_content)
-              } else { Some(stream_not_found ())
-          _ => Some(invalid("spaces" "Invalid subscribe request"))),
-          },
-      },
-  "space.unsubscribe" => (
-      match parse_body( request) {
-      Err(response) => Some(response),
-      Ok(payload) => (
-          match (string_field( payload, "stream".to_string()), rt_json_find("spaces".to_string(), &payload)) {
-          | Some(stream), Some(crate::json::Json::Array(items))
-            if /*RT-TODO guard*/ items != Vec::new() && rt_list_length(&items) <= SPACE_MAX_SPACES =>
-              let spaces =
-                rt_list_filter_map
-                  (match arg0 {
-                    crate::json::Json::String(space, if, valid_space_name, space) =>
-                        Some(space),
-                    _ => None,
-                  }
-                  items
-              ;
-              if rt_list_length(&spaces) != rt_list_length(&items) {
-                Some(invalid("spaces" "Invalid space")
-              } else { if repeated( spaces) { Some(repeated_space ())
-              } else { if space_unsubscribe( state, stream, spaces) {
-                Some(no_content)
-              } else { Some(stream_not_found ())
-          _ => Some(invalid("spaces" "Invalid unsubscribe request"))),
-          },
-      },
-  "space.reset" =>
-      space_reset( state);
-      Some(no_content),
-  _ => None
-
+                    for (key, row) in &delta {
+                        send(space_change_event(space.clone(), key.clone(), row));
+                    }
+                }
+            }
+            _ => resync(&mut budget, 0),
+        }
+    }
+    true
+}
+pub fn space_unsubscribe(state: &SpaceState, stream: &str, spaces: Vec<String>) -> bool {
+    let mut inner = state.inner.lock();
+    match inner.streams.get_mut(stream) {
+        None => false,
+        Some(attached) => {
+            for space in spaces {
+                attached.covered.remove(&space);
+            }
+            true
+        }
+    }
+}
+pub fn space_reset(state: &SpaceState) {
+    state.inner.lock().epoch = random_uuid();
+    space_persist_epoch(state);
+}
+// --- space handler validation (handlers/space.ts + schema) ---
+pub fn valid_space_name(name: &str) -> bool {
+    let len = name.len();
+    len >= 1
+        && len <= 128
+        && name.bytes().all(|c| {
+            c.is_ascii_alphanumeric() || c == b'.' || c == b'_' || c == b'-'
+        })
+}
+pub fn valid_space_key(key: &str) -> bool {
+    let len = key.len();
+    len >= 1 && len <= 1024
+}
+pub fn repeated(names: Vec<String>) -> bool {
+    let mut sorted = names.clone();
+    sorted.sort();
+    sorted.dedup();
+    sorted.len() != names.len()
+}
+pub fn repeated_space() -> Response {
+    invalid(Some("spaces".to_string()), None, "Each space may appear only once".to_string())
+}
+pub fn stream_not_found() -> Response {
+    invalid(
+        Some("stream".to_string()),
+        Some("stream_not_found".to_string()),
+        "No open event stream has this ID".to_string(),
+    )
+}
+pub fn space_handler(
+    state: &SpaceState,
+    operation: &str,
+    request: &Request,
+) -> Option<Response> {
+    match operation {
+        "space.write" => Some(match parse_body(request) {
+            Err(response) => response,
+            Ok(payload) => match rt_json_find("changes".to_string(), &payload) {
+                Some(Json::Array(items))
+                    if !items.is_empty()
+                        && items.len() as i64 <= SPACE_MAX_CHANGES =>
+                {
+                    let changes: Vec<SpaceChange> = items
+                        .iter()
+                        .filter_map(|item| {
+                            let space = string_field(item, "space".to_string())?;
+                            let key = string_field(item, "key".to_string())?;
+                            if !valid_space_name(&space) || !valid_space_key(&key) {
+                                return None;
+                            }
+                            match rt_json_find("value".to_string(), item) {
+                                Some(Json::String(value)) => {
+                                    Some(SpaceChange { space, key, value: Some(value) })
+                                }
+                                Some(Json::Null) => {
+                                    Some(SpaceChange { space, key, value: None })
+                                }
+                                _ => None,
+                            }
+                        })
+                        .collect();
+                    if changes.len() != items.len() {
+                        invalid(Some("changes".to_string()), None, "Invalid space change".to_string())
+                    } else {
+                        let bytes: i64 = changes
+                            .iter()
+                            .map(|change| {
+                                change.value.as_ref().map(|v| v.len() as i64).unwrap_or(0)
+                            })
+                            .sum();
+                        if bytes > SPACE_MAX_VALUE_BYTES {
+                            invalid(Some("changes".to_string()), None, "Values exceed 1 MiB of UTF-8 in total".to_string())
+                        } else {
+                            let heads = space_write(state, changes);
+                            json(
+                                None,
+                                Json::Object(vec![(
+                                    "spaces".to_string(),
+                                    Json::Array(
+                                        heads
+                                            .into_iter()
+                                            .map(|(space, revision, cursor)| {
+                                                Json::Object(vec![
+                                                    (
+                                                        "space".to_string(),
+                                                        Json::String(space),
+                                                    ),
+                                                    (
+                                                        "revision".to_string(),
+                                                        Json::Number(string_of_int(
+                                                            revision,
+                                                        )),
+                                                    ),
+                                                    (
+                                                        "cursor".to_string(),
+                                                        Json::String(cursor),
+                                                    ),
+                                                ])
+                                            })
+                                            .collect(),
+                                    ),
+                                )]),
+                            )
+                        }
+                    }
+                }
+                _ => invalid(Some("changes".to_string()), None, "changes must hold 1 to 1024 changes".to_string()),
+            },
+        }),
+        "space.sync" => Some(match parse_body(request) {
+            Err(response) => response,
+            Ok(payload) => match rt_json_find("spaces".to_string(), &payload) {
+                Some(Json::Array(items))
+                    if !items.is_empty() && items.len() as i64 <= SPACE_MAX_SPACES =>
+                {
+                    let requests: Vec<(String, Option<String>)> = items
+                        .iter()
+                        .filter_map(|item| {
+                            let space = string_field(item, "space".to_string())?;
+                            if valid_space_name(&space) {
+                                Some((space, string_field(item, "cursor".to_string())))
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    if requests.len() != items.len() {
+                        invalid(Some("spaces".to_string()), None, "Invalid space".to_string())
+                    } else if repeated(
+                        requests.iter().map(|(space, _)| space.clone()).collect(),
+                    ) {
+                        repeated_space()
+                    } else {
+                        json(
+                            None,
+                            Json::Object(vec![(
+                                "pages".to_string(),
+                                Json::Array(space_sync(state, requests)),
+                            )]),
+                        )
+                    }
+                }
+                _ => invalid(Some("spaces".to_string()), None, "spaces must hold 1 to 100 spaces".to_string()),
+            },
+        }),
+        "space.subscribe" => Some(match parse_body(request) {
+            Err(response) => response,
+            Ok(payload) => {
+                match (
+                    string_field(&payload, "stream".to_string()),
+                    rt_json_find("spaces".to_string(), &payload),
+                ) {
+                    (Some(stream), Some(Json::Array(items)))
+                        if !items.is_empty()
+                            && items.len() as i64 <= SPACE_MAX_SPACES =>
+                    {
+                        let requests: Vec<(String, String)> = items
+                            .iter()
+                            .filter_map(|item| {
+                                let space = string_field(item, "space".to_string())?;
+                                let cursor =
+                                    string_field(item, "cursor".to_string())?;
+                                if valid_space_name(&space) {
+                                    Some((space, cursor))
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        if requests.len() != items.len() {
+                            invalid(Some("spaces".to_string()), None, "Invalid space".to_string())
+                        } else if repeated(
+                            requests.iter().map(|(space, _)| space.clone()).collect(),
+                        ) {
+                            repeated_space()
+                        } else if space_subscribe(state, stream, requests) {
+                            no_content()
+                        } else {
+                            stream_not_found()
+                        }
+                    }
+                    _ => invalid(Some("spaces".to_string()), None, "Invalid subscribe request".to_string()),
+                }
+            }
+        }),
+        "space.unsubscribe" => Some(match parse_body(request) {
+            Err(response) => response,
+            Ok(payload) => {
+                match (
+                    string_field(&payload, "stream".to_string()),
+                    rt_json_find("spaces".to_string(), &payload),
+                ) {
+                    (Some(stream), Some(Json::Array(items)))
+                        if !items.is_empty()
+                            && items.len() as i64 <= SPACE_MAX_SPACES =>
+                    {
+                        let spaces: Vec<String> = items
+                            .iter()
+                            .filter_map(|item| match item {
+                                Json::String(space) if valid_space_name(space) => {
+                                    Some(space.clone())
+                                }
+                                _ => None,
+                            })
+                            .collect();
+                        if spaces.len() != items.len() {
+                            invalid(Some("spaces".to_string()), None, "Invalid space".to_string())
+                        } else if repeated(spaces.clone()) {
+                            repeated_space()
+                        } else if space_unsubscribe(state, &stream, spaces) {
+                            no_content()
+                        } else {
+                            stream_not_found()
+                        }
+                    }
+                    _ => invalid(Some("spaces".to_string()), None, "Invalid unsubscribe request".to_string()),
+                }
+            }
+        }),
+        "space.reset" => {
+            space_reset(state);
+            Some(no_content())
+        }
+        _ => None,
+    }
+}
 // ================= generate (handlers/generate.ts) =================
-}}
-
-
-}}}}}}}}}}
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub enum GenError {
     Model_not_found { provider: String, model: String, message: String },
@@ -909,4 +972,3 @@ pub enum GenError {
     Unavailable { message: String, service: Option<String> },
     Video_not_found { id: String, message: String },
 }
-

@@ -4,806 +4,846 @@ use super::*;
 pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: closure, function pattern match, match arms/application
-pub fn install_info(paths: crate::platform::Paths) -> RtAny {
-      let executable = realpath(rt_sys_executable_name) ;
-      let package_dir = rt_filename_dirname((rt_filename_dirname(executable))) ;
-      let installed_package =
-        match read_file_opt((rt_filename_concat(package_dir, "package.json"))) {
-         Some(text) => ( (
-            match crate::json::parse(text) {
-             Ok(json) => ( (
-                match crate::json::find("name", json) {
-                 Some(crate::json::String(name))
-                  if rt_list_mem(name, vec![ "@opencode/cli", "@opencode-ai/cli",
-                           "@opencode/cli-node", "@opencode-ai/cli-node" ]) => ( (
-                    match crate::json::find("bin", json) {
-                     Some(crate::json::Object(fields)) => (
-                        if
-                          rt_list_exists((|__rt_match| match __rt_match {  _, crate::json::String(bin) => (
-                                  realpath((rt_filename_concat(package_dir, bin))),
-                                  = executable
-                              ),  _ => ( false) } ), fields)
-                        { Some(name)
-                        } else { None
-                    )  }  _ => ( None) } )
-                ),  _ => ( None) } )
-            ),  Err(_) => ( None) } )
-        ),  None => ( None
-      ) } ;
-      let installed_formula =
-        rt_list_find_opt((|name| contains_sub(executable, (rt_cat(rt_cat("/Cellar/", name), "/")))), vec![ "opencode", "opencode-beta", "opencode-v2" ])
-      ;
-      let lower = rt_string_lowercase_ascii(executable) ;
-      let installed_winget =
-        contains_sub(lower, "/winget/packages/anomaly.opencode_")
-      ;
-      let owner =
-        match installed_package {
-         None => ( None
-        ),  Some(_) => (
-            if contains_sub(executable, "/tools/image/packages/") {
-              Some(("Volta", "volta install "))
-            } else { if contains_sub(executable, "/installs/npm-") {
-              Some(("mise", "mise use -g npm:"))
-            } else { None
-      ) }  }  } ;
-      let npm_prefix =
-        match installed_package {
-         Some(package) if owner == None => (
-            let suffix = rt_cat("/lib/node_modules/", package) ;
-            if
-              rt_string_length(package_dir) > rt_string_length(suffix)
-              && rt_string_sub(package_dir, (rt_string_length(package_dir, - rt_string_length, suffix)), (rt_string_length(suffix)))
-                 == suffix
-            {
-              Some((rt_string_sub(package_dir, 0, (rt_string_length(package_dir, - rt_string_length, suffix)))))
-            } else { None
-        )  }  _ => ( None
-      ) } ;
-      let npm =
-        match npm_prefix {
-         Some(prefix) => (
-            let candidate = rt_filename_concat((rt_filename_concat(prefix, "bin")), "npm") ;
-            if file_exists(candidate) { candidate } else { "npm"
-        )  }  None => ( "npm"
-      ) } ;
-      ignore paths;
-      {
-        executable;
-        installed_package;
-        installed_formula;
-        installed_winget;
-        owner;
-        npm;
-        npm_prefix_args =
-          (match npm_prefix { Some(prefix) -> vec![ "--prefix", prefix ]  None => ( vec![]) } );
-      }
+pub fn install_info(_paths: crate::platform::paths::Paths) -> InstallInfo {
+    panic!("RT-STUB: install_info body stitch")
+}
+// RT-STUB-BODY: pub fn install_info(paths: crate::platform::paths::Paths) -> RtAny {
+// RT-STUB-BODY:       let executable = realpath(rt_sys_executable_name) ;
+// RT-STUB-BODY:       let package_dir = rt_filename_dirname((rt_filename_dirname(executable))) ;
+// RT-STUB-BODY:       let installed_package =
+// RT-STUB-BODY:         match read_file_opt((rt_filename_concat(package_dir, "package.json"))) {
+// RT-STUB-BODY:          Some(text) => ( (
+// RT-STUB-BODY:             match crate::json::parse(text) {
+// RT-STUB-BODY:              Ok(json) => ( (
+// RT-STUB-BODY:                 match crate::json::find("name", json) {
+// RT-STUB-BODY:                  Some(crate::json::Json::String(name))
+// RT-STUB-BODY:                   if rt_list_mem(name, vec![ "@opencode/cli", "@opencode-ai/cli",
+// RT-STUB-BODY:                            "@opencode/cli-node", "@opencode-ai/cli-node" ]) => ( (
+// RT-STUB-BODY:                     match crate::json::find("bin", json) {
+// RT-STUB-BODY:                      Some(crate::json::Json::Object(fields)) => (
+// RT-STUB-BODY:                         if
+// RT-STUB-BODY:                           rt_list_exists((|__rt_match| match __rt_match {  _, crate::json::Json::String(bin) => (
+// RT-STUB-BODY:                                   realpath((rt_filename_concat(package_dir, bin))),
+// RT-STUB-BODY:                                   = executable
+// RT-STUB-BODY:                               ),  _ => ( false) } ), fields)
+// RT-STUB-BODY:                         { Some(name)
+// RT-STUB-BODY:                         } else { None
+// RT-STUB-BODY:                     )  }  _ => ( None) } )
+// RT-STUB-BODY:                 ),  _ => ( None) } )
+// RT-STUB-BODY:             ),  Err(_) => ( None) } )
+// RT-STUB-BODY:         ),  None => ( None
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       let installed_formula =
+// RT-STUB-BODY:         rt_list_find_opt((|name| contains_sub(executable, (rt_cat(rt_cat("/Cellar/", name), "/")))), vec![ "opencode", "opencode-beta", "opencode-v2" ])
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let lower = rt_string_lowercase_ascii(executable) ;
+// RT-STUB-BODY:       let installed_winget =
+// RT-STUB-BODY:         contains_sub(lower, "/winget/packages/anomaly.opencode_")
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let owner =
+// RT-STUB-BODY:         match installed_package {
+// RT-STUB-BODY:          None => ( None
+// RT-STUB-BODY:         ),  Some(_) => (
+// RT-STUB-BODY:             if contains_sub(executable, "/tools/image/packages/") {
+// RT-STUB-BODY:               Some(("Volta", "volta install "))
+// RT-STUB-BODY:             } else { if contains_sub(executable, "/installs/npm-") {
+// RT-STUB-BODY:               Some(("mise", "mise use -g npm:"))
+// RT-STUB-BODY:             } else { None
+// RT-STUB-BODY:       ) }  }  } ;
+// RT-STUB-BODY:       let npm_prefix =
+// RT-STUB-BODY:         match installed_package {
+// RT-STUB-BODY:          Some(package) if owner == None => (
+// RT-STUB-BODY:             let suffix = rt_cat("/lib/node_modules/", package) ;
+// RT-STUB-BODY:             if
+// RT-STUB-BODY:               rt_string_length(package_dir) > rt_string_length(suffix)
+// RT-STUB-BODY:               && rt_string_sub(package_dir, (rt_string_length(package_dir, - rt_string_length, suffix)), (rt_string_length(suffix)))
+// RT-STUB-BODY:                  == suffix
+// RT-STUB-BODY:             {
+// RT-STUB-BODY:               Some((rt_string_sub(package_dir, 0, (rt_string_length(package_dir, - rt_string_length, suffix)))))
+// RT-STUB-BODY:             } else { None
+// RT-STUB-BODY:         )  }  _ => ( None
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       let npm =
+// RT-STUB-BODY:         match npm_prefix {
+// RT-STUB-BODY:          Some(prefix) => (
+// RT-STUB-BODY:             let candidate = rt_filename_concat((rt_filename_concat(prefix, "bin")), "npm") ;
+// RT-STUB-BODY:             if file_exists(candidate) { candidate } else { "npm"
+// RT-STUB-BODY:         )  }  None => ( "npm"
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       ignore paths;
+// RT-STUB-BODY:       {
+// RT-STUB-BODY:         executable;
+// RT-STUB-BODY:         installed_package;
+// RT-STUB-BODY:         installed_formula;
+// RT-STUB-BODY:         installed_winget;
+// RT-STUB-BODY:         owner;
+// RT-STUB-BODY:         npm;
+// RT-STUB-BODY:         npm_prefix_args =
+// RT-STUB-BODY:           (match npm_prefix { Some(prefix) -> vec![ "--prefix", prefix ]  None => ( vec![]) } );
+// RT-STUB-BODY:       }
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+
+pub fn detect_method(_paths: &crate::platform::paths::Paths, _info: &InstallInfo) -> Option<crate::stats_debug::Method> {
+    panic!("RT-STUB: detect_method body stitch")
+}
+// RT-STUB-BODY: pub fn detect_method(paths: RtAny, info: RtAny) -> RtAny {
+// RT-STUB-BODY:       let curl_path =
+// RT-STUB-BODY:         rt_filename_concat((rt_filename_concat((rt_filename_concat(paths).paths::home ".opencode"), "bin")), "opencode")
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       if info.executable == realpath(curl_path) { Some(crate::stats_debug::Method::Curl)
+// RT-STUB-BODY:       } else { if info.installed_formula != None { Some(crate::stats_debug::Method::Brew)
+// RT-STUB-BODY:       } else { if info.installed_winget { Some(crate::stats_debug::Method::Winget)
+// RT-STUB-BODY:       } else {
+// RT-STUB-BODY:         match info.installed_package {
+// RT-STUB-BODY:          }  }  }  None => ( None
+// RT-STUB-BODY:         )  Some(_) if info.owner != None => ( None
+// RT-STUB-BODY:         ),  Some(package) => (
+// RT-STUB-BODY:             let checks =
+// RT-STUB-BODY:               vec![
+// RT-STUB-BODY:                 ( crate::stats_debug::Method::Npm,
+// RT-STUB-BODY:                   rt_append(rt_append(vec![ info.npm, "list", "-g", "--depth=0" ], info.npm_prefix_args), [ package ]) ),
+// RT-STUB-BODY:                 (crate::stats_debug::Method::Pnpm, vec![ "pnpm", "list", "-g", "--depth=0", package ]),
+// RT-STUB-BODY:                 (crate::stats_debug::Method::Bun, vec![ "bun", "pm", "ls", "-g" ]),
+// RT-STUB-BODY:                 (crate::stats_debug::Method::Yarn, vec![ "yarn", "global", "list" ]),
+// RT-STUB-BODY:                 (crate::stats_debug::Method::Vp, vec![ "vp", "list", "-g", "--json", package ])
+// RT-STUB-BODY:               ]
+// RT-STUB-BODY:             ;
+// RT-STUB-BODY:             let parts =
+// RT-STUB-BODY:               rt_list_map((|part|
+// RT-STUB-BODY:                      if rt_string_length(part) > 0 && rt_string_get(&part, 0) == b'.' {
+// RT-STUB-BODY:                        rt_string_sub(part, 1, (rt_string_length(part) - 1))
+// RT-STUB-BODY:                      } else { part } ), rt_string_split_on_char(b'/', (rt_string_lowercase_ascii(info.executable))))
+// RT-STUB-BODY:             ;
+// RT-STUB-BODY:             let checks =
+// RT-STUB-BODY:               rt_list_stable_sort((|(a, _), (b, _)|
+// RT-STUB-BODY:                   compare
+// RT-STUB-BODY:                     (rt_list_mem(( crate::stats_debug::method_name(b)), parts))
+// RT-STUB-BODY:                     (rt_list_mem(( crate::stats_debug::method_name(a)), parts))), checks)
+// RT-STUB-BODY:             ;
+// RT-STUB-BODY:             rt_list_find_map((|(method_, command)|
+// RT-STUB-BODY:                 match run_capture(30, command) {
+// RT-STUB-BODY:                  Some((_, stdout, _)) => (
+// RT-STUB-BODY:                     let found =
+// RT-STUB-BODY:                       if method_ == crate::stats_debug::Method::Vp {
+// RT-STUB-BODY:                         match crate::json::parse(stdout) {
+// RT-STUB-BODY:                         )  }  Ok(crate::json::Json::Array(items)) => (
+// RT-STUB-BODY:                             rt_list_exists((|item|
+// RT-STUB-BODY:                                 crate::json::find("name", item) = Some(crate::json::Json::String(package))), items)
+// RT-STUB-BODY:                         ) ),  _ => ( false
+// RT-STUB-BODY:                       else contains_sub(stdout, package)
+// RT-STUB-BODY:                     ) } ;
+// RT-STUB-BODY:                     if found { Some(method_) } else { None
+// RT-STUB-BODY:                 )  }  None => ( None) } ), checks)
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: /* HTTP via Http_engine (sqrequest, curl fallback): status, body.
+// RT-STUB-BODY:    Headers never carry secrets in argv beyond the service password
+// RT-STUB-BODY:    the original also sends as a header; body goes through stdin. */
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, list append, match arms/application
+
+pub fn http_request(_method_: &str, _url: &str, _headers: Vec<(String, String)>, _body: Option<String>) -> Option<(i64, String)> {
+    panic!("RT-STUB: http_request body stitch")
+}
+// RT-STUB-BODY: pub fn http_request(method_: RtAny, url: &str, headers: RtAny, body: RtAny) -> RtAny {
+// RT-STUB-BODY:       let curl_argv = |_config|
+// RT-STUB-BODY:         let header_args =
+// RT-STUB-BODY:           rt_list_concat_map((|(name, value)| vec![ "-H", rt_cat(name, ": ") + value ]), headers)
+// RT-STUB-BODY:         ;
+// RT-STUB-BODY:         let header_args =
+// RT-STUB-BODY:           match body {
+// RT-STUB-BODY:            Some(body) => (
+// RT-STUB-BODY:               rt_append(header_args, vec![ "-H", rt_cat("content-length: ", rt_string_of_int) (rt_string_length(body)),
+// RT-STUB-BODY:                   "-H", "expect:" ])
+// RT-STUB-BODY:           ),  None => ( rt_append(header_args, bodyless_length_args(method_))
+// RT-STUB-BODY:         ) } ;
+// RT-STUB-BODY:         rt_append(rt_append(vec![ "curl", "-sS", "-i", "--max-time", "30", "-X", method_ ], header_args), rt_append((match body { Some(_) -> vec![ "--data-binary", "@-" ]  None => ( vec![]) } ), [ url ]))
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       try
+// RT-STUB-BODY:         match
+// RT-STUB-BODY:           crate::http_engine::request(method_, url, headers, body, 0, curl_argv, (rt_unix_gettimeofday() + 30.0), ())
+// RT-STUB-BODY:         {
+// RT-STUB-BODY:          Err(_) => ( None
+// RT-STUB-BODY:         ),  Ok(collected) => (
+// RT-STUB-BODY:             let raw = collected.raw ;
+// RT-STUB-BODY:             let status = collected.status ) } ;
+// RT-STUB-BODY:         match status {
+// RT-STUB-BODY:          WEXITED(0) => ( (
+// RT-STUB-BODY:             /* Skip intermediate header blocks (proxy CONNECT, 1xx). */
+// RT-STUB-BODY:             let parse = |raw|
+// RT-STUB-BODY:               match rt_string_index_opt(raw, b'\n') {
+// RT-STUB-BODY:                None => ( None
+// RT-STUB-BODY:               ),  Some(line_end) => ( (
+// RT-STUB-BODY:                   let line = rt_string_trim((rt_string_sub(raw, 0, line_end))) ;
+// RT-STUB-BODY:                   match rt_string_split_on_char(b' ', line) {
+// RT-STUB-BODY:                    [_version, code, rest @ ..] => ( (
+// RT-STUB-BODY:                       match rt_int_of_string_opt(code, {
+// RT-STUB-BODY:                        Some(status) => ( (
+// RT-STUB-BODY:                           let header_end =
+// RT-STUB-BODY:                             let find = |i|
+// RT-STUB-BODY:                               if i + 4 <= rt_string_length(raw)
+// RT-STUB-BODY:                                  && rt_string_sub(raw, i, 4) == "\r\n\r\n" { Some(i + 4)
+// RT-STUB-BODY:                               } else { if i + 2 <= rt_string_length(raw)
+// RT-STUB-BODY:                                       && rt_string_sub(raw, i, 2) == "\n\n" {
+// RT-STUB-BODY:                                 Some(i + 2)
+// RT-STUB-BODY:                               } else { if i < rt_string_length(raw) { find (i + 1)
+// RT-STUB-BODY:                               } else { None
+// RT-STUB-BODY:                              }  }  } ;
+// RT-STUB-BODY:                             find 0
+// RT-STUB-BODY:                           ;
+// RT-STUB-BODY:                           match header_end {
+// RT-STUB-BODY:                            Some(start) => (
+// RT-STUB-BODY:                               let body =
+// RT-STUB-BODY:                                 rt_string_sub(raw, start, (rt_string_length(raw, - start)))
+// RT-STUB-BODY:                               ;
+// RT-STUB-BODY:                               if
+// RT-STUB-BODY:                                 (status >= 100 && status < 200)
+// RT-STUB-BODY:                                 || contains_sub(line, "Connection established")
+// RT-STUB-BODY:                               { parse body
+// RT-STUB-BODY:                               } else {
+// RT-STUB-BODY:                                 Some(( status,
+// RT-STUB-BODY:                                     rt_string_concat(" ", rest),
+// RT-STUB-BODY:                                     body ))
+// RT-STUB-BODY:                           )  }  None => ( Some((status, rt_string_concat(" ", rest), ""))) } )
+// RT-STUB-BODY:                       ),  None => ( None) }) )
+// RT-STUB-BODY:                   ),  _ => ( None) } )
+// RT-STUB-BODY:             ) } ;
+// RT-STUB-BODY:             parse raw)
+// RT-STUB-BODY:         ),  _ => ( None
+// RT-STUB-BODY:       with Unix_error(_) -> None
+// RT-STUB-BODY: ) } }
+
+pub fn endpoint_headers(
+    endpoint: &crate::service::Endpoint,
+) -> Vec<(String, String)> {
+    crate::service::auth_headers(endpoint)
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn detect_method(paths: RtAny, info: RtAny) -> RtAny {
-      let curl_path =
-        rt_filename_concat((rt_filename_concat((rt_filename_concat(paths).paths::home ".opencode"), "bin")), "opencode")
-      ;
-      if info.executable == realpath(curl_path) { Some(crate::stats_debug::Curl)
-      } else { if info.installed_formula != None { Some(crate::stats_debug::Brew)
-      } else { if info.installed_winget { Some(crate::stats_debug::Winget)
-      } else {
-        match info.installed_package {
-         }  }  }  None => ( None
-        )  Some(_) if info.owner != None => ( None
-        ),  Some(package) => (
-            let checks =
-              vec![
-                ( crate::stats_debug::Npm,
-                  rt_append(rt_append(vec![ info.npm, "list", "-g", "--depth=0" ], info.npm_prefix_args), [ package ]) ),
-                (crate::stats_debug::Pnpm, vec![ "pnpm", "list", "-g", "--depth=0", package ]),
-                (crate::stats_debug::Bun, vec![ "bun", "pm", "ls", "-g" ]),
-                (crate::stats_debug::Yarn, vec![ "yarn", "global", "list" ]),
-                (crate::stats_debug::Vp, vec![ "vp", "list", "-g", "--json", package ])
-              ]
-            ;
-            let parts =
-              rt_list_map((|part|
-                     if rt_string_length(part) > 0 && rt_string_get(&part, 0) == b'.' {
-                       rt_string_sub(part, 1, (rt_string_length(part) - 1))
-                     } else { part } ), rt_string_split_on_char(b'/', (rt_string_lowercase_ascii(info.executable))))
-            ;
-            let checks =
-              rt_list_stable_sort((|(a, _), (b, _)|
-                  compare
-                    (rt_list_mem(( crate::stats_debug::method_name(b)), parts))
-                    (rt_list_mem(( crate::stats_debug::method_name(a)), parts))), checks)
-            ;
-            rt_list_find_map((|(method_, command)|
-                match run_capture(30, command) {
-                 Some((_, stdout, _)) => (
-                    let found =
-                      if method_ == crate::stats_debug::Vp {
-                        match crate::json::parse(stdout) {
-                        )  }  Ok(crate::json::Array(items)) => (
-                            rt_list_exists((|item|
-                                crate::json::find("name", item) = Some(crate::json::String(package))), items)
-                        ) ),  _ => ( false
-                      else contains_sub(stdout, package)
-                    ) } ;
-                    if found { Some(method_) } else { None
-                )  }  None => ( None) } ), checks)
-) } }
-
-/* HTTP via Http_engine (sqrequest, curl fallback): status, body.
-   Headers never carry secrets in argv beyond the service password
-   the original also sends as a header; body goes through stdin. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, list append, match arms/application
-pub fn http_request(method_: RtAny, url: &str, headers: RtAny, body: RtAny) -> RtAny {
-      let curl_argv = |_config|
-        let header_args =
-          rt_list_concat_map((|(name, value)| vec![ "-H", rt_cat(name, ": ") + value ]), headers)
-        ;
-        let header_args =
-          match body {
-           Some(body) => (
-              rt_append(header_args, vec![ "-H", rt_cat("content-length: ", rt_string_of_int) (rt_string_length(body)),
-                  "-H", "expect:" ])
-          ),  None => ( rt_append(header_args, bodyless_length_args(method_))
-        ) } ;
-        rt_append(rt_append(vec![ "curl", "-sS", "-i", "--max-time", "30", "-X", method_ ], header_args), rt_append((match body { Some(_) -> vec![ "--data-binary", "@-" ]  None => ( vec![]) } ), [ url ]))
-      ;
-      try
-        match
-          crate::http_engine::request(method_, url, headers, body, 0, curl_argv, (rt_unix_gettimeofday() + 30.0), ())
-        {
-         Err(_) => ( None
-        ),  Ok(collected) => (
-            let raw = collected.raw ;
-            let status = collected.status ) } ;
-        match status {
-         crate::unix::WEXITED(0) => ( (
-            /* Skip intermediate header blocks (proxy CONNECT, 1xx). */
-            let parse = |raw|
-              match rt_string_index_opt(raw, b'\n') {
-               None => ( None
-              ),  Some(line_end) => ( (
-                  let line = rt_string_trim((rt_string_sub(raw, 0, line_end))) ;
-                  match rt_string_split_on_char(b' ', line) {
-                   [_version, code, rest @ ..] => ( (
-                      match rt_int_of_string_opt(code, {
-                       Some(status) => ( (
-                          let header_end =
-                            let find = |i|
-                              if i + 4 <= rt_string_length(raw)
-                                 && rt_string_sub(raw, i, 4) == "\r\n\r\n" { Some(i + 4)
-                              } else { if i + 2 <= rt_string_length(raw)
-                                      && rt_string_sub(raw, i, 2) == "\n\n" {
-                                Some(i + 2)
-                              } else { if i < rt_string_length(raw) { find (i + 1)
-                              } else { None
-                             }  }  } ;
-                            find 0
-                          ;
-                          match header_end {
-                           Some(start) => (
-                              let body =
-                                rt_string_sub(raw, start, (rt_string_length(raw, - start)))
-                              ;
-                              if
-                                (status >= 100 && status < 200)
-                                || contains_sub(line, "Connection established")
-                              { parse body
-                              } else {
-                                Some(( status,
-                                    rt_string_concat(" ", rest),
-                                    body ))
-                          )  }  None => ( Some((status, rt_string_concat(" ", rest), ""))) } )
-                      ),  None => ( None) }) )
-                  ),  _ => ( None) } )
-            ) } ;
-            parse raw)
-        ),  _ => ( None
-      with crate::unix::Unix_error(_) -> None
-) } }
-
-pub fn endpoint_headers(endpoint: crate::service::Endpoint) -> RtAny {
-      crate::service::auth_headers(endpoint)
+pub fn resolve_endpoint(
+    parsed: &Parsed,
+) -> Result<crate::service::Endpoint, String> {
+    let paths = crate::platform::paths::current();
+    let version = version();
+    let command = vec![self_executable(()), "serve".to_string()];
+    let standalone_command = vec![
+        self_executable(()),
+        "serve".to_string(),
+        "--service".to_string(),
+    ];
+    let server = rt_value_of(parsed, "--server");
+    match crate::service::resolve_connection(
+        &rt_sys_getenv_opt,
+        server.as_deref(),
+        rt_has_bool(parsed, "--standalone"),
+        true,
+        crate::service::Mismatch::Ignore,
+        Some(&version),
+        None,
+        &command,
+        &standalone_command,
+        &paths,
+    ) {
+        Ok(connection) => Ok(crate::service::connection_endpoint(&connection)),
+        Err(message) => Err(message),
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn resolve_endpoint(parsed: RtAny) -> RtAny {
-      let paths = crate::platform::paths::current() ;
-      match
-        crate::service::resolve_connection((value_of(parsed, "--server")), (has_bool(parsed, "--standalone")), Poly::Ignore, version(), vec![ self_executable(), "serve" ], vec![ self_executable(), "serve", "--service" ], paths, ())
-      {
-       Ok(connection) => ( Ok( crate::service::connection_endpoint(connection))
-      ),  Err(message) => ( Err(message)
-) } }
+pub fn release_info(_method_: crate::stats_debug::Method, _info: &InstallInfo) -> Result<RtAny, String> {
+    panic!("RT-STUB: release_info body stitch")
+}
+// RT-STUB-BODY: pub fn release_info(method_: RtAny, info: RtAny) -> RtAny {
+// RT-STUB-BODY:       let brew_core =
+// RT-STUB-BODY:         method_ = crate::stats_debug::Method::Brew && info.installed_formula = Some("opencode")
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let url =
+// RT-STUB-BODY:         crate::stats_debug::release_url(app_channel(), "cli", (Some(method_)), version(), brew_core)
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       match http_request("GET", url, vec![]) body: None {
+// RT-STUB-BODY:        None => (
+// RT-STUB-BODY:           Error
+// RT-STUB-BODY:             {
+// RT-STUB-BODY:               crate::stats_debug::title = "Could not check for OpenCode updates";
+// RT-STUB-BODY:               detail = "The update service could not be reached.";
+// RT-STUB-BODY:               command = None;
+// RT-STUB-BODY:               retry = "Check your network, then run opencode upgrade again.";
+// RT-STUB-BODY:             }
+// RT-STUB-BODY:       )  Some((status, _, _)) if status < 200 || status >= 300 => (
+// RT-STUB-BODY:           Error
+// RT-STUB-BODY:             {
+// RT-STUB-BODY:               crate::stats_debug::title = "Could not check for OpenCode updates";
+// RT-STUB-BODY:               detail =
+// RT-STUB-BODY:                 format!("The update service returned HTTP {}.", status);
+// RT-STUB-BODY:               command = None;
+// RT-STUB-BODY:               retry = "Try again in a few minutes.";
+// RT-STUB-BODY:             }
+// RT-STUB-BODY:       )  Some((_, _, body)) => ( (
+// RT-STUB-BODY:           match crate::json::parse(body) {
+// RT-STUB-BODY:            Ok(json) => (
+// RT-STUB-BODY:               let version_field =
+// RT-STUB-BODY:                 if brew_core {
+// RT-STUB-BODY:                   match crate::json::find("versions", json) {
+// RT-STUB-BODY:                   )  }  Some(versions) => ( crate::json::find("stable", versions)
+// RT-STUB-BODY:                   ) ),  None => ( None
+// RT-STUB-BODY:                 else crate::json::find("version", json)
+// RT-STUB-BODY:               ) } ;
+// RT-STUB-BODY:               let package_field =
+// RT-STUB-BODY:                 if brew_core { Some(crate::json::Json::String("opencode"))
+// RT-STUB-BODY:                 } else {
+// RT-STUB-BODY:                   match crate::json::find("metadata", json) {
+// RT-STUB-BODY:                   )  }  Some(metadata) => ( crate::json::find("package", metadata)
+// RT-STUB-BODY:                   ) ),  None => ( None
+// RT-STUB-BODY:               ) } ;
+// RT-STUB-BODY:               (match (version_field, package_field) {
+// RT-STUB-BODY:                 Some(crate::json::Json::String(version())), Some(crate::json::Json::String(package)) => (
+// RT-STUB-BODY:                    Ok((package, version()))
+// RT-STUB-BODY:                ),  _ => (
+// RT-STUB-BODY:                    Error
+// RT-STUB-BODY:                      {
+// RT-STUB-BODY:                        crate::stats_debug::title =
+// RT-STUB-BODY:                          "Could not read the OpenCode update information";
+// RT-STUB-BODY:                        detail =
+// RT-STUB-BODY:                          "The update service returned incomplete release information.";
+// RT-STUB-BODY:                        command = None;
+// RT-STUB-BODY:                        retry = "Try again in a few minutes.";
+// RT-STUB-BODY:                      }) } )
+// RT-STUB-BODY:           ),  Err(_) => (
+// RT-STUB-BODY:               Error
+// RT-STUB-BODY:                 {
+// RT-STUB-BODY:                   crate::stats_debug::title =
+// RT-STUB-BODY:                     "Could not read the OpenCode update information";
+// RT-STUB-BODY:                   detail = "The update service returned invalid release information.";
+// RT-STUB-BODY:                   command = None;
+// RT-STUB-BODY:                   retry = "Try again in a few minutes.";
+// RT-STUB-BODY:                 }) } )
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: /* services/updater.ts apply(version): detect the installation
+// RT-STUB-BODY:    method, upgrade to the target version with it, and fail with
+// RT-STUB-BODY:    the dialog wording when no method can be detected. Installed
+// RT-STUB-BODY:    into Tui_wiring for the update dialogRtAny Install action. */
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: cons/list pattern, exception handling, function pattern match, labelled arguments, match arms/application
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn release_info(method_: RtAny, info: RtAny) -> RtAny {
-      let brew_core =
-        method_ = crate::stats_debug::Brew && info.installed_formula = Some("opencode")
-      ;
-      let url =
-        crate::stats_debug::release_url(app_channel(), "cli", (Some(method_)), version(), brew_core)
-      ;
-      match http_request("GET", url, vec![]) body: None {
-       None => (
-          Error
-            {
-              crate::stats_debug::title = "Could not check for OpenCode updates";
-              detail = "The update service could not be reached.";
-              command = None;
-              retry = "Check your network, then run opencode upgrade again.";
-            }
-      )  Some((status, _, _)) if status < 200 || status >= 300 => (
-          Error
-            {
-              crate::stats_debug::title = "Could not check for OpenCode updates";
-              detail =
-                format!("The update service returned HTTP {}.", status);
-              command = None;
-              retry = "Try again in a few minutes.";
-            }
-      )  Some((_, _, body)) => ( (
-          match crate::json::parse(body) {
-           Ok(json) => (
-              let version_field =
-                if brew_core {
-                  match crate::json::find("versions", json) {
-                  )  }  Some(versions) => ( crate::json::find("stable", versions)
-                  ) ),  None => ( None
-                else crate::json::find("version", json)
-              ) } ;
-              let package_field =
-                if brew_core { Some(crate::json::String("opencode"))
-                } else {
-                  match crate::json::find("metadata", json) {
-                  )  }  Some(metadata) => ( crate::json::find("package", metadata)
-                  ) ),  None => ( None
-              ) } ;
-              (match (version_field, package_field) {
-                Some(crate::json::String(version())), Some(crate::json::String(package)) => (
-                   Ok((package, version()))
-               ),  _ => (
-                   Error
-                     {
-                       crate::stats_debug::title =
-                         "Could not read the OpenCode update information";
-                       detail =
-                         "The update service returned incomplete release information.";
-                       command = None;
-                       retry = "Try again in a few minutes.";
-                     }) } )
-          ),  Err(_) => (
-              Error
-                {
-                  crate::stats_debug::title =
-                    "Could not read the OpenCode update information";
-                  detail = "The update service returned invalid release information.";
-                  command = None;
-                  retry = "Try again in a few minutes.";
-                }) } )
-) } }
+pub fn update_apply(_version: &str) -> Result<(), String> {
+    panic!("RT-STUB: update_apply body stitch")
+}
+// RT-STUB-BODY: pub fn update_apply(version(): RtAny) -> RtAny {
+// RT-STUB-BODY:       let paths = crate::platform::paths::current() ;
+// RT-STUB-BODY:       let info = install_info(paths) ;
+// RT-STUB-BODY:       let target_version = crate::stats_debug::normalize_version(version()) ;
+// RT-STUB-BODY:       match detect_method(paths, info) {
+// RT-STUB-BODY:        None => ( (
+// RT-STUB-BODY:           match info.owner {
+// RT-STUB-BODY:            Some((owner_name, owner_command)) => ( (
+// RT-STUB-BODY:               match release_info(crate::stats_debug::Method::Npm, info) {
+// RT-STUB-BODY:                Err(error) => (
+// RT-STUB-BODY:                   Err( crate::stats_debug::format_upgrade_error width: 80 error)
+// RT-STUB-BODY:               ),  Ok((package, _)) => (
+// RT-STUB-BODY:                   Err(( crate::stats_debug::managed_message(( crate::stats_debug::managed_error(owner_name, owner_command, (rt_cat(package, "@") + target_version))))))) } )
+// RT-STUB-BODY:           ),  None => (
+// RT-STUB-BODY:               Err(crate::stats_debug::could_not_detect_method_check_message)) } )
+// RT-STUB-BODY:       ),  Some(method_) => ( (
+// RT-STUB-BODY:           let package =
+// RT-STUB-BODY:             match method_ {
+// RT-STUB-BODY:              [crate, stats_debug, Winget @ ..] => ( Ok(crate::stats_debug::winget_package)
+// RT-STUB-BODY:             )  crate::stats_debug::Method::Brew if info.installed_formula == Some("opencode") => (
+// RT-STUB-BODY:                 Ok("opencode")
+// RT-STUB-BODY:             ),  _ => ( (
+// RT-STUB-BODY:                 match release_info(method_, info) {
+// RT-STUB-BODY:                  Ok((package, _)) => ( Ok(package)
+// RT-STUB-BODY:                 ),  Err(error) => ( Err(error)) } )
+// RT-STUB-BODY:           ) } ;
+// RT-STUB-BODY:           match package {
+// RT-STUB-BODY:            Err(error) => (
+// RT-STUB-BODY:               Err( crate::stats_debug::format_upgrade_error width: 80 error)
+// RT-STUB-BODY:           ),  Ok(package) => ( (
+// RT-STUB-BODY:               match
+// RT-STUB-BODY:                 crate::stats_debug::upgrade_migration_error(method_, package, target_version, info.installed_package)
+// RT-STUB-BODY:               {
+// RT-STUB-BODY:                Some(message) => ( Err(message)
+// RT-STUB-BODY:               ),  None => (
+// RT-STUB-BODY:                   let cache_dir =
+// RT-STUB-BODY:                     rt_filename_concat(paths).paths::cache
+// RT-STUB-BODY:                       (rt_cat("update-", rt_string_of_int) (rt_unix_getpid()))
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   (match rt_try(|| (rt_unix_mkdir(cache_dir) 0o755)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
+// RT-STUB-BODY:                   let installer = rt_filename_concat(cache_dir, "install") ;
+// RT-STUB-BODY:                   let commands =
+// RT-STUB-BODY:                     crate::stats_debug::upgrade_commands(method_, target_version, package, info.installed_package, "cli", info.npm, info.npm_prefix_args, "bash", installer, cache_dir)
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   let run = |__rt_match| match __rt_match { ),  vec![] => ( Ok()
+// RT-STUB-BODY:                     ) )  (command : crate::stats_debug::upgrade_command), :: rest => ( (
+// RT-STUB-BODY:                         match run_capture(300, command.command) {
+// RT-STUB-BODY:                          Some((0, _, _)) => ( run(rest)
+// RT-STUB-BODY:                         )  Some((code, stdout, stderr)) => (
+// RT-STUB-BODY:                             Err(( crate::stats_debug::result_detail(code, stdout, stderr)))
+// RT-STUB-BODY:                         ),  None => (
+// RT-STUB-BODY:                             Err((rt_cat("Failed to update with ", crate::stats_debug::method_name(method_))))) } )
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   run(commands)) } )) } )
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: pattern binding
+// RT-STUB-BODY: // RT-TODO init: let () = crate::tui_wiring::update_apply_hook = Some update_apply
+// RT-STUB-BODY: 
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: cons/list pattern, exception handling, function pattern match, labelled arguments, match arms/application
 
-/* services/updater.ts apply(version): detect the installation
-   method, upgrade to the target version with it, and fail with
-   the dialog wording when no method can be detected. Installed
-   into Tui_wiring for the update dialogRtAny Install action. */
-// RT-TODO: compile-loop fix: cons/list pattern, exception handling, function pattern match, labelled arguments, match arms/application
-pub fn update_apply(version(): RtAny) -> RtAny {
-      let paths = crate::platform::paths::current() ;
-      let info = install_info(paths) ;
-      let target_version = crate::stats_debug::normalize_version(version()) ;
-      match detect_method(paths, info) {
-       None => ( (
-          match info.owner {
-           Some((owner_name, owner_command)) => ( (
-              match release_info(crate::stats_debug::Npm, info) {
-               Err(error) => (
-                  Err( crate::stats_debug::format_upgrade_error width: 80 error)
-              ),  Ok((package, _)) => (
-                  Err(( crate::stats_debug::managed_message(( crate::stats_debug::managed_error(owner_name, owner_command, (rt_cat(package, "@") + target_version))))))) } )
-          ),  None => (
-              Err(crate::stats_debug::could_not_detect_method_check_message)) } )
-      ),  Some(method_) => ( (
-          let package =
-            match method_ {
-             [crate, stats_debug, Winget @ ..] => ( Ok(crate::stats_debug::winget_package)
-            )  crate::stats_debug::Brew if info.installed_formula == Some("opencode") => (
-                Ok("opencode")
-            ),  _ => ( (
-                match release_info(method_, info) {
-                 Ok((package, _)) => ( Ok(package)
-                ),  Err(error) => ( Err(error)) } )
-          ) } ;
-          match package {
-           Err(error) => (
-              Err( crate::stats_debug::format_upgrade_error width: 80 error)
-          ),  Ok(package) => ( (
-              match
-                crate::stats_debug::upgrade_migration_error(method_, package, target_version, info.installed_package)
-              {
-               Some(message) => ( Err(message)
-              ),  None => (
-                  let cache_dir =
-                    rt_filename_concat(paths).paths::cache
-                      (rt_cat("update-", rt_string_of_int) (rt_unix_getpid()))
-                  ;
-                  (match rt_try(|| (rt_unix_mkdir(cache_dir) 0o755)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
-                  let installer = rt_filename_concat(cache_dir, "install") ;
-                  let commands =
-                    crate::stats_debug::upgrade_commands(method_, target_version, package, info.installed_package, "cli", info.npm, info.npm_prefix_args, "bash", installer, cache_dir)
-                  ;
-                  let run = |__rt_match| match __rt_match { ),  vec![] => ( Ok()
-                    ) )  (command : crate::stats_debug::upgrade_command), :: rest => ( (
-                        match run_capture(300, command.command) {
-                         Some((0, _, _)) => ( run(rest)
-                        )  Some((code, stdout, stderr)) => (
-                            Err(( crate::stats_debug::result_detail(code, stdout, stderr)))
-                        ),  None => (
-                            Err((rt_cat("Failed to update with ", crate::stats_debug::method_name(method_))))) } )
-                  ) } ;
-                  run(commands)) } )) } )
-) } }
+pub fn upgrade_command(_args: Vec<String>) -> i64 {
+    panic!("RT-STUB: upgrade_command body stitch")
+}
+// RT-STUB-BODY: pub fn upgrade_command(args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       match
+// RT-STUB-BODY:         parse_command(upgrade_help(), "opencode upgrade")
+// RT-STUB-BODY:           server_flags: false
+// RT-STUB-BODY:           value_flags: vec![ ("--method", "--method"), ("-m", "--method") ]
+// RT-STUB-BODY:           bool_flags: vec![] args
+// RT-STUB-BODY:       {
+// RT-STUB-BODY:        Err(code) => ( code
+// RT-STUB-BODY:       ),  Ok(parsed) => ( (
+// RT-STUB-BODY:           match value_of(parsed, "--method") {
+// RT-STUB-BODY:            Some(value) if crate::stats_debug::method_of_string(value) == None => (
+// RT-STUB-BODY:               error_exit(upgrade_help(), (format!
+// RT-STUB-BODY:                    "Invalid value for flag --method: %S. Expected: \"curl\" | \"npm\" | \"pnpm\" | \"bun\" | \"yarn\" | \"vp\" | \"brew\" | \"winget\""
+// RT-STUB-BODY:                    value))
+// RT-STUB-BODY:           ),  _ => (
+// RT-STUB-BODY:               require_positionals(upgrade_help(), 1, parsed);
+// RT-STUB-BODY:               clack_intro("Upgrade");
+// RT-STUB-BODY:               let paths = crate::platform::paths::current() ;
+// RT-STUB-BODY:               let info = install_info(paths) ;
+// RT-STUB-BODY:               let requested =
+// RT-STUB-BODY:                 rt_option_bind((value_of(parsed, "--method")), crate::stats_debug::method_of_string)
+// RT-STUB-BODY:               ;
+// RT-STUB-BODY:               let target = rt_list_nth_opt(parsed.positionals, 0) ;
+// RT-STUB-BODY:               match
+// RT-STUB-BODY:                 match requested {
+// RT-STUB-BODY:                 ),  Some(_) => ( requested
+// RT-STUB-BODY:                 ) ),  None => ( detect_method(paths, info),
+// RT-STUB-BODY:               with
+// RT-STUB-BODY:               ) ),  None => ( (
+// RT-STUB-BODY:                   match info.owner {
+// RT-STUB-BODY:                    Some((owner_name, owner_command)) => ( (
+// RT-STUB-BODY:                       match release_info(crate::stats_debug::Method::Npm, info) {
+// RT-STUB-BODY:                        Err(error) => (
+// RT-STUB-BODY:                           clack_fail(( crate::stats_debug::format_upgrade_error width: 80 error))
+// RT-STUB-BODY:                       ),  Ok((package, latest)) => (
+// RT-STUB-BODY:                           let version() =
+// RT-STUB-BODY:                             match target {
+// RT-STUB-BODY:                             ),  Some(target) => ( crate::stats_debug::normalize_version(target)
+// RT-STUB-BODY:                             ) ),  None => ( latest
+// RT-STUB-BODY:                           ) } ;
+// RT-STUB-BODY:                           let error =
+// RT-STUB-BODY:                             crate::stats_debug::managed_error(owner_name, owner_command, (rt_cat(package, "@") + version()))
+// RT-STUB-BODY:                           ;
+// RT-STUB-BODY:                           clack_fail(( crate::stats_debug::format_upgrade_error width: 80 error))) } )
+// RT-STUB-BODY:                   ),  None => (
+// RT-STUB-BODY:                       clack_fail(crate::stats_debug::could_not_detect_method_error)) } )
+// RT-STUB-BODY:               ) ),  Some(method_) => (
+// RT-STUB-BODY:                   clack_info((rt_cat("Using method: ", crate::stats_debug::method_name(method_))));
+// RT-STUB-BODY:                   let latest =
+// RT-STUB-BODY:                     match target {
+// RT-STUB-BODY:                     ) ),  Some(target) => ( Ok(target)
+// RT-STUB-BODY:                     ) ) ),  None => ( (
+// RT-STUB-BODY:                         match release_info(method_, info) {
+// RT-STUB-BODY:                          Ok((_, latest)) => ( Ok(latest)
+// RT-STUB-BODY:                         ),  Err(error) => ( Err(error)) } )
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   (match latest {
+// RT-STUB-BODY:                     Err(error) => (
+// RT-STUB-BODY:                        clack_fail(( crate::stats_debug::format_upgrade_error width: 80 error))
+// RT-STUB-BODY:                    ),  Ok(target) => (
+// RT-STUB-BODY:                        let target_version = crate::stats_debug::normalize_version(target) ;
+// RT-STUB-BODY:                        if target_version == version({ {
+// RT-STUB-BODY:                          clack_warn((format!("OpenCode upgrade skipped: {} is already installed", target_version)));
+// RT-STUB-BODY:                          clack_outro("Done");
+// RT-STUB-BODY:                          0
+// RT-STUB-BODY:                        }
+// RT-STUB-BODY:                        }) else { if
+// RT-STUB-BODY:                          crate::stats_debug::parse_release_version(target) == None
+// RT-STUB-BODY:                        { clack_fail((rt_cat("Invalid version: ", target)))
+// RT-STUB-BODY:                        } else { {
+// RT-STUB-BODY:                          clack_info((format!("From {} → {}", version(target_version))));
+// RT-STUB-BODY:                          let package =
+// RT-STUB-BODY:                            match method_ {
+// RT-STUB-BODY:                             [crate, stats_debug, Winget @ ..] => ( Ok(crate::stats_debug::winget_package)
+// RT-STUB-BODY:                            )  crate::stats_debug::Method::Brew
+// RT-STUB-BODY:                              if info.installed_formula == Some("opencode") => (
+// RT-STUB-BODY:                                Ok("opencode")
+// RT-STUB-BODY:                            ),  _ => ( (
+// RT-STUB-BODY:                                match release_info(method_, info) {
+// RT-STUB-BODY:                                 Ok((package, _)) => ( Ok(package)
+// RT-STUB-BODY:                                ),  Err(error) => ( Err(error)) } )
+// RT-STUB-BODY:                          ) } ;
+// RT-STUB-BODY:                          match package {
+// RT-STUB-BODY:                           Err(error) => (
+// RT-STUB-BODY:                              clack_log("◇", "Upgrade failed");
+// RT-STUB-BODY:                              clack_fail(( crate::stats_debug::format_upgrade_error width: 80 error))
+// RT-STUB-BODY:                          ),  Ok(package) => ( (
+// RT-STUB-BODY:                              match
+// RT-STUB-BODY:                                crate::stats_debug::upgrade_migration_error(method_, package, target_version, info.installed_package)
+// RT-STUB-BODY:                              {
+// RT-STUB-BODY:                               Some(message) => ( clack_fail(message)
+// RT-STUB-BODY:                              ),  None => (
+// RT-STUB-BODY:                                  let cache_dir =
+// RT-STUB-BODY:                                    rt_filename_concat(paths).paths::cache
+// RT-STUB-BODY:                                      (rt_cat("update-", rt_string_of_int) (rt_unix_getpid()))
+// RT-STUB-BODY:                                  ;
+// RT-STUB-BODY:                                  (match rt_try(|| (rt_unix_mkdir(cache_dir) 0o755)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
+// RT-STUB-BODY:                                  let installer =
+// RT-STUB-BODY:                                    rt_filename_concat(cache_dir, "install")
+// RT-STUB-BODY:                                  ;
+// RT-STUB-BODY:                                  let commands =
+// RT-STUB-BODY:                                    crate::stats_debug::upgrade_commands(method_, target_version, package, info.installed_package, "cli", info.npm, info.npm_prefix_args, "bash", installer, cache_dir)
+// RT-STUB-BODY:                                  ;
+// RT-STUB-BODY:                                  clack_log("◇", "Upgrading...");
+// RT-STUB-BODY:                                  let run = |__rt_match| match __rt_match { ),  vec![] => ( Ok()
+// RT-STUB-BODY:                                    ) )  (command : crate::stats_debug::upgrade_command),
+// RT-STUB-BODY:                                      :: rest => ( (
+// RT-STUB-BODY:                                        match
+// RT-STUB-BODY:                                          run_capture(300, command.command)
+// RT-STUB-BODY:                                        {
+// RT-STUB-BODY:                                         Some((0, _, _)) => ( run(rest)
+// RT-STUB-BODY:                                        )  Some((code, stdout, stderr)) => (
+// RT-STUB-BODY:                                            Error
+// RT-STUB-BODY:                                              {
+// RT-STUB-BODY:                                                crate::stats_debug::title =
+// RT-STUB-BODY:                                                  rt_option_value(command.title, ( rt_cat(crate::stats_debug::install_name(method_), " could not install OpenCode")));
+// RT-STUB-BODY:                                                detail =
+// RT-STUB-BODY:                                                  crate::stats_debug::result_detail(code, stdout, stderr);
+// RT-STUB-BODY:                                                command =
+// RT-STUB-BODY:                                                  Some((rt_string_concat(" ", command.display_command)));
+// RT-STUB-BODY:                                                retry =
+// RT-STUB-BODY:                                                  rt_option_value(command.retry, "Fix the issue above, then run opencode upgrade again.");
+// RT-STUB-BODY:                                              }
+// RT-STUB-BODY:                                        ),  None => (
+// RT-STUB-BODY:                                            Error
+// RT-STUB-BODY:                                              {
+// RT-STUB-BODY:                                                crate::stats_debug::title =
+// RT-STUB-BODY:                                                  rt_option_value(command.title, ( rt_cat(crate::stats_debug::install_name(method_), " could not install OpenCode")));
+// RT-STUB-BODY:                                                detail =
+// RT-STUB-BODY:                                                  rt_cat("Failed to update with ", crate::stats_debug::method_name(method_));
+// RT-STUB-BODY:                                                command =
+// RT-STUB-BODY:                                                  Some((rt_string_concat(" ", command.display_command)));
+// RT-STUB-BODY:                                                retry =
+// RT-STUB-BODY:                                                  rt_option_value(command.retry, "Fix the issue above, then run opencode upgrade again.");
+// RT-STUB-BODY:                                              }) } )
+// RT-STUB-BODY:                                  ) } ;
+// RT-STUB-BODY:                                  (match run(commands) {
+// RT-STUB-BODY:                                    Ok() => (
+// RT-STUB-BODY:                                       clack_log("◇", "Upgrade complete");
+// RT-STUB-BODY:                                       clack_outro("Done");
+// RT-STUB-BODY:                                       0
+// RT-STUB-BODY:                                   ),  Err(error) => (
+// RT-STUB-BODY:                                       clack_log("◇", "Upgrade failed");
+// RT-STUB-BODY:                                       clack_fail(( crate::stats_debug::format_upgrade_error
+// RT-STUB-BODY:                                            width: 80 error))) } )) } )
+// RT-STUB-BODY:                        ) } }) }  }  } )) } ) } )
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, match arms/application
 
-// RT-TODO: pattern binding
-// RT-TODO init: let () = crate::tui_wiring::update_apply_hook = Some update_apply
-
-
-// RT-TODO: compile-loop fix: cons/list pattern, exception handling, function pattern match, labelled arguments, match arms/application
-pub fn upgrade_command(args: Vec<String>) -> RtAny {
-      match
-        parse_command(upgrade_help(), "opencode upgrade")
-          server_flags: false
-          value_flags: vec![ ("--method", "--method"), ("-m", "--method") ]
-          bool_flags: vec![] args
-      {
-       Err(code) => ( code
-      ),  Ok(parsed) => ( (
-          match value_of(parsed, "--method") {
-           Some(value) if crate::stats_debug::method_of_string(value) == None => (
-              error_exit(upgrade_help(), (format!
-                   "Invalid value for flag --method: %S. Expected: \"curl\" | \"npm\" | \"pnpm\" | \"bun\" | \"yarn\" | \"vp\" | \"brew\" | \"winget\""
-                   value))
-          ),  _ => (
-              require_positionals(upgrade_help(), 1, parsed);
-              clack_intro("Upgrade");
-              let paths = crate::platform::paths::current() ;
-              let info = install_info(paths) ;
-              let requested =
-                rt_option_bind((value_of(parsed, "--method")), crate::stats_debug::method_of_string)
-              ;
-              let target = rt_list_nth_opt(parsed.positionals, 0) ;
-              match
-                match requested {
-                ),  Some(_) => ( requested
-                ) ),  None => ( detect_method(paths, info),
-              with
-              ) ),  None => ( (
-                  match info.owner {
-                   Some((owner_name, owner_command)) => ( (
-                      match release_info(crate::stats_debug::Npm, info) {
-                       Err(error) => (
-                          clack_fail(( crate::stats_debug::format_upgrade_error width: 80 error))
-                      ),  Ok((package, latest)) => (
-                          let version() =
-                            match target {
-                            ),  Some(target) => ( crate::stats_debug::normalize_version(target)
-                            ) ),  None => ( latest
-                          ) } ;
-                          let error =
-                            crate::stats_debug::managed_error(owner_name, owner_command, (rt_cat(package, "@") + version()))
-                          ;
-                          clack_fail(( crate::stats_debug::format_upgrade_error width: 80 error))) } )
-                  ),  None => (
-                      clack_fail(crate::stats_debug::could_not_detect_method_error)) } )
-              ) ),  Some(method_) => (
-                  clack_info((rt_cat("Using method: ", crate::stats_debug::method_name(method_))));
-                  let latest =
-                    match target {
-                    ) ),  Some(target) => ( Ok(target)
-                    ) ) ),  None => ( (
-                        match release_info(method_, info) {
-                         Ok((_, latest)) => ( Ok(latest)
-                        ),  Err(error) => ( Err(error)) } )
-                  ) } ;
-                  (match latest {
-                    Err(error) => (
-                       clack_fail(( crate::stats_debug::format_upgrade_error width: 80 error))
-                   ),  Ok(target) => (
-                       let target_version = crate::stats_debug::normalize_version(target) ;
-                       if target_version == version({ {
-                         clack_warn((format!("OpenCode upgrade skipped: {} is already installed", target_version)));
-                         clack_outro("Done");
-                         0
-                       }
-                       }) else { if
-                         crate::stats_debug::parse_release_version(target) == None
-                       { clack_fail((rt_cat("Invalid version: ", target)))
-                       } else { {
-                         clack_info((format!("From {} → {}", version(target_version))));
-                         let package =
-                           match method_ {
-                            [crate, stats_debug, Winget @ ..] => ( Ok(crate::stats_debug::winget_package)
-                           )  crate::stats_debug::Brew
-                             if info.installed_formula == Some("opencode") => (
-                               Ok("opencode")
-                           ),  _ => ( (
-                               match release_info(method_, info) {
-                                Ok((package, _)) => ( Ok(package)
-                               ),  Err(error) => ( Err(error)) } )
-                         ) } ;
-                         match package {
-                          Err(error) => (
-                             clack_log("◇", "Upgrade failed");
-                             clack_fail(( crate::stats_debug::format_upgrade_error width: 80 error))
-                         ),  Ok(package) => ( (
-                             match
-                               crate::stats_debug::upgrade_migration_error(method_, package, target_version, info.installed_package)
-                             {
-                              Some(message) => ( clack_fail(message)
-                             ),  None => (
-                                 let cache_dir =
-                                   rt_filename_concat(paths).paths::cache
-                                     (rt_cat("update-", rt_string_of_int) (rt_unix_getpid()))
-                                 ;
-                                 (match rt_try(|| (rt_unix_mkdir(cache_dir) 0o755)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
-                                 let installer =
-                                   rt_filename_concat(cache_dir, "install")
-                                 ;
-                                 let commands =
-                                   crate::stats_debug::upgrade_commands(method_, target_version, package, info.installed_package, "cli", info.npm, info.npm_prefix_args, "bash", installer, cache_dir)
-                                 ;
-                                 clack_log("◇", "Upgrading...");
-                                 let run = |__rt_match| match __rt_match { ),  vec![] => ( Ok()
-                                   ) )  (command : crate::stats_debug::upgrade_command),
-                                     :: rest => ( (
-                                       match
-                                         run_capture(300, command.command)
-                                       {
-                                        Some((0, _, _)) => ( run(rest)
-                                       )  Some((code, stdout, stderr)) => (
-                                           Error
-                                             {
-                                               crate::stats_debug::title =
-                                                 rt_option_value(command.title, ( rt_cat(crate::stats_debug::install_name(method_), " could not install OpenCode")));
-                                               detail =
-                                                 crate::stats_debug::result_detail(code, stdout, stderr);
-                                               command =
-                                                 Some((rt_string_concat(" ", command.display_command)));
-                                               retry =
-                                                 rt_option_value(command.retry, "Fix the issue above, then run opencode upgrade again.");
-                                             }
-                                       ),  None => (
-                                           Error
-                                             {
-                                               crate::stats_debug::title =
-                                                 rt_option_value(command.title, ( rt_cat(crate::stats_debug::install_name(method_), " could not install OpenCode")));
-                                               detail =
-                                                 rt_cat("Failed to update with ", crate::stats_debug::method_name(method_));
-                                               command =
-                                                 Some((rt_string_concat(" ", command.display_command)));
-                                               retry =
-                                                 rt_option_value(command.retry, "Fix the issue above, then run opencode upgrade again.");
-                                             }) } )
-                                 ) } ;
-                                 (match run(commands) {
-                                   Ok() => (
-                                      clack_log("◇", "Upgrade complete");
-                                      clack_outro("Done");
-                                      0
-                                  ),  Err(error) => (
-                                      clack_log("◇", "Upgrade failed");
-                                      clack_fail(( crate::stats_debug::format_upgrade_error
-                                           width: 80 error))) } )) } )
-                       ) } }) }  }  } )) } ) } )
-) } }
-
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn remove_tree(path: &str) -> RtAny {
-      let go = |path|
-        match rt_unix_lstat(path) {
-         { rt_unix_st_kind = crate::unix::S_DIR; _ } => (
-            rt_array_iter((|name| go (rt_filename_concat(path, name))), (rt_sys_readdir(path)));
-            rt_unix_rmdir(path)
-        ),  _ => ( rt_unix_unlink(path)
-        )  exception crate::unix::Unix_error((crate::unix::ENOENT, _, _)) => ( ()
-      ) } ;
-      go path
+pub fn remove_tree(path: &str) {
+    let path = std::path::Path::new(path);
+    if path.is_dir() {
+        let _ = std::fs::remove_dir_all(path);
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-pub fn uninstall_command(args: Vec<String>) -> RtAny {
-      match
-        parse_command(uninstall_help(), "opencode uninstall")
-          server_flags: false value_flags: vec![]
-          bool_flags: vec![ "--dry-run", "--force", "-f" ] args
-      {
-       Err(code) => ( code
-      ),  Ok(parsed) => (
-          require_positionals(uninstall_help(), 0, parsed);
-          clack_intro("Uninstall OpenCode");
-          let paths = crate::platform::paths::current() ;
-          let info = install_info(paths) ;
-          let method_ = detect_method(paths, info) ;
-          let removal =
-            rt_option_bind(method_, (|method_|
-                crate::stats_debug::removal_command(info.npm, info.npm_prefix_args, info.installed_package, method_)))
-          ;
-          let services =
-            if file_exists(paths).paths::state {
-              rt_list_filter(crate::stats_debug::is_service_registration, rt_array_to_list(rt_sys_readdir(paths).paths::state))
-            } else { vec![]
-           } ;
-          let shell_files =
-            if method_ != Some(crate::stats_debug::Curl) { vec![]
-            } else {
-              let bin = rt_filename_dirname(info.executable) ;
-              let others =
-                match rt_try(|| (rt_list_exists((|name| name != rt_filename_basename(info.executable)), rt_array_to_list(rt_sys_readdir(bin))))) { Ok(__rt_v) => (__rt_v), Err(_) => (false) } /* RT-TODO: try handler pattern */;
-              if others { vec![]
-              } else {
-                let shell =
-                  match rt_sys_getenv_opt("SHELL") {
-                  )  }  }  Some(shell) => ( rt_filename_basename(shell)
-                  ) ),  None => ( "bash"
-                ) } ;
-                crate::stats_debug::shell_config_candidates(paths).paths::home
-                  xdg_config: 
-                    (match rt_sys_getenv_opt("XDG_CONFIG_HOME") {
-                      Some(value) if value != "" => ( value
-                     ),  _ => ( rt_filename_concat(paths).paths::home ".config") } )
-                  zdotdir: 
-                    (match rt_sys_getenv_opt("ZDOTDIR") {
-                      Some(value) if value != "" => ( value
-                     ),  _ => ( paths.paths::home) } )
-                  ~rt_list_filter((|file|
-                       match read_file_opt(file) {
-                        Some(content) => (
-                           crate::stats_debug::clean_shell_config(content) != content
-                       ),  None => ( false) } ), shell)
-          ;
-          clack_info(("Installation method: "
-            + match method_ {
-               Some(method_) => ( crate::stats_debug::method_name(method_)
-              ),  None => ( "unknown") } ));
-          clack_message("The following global files will be removed (shared by OpenCode versions and channels):");
-          if file_exists(paths).paths::cache {
-            clack_info((rt_cat("  Cache: ", paths).paths::cache)) } ;
-          rt_list_iter((|name|
-              clack_info((rt_cat("  Stop background service and persistent terminals: ", rt_filename_concat(paths)).paths::state name))), services);
-          rt_list_iter((|file| clack_info((rt_cat("  Shell PATH: ", file)))), shell_files);
-          (match removal {
-            Some(command) => ( clack_info((rt_cat("  Package: ", rt_string_concat(" ", command))))
-           ),  None => ( ()) } );
-          if method_ == Some(crate::stats_debug::Curl) {
-            clack_info((rt_cat("  Binary (manual removal): ", info.executable))) } ;
-          if method_ == None {
-            clack_warn("Could not detect the installation method. Remove the installation manually after cleanup.") } ;
-          if has_bool(parsed, "--dry-run") { {
-            clack_warn("Dry run - no changes made");
-            clack_outro("Done");
-            0
-          }
-          } else {
-            let confirmed =
-              if has_bool(parsed, "--force") || has_bool(parsed, "-f") { Ok(true)
-              } else { if not (rt_unix_isatty(rt_unix_stdin) && rt_unix_isatty(rt_unix_stdout)) {
-                Err(crate::stats_debug::uninstall_noninteractive_error)
-              } else { {
-                print!("◆  {} (y/N) ")
-                  crate::stats_debug::uninstall_confirm_message;
-                match read_line() {
-                 answer => (
-                    Ok((rt_list_mem((rt_string_lowercase_ascii((rt_string_trim(answer)))), vec![ "y", "yes" ])))
-                ),  exception End_of_file => ( Ok(false)
-              ) } }
-             }  } ;
-            (match confirmed {
-              Err(message) => ( clack_fail(message)
-             ),  Ok(false) => (
-                 clack_outro("Cancelled");
-                 0
-             ),  Ok(true) => (
-                 let errors = rt_ref(vec![]) ;
-                 if services != vec![] { {
-                   clack_spinner_start();
-                   rt_list_iter((|name|
-                       ignore
-                         ( crate::service::stop
-                            file: (rt_filename_concat(paths).paths::state name)
-                            ())), services);
-                   clack_spinner_stop("Background services stopped")
-                 } } ;
-                 clack_spinner_start();
-                 (try
-                    remove_tree(paths).paths::cache;
-                    clack_spinner_stop("Removed Cache")
-                  with crate::unix::Unix_error((error, _, _)) ->
-                    clack_spinner_stop("Failed to remove Cache");
-                    errors =
-                      rt_cons((rt_cat("Cache: ", rt_unix_error_message(error))), *errors));
-                 rt_list_iter((|file|
-                     match read_file_opt(file) {
-                      Some(content) => ( (
-                         try
-                           let oc = open_out_bin file ;
-                           output_string oc
-                             ( crate::stats_debug::clean_shell_config(content));
-                           close_out oc
-                         with Sys_error message ->
-                           errors =
-                             format!("Shell config {}: {}", file, rt_cons(message, *errors)))
-                     ),  None => ( ()) } ), shell_files);
-                 (match removal {
-                   Some(command) => (
-                      clack_spinner_start();
-                      (match run_capture(300, command) {
-                        Some((0, _, _)) => ( clack_spinner_stop("Package removed")
-                       )  Some((code, stdout, stderr)) => (
-                           clack_spinner_stop("Package manager uninstall failed");
-                           errors =
-                             rt_cons(crate::stats_debug::result_detail(code, stdout, stderr), *errors);
-                           clack_warn((rt_cat("Run manually: ", rt_string_concat(" ", command))))
-                       ),  None => (
-                           clack_spinner_stop("Package manager uninstall failed");
-                           errors =
-                             rt_cons((rt_cat("Failed to run ", rt_string_concat(" ", command))), *errors);
-                           clack_warn((rt_cat("Run manually: ", rt_string_concat(" ", command))))) } )
-                  ),  None => ( ()) } );
-                 if method_ == Some(crate::stats_debug::Curl) {
-                   rt_list_iter(clack_info, ( crate::stats_debug::uninstall_binary_removal_lines(info.executable))) } ;
-                 match rt_list_rev(*errors) {
-                 ),  vec![] => (
-                     clack_outro("Done");
-                     0
-                 ) ),  errors => ( clack_fail((rt_string_concat("\n", errors)))) } ) } )
-) }  } }
+pub fn uninstall_command(_args: Vec<String>) -> i64 {
+    panic!("RT-STUB: uninstall_command body stitch")
+}
+// RT-STUB-BODY: pub fn uninstall_command(args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       match
+// RT-STUB-BODY:         parse_command(uninstall_help(), "opencode uninstall")
+// RT-STUB-BODY:           server_flags: false value_flags: vec![]
+// RT-STUB-BODY:           bool_flags: vec![ "--dry-run", "--force", "-f" ] args
+// RT-STUB-BODY:       {
+// RT-STUB-BODY:        Err(code) => ( code
+// RT-STUB-BODY:       ),  Ok(parsed) => (
+// RT-STUB-BODY:           require_positionals(uninstall_help(), 0, parsed);
+// RT-STUB-BODY:           clack_intro("Uninstall OpenCode");
+// RT-STUB-BODY:           let paths = crate::platform::paths::current() ;
+// RT-STUB-BODY:           let info = install_info(paths) ;
+// RT-STUB-BODY:           let method_ = detect_method(paths, info) ;
+// RT-STUB-BODY:           let removal =
+// RT-STUB-BODY:             rt_option_bind(method_, (|method_|
+// RT-STUB-BODY:                 crate::stats_debug::removal_command(info.npm, info.npm_prefix_args, info.installed_package, method_)))
+// RT-STUB-BODY:           ;
+// RT-STUB-BODY:           let services =
+// RT-STUB-BODY:             if file_exists(paths).paths::state {
+// RT-STUB-BODY:               rt_list_filter(crate::stats_debug::is_service_registration, rt_array_to_list(rt_sys_readdir(paths).paths::state))
+// RT-STUB-BODY:             } else { vec![]
+// RT-STUB-BODY:            } ;
+// RT-STUB-BODY:           let shell_files =
+// RT-STUB-BODY:             if method_ != Some(crate::stats_debug::Method::Curl) { vec![]
+// RT-STUB-BODY:             } else {
+// RT-STUB-BODY:               let bin = rt_filename_dirname(info.executable) ;
+// RT-STUB-BODY:               let others =
+// RT-STUB-BODY:                 match rt_try(|| (rt_list_exists((|name| name != rt_filename_basename(info.executable)), rt_array_to_list(rt_sys_readdir(bin))))) { Ok(__rt_v) => (__rt_v), Err(_) => (false) } /* RT-TODO: try handler pattern */;
+// RT-STUB-BODY:               if others { vec![]
+// RT-STUB-BODY:               } else {
+// RT-STUB-BODY:                 let shell =
+// RT-STUB-BODY:                   match rt_sys_getenv_opt("SHELL") {
+// RT-STUB-BODY:                   )  }  }  Some(shell) => ( rt_filename_basename(shell)
+// RT-STUB-BODY:                   ) ),  None => ( "bash"
+// RT-STUB-BODY:                 ) } ;
+// RT-STUB-BODY:                 crate::stats_debug::shell_config_candidates(paths).paths::home
+// RT-STUB-BODY:                   xdg_config: 
+// RT-STUB-BODY:                     (match rt_sys_getenv_opt("XDG_CONFIG_HOME") {
+// RT-STUB-BODY:                       Some(value) if value != "" => ( value
+// RT-STUB-BODY:                      ),  _ => ( rt_filename_concat(paths).paths::home ".config") } )
+// RT-STUB-BODY:                   zdotdir: 
+// RT-STUB-BODY:                     (match rt_sys_getenv_opt("ZDOTDIR") {
+// RT-STUB-BODY:                       Some(value) if value != "" => ( value
+// RT-STUB-BODY:                      ),  _ => ( paths.paths::home) } )
+// RT-STUB-BODY:                   ~rt_list_filter((|file|
+// RT-STUB-BODY:                        match read_file_opt(file) {
+// RT-STUB-BODY:                         Some(content) => (
+// RT-STUB-BODY:                            crate::stats_debug::clean_shell_config(content) != content
+// RT-STUB-BODY:                        ),  None => ( false) } ), shell)
+// RT-STUB-BODY:           ;
+// RT-STUB-BODY:           clack_info(("Installation method: "
+// RT-STUB-BODY:             + match method_ {
+// RT-STUB-BODY:                Some(method_) => ( crate::stats_debug::method_name(method_)
+// RT-STUB-BODY:               ),  None => ( "unknown") } ));
+// RT-STUB-BODY:           clack_message("The following global files will be removed (shared by OpenCode versions and channels):");
+// RT-STUB-BODY:           if file_exists(paths).paths::cache {
+// RT-STUB-BODY:             clack_info((rt_cat("  Cache: ", paths).paths::cache)) } ;
+// RT-STUB-BODY:           rt_list_iter((|name|
+// RT-STUB-BODY:               clack_info((rt_cat("  Stop background service and persistent terminals: ", rt_filename_concat(paths)).paths::state name))), services);
+// RT-STUB-BODY:           rt_list_iter((|file| clack_info((rt_cat("  Shell PATH: ", file)))), shell_files);
+// RT-STUB-BODY:           (match removal {
+// RT-STUB-BODY:             Some(command) => ( clack_info((rt_cat("  Package: ", rt_string_concat(" ", command))))
+// RT-STUB-BODY:            ),  None => ( ()) } );
+// RT-STUB-BODY:           if method_ == Some(crate::stats_debug::Method::Curl) {
+// RT-STUB-BODY:             clack_info((rt_cat("  Binary (manual removal): ", info.executable))) } ;
+// RT-STUB-BODY:           if method_ == None {
+// RT-STUB-BODY:             clack_warn("Could not detect the installation method. Remove the installation manually after cleanup.") } ;
+// RT-STUB-BODY:           if has_bool(parsed, "--dry-run") { {
+// RT-STUB-BODY:             clack_warn("Dry run - no changes made");
+// RT-STUB-BODY:             clack_outro("Done");
+// RT-STUB-BODY:             0
+// RT-STUB-BODY:           }
+// RT-STUB-BODY:           } else {
+// RT-STUB-BODY:             let confirmed =
+// RT-STUB-BODY:               if has_bool(parsed, "--force") || has_bool(parsed, "-f") { Ok(true)
+// RT-STUB-BODY:               } else { if !(rt_unix_isatty(rt_unix_stdin) && rt_unix_isatty(rt_unix_stdout)) {
+// RT-STUB-BODY:                 Err(crate::stats_debug::uninstall_noninteractive_error)
+// RT-STUB-BODY:               } else { {
+// RT-STUB-BODY:                 print!("◆  {} (y/N) ")
+// RT-STUB-BODY:                   crate::stats_debug::uninstall_confirm_message;
+// RT-STUB-BODY:                 match read_line() {
+// RT-STUB-BODY:                  answer => (
+// RT-STUB-BODY:                     Ok((rt_list_mem((rt_string_lowercase_ascii((rt_string_trim(answer)))), vec![ "y", "yes" ])))
+// RT-STUB-BODY:                 ),  exception End_of_file => ( Ok(false)
+// RT-STUB-BODY:               ) } }
+// RT-STUB-BODY:              }  } ;
+// RT-STUB-BODY:             (match confirmed {
+// RT-STUB-BODY:               Err(message) => ( clack_fail(message)
+// RT-STUB-BODY:              ),  Ok(false) => (
+// RT-STUB-BODY:                  clack_outro("Cancelled");
+// RT-STUB-BODY:                  0
+// RT-STUB-BODY:              ),  Ok(true) => (
+// RT-STUB-BODY:                  let errors = rt_ref(vec![]) ;
+// RT-STUB-BODY:                  if services != vec![] { {
+// RT-STUB-BODY:                    clack_spinner_start();
+// RT-STUB-BODY:                    rt_list_iter((|name|
+// RT-STUB-BODY:                        ignore
+// RT-STUB-BODY:                          ( crate::service::stop
+// RT-STUB-BODY:                             file: (rt_filename_concat(paths).paths::state name)
+// RT-STUB-BODY:                             ())), services);
+// RT-STUB-BODY:                    clack_spinner_stop("Background services stopped")
+// RT-STUB-BODY:                  } } ;
+// RT-STUB-BODY:                  clack_spinner_start();
+// RT-STUB-BODY:                  (try
+// RT-STUB-BODY:                     remove_tree(paths).paths::cache;
+// RT-STUB-BODY:                     clack_spinner_stop("Removed Cache")
+// RT-STUB-BODY:                   with Unix_error((error, _, _)) ->
+// RT-STUB-BODY:                     clack_spinner_stop("Failed to remove Cache");
+// RT-STUB-BODY:                     errors =
+// RT-STUB-BODY:                       rt_cons((rt_cat("Cache: ", rt_unix_error_message(error))), *errors));
+// RT-STUB-BODY:                  rt_list_iter((|file|
+// RT-STUB-BODY:                      match read_file_opt(file) {
+// RT-STUB-BODY:                       Some(content) => ( (
+// RT-STUB-BODY:                          try
+// RT-STUB-BODY:                            let oc = open_out_bin file ;
+// RT-STUB-BODY:                            output_string oc
+// RT-STUB-BODY:                              ( crate::stats_debug::clean_shell_config(content));
+// RT-STUB-BODY:                            close_out oc
+// RT-STUB-BODY:                          with Sys_error message ->
+// RT-STUB-BODY:                            errors =
+// RT-STUB-BODY:                              format!("Shell config {}: {}", file, rt_cons(message, *errors)))
+// RT-STUB-BODY:                      ),  None => ( ()) } ), shell_files);
+// RT-STUB-BODY:                  (match removal {
+// RT-STUB-BODY:                    Some(command) => (
+// RT-STUB-BODY:                       clack_spinner_start();
+// RT-STUB-BODY:                       (match run_capture(300, command) {
+// RT-STUB-BODY:                         Some((0, _, _)) => ( clack_spinner_stop("Package removed")
+// RT-STUB-BODY:                        )  Some((code, stdout, stderr)) => (
+// RT-STUB-BODY:                            clack_spinner_stop("Package manager uninstall failed");
+// RT-STUB-BODY:                            errors =
+// RT-STUB-BODY:                              rt_cons(crate::stats_debug::result_detail(code, stdout, stderr), *errors);
+// RT-STUB-BODY:                            clack_warn((rt_cat("Run manually: ", rt_string_concat(" ", command))))
+// RT-STUB-BODY:                        ),  None => (
+// RT-STUB-BODY:                            clack_spinner_stop("Package manager uninstall failed");
+// RT-STUB-BODY:                            errors =
+// RT-STUB-BODY:                              rt_cons((rt_cat("Failed to run ", rt_string_concat(" ", command))), *errors);
+// RT-STUB-BODY:                            clack_warn((rt_cat("Run manually: ", rt_string_concat(" ", command))))) } )
+// RT-STUB-BODY:                   ),  None => ( ()) } );
+// RT-STUB-BODY:                  if method_ == Some(crate::stats_debug::Method::Curl) {
+// RT-STUB-BODY:                    rt_list_iter(clack_info, ( crate::stats_debug::uninstall_binary_removal_lines(info.executable))) } ;
+// RT-STUB-BODY:                  match rt_list_rev(*errors) {
+// RT-STUB-BODY:                  ),  vec![] => (
+// RT-STUB-BODY:                      clack_outro("Done");
+// RT-STUB-BODY:                      0
+// RT-STUB-BODY:                  ) ),  errors => ( clack_fail((rt_string_concat("\n", errors)))) } ) } )
+// RT-STUB-BODY: ) }  } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: /* Streaming variant of http_request for `api`: writes each chunk to
+// RT-STUB-BODY:    stdout as it arrives (handlers/api.ts writeBody), so streaming
+// RT-STUB-BODY:    responses such as /api/event show up before they end; stops when
+// RT-STUB-BODY:    stdout closes. Returns (status, status_text) or None when the
+// RT-STUB-BODY:    server cannot be reached. No overall timeout, like fetch. */
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, list append, match arms/application
 
-/* Streaming variant of http_request for `api`: writes each chunk to
-   stdout as it arrives (handlers/api.ts writeBody), so streaming
-   responses such as /api/event show up before they end; stops when
-   stdout closes. Returns (status, status_text) or None when the
-   server cannot be reached. No overall timeout, like fetch. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, list append, match arms/application
-pub fn http_stream(method_: RtAny, url: &str, headers: RtAny, body: RtAny) -> RtAny {
-      let curl_argv = |_config|
-        let header_args =
-          rt_list_concat_map((|(name, value)| vec![ "-H".to_string(), rt_cat(name, ": ").to_string() + value ]), headers)
-        ;
-        let header_args =
-          match body {
-           Some(body) => (
-              rt_append(header_args, vec![ "-H", rt_cat("content-length: ", rt_string_of_int) (rt_string_length(body)),
-                  "-H", "expect:" ])
-          ),  None => ( rt_append(header_args, bodyless_length_args(method_))
-        ) } ;
-        rt_append(rt_append(vec![ "curl", "-sS", "-i", "-N", "-X", method_ ], header_args), rt_append((match body { Some(_) -> vec![ "--data-binary", "@-" ]  None => ( vec![]) } ), [ url ]))
-      ;
-      try
-        let spawned =
-          match
-            crate::http_engine::spawn(method_, url, headers, body, 0, curl_argv, ())
-          {
-           Ok(spawned) => ( spawned
-          ),  Err(message) => (
-              raise((crate::unix::Unix_error((crate::unix::ENOENT, "create_process", message))))
-        ) } ;
-        let pid = spawned.pid ;
-        let stdout_r = spawned.out ;
-        let writer = spawned.writer ;
-        let chunk = crate::bytes::create(16384) ;
-        let pending = rt_buffer_create(4096) ;
-        let status = rt_ref(None) ;
-        let last = rt_ref(None) ;
-        let output_closed = rt_ref(false) ;
-        let write_out = |text|
-          if text != "" && not *output_closed {
-            try
-              let write_all = |offset|
-                if offset < rt_string_length(text) {
-                  let written =
-                    rt_unix_write_substring(rt_unix_stdout, text, offset, (rt_string_length(text, - offset)))
-                  ;
-                  write_all (offset + written)
-               } ;
-              write_all 0;
-              last = Some(text, [rt_string_length(text) - 1])
-            with crate::unix::Unix_error((crate::unix::EPIPE, _, _)) ->
-              output_closed = true;
-              (match rt_try(|| (crate::platform::process::kill(pid, crate::platform::Process.Term))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */)
-         } ;
-        /* Consume header blocks (skipping proxy CONNECT and 1xx) from
-           [pending]; once the final block is consumed, flush the rest. */
-        let consume_headers() =
-          let raw = rt_buffer_contents(pending) ;
-          let header_end =
-            let find = |i|
-              if i + 4 <= rt_string_length(raw) && rt_string_sub(raw, i, 4) == "\r\n\r\n"
-              { Some(i + 4)
-              } else { if i + 2 <= rt_string_length(raw) && rt_string_sub(raw, i, 2) == "\n\n"
-              { Some(i + 2)
-              } else { if i < rt_string_length(raw) { find (i + 1)
-              } else { None
-             }  }  } ;
-            find 0
-          ;
-          match header_end {
-           None => ( ()
-          ),  Some(start) => ( (
-              let line =
-                match rt_string_index_opt(raw, b'\n') {
-                 Some(line_end) => ( rt_string_trim((rt_string_sub(raw, 0, line_end)))
-                ),  None => ( rt_string_trim(raw)
-              ) } ;
-              match rt_string_split_on_char(b' ', line) {
-               [_version, code, rest @ ..] => ( (
-                  match rt_int_of_string_opt(code, {
-                   Some(code) => (
-                      rt_buffer_clear(pending);
-                      rt_buffer_add_string(pending, (rt_string_sub(raw, start, (rt_string_length(raw, - start)))));
-                      if
-                        (code >= 100 && code < 200)
-                        || contains_sub(line, "Connection established")
-                      { consume_headers()
-                      } else { {
-                        status = Some((code, rt_string_concat(" ", rest)));
-                        write_out (rt_buffer_contents(pending));
-                        rt_buffer_clear(pending)
-                      }
-                  )  }  None => ( ()) }) )
-              ),  _ => ( ()) } )
-        ) } ;
-        let loop() =
-          match rt_unix_read(stdout_r, chunk, 0, ( crate::bytes::length(chunk))) {
-           0 => ( ()
-          ),  n => (
-              if *status == None { {
-                rt_buffer_add_subbytes(pending, chunk, 0, n);
-                consume_headers()
-              }
-              } else { write_out ( crate::bytes::sub_string(chunk, 0, n)) } ;
-              if not *output_closed { loop()
-          )  }  exception crate::unix::Unix_error((crate::unix::EINTR, _, _)) => ( loop()
-        ) } ;
-        (match rt_try(|| (rt_sys_set_signal(rt_sys_sigpipe, crate::sys::Signal_ignore))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
-        loop();
-        rt_thread_join(writer);
-        rt_unix_close(spawned.err_fd);
-        rt_unix_close(stdout_r);
-        let (_, process_status ) = rt_unix_waitpid(vec![], pid) ;
-        match (*status, process_status) {
-         Some((code, text)), _ => (
-            (match *last {
-              Some(last) if last != b'\n' && not *output_closed => (
-                 write_out "\n"
-             ),  _ => ( ()) } );
-            Some((code, text))
-        ),  None, _ => ( None
-      with crate::unix::Unix_error(_) -> None
-) } }
+pub fn http_stream(_method_: &str, _url: &str, _headers: Vec<(String, String)>, _body: Option<String>) -> Option<(i64, String)> {
+    panic!("RT-STUB: http_stream body stitch")
+}
+// RT-STUB-BODY: pub fn http_stream(method_: RtAny, url: &str, headers: RtAny, body: RtAny) -> RtAny {
+// RT-STUB-BODY:       let curl_argv = |_config|
+// RT-STUB-BODY:         let header_args =
+// RT-STUB-BODY:           rt_list_concat_map((|(name, value)| vec![ "-H".to_string(), rt_cat(name, ": ").to_string() + value ]), headers)
+// RT-STUB-BODY:         ;
+// RT-STUB-BODY:         let header_args =
+// RT-STUB-BODY:           match body {
+// RT-STUB-BODY:            Some(body) => (
+// RT-STUB-BODY:               rt_append(header_args, vec![ "-H", rt_cat("content-length: ", rt_string_of_int) (rt_string_length(body)),
+// RT-STUB-BODY:                   "-H", "expect:" ])
+// RT-STUB-BODY:           ),  None => ( rt_append(header_args, bodyless_length_args(method_))
+// RT-STUB-BODY:         ) } ;
+// RT-STUB-BODY:         rt_append(rt_append(vec![ "curl", "-sS", "-i", "-N", "-X", method_ ], header_args), rt_append((match body { Some(_) -> vec![ "--data-binary", "@-" ]  None => ( vec![]) } ), [ url ]))
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       try
+// RT-STUB-BODY:         let spawned =
+// RT-STUB-BODY:           match
+// RT-STUB-BODY:             crate::http_engine::spawn(method_, url, headers, body, 0, curl_argv, ())
+// RT-STUB-BODY:           {
+// RT-STUB-BODY:            Ok(spawned) => ( spawned
+// RT-STUB-BODY:           ),  Err(message) => (
+// RT-STUB-BODY:               raise((Unix_error((ENOENT, "create_process", message))))
+// RT-STUB-BODY:         ) } ;
+// RT-STUB-BODY:         let pid = spawned.pid ;
+// RT-STUB-BODY:         let stdout_r = spawned.out ;
+// RT-STUB-BODY:         let writer = spawned.writer ;
+// RT-STUB-BODY:         let chunk = rt_bytes_create(16384) ;
+// RT-STUB-BODY:         let pending = rt_buffer_create(4096) ;
+// RT-STUB-BODY:         let status = rt_ref(None) ;
+// RT-STUB-BODY:         let last = rt_ref(None) ;
+// RT-STUB-BODY:         let output_closed = rt_ref(false) ;
+// RT-STUB-BODY:         let write_out = |text|
+// RT-STUB-BODY:           if text != "" && not *output_closed {
+// RT-STUB-BODY:             try
+// RT-STUB-BODY:               let write_all = |offset|
+// RT-STUB-BODY:                 if offset < rt_string_length(text) {
+// RT-STUB-BODY:                   let written =
+// RT-STUB-BODY:                     rt_unix_write_substring(rt_unix_stdout, text, offset, (rt_string_length(text, - offset)))
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   write_all (offset + written)
+// RT-STUB-BODY:                } ;
+// RT-STUB-BODY:               write_all 0;
+// RT-STUB-BODY:               last = Some(text, [rt_string_length(text) - 1])
+// RT-STUB-BODY:             with Unix_error((EPIPE, _, _)) ->
+// RT-STUB-BODY:               output_closed = true;
+// RT-STUB-BODY:               (match rt_try(|| (crate::platform::process::kill(pid, crate::platform::process::Signal::Term))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */)
+// RT-STUB-BODY:          } ;
+// RT-STUB-BODY:         /* Consume header blocks (skipping proxy CONNECT and 1xx) from
+// RT-STUB-BODY:            [pending]; once the final block is consumed, flush the rest. */
+// RT-STUB-BODY:         let consume_headers() =
+// RT-STUB-BODY:           let raw = rt_buffer_contents(pending) ;
+// RT-STUB-BODY:           let header_end =
+// RT-STUB-BODY:             let find = |i|
+// RT-STUB-BODY:               if i + 4 <= rt_string_length(raw) && rt_string_sub(raw, i, 4) == "\r\n\r\n"
+// RT-STUB-BODY:               { Some(i + 4)
+// RT-STUB-BODY:               } else { if i + 2 <= rt_string_length(raw) && rt_string_sub(raw, i, 2) == "\n\n"
+// RT-STUB-BODY:               { Some(i + 2)
+// RT-STUB-BODY:               } else { if i < rt_string_length(raw) { find (i + 1)
+// RT-STUB-BODY:               } else { None
+// RT-STUB-BODY:              }  }  } ;
+// RT-STUB-BODY:             find 0
+// RT-STUB-BODY:           ;
+// RT-STUB-BODY:           match header_end {
+// RT-STUB-BODY:            None => ( ()
+// RT-STUB-BODY:           ),  Some(start) => ( (
+// RT-STUB-BODY:               let line =
+// RT-STUB-BODY:                 match rt_string_index_opt(raw, b'\n') {
+// RT-STUB-BODY:                  Some(line_end) => ( rt_string_trim((rt_string_sub(raw, 0, line_end)))
+// RT-STUB-BODY:                 ),  None => ( rt_string_trim(raw)
+// RT-STUB-BODY:               ) } ;
+// RT-STUB-BODY:               match rt_string_split_on_char(b' ', line) {
+// RT-STUB-BODY:                [_version, code, rest @ ..] => ( (
+// RT-STUB-BODY:                   match rt_int_of_string_opt(code, {
+// RT-STUB-BODY:                    Some(code) => (
+// RT-STUB-BODY:                       rt_buffer_clear(pending);
+// RT-STUB-BODY:                       rt_buffer_add_string(pending, (rt_string_sub(raw, start, (rt_string_length(raw, - start)))));
+// RT-STUB-BODY:                       if
+// RT-STUB-BODY:                         (code >= 100 && code < 200)
+// RT-STUB-BODY:                         || contains_sub(line, "Connection established")
+// RT-STUB-BODY:                       { consume_headers()
+// RT-STUB-BODY:                       } else { {
+// RT-STUB-BODY:                         status = Some((code, rt_string_concat(" ", rest)));
+// RT-STUB-BODY:                         write_out (rt_buffer_contents(pending));
+// RT-STUB-BODY:                         rt_buffer_clear(pending)
+// RT-STUB-BODY:                       }
+// RT-STUB-BODY:                   )  }  None => ( ()) }) )
+// RT-STUB-BODY:               ),  _ => ( ()) } )
+// RT-STUB-BODY:         ) } ;
+// RT-STUB-BODY:         let loop() =
+// RT-STUB-BODY:           match rt_unix_read(stdout_r, chunk, 0, ( rt_bytes_length(chunk))) {
+// RT-STUB-BODY:            0 => ( ()
+// RT-STUB-BODY:           ),  n => (
+// RT-STUB-BODY:               if *status == None { {
+// RT-STUB-BODY:                 rt_buffer_add_subbytes(pending, chunk, 0, n);
+// RT-STUB-BODY:                 consume_headers()
+// RT-STUB-BODY:               }
+// RT-STUB-BODY:               } else { write_out ( rt_bytes_sub_string(chunk, 0, n)) } ;
+// RT-STUB-BODY:               if not *output_closed { loop()
+// RT-STUB-BODY:           )  }  exception Unix_error((EINTR, _, _)) => ( loop()
+// RT-STUB-BODY:         ) } ;
+// RT-STUB-BODY:         (match rt_try(|| (rt_sys_set_signal(rt_sys_sigpipe, crate::sys::Signal_ignore))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
+// RT-STUB-BODY:         loop();
+// RT-STUB-BODY:         rt_thread_join(writer);
+// RT-STUB-BODY:         rt_unix_close(spawned.err_fd);
+// RT-STUB-BODY:         rt_unix_close(stdout_r);
+// RT-STUB-BODY:         let (_, process_status ) = rt_unix_waitpid(vec![], pid) ;
+// RT-STUB-BODY:         match (*status, process_status) {
+// RT-STUB-BODY:          Some((code, text)), _ => (
+// RT-STUB-BODY:             (match *last {
+// RT-STUB-BODY:               Some(last) if last != b'\n' && not *output_closed => (
+// RT-STUB-BODY:                  write_out "\n"
+// RT-STUB-BODY:              ),  _ => ( ()) } );
+// RT-STUB-BODY:             Some((code, text))
+// RT-STUB-BODY:         ),  None, _ => ( None
+// RT-STUB-BODY:       with Unix_error(_) -> None
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: match arms/application
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn url_hostname(url: &str) -> RtAny {
-      match crate::service::parse_http_url(url) {
-       Some((host, _, _)) => ( Some(host)
-      ),  None => ( None
-) } }
+pub fn url_hostname(url: &str) -> Option<String> {
+    crate::service::parse_http_url(url).map(|(host, _, _)| host)
+}
 
 /* services/service-urls.ts isLoopback */
-// RT-TODO: compile-loop fix: closure, cons/list pattern
-pub fn is_loopback(hostname: RtAny) -> RtAny {
-      let normalized =
-        if rt_string_length(hostname) > 0
-           && hostname[rt_string_length(hostname) - 1] == b'.'
-        { rt_string_sub(hostname, 0, (rt_string_length(hostname) - 1))
-        } else { hostname
-       } ;
-      normalized = "localhost"
-      || (rt_string_length(normalized) > 10
-          && rt_string_sub(normalized, (rt_string_length(normalized) - 10), 10)
-             = ".localhost")
-      || normalized = "::1" || normalized = "[::1]"
-      || (rt_string_length(normalized) > 4
-          && rt_string_sub(normalized, 0, 4) = "127."
-          && rt_string_for_all((|c| (c >= b'0' && c <= b'9') || c = b'.'), normalized))
+pub fn is_loopback(hostname: &str) -> bool {
+    let normalized = hostname.strip_suffix('.').unwrap_or(hostname);
+    normalized == "localhost"
+        || (normalized.len() > 10 && normalized.ends_with(".localhost"))
+        || normalized == "::1"
+        || normalized == "[::1]"
+        || (normalized.len() > 4
+            && normalized.starts_with("127.")
+            && normalized
+                .bytes()
+                .all(|c| c.is_ascii_digit() || c == b'.'))
 }

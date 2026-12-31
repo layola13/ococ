@@ -2,791 +2,745 @@
 // part 05 of tui_screens
 use super::*;
 use super::{p01::*, p02::*, p03::*, p04::*, p06::*, p07::*};
-
-pub fn media_pip_place(width: i64, height: i64, pip_width: i64, video_height: i64, moved: Option<RtTodo>) -> Option<RtTodo> {
-  let (left, top) =
-    match moved {
-    Some(place) => place,
-    None => (width - pip_width, - 2, height - video_height, - 10),
-    }
-  ;
-  ( max(0, (min (width - pip_width) left)),
-    max(0, (min (height - video_height, - 2) top)) )
-
+pub fn media_pip_place(
+    width: i64, height: i64, pip_width: i64, video_height: i64, moved: Option<(i64, i64)>, ) -> (i64, i64) {
+    let (left, top) = match moved {
+        Some(place) => place, None => (width - pip_width - 2, height - video_height - 10), };
+    (
+        max(0, min(width - pip_width, left)), max(0, min(height - video_height - 2, top)), )
+}
 // seek-bar.tsx TransportControls: the total goes before the bar
 // would shrink below 10 cells (gap 2 viewer / 1 pip)
+pub fn media_show_total(
+    bar_width: i64, total: String, gap: i64, shown: bool, ) -> bool {
+    bar_width
+        >= 10
+            + (if shown {
+                0
+            } else {
+                rt_string_length(total) + gap
+            })
 }
-
-
-pub fn media_show_total(bar_width: i64, total: String, gap: i64, shown: bool) -> i64 {
-  bar_width >= 10 + (if shown { 0 } else { rt_string_length(total) + gap)
-
 // seek-bar.tsx SeekBar head column
+pub fn media_seek_head(width: i64, position: f64, duration: f64) -> i64 {
+    if duration > 0.0 && width > 1 {
+        rt_float_round(
+            (if position < duration { position } else { duration })
+                / duration
+                * (width - 1) as f64, ) as i64
+    } else {
+        0
+    }
 }
-
-
-}
-pub fn media_seek_head(width: i64, position: String, duration: i64) -> String {
-  if duration > 0.0 && width > 1 {
-    int_of_float
-      (rt_float_round((min(duration, position) / duration * float_of_int((width - 1)))))
-  } else { 0
-
 // viewer.tsx KEYS panel content
+pub fn media_keys_groups() -> Vec<(String, Vec<(String, String)>)> {
+    vec![
+        (
+            "Playback".to_string(), vec![
+                ("space".to_string(), "Play or pause".to_string()), ("⇧← ⇧→".to_string(), "Seek 5 seconds".to_string()),
+                (", .".to_string(), "Step one frame".to_string()), ("0–9".to_string(), "Jump to 0–90%".to_string()), ("↑ ↓".to_string(), "Volume".to_string()),
+                ("m".to_string(), "Mute".to_string()), ("l".to_string(), "Loop".to_string()), ], ), (
+            "Navigate".to_string(), vec![
+                ("← →".to_string(), "Previous or next".to_string()), ("p".to_string(), "Picture-in-picture".to_string()), ("esc".to_string(), crate::i18n::tr("Close")),
+            ], ), (
+            "View".to_string(), vec![
+                ("+ -".to_string(), "Zoom".to_string()), ("f".to_string(), "Fit, fill, actual size".to_string()), ("r".to_string(), "Reset zoom".to_string()),
+                ("⇧← ⇧→".to_string(), "Pan a zoomed picture".to_string()), ("drag".to_string(), "Pan a zoomed picture".to_string()),
+                ("i".to_string(), "Details".to_string()), ("c".to_string(), "Copy path".to_string()), ("?".to_string(), "Keys".to_string()), ], ), ]
 }
-
-
-}
-pub fn media_keys_groups() -> Vec<String> {
-  vec![
-    ( "Playback".to_string(),
-      vec![
-        ("space".to_string(), "Play or pause"),
-        ("⇧← ⇧→".to_string(), "Seek 5 seconds"),
-        (", .".to_string(), "Step one frame"),
-        ("0–9".to_string(), "Jump to 0–90%"),
-        ("↑ ↓".to_string(), "Volume"),
-        ("m".to_string(), "Mute"),
-        ("l".to_string(), "Loop"),
-      ] ),
-    ("Navigate".to_string(), vec![ ("← →".to_string(), "Previous or next"), ("p".to_string(), "Picture-in-picture"), ("esc".to_string(), (crate::i18n::tr("Close"))) ]),
-    ( "View".to_string(),
-      vec![
-        ("+ -".to_string(), "Zoom"),
-        ("f".to_string(), "Fit, fill, actual size"),
-        ("r".to_string(), "Reset zoom"),
-        ("⇧← ⇧→".to_string(), "Pan a zoomed picture"),
-        ("drag".to_string(), "Pan a zoomed picture"),
-        ("i".to_string(), "Details"),
-        ("c".to_string(), "Copy path"),
-        ("?".to_string(), "Keys"),
-      ] ),
-  ]
-
-
 // tile.tsx posterTime: 10% in, past the opening fade, at most
 // 30 s; a clip under 3 s posters at its start
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn media_poster_time(duration: i64) -> String {
-  if duration < 3.0 { 0.0 } else { min((duration * 0.1), 30.0)
-
+pub fn media_poster_time(duration: f64) -> f64 {
+    if duration < 3.0 {
+        0.0
+    } else if duration * 0.1 < 30.0 {
+        duration * 0.1
+    } else {
+        30.0
+    }
+}
 // strip.tsx stripTiles: the tile widths a strip shows in
 // [width] cells — all that fit, beside "+N more" while some
 // are hidden (square images, 16:9 videos, cells twice as tall
 // as wide, a one-cell gap after each)
+pub fn media_strip_tiles(
+    items: Vec<MediaItem>, width: i64, height: i64, ) -> Vec<i64> {
+    let widths = rt_list_map(
+        |item: MediaItem| {
+            rt_float_round(
+                height as f64
+                    * if item.kind == MediaKind::Media_video {
+                        32.0 / 9.0
+                    } else {
+                        2.0
+                    }, ) as i64
+        }, items.clone(), );
+    let mut ends: Vec<i64> = Vec::new();
+    let mut used = -1;
+    for tile in widths.clone() {
+        used = used + tile + 1;
+        ends.push(used);
+    }
+    if used <= width {
+        widths
+    } else {
+        let reserve =
+            rt_string_length(
+                "+".to_string()
+                    + &rt_list_length(&items).to_string()
+                    + " more", ) + 3;
+        let mut hidden = rt_list_length(&ends);
+        for (index, end) in ends.into_iter().enumerate() {
+            if end + reserve > width {
+                hidden = index as i64;
+                break;
+            }
+        }
+        // at least one shows; a lone tile that does not fit shrinks
+        // to the space beside the "+N more" tile
+        let count = max(1, hidden);
+        let room = max(
+            4, width
+                - if count < rt_list_length(&items) {
+                    reserve
+                } else {
+                    0
+                }, );
+        let mut out: Vec<i64> = Vec::new();
+        for (index, tile) in widths.into_iter().enumerate() {
+            if (index as i64) < count {
+                out.push(min(room, tile));
+            }
+        }
+        out
+    }
 }
-
-
-}
-pub fn media_strip_tiles(items: Vec<RtTodo>, width: i64, height: i64) -> Vec<String> {
-  let widths =
-    rt_list_map
-      (|item|
-        int_of_float
-          (rt_float_round
-             (float_of_int(height)
-             * if item.kind == MediaKind::Media_video { 32.0 / 9.0 } else { 2.0)))
-      items
-  ;
-  let (ends, used) =
-    rt_list_fold_left
-      (|(ends, used, tile)|
-        let used = used + tile + 1 ;
-        (rt_append(ends, vec![ used ]), used))
-      (Vec::new(), -1) widths
-  ;
-  if used <= width( { widths
-  }) else {
-    let reserve =
-      rt_string_length(("+".to_string() +  string_of_int((rt_list_length(&items)))  +  " more")) + 3
-    ;
-    let hidden =
-      let find = |index_, arg0|  match arg0 {
-        [] => rt_list_length(&ends),
-        [end_, rest @ ..] =>
-            if end_ + reserve > width( { index_ }) else { find((index_ + 1), rest),
-      }
-      ;
-      find(0, ends)
-    ;
-    // at least one shows; a lone tile that does not fit shrinks
-// to the space beside the "+N more" tile
-    let count = max(1, hidden) ;
-    let room =
-      max(4, width - if, count < rt_list_length(&items) { reserve } else { 0)
-    ;rt_list_map((|tile| min(room, tile)), rt_list_filteri((|index_, _| index_ < count), widths))
-
 // strip.tsx keepMediaItems: [next] reusing the item in
 // [previous] with the same id and file, so a strip keeps its
 // mounted tiles when its items are collected again. Location
 // is not carried by ococ items (the server is this machine).
+pub fn media_keep_items(
+    previous: Vec<MediaItem>, next: Vec<MediaItem>, ) -> Vec<MediaItem> {
+    let kept = rt_list_map(
+        |item: MediaItem| {
+            match rt_list_find_map(
+                |old: MediaItem| {
+                    if old.media_id == item.media_id {
+                        Some(old)
+                    } else {
+                        None
+                    }
+                }, previous.clone(), ) {
+                Some(old)
+                    if match old.path.clone() {
+                        Some(path) => Some(path) == item.path, None => old.uri == item.uri, } =>
+                {
+                    old
+                }
+                _ => item, }
+        }, next, );
+    if rt_list_length(&kept) == rt_list_length(&previous)
+        && kept == previous
+    {
+        previous
+    } else {
+        kept
+    }
 }
-
-
-}}}}
-pub fn media_keep_items(previous: Vec<RtTodo>, next: bool) -> Vec<String> {
-  let kept =
-    rt_list_map
-      (|item|
-        match
-          rt_list_find_opt((|old| old.media_id == item.media_id), previous)
-        /*RT-TODO with*/
-        | Some(old)
-          if (match old.path {
-                Some(path) => Some(path) == item.path,
-                None => old.uri == item.uri) =>
-            old,
-          }
-        _ => item)
-      next
-  ;
-  if
-    rt_list_length(&kept) == rt_list_length(&previous)
-    && rt_list_for_all2((|a, b| a == b), kept, previous)
-  { previous
-  } else { kept
-
 // media/zoom.ts: zoom 1 fits the whole source in the stage;
 // x/y are the source pixel at the center of the view. The crop
 // is whole source pixels, the rect the cells it covers.
-}
-
-
-}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct MediaSize {
-    pub media_w: f64,
-    pub media_h: f64,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    pub media_w: f64, pub media_h: f64, }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct MediaRegion {
-    pub region_left: f64,
-    pub region_top: f64,
-    pub region_w: f64,
-    pub region_h: f64,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    pub region_left: f64, pub region_top: f64, pub region_w: f64, pub region_h: f64, }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct MediaZoomView {
-    pub zoom: f64,
-    pub zoom_x: f64,
-    pub zoom_y: f64,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    pub zoom: f64, pub zoom_x: f64, pub zoom_y: f64, }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct MediaZoomLayout {
-    pub layout_view: MediaZoomView,
-    pub crop: MediaRegion,
-    pub rect: MediaRegion,
-    pub scale: f64,
+    pub layout_view: MediaZoomView, pub crop: MediaRegion, pub rect: MediaRegion, pub scale: f64, }
+pub fn media_max_zoom() -> f64 {
+    32.0
 }
-
-
-pub fn media_max_zoom() -> String {
- 32.0
-} // RT-TODO: value binding, call-site shape
-
-
 pub fn media_initial_view(source: MediaSize) -> MediaZoomView {
-  MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView { zoom:  1.0, zoom_x:  source.media_w / 2.0, zoom_y:  source.media_h / 2.0 }
+    MediaZoomView {
+        zoom: 1.0, zoom_x: source.media_w / 2.0, zoom_y: source.media_h / 2.0, }
 }
-
-
-pub fn media_clamp<T0: Clone + Drop>(value: T0, low: i64, high: i64) -> String {
- min(high, (max( low, value)))
+pub fn media_clamp(value: f64, low: f64, high: f64) -> f64 {
+    let raised = if value > low { value } else { low };
+    if raised < high { raised } else { high }
 }
-
-
-pub fn media_fit_scale<T2: Clone + Drop>(source: MediaSize, stage: MediaSize, cell_aspect: T2) -> String {
-  min((stage.media_w / source.media_w))
-    (stage.media_h * cell_aspect / source.media_h)
+pub fn media_fit_scale(
+    source: MediaSize, stage: MediaSize, cell_aspect: f64, ) -> f64 {
+    let columns = stage.media_w / source.media_w;
+    let rows = stage.media_h * cell_aspect / source.media_h;
+    if columns < rows { columns } else { rows }
 }
-
-
-pub fn media_layout_view<T2: Clone + Drop>(source: MediaSize, stage: MediaSize, cell_aspect: T2, view: MediaZoomView) -> String {
-  let zoom = media_clamp(view.zoom, 1.0, media_max_zoom) ;
-  let scale = media_fit_scale(source, stage, cell_aspect) * zoom ;
-  let exact_w = min(source.media_w, (stage.media_w / scale)) ;
-  let exact_h =
-    min(source.media_h, (stage.media_h * cell_aspect / scale))
-  ;
-  let x =
-    media_clamp(view.zoom_x, (exact_w / 2.0), (source.media_w - (exact_w / 2.0)))
-  ;
-  let y =
-    media_clamp(view.zoom_y, (exact_h / 2.0), (source.media_h - (exact_h / 2.0)))
-  ;
-  let width = media_clamp((rt_float_round(exact_w)), 1.0, source.media_w) ;
-  let height = media_clamp((rt_float_round(exact_h)), 1.0, source.media_h) ;
-  let crop =
-    MediaRegion { region_left: 
-        media_clamp
-          (rt_float_round((x - (, width) / 2.0)))
-          0.0 (source.media_w - width), region_top: 
-        media_clamp
-          (rt_float_round((y - (, height) / 2.0)))
-          0.0 (source.media_h - height), region_w:  width, region_h:  height }
-  ;
-  // fittedRect: as fit="fit" sizes and centers the crop
-  let aspect = crop.region_w / crop.region_h * cell_aspect ;
-  let rows = min((stage.media_w / aspect), stage.media_h) ;
-  let rect_w = max(1.0, (rt_float_round((aspect * rows)))) ;
-  let rect_h = max(1.0, (rt_float_round(rows))) ;
-  let rect =
-    MediaRegion { region_left:  rt_float_floor(((stage.media_w - rect_w) / 2.0)), region_top:  rt_float_floor(((stage.media_h - rect_h) / 2.0)), region_w:  rect_w, region_h:  rect_h }
-  ;
-  { layout_view:  MediaZoomView { zoom, zoom_x:  x, zoom_y:  y }; crop; rect; scale }
+pub fn media_layout_view(
+    source: MediaSize, stage: MediaSize, cell_aspect: f64, view: MediaZoomView, ) -> MediaZoomLayout {
+    let zoom = media_clamp(view.zoom, 1.0, media_max_zoom());
+    let scale = media_fit_scale(source.clone(), stage.clone(), cell_aspect) * zoom;
+    let exact_w = if source.media_w < stage.media_w / scale {
+        source.media_w
+    } else {
+        stage.media_w / scale
+    };
+    let exact_h = if source.media_h < stage.media_h * cell_aspect / scale {
+        source.media_h
+    } else {
+        stage.media_h * cell_aspect / scale
+    };
+    let x = media_clamp(
+        view.zoom_x, exact_w / 2.0, source.media_w - exact_w / 2.0, );
+    let y = media_clamp(
+        view.zoom_y, exact_h / 2.0, source.media_h - exact_h / 2.0, );
+    let width = media_clamp(rt_float_round(exact_w), 1.0, source.media_w);
+    let height = media_clamp(rt_float_round(exact_h), 1.0, source.media_h);
+    let crop = MediaRegion {
+        region_left: media_clamp(
+            rt_float_round(x - width / 2.0), 0.0, source.media_w - width, ), region_top: media_clamp(
+            rt_float_round(y - height / 2.0), 0.0, source.media_h - height, ), region_w: width, region_h: height, };
+    // fittedRect: as fit="fit" sizes and centers the crop
+    let aspect = crop.region_w / crop.region_h * cell_aspect;
+    let rows = if stage.media_w / aspect < stage.media_h {
+        stage.media_w / aspect
+    } else {
+        stage.media_h
+    };
+    let rect_w = {
+        let value = rt_float_round(aspect * rows);
+        if value > 1.0 { value } else { 1.0 }
+    };
+    let rect_h = {
+        let value = rt_float_round(rows);
+        if value > 1.0 { value } else { 1.0 }
+    };
+    let rect = MediaRegion {
+        region_left: rt_float_floor((stage.media_w - rect_w) / 2.0), region_top: rt_float_floor((stage.media_h - rect_h) / 2.0), region_w: rect_w, region_h: rect_h, };
+    MediaZoomLayout {
+        layout_view: MediaZoomView {
+            zoom, zoom_x: x, zoom_y: y, }, crop, rect, scale, }
 }
-
-
-pub fn media_source_point(layout: MediaZoomLayout, source: MediaSize, x: i64, y: i64) -> String {
-  let rect = layout.rect; let crop = layout.crop ;
-  ( media_clamp
-      (crop.region_left
-      + ((x + 0.5 - rect.region_left) / rect.region_w * crop.region_w))
-      0.0 source.media_w,
-    media_clamp
-      (crop.region_top
-      + ((y + 0.5 - rect.region_top) / rect.region_h * crop.region_h))
-      0.0 source.media_h )
-
+pub fn media_source_point(
+    layout: MediaZoomLayout, source: MediaSize, x: f64, y: f64, ) -> (f64, f64) {
+    let rect = layout.rect.clone();
+    let crop = layout.crop.clone();
+    (
+        media_clamp(
+            crop.region_left
+                + (x + 0.5 - rect.region_left) / rect.region_w * crop.region_w, 0.0, source.media_w, ), media_clamp(
+            crop.region_top
+                + (y + 0.5 - rect.region_top) / rect.region_h * crop.region_h, 0.0, source.media_h, ), )
+}
 // zoomAt: multiply the zoom, keeping the source pixel under
 // the point (stage cells, default its center) where it is; a
 // product within rounding of 1 snaps to the fit
-}
-
-
-pub fn media_zoom_at<T2: Clone + Drop, T3: Clone + Drop>(source: String, stage: MediaSize, cell_aspect: T2, view: T3, factor: i64, point: Option<RtTodo>) -> i64 {
-  let current = media_layout_view(source, stage, cell_aspect, view) ;
-  let (point_x, point_y) =
-    rt_option_value(point, (stage.media_w / 2.0, stage.media_h / 2.0));
-  let (anchor_x, anchor_y) =
-    media_source_point(current, source, point_x , point_y);
-  let product = current.layout_view.zoom * factor ;
-  let zoom =
-    media_clamp
-      (if abs_float((product - 1.0)) < 1e-9 { 1.0 } else { product)
-      1.0 media_max_zoom
-  ;
-  let scale = media_fit_scale(source, stage, cell_aspect) * zoom ;
-  let x = anchor_x - ((point_x + 0.5 - (stage.media_w / 2.0)) / scale) ;
-  let y =
-    anchor_y
-    - ((point_y + 0.5 - (stage.media_h / 2.0)) * cell_aspect / scale)
-  ;
-  (media_layout_view(source, stage, cell_aspect) MediaZoomView { zoom, zoom_x:  x, zoom_y:  y })
+pub fn media_zoom_at(
+    source: MediaSize, stage: MediaSize, cell_aspect: f64, view: MediaZoomView, factor: f64, point: Option<(f64, f64)>, ) -> MediaZoomView {
+    let current =
+        media_layout_view(source.clone(), stage.clone(), cell_aspect, view);
+    let (point_x, point_y) =
+        rt_option_value(point, (stage.media_w / 2.0, stage.media_h / 2.0));
+    let (anchor_x, anchor_y) =
+        media_source_point(current.clone(), source.clone(), point_x, point_y);
+    let product = current.layout_view.zoom * factor;
+    let zoom = media_clamp(
+        if (product - 1.0).abs() < 1e-9 {
+            1.0
+        } else {
+            product
+        }, 1.0, media_max_zoom(), );
+    let scale = media_fit_scale(source.clone(), stage.clone(), cell_aspect) * zoom;
+    let x = anchor_x - (point_x + 0.5 - stage.media_w / 2.0) / scale;
+    let y = anchor_y
+        - (point_y + 0.5 - stage.media_h / 2.0) * cell_aspect / scale;
+    media_layout_view(
+        source, stage, cell_aspect, MediaZoomView {
+            zoom, zoom_x: x, zoom_y: y, }, )
     .layout_view
-
+}
 // panBy: move the image by whole cells, as dragging does
-}
-
-
-}
-pub fn media_pan_by<T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop>(source: String, stage: String, cell_aspect: T2, view: T3, dx: T4, dy: T5) -> String {
-  let current = media_layout_view(source, stage, cell_aspect, view) ;
-  (media_layout_view(source, stage, cell_aspect)
-     MediaZoomView { zoom:  current.layout_view.zoom, zoom_x:  current.layout_view.zoom_x - (dx / current.scale), zoom_y: 
-         current.layout_view.zoom_y - (dy * cell_aspect / current.scale) })
+pub fn media_pan_by(
+    source: MediaSize, stage: MediaSize, cell_aspect: f64, view: MediaZoomView, dx: f64, dy: f64, ) -> MediaZoomView {
+    let current =
+        media_layout_view(source.clone(), stage.clone(), cell_aspect, view);
+    media_layout_view(
+        source, stage, cell_aspect, MediaZoomView {
+            zoom: current.layout_view.zoom, zoom_x: current.layout_view.zoom_x - dx / current.scale, zoom_y: current.layout_view.zoom_y
+                - dy * cell_aspect / current.scale, }, )
     .layout_view
-
+}
 // fillZoom: the zoom at which the source covers the stage;
 // actualZoom: one source pixel per terminal pixel
+pub fn media_fill_zoom(
+    source: MediaSize, stage: MediaSize, cell_aspect: f64, ) -> f64 {
+    let columns = stage.media_w / source.media_w;
+    let rows = stage.media_h * cell_aspect / source.media_h;
+    let high = if columns > rows { columns } else { rows };
+    let low = if columns < rows { columns } else { rows };
+    media_clamp(high / low, 1.0, media_max_zoom())
 }
-
-
-pub fn media_fill_zoom<T2: Clone + Drop>(source: MediaSize, stage: MediaSize, cell_aspect: T2) -> String {
-  let columns = stage.media_w / source.media_w ;
-  let rows = stage.media_h * cell_aspect / source.media_h ;
-  media_clamp((max( columns, rows) / min( columns, rows)), 1.0, media_max_zoom)
+pub fn media_actual_zoom(
+    source: MediaSize, stage: MediaSize, cell_aspect: f64, cell_pixels: f64, ) -> f64 {
+    media_clamp(
+        1.0 / cell_pixels / media_fit_scale(source, stage, cell_aspect), 1.0, media_max_zoom(), )
 }
-
-
-pub fn media_actual_zoom<T2: Clone + Drop>(source: String, stage: String, cell_aspect: T2, cell_pixels: i64) -> String {
-  media_clamp
-    (1.0 / cell_pixels / media_fit_scale(source, stage, cell_aspect))
-    1.0 media_max_zoom
-
 // media/file.ts pruneMediaFiles selection: unused past the
 // limit goes, then least recently used until the rest fit in
 // the byte budget; a temporary file past its limit is a
 // leftover. [files] are (name, size, used_ms), newest first
 // after sorting here as the original sorts.
+pub fn media_file_limits() -> (i64, i64, i64) {
+    (7 * 24 * 60 * 60 * 1000, 2 * 1024 * 1024 * 1024, 24 * 60 * 60 * 1000)
 }
-
-
-pub fn media_file_limits() -> String {
-  (7 * 24 * 60 * 60 * 1000, 2 * 1024 * 1024 * 1024, 24 * 60 * 60 * 1000)
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn media_prune_selection(limits: i64, now_ms: f64, files: i64) -> Option<RtTodo> {
-  let (unused_ms, byte_limit, temporary_ms) = limits ;
-  let sorted =
-    rt_list_sort((|(_, _, a, _, _, b)| compare(b, a)), files)
-  ;
-  let total = 0 ;
-  rt_list_filter_map
-    (|(name, size, used)|
-      let temporary =
-        rt_string_length(name) >= 4
-        && rt_string_sub(name, (rt_string_length(name) - 4), 4) == ".tmp"
-      ;
-      if temporary {
-        if now_ms - used > temporary_ms { Some(name) } else { None
-      } else { if now_ms - used > unused_ms { Some(name)
-      } else { {
-        total:  total + size,
-        if total > byte_limit { Some(name) } else { None
-      }
-    sorted
-
+pub fn media_prune_selection(
+    limits: Option<(i64, i64, i64)>, now_ms: i64, files: Vec<(String, i64, i64)>, ) -> Vec<String> {
+    let (unused_ms, byte_limit, temporary_ms) =
+        rt_option_value(limits, media_file_limits());
+    let sorted = rt_list_sort(
+        |a: &(String, i64, i64), b: &(String, i64, i64)| {
+            if b.2 > a.2 {
+                1
+            } else if b.2 < a.2 {
+                -1
+            } else {
+                0
+            }
+        }, files, );
+    let mut total = 0;
+    let mut out: Vec<String> = Vec::new();
+    for (name, size, used) in sorted {
+        let temporary = rt_string_length(name.clone()) >= 4
+            && rt_string_sub(
+                name.clone(), rt_string_length(name.clone()) - 4, 4, ) == ".tmp";
+        if temporary {
+            if now_ms - used > temporary_ms {
+                out.push(name);
+            }
+        } else if now_ms - used > unused_ms {
+            out.push(name);
+        } else {
+            total += size;
+            if total > byte_limit {
+                out.push(name);
+            }
+        }
+    }
+    out
+}
 // seek-bar.tsx createSeekThrottle: at most one seek per
 // interval — 120 ms, or twice the last call's cost — never
 // twice in a row with the same time. Pure state; the caller
 // supplies the clock and runs the returned seek.
-}
-
-
-}}})}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct MediaSeekThrottle {
-    pub seek_pending: Option<f64>,
-    pub seek_last: Option<f64>,
-    pub seek_next_ms: f64,
-    pub seek_timer: bool,
-}
-
-
+    pub seek_pending: Option<f64>, pub seek_last: Option<f64>, pub seek_next_ms: f64, pub seek_timer: bool, }
 pub fn media_seek_throttle_init() -> MediaSeekThrottle {
-  MediaSeekThrottle { seek_pending:  None, seek_last:  None, seek_next_ms:  f64::NEG_INFINITY, seek_timer:  false }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn media_seek_interval_ms() -> i64 {
- 120.0
-
+    MediaSeekThrottle {
+        seek_pending: None, seek_last: None, seek_next_ms: f64::NEG_INFINITY, seek_timer: false, }
+}
+pub fn media_seek_interval_ms() -> f64 {
+    120.0
+}
 // flush: run now (unless a repeat), dropping a pending call.
 // Returns the state and the time to seek to, if any; the
 // caller reports the run's cost via [media_seek_ran].
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn media_seek_flush(throttle: MediaSeekThrottle, time: i64) -> Option<RtTodo> {
-  let throttle = { seek_pending: None, seek_timer:  false, ..throttle } ;
-  if throttle.seek_last == Some(time) { (throttle, None)
-  } else { ({ seek_last: Some(time), ..throttle }, Some(time))
+pub fn media_seek_flush(
+    throttle: MediaSeekThrottle, time: f64, ) -> (MediaSeekThrottle, Option<f64>) {
+    let throttle = MediaSeekThrottle {
+        seek_pending: None, seek_timer: false, seek_last: throttle.seek_last, seek_next_ms: throttle.seek_next_ms, };
+    if throttle.seek_last == Some(time) {
+        (throttle, None)
+    } else {
+        (
+            MediaSeekThrottle {
+                seek_last: Some(time), seek_pending: throttle.seek_pending, seek_next_ms: throttle.seek_next_ms, seek_timer: throttle.seek_timer, }, Some(time), )
+    }
 }
-
-
+pub fn media_seek_ran(
+    throttle: MediaSeekThrottle, started_ms: f64, finished_ms: f64, ) -> MediaSeekThrottle {
+    let interval = 2.0 * (finished_ms - started_ms);
+    MediaSeekThrottle {
+        seek_next_ms: started_ms
+            + if media_seek_interval_ms() > interval {
+                media_seek_interval_ms()
+            } else {
+                interval
+            }, seek_pending: throttle.seek_pending, seek_last: throttle.seek_last, seek_timer: throttle.seek_timer, }
 }
-pub fn media_seek_ran<T0: Clone + Drop>(throttle: T0, started_ms: i64, finished_ms: i64) -> String {
-  {
-    throttle( /*RT-TODO with*/
-    seek_next_ms): 
-      started_ms
-      + max(media_seek_interval_ms((2.0 * (finished_ms - started_ms))));
-  }
-
 // push: seek now if the interval has passed, else schedule;
 // a scheduled call runs with the latest pushed time
+pub fn media_seek_push(
+    throttle: MediaSeekThrottle, now_ms: f64, time: f64, ) -> (MediaSeekThrottle, Option<f64>, Option<f64>) {
+    let throttle = MediaSeekThrottle {
+        seek_pending: Some(time), seek_last: throttle.seek_last, seek_next_ms: throttle.seek_next_ms, seek_timer: throttle.seek_timer, };
+    if throttle.seek_timer {
+        (throttle, None, None)
+    } else {
+        let wait = throttle.seek_next_ms - now_ms;
+        if wait <= 0.0 {
+            let (throttle, run) = media_seek_flush(throttle, time);
+            (throttle, run, None)
+        } else {
+            (
+                MediaSeekThrottle {
+                    seek_timer: true, seek_pending: throttle.seek_pending, seek_last: throttle.seek_last, seek_next_ms: throttle.seek_next_ms, }, None, Some(wait), )
+        }
+    }
 }
-
-
-pub fn media_seek_push(throttle: MediaSeekThrottle, now_ms: f64, time: i64) -> Option<RtTodo> {
-  let throttle = { seek_pending: Some(time), ..throttle } ;
-  if throttle.seek_timer { (throttle, None, None)
-  } else {
-    let wait = throttle.seek_next_ms - now_ms ;
-    if wait <= 0.0 {
-      let (throttle, run) = media_seek_flush(throttle, time) ;
-      (throttle, run, None)
-    } else { ({ seek_timer: true, ..throttle }, None, Some(wait))
+pub fn media_seek_timer_fired(
+    throttle: MediaSeekThrottle, ) -> (MediaSeekThrottle, Option<f64>) {
+    match throttle.seek_pending {
+        Some(time) => media_seek_flush(throttle, time), None => (
+            MediaSeekThrottle {
+                seek_timer: false, seek_pending: throttle.seek_pending, seek_last: throttle.seek_last, seek_next_ms: throttle.seek_next_ms, }, None, ), }
 }
-
-
-}}
-pub fn media_seek_timer_fired(throttle: MediaSeekThrottle) -> Option<RtTodo> {
-  match throttle.seek_pending {
-  Some(time) => media_seek_flush(throttle, time),
-  None => ({ seek_timer: false, ..throttle }, None),
-}}
-
-
-pub fn media_seek_reset<T0: Clone + Drop>(throttle: T0) -> String {
- { seek_last: None, ..throttle }
-
-
+pub fn media_seek_reset(throttle: MediaSeekThrottle) -> MediaSeekThrottle {
+    MediaSeekThrottle {
+        seek_last: None, seek_pending: throttle.seek_pending, seek_next_ms: throttle.seek_next_ms, seek_timer: throttle.seek_timer, }
+}
 // context/media.tsx: the PiP draws below the viewer, both
 // below dialogs (3000); thumbnail frame rates by protocol
 // (block/sixel frames redraw or re-encode every cell); each
 // poster player holds a decoder, so few keep one, and a tile
 // that drops out keeps its player through the grace
-}
-
-
-pub const MEDIA_PIP_Z_INDEX: i64 = 2000; // RT-TODO: value media_pip_z_index
-
-
-pub const MEDIA_VIEWER_Z_INDEX: i64 = 2500; // RT-TODO: value media_viewer_z_index
-
-
-pub const MEDIA_POSTER_LIMIT: i64 = 4; // RT-TODO: value media_poster_limit
-
-
+pub const MEDIA_PIP_Z_INDEX: i64 = 2000;
+pub const MEDIA_VIEWER_Z_INDEX: i64 = 2500;
+pub const MEDIA_POSTER_LIMIT: i64 = 4;
 pub fn media_poster_grace_ms() -> i64 {
- 2_000
-} // RT-TODO: value binding, call-site shape
-
-
-pub const MEDIA_HOVER_REST_MS: i64 = 300; // RT-TODO: value media_hover_rest_ms
-
-
-pub fn media_thumbnail_fps(arg0: String) -> i64 { match arg0 {
-  "kitty" => 15,
-  "sixel" => 10,
-  _ => 12
-
+    2000
+}
+pub const MEDIA_HOVER_REST_MS: i64 = 300;
+pub fn media_thumbnail_fps(protocol: String) -> i64 {
+    match protocol.as_str() {
+        "kitty" => 15, "sixel" => 10, _ => 12, }
+}
 // cellAspect: how many times taller than wide a cell is, from
 // the pixel resolution; twice as tall without one. cellPixels:
 // terminal pixels across a cell (blocks draw two; a pixel
 // protocol without a resolution guesses 10).
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn media_cell_geometry(protocol: String, resolution: Option<RtTodo>, width: i64, height: i64) -> f64 {
-  let cell_width =
-    match resolution {
-    Some((pixel_w, pixel_h)) if pixel_w > 0 && pixel_h > 0 && width > 0 =>
-        float_of_int(pixel_w) / float_of_int(width),
-    _ => 0.0,
-    }
-  ;
-  let cell_aspect =
-    match resolution {
-    Some((_, pixel_h)) if cell_width > 0.0 && height > 0 =>
-        float_of_int(pixel_h) / float_of_int(height) / cell_width,
-    _ => 2.0,
-    }
-  ;
-  let cell_pixels =
-    if protocol == "blocks" { 2.0
-    } else { if cell_width > 0.0 { cell_width
-    } else { 10.0
-  ;
-  (cell_aspect, cell_pixels)
-
+pub fn media_cell_geometry(
+    protocol: String, resolution: Option<(i64, i64)>, width: i64, height: i64, ) -> (f64, f64) {
+    let cell_width = match resolution {
+        Some((pixel_w, pixel_h)) if pixel_w > 0 && pixel_h > 0 && width > 0 => {
+            pixel_w as f64 / width as f64
+        }
+        _ => 0.0, };
+    let cell_aspect = match resolution {
+        Some((_, pixel_h)) if cell_width > 0.0 && height > 0 => {
+            pixel_h as f64 / height as f64 / cell_width
+        }
+        _ => 2.0, };
+    let cell_pixels = if protocol == "blocks" {
+        2.0
+    } else if cell_width > 0.0 {
+        cell_width
+    } else {
+        10.0
+    };
+    (cell_aspect, cell_pixels)
+}
 // ---------- DialogShellOutput ----------
-}
-
-
-}}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ShellStatus {
-    Shell_running,
-    Shell_timeout,
-    Shell_killed,
-    Shell_exited(Option<i64>),
+    Shell_running, Shell_timeout, Shell_killed, Shell_exited(Option<i64>), }
+pub fn shell_page_bytes() -> i64 {
+    64 * 1024
 }
-
-
-pub fn shell_page_bytes() -> String {
- 64 * 1024
-} // RT-TODO: value binding, call-site shape
-
-
-pub const SHELL_POLL_INTERVAL_MS: i64 = 1000; // RT-TODO: value shell_poll_interval_ms
-
-
+pub const SHELL_POLL_INTERVAL_MS: i64 = 1000;
 pub fn shell_title() -> String {
- "Shell output".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn shell_omitted() -> String {
- "Earlier output omitted · showing recent output".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn shell_loading() -> String {
- "Loading output…".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn shell_no_output() -> String {
-  "No captured output. Output redirected to files is not shown here.".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn shell_missing() -> String {
- "Shell output is no longer available.".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn shell_retrying() -> String {
- "Unable to read shell output. Retrying…".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn shell_height(terminal_height: i64) -> i64 {
-  max(3, (terminal_height * 60 / 100 - 6))
+    "Shell output".to_string()
 }
-
-
-pub fn shell_status_label(arg0: ShellStatus) -> String { match arg0 {
-  ShellStatus::Shell_running => (crate::i18n::tr("Running")),
-  ShellStatus::Shell_timeout => "Timed out".to_string(),
-  ShellStatus::Shell_killed => "Killed".to_string(),
-  ShellStatus::Shell_exited(None) => "Exited".to_string(),
-  ShellStatus::Shell_exited((Some(code))) => "Exited · code ".to_string() +  string_of_int(code)
-
+pub fn shell_omitted() -> String {
+    "Earlier output omitted · showing recent output".to_string()
+}
+pub fn shell_loading() -> String {
+    "Loading output…".to_string()
+}
+pub fn shell_no_output() -> String {
+    "No captured output. Output redirected to files is not shown here."
+        .to_string()
+}
+pub fn shell_missing() -> String {
+    "Shell output is no longer available.".to_string()
+}
+pub fn shell_retrying() -> String {
+    "Unable to read shell output. Retrying…".to_string()
+}
+pub fn shell_height(terminal_height: i64) -> i64 {
+    max(3, terminal_height * 60 / 100 - 6)
+}
+pub fn shell_status_label(status: ShellStatus) -> String {
+    match status {
+        ShellStatus::Shell_running => crate::i18n::tr("Running"), ShellStatus::Shell_timeout => "Timed out".to_string(),
+        ShellStatus::Shell_killed => "Killed".to_string(), ShellStatus::Shell_exited(None) => "Exited".to_string(), ShellStatus::Shell_exited(Some(code)) => {
+            "Exited · code ".to_string() + &code.to_string()
+        }
+    }
+}
 // stripAnsi + CRLF normalization (text memo): the full
 // strip_ansi_sequences (OSC hyperlinks, DCS/APC strings, C1
 // introducers, charset escapes), not CSI alone
- }
-} // RT-TODO: value binding, call-site shape
-
-
 pub fn shell_text(output: String) -> String {
-  crate::tui_input::normalize_newlines((crate::tui_input::strip_ansi(output)))
-
+    let stripped: String = crate::tui_input::strip_ansi(&output);
+    let normalized: String = crate::tui_input::normalize_newlines(&stripped);
+    normalized
+}
 // TextBoundary.tail(next, PAGE_BYTES): the budget counts UTF-16
 // units and never splits a character, so a multibyte tail keeps
 // more than PAGE_BYTES bytes and an astral character counts
 // two. Omitted when the head was skipped.
-}
-
-
-pub fn shell_tail(output: String) -> String {
-  let n = rt_string_length(output) ;
-  // (byte offset, UTF-16 units) per character, forward
-  let chars = rt_array_make((n + 1), (0, 0)) ;
-  let count = 0 ;
-  let i = 0 ;
-  while i < n( { /*RT-TODO do*/
-    let decode = rt_string_get_utf_8_uchar(output, i) ;
-    let step = max(1, (rt_uchar_utf_decode_length(decode))) ;
-    let units =
-      if
-        rt_uchar_utf_decode_is_valid(decode)
-        && rt_uchar_to_int((rt_uchar_utf_decode_uchar(decode))) >= 0x10000
-      { 2
-      } else { 1
-    ;
-    chars[(count) as usize] == (i, units);
-    count += 1;
-    i:  i + step
-  };
-  let units = 0 ;
-  let first = count ;
-  while first > 0 && units + snd(chars).(first - 1) <= shell_page_bytes( { /*RT-TODO do*/
-    units:  units + snd(chars).(first - 1);
-    first -= 1
-  });
-  if first == 0 { (output, false)
-  } else {
-    let start = fst(chars).(first) ;
-    (rt_string_sub(output, start, (n - start)), true)
-}
-
-
-})}
-#[derive(Clone, PartialEq, Drop)]
-pub enum ShellCopy {
-    Shell_copy_command,
-    Shell_copy_output,
-}
-
-
-pub fn shell_copy_action(copied: bool, kind: ShellCopy) -> String {
-  let name = match kind { ShellCopy::Shell_copy_command => "command".to_string(), ShellCopy::Shell_copy_output => "output" ;
-  if copied == Some(kind) { ("✓ copied".to_string(), "")
-  } else { ("copy ".to_string() +  name, match kind { ShellCopy::Shell_copy_command => "c".to_string(), ShellCopy::Shell_copy_output => "o") },
-}}
-
-
-}
-pub fn shell_panel(theme: crate::tui_theme::T, color_enabled: bool, command: String, status: String, output: Option<RtTodo>, omitted: bool, error: Option<RtTodo>, copied: bool, width: i64, max_height: i64, offset: i64) -> Vec<String> {
-  let body =
-    match output {
-    None => vec![ shell_loading ],
-    Some(raw) => { let text = shell_text(raw) ;
-        if text == "" { vec![ shell_no_output ]
-        } else {rt_list_concat_map((wrap_words((max( 1, (width - 8))))), rt_string_split_on_char(b'\n', text)),
+pub fn shell_tail(output: String) -> (String, bool) {
+    let n = rt_string_length(output.clone());
+    // (byte offset, UTF-16 units) per character, forward
+    let mut chars: Vec<(i64, i64)> = Vec::new();
+    let mut i = 0;
+    while i < n {
+        let c = output.as_bytes()[i as usize] as i64;
+        let (len, cp) = if c < 0x80 {
+            (1, c)
+        } else if c >= 0xC2 && c <= 0xDF && i + 1 < n {
+            let c1 = output.as_bytes()[(i + 1) as usize] as i64;
+            if c1 >= 0x80 && c1 <= 0xBF {
+                (2, ((c & 0x1F) << 6) | (c1 & 0x3F))
+            } else {
+                (1, -1)
+            }
+        } else if c >= 0xE0 && c <= 0xEF && i + 2 < n {
+            let c1 = output.as_bytes()[(i + 1) as usize] as i64;
+            let c2 = output.as_bytes()[(i + 2) as usize] as i64;
+            if c1 >= 0x80 && c1 <= 0xBF && c2 >= 0x80 && c2 <= 0xBF {
+                (
+                    3, ((c & 0x0F) << 12) | ((c1 & 0x3F) << 6) | (c2 & 0x3F), )
+            } else {
+                (1, -1)
+            }
+        } else if c >= 0xF0 && c <= 0xF4 && i + 3 < n {
+            let c1 = output.as_bytes()[(i + 1) as usize] as i64;
+            let c2 = output.as_bytes()[(i + 2) as usize] as i64;
+            let c3 = output.as_bytes()[(i + 3) as usize] as i64;
+            if c1 >= 0x80
+                && c1 <= 0xBF
+                && c2 >= 0x80
+                && c2 <= 0xBF
+                && c3 >= 0x80
+                && c3 <= 0xBF
+            {
+                (
+                    4, ((c & 0x07) << 18)
+                        | ((c1 & 0x3F) << 12)
+                        | ((c2 & 0x3F) << 6)
+                        | (c3 & 0x3F), )
+            } else {
+                (1, -1)
+            }
+        } else {
+            (1, -1)
+        };
+        let step = max(1, len);
+        let units = if cp >= 0x10000 { 2 } else { 1 };
+        chars.push((i, units));
+        i += step;
     }
-  ;
-  let (_, shown) = scroll_window(max_height, offset, body) ;
-  let lines =rt_append(wrap_words((max( 1, (width - 8))), command), (rt_append(if omitted { vec![ shell_omitted ] } else { Vec::new()),rt_append(shown, (match error { Some(message) => vec![ message ], None => Vec::new() })));
-  crate::tui_dialogs::make_panel(theme) color_enabled
-    , (shell_title  +  "  ".to_string() +  shell_status_label(status))
-    , crate::tui_dialog::xlarge
-    , 
-      vec![
-        ("follow".to_string(), "end"),
-        shell_copy_action(copied, ShellCopy::Shell_copy_command, shell_copy_action(copied, ShellCopy::Shell_copy_output))]
-    lines
-
+    let count = rt_list_length(&chars);
+    let mut units = 0;
+    let mut first = count;
+    while first > 0 && units + chars[(first - 1) as usize].1 <= shell_page_bytes() {
+        units += chars[(first - 1) as usize].1;
+        first -= 1;
+    }
+    if first == 0 {
+        (output, false)
+    } else {
+        let start = chars[first as usize].0;
+        (rt_string_sub(output.clone(), start, n - start), true)
+    }
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum ShellCopy {
+    Shell_copy_command, Shell_copy_output, }
+pub fn shell_copy_action(
+    copied: Option<ShellCopy>, kind: ShellCopy, ) -> (String, String) {
+    let name = match kind {
+        ShellCopy::Shell_copy_command => "command", ShellCopy::Shell_copy_output => "output", };
+    if copied == Some(kind.clone()) {
+        ("✓ copied".to_string(), "".to_string())
+    } else {
+        (
+            "copy ".to_string() + name, match kind {
+                ShellCopy::Shell_copy_command => "c".to_string(), ShellCopy::Shell_copy_output => "o".to_string(), }, )
+    }
+}
+pub fn shell_panel(
+    theme: crate::tui_theme::T, color_enabled: bool, command: String, status: ShellStatus, output: Option<String>, omitted: bool,
+    error: Option<String>, copied: Option<ShellCopy>, width: i64, max_height: i64, offset: i64, ) -> crate::tui_dialogs::Panel {
+    let body = match output {
+        None => vec![shell_loading()], Some(raw) => {
+            let text = shell_text(raw);
+            if text == "" {
+                vec![shell_no_output()]
+            } else {
+                let mut lines: Vec<String> = Vec::new();
+                for line in rt_string_split_on_char(b'\n', text) {
+                    lines = rt_append(lines, wrap_words(max(1, width - 8), line));
+                }
+                lines
+            }
+        }
+    };
+    let (_, shown) = scroll_window(max_height, offset, body);
+    let mut lines = wrap_words(max(1, width - 8), command);
+    if omitted {
+        lines.push(shell_omitted());
+    }
+    lines = rt_append(lines, shown);
+    if let Some(message) = error {
+        lines.push(message);
+    }
+    crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel {
+        theme, color_enabled, title: shell_title() + "  " + &shell_status_label(status), size: crate::tui_dialog::Size::Xlarge, footer_actions: vec![
+            ("follow".to_string(), "end".to_string()), shell_copy_action(copied.clone(), ShellCopy::Shell_copy_command),
+            shell_copy_action(copied, ShellCopy::Shell_copy_output), ], lines, ..Default::default()
+    })
+}
 // ---------- DialogErrorDetails ----------
-})}}}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ErrorDetails {
-    pub error_title: String,
-    pub source: Option<String>,
-    pub error: String,
-    pub context: Option<String>,
-    pub diagnostic_ref: Option<String>,
+    pub error_title: String, pub source: Option<String>, pub error: String, pub context: Option<String>, pub diagnostic_ref: Option<String>, }
+// dialogs/error_details.rs details(): context and
+// diagnostic_ref are Options, so a present-but-empty value
+// still contributes its line (a blank context line, a bare
+// "Reference: "), where the TS util/error-details.ts read
+// them as falsy and omitted them; the pixel renderer
+// already kept the empty reference/source lines
+pub fn error_details_text(details: ErrorDetails) -> String {
+    let mut lines = vec![details.error_title.clone()];
+    if let Some(context) = details.context.clone() {
+        lines.push(context);
+    }
+    lines.push("Error: ".to_string() + &details.error);
+    if let Some(ref_) = details.diagnostic_ref.clone() {
+        lines.push("Reference: ".to_string() + &ref_);
+    }
+    rt_string_concat("\n".to_string(), lines)
 }
-
-
-pub fn error_details_text(details: ErrorDetails) -> String {rt_string_concat("\n".to_string(),rt_append(vec![ details.error_title ],rt_append((match details.context { Some(context) => vec![ context ], None => Vec::new() }),rt_append(vec![ "Error: ".to_string() +  details.error ], (match details.diagnostic_ref {
-     Some(ref_) => vec![ "Reference: ".to_string() +  ref_ ],
-     None => Vec::new()),
-  }))))
+pub fn error_details_prompt(details: ErrorDetails) -> String {
+    let mut parts = vec![
+        "Investigate why this OpenCode component failed in the current project."
+            .to_string(), error_details_text(details.clone()), ];
+    if let Some(ref_) = details.diagnostic_ref.clone() {
+        parts.push(
+            "Find the server log entry matching reference ".to_string()
+                + &ref_
+                + " and inspect its original cause. If the server logs are not accessible from this session, say so and ask for the matching log entry; do not infer the cause from the reference alone.",
+        );
+    }
+    parts.push(
+        "Inspect the relevant project and global OpenCode configuration, startup or loading behavior, required environment variables or credentials, dependencies, and logs. Identify the root cause and recommend a fix. Do not expose credentials."
+            .to_string(), );
+    rt_string_concat("\n\n".to_string(), parts)
 }
-
-
-pub fn error_details_prompt(details: ErrorDetails) -> Vec<String> {rt_string_concat("\n\n".to_string(),rt_append(vec![
-    "Investigate why this OpenCode component failed in the current project.",
-    error_details_text(details)],rt_append((match details.diagnostic_ref {
-     Some(ref_) =>
-         vec![
-           "Find the server log entry matching reference ".to_string() +  ref_
-            +  " and inspect its original cause. If the server logs are not accessible from this session, say so and ask for the matching log entry; do not infer the cause from the reference alone.",
-         ],
-     _ => Vec::new()),
-  }, vec![
-      "Inspect the relevant project and global OpenCode configuration, startup or loading behavior, required environment variables or credentials, dependencies, and logs. Identify the root cause and recommend a fix. Do not expose credentials.",
-    ])))
-}
-
-
 pub fn error_max_height() -> i64 {
- 20
-
-// DialogErrorDetails: same large dialog as the list_ it came
+    20
+}
+// DialogErrorDetails: same large dialog as the list it came
 // from; source is a muted FilePath line under the header,
-// error scrolls in a maxHeight-20 box_, Reference muted below.
+// error scrolls in a maxHeight-20 box, Reference muted below.
 // New designs: primary investigate/copy. Legacy footer:
 // secondary investigate/copy, primary scroll ↑/↓.
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn error_panel(theme: crate::tui_theme::T, color_enabled: bool, new_designs: bool, size: i64, copied: bool, width: i64, offset: i64, details: ErrorDetails) -> Vec<String> {
-  let box_width = min((crate::tui_dialog::dialog_width(size)), (max( 1, (width - 2)))) ;
-  let inner = max(1, (box_width - (, 2) * crate::tui_dialog::dialog_inset)) ;
-  let body =rt_list_concat_map((wrap_words(inner)), rt_string_split_on_char(b'\n', details.error))
-  ;
-  let (_, shown) = scroll_window(error_max_height(offset, body));
-  let source_lines =
-    match details.source {
-    // dialogs/error_details.rs view(): a present source
-// draws its (possibly empty) muted line under the
-// header, segment-aware truncation, as the pixel
-// renderer already does
-    Some(source) => vec![ truncate_file_path(inner, source) ],
-    None => Vec::new(),
+pub fn error_panel(
+    theme: crate::tui_theme::T, color_enabled: bool, new_designs: bool, size: crate::tui_dialog::Size, copied: bool, width: i64, offset: i64, details: ErrorDetails,
+) -> crate::tui_dialogs::Panel {
+    let dialog_width: i64 = crate::tui_dialog::dialog_width(size.clone());
+    let box_width = min(dialog_width, max(1, width - 2));
+    let inset: i64 = crate::tui_dialog::dialog_inset();
+    let inner = max(1, box_width - 2 * inset);
+    let mut body: Vec<String> = Vec::new();
+    for line in rt_string_split_on_char(b'\n', details.error.clone()) {
+        body = rt_append(body, wrap_words(inner, line));
     }
-  ;
-  let reference_lines =
-    match details.diagnostic_ref {
-    Some(ref_) => vec![ "Reference: ".to_string() +  ref_ ],
-    None => Vec::new(),
+    let (_, shown) = scroll_window(error_max_height(), offset, body);
+    let source_lines = match details.source.clone() {
+        // dialogs/error_details.rs view(): a present source
+        // draws its (possibly empty) muted line under the
+        // header, segment-aware truncation, as the pixel
+        // renderer already does
+        Some(source) => vec![truncate_file_path(inner, source)], None => Vec::new(), };
+    let reference_lines = match details.diagnostic_ref.clone() {
+        Some(ref_) => vec!["Reference: ".to_string() + &ref_], None => Vec::new(), };
+    let mut lines = rt_append(source_lines.clone(), shown);
+    lines = rt_append(lines, reference_lines.clone());
+    let mut muted_lines: Vec<i64> = Vec::new();
+    if !source_lines.is_empty() {
+        muted_lines.push(0);
     }
-  ;
-  let lines =rt_append(source_lines,rt_append(shown, reference_lines));
-  let muted_lines =
-    (if source_lines ==rt_append(Vec::new() { Vec::new() } else { vec![ 0 ]), (if reference_lines == Vec::new() { Vec::new()
-       } else { vec![ rt_list_length(&lines) - 1 ])
-  ;
-  let copy_action =
-    if copied { ("✓ copied".to_string(), "") } else { ("copy details".to_string(), "c")
-  ;
-  let (footer_actions, footer_secondary) =
-    if new_designs { (vec![ ("investigate".to_string(), "i"), copy_action ], 0)
-    } else { (vec![ ("investigate".to_string(), "i"), copy_action, ("scroll".to_string(), "↑/↓") ], 2)
-  ;
-  crate::tui_dialogs::make_panel(theme, color_enabled, details.error_title
-    size(new_designs, muted_lines, footer_actions)
-    footer_secondary(lines)
-
+    if !reference_lines.is_empty() {
+        muted_lines.push(rt_list_length(&lines) - 1);
+    }
+    let copy_action = if copied {
+        ("✓ copied".to_string(), "".to_string())
+    } else {
+        ("copy details".to_string(), "c".to_string())
+    };
+    let (footer_actions, footer_secondary) = if new_designs {
+        (vec![("investigate".to_string(), "i".to_string()), copy_action], 0)
+    } else {
+        (
+            vec![
+                ("investigate".to_string(), "i".to_string()), copy_action, ("scroll".to_string(), "↑/↓".to_string()), ], 2, )
+    };
+    crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel {
+        theme, color_enabled, title: details.error_title.clone(), size, new_designs, muted_lines, footer_actions, footer_secondary, lines, ..Default::default()
+    })
+}
 // ---------- DialogGoUpsell (component/dialog-go-upsell.tsx) ----------
-)}
-
-
-}})}}
 pub fn go_url() -> String {
- "https://opencode.ai/go".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
+    "https://opencode.ai/go".to_string()
+}
 pub fn go_upsell_title() -> String {
- "Free limit reached".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
+    "Free limit reached".to_string()
+}
 pub fn go_upsell_body() -> Vec<String> {
-  vec![
-    "You've used today's free messages.",
-    "OpenCode Go gives you reliable access to the best open-source \
-     models for $10/month.",
-  ]
-
+    vec![
+        "You've used today's free messages.".to_string(), "OpenCode Go gives you reliable access to the best open-source models for $10/month."
+            .to_string(), ]
+}
 // v2.5.1 binary FreeLimitNotice/DialogGoUpsell reset line:
-// local h:mm AM/PM + retryAfterMs
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn format_reset_time(ms: i64) -> i64 {
-  let tm = rt_unix_localtime((ms / 1000.0)) ;
-  let hour = tm.tm_hour ;
-  let suffix = if hour < 12 { "AM".to_string() } else { "PM" ;
-  let hour12 = match hour % 12 { 0 => 12, h => h };
-  format!("{{}}:{{}} {{}}".to_string(), hour12, tm.tm_min suffix
+// local h:mm AM/PM of now + retryAfterMs
+pub fn format_reset_time(ms: f64) -> String {
+    let tm = rt_unix_localtime(ms / 1000.0);
+    let hour = tm.2;
+    let suffix = if hour < 12 { "AM" } else { "PM" };
+    let hour12 = match hour % 12 {
+        0 => 12, h => h, };
+    format!("{}:{:02} {}", hour12, tm.1, suffix)
 }
-
-
+pub fn go_upsell_body_with_reset(reset: Option<String>) -> Vec<String> {
+    match reset {
+        None => go_upsell_body(), Some(time) => vec![
+            "You've used today's free messages. Resets at ".to_string()
+                + &time
+                + ".", "OpenCode Go gives you reliable access to the best open-source models for $10/month."
+                .to_string(), ], }
 }
-pub fn go_upsell_body_with_reset(reset: Option<RtTodo>) -> Vec<String> {
-  match reset {
-  None => go_upsell_body,
-  Some(time) =>
-      vec![
-        "You've used today's free messages. Resets at ".to_string() +  time  +  ".",
-        "OpenCode Go gives you reliable access to the best open-source \
-         models for $10/month.",
-      ]
-
 // ACTIONS order; the dialog opens with subscribe selected
-}}
-
-
 pub fn go_upsell_actions() -> Vec<String> {
- vec![ "don't show again", "dismiss", "subscribe" ]
-
+    vec![
+        "don't show again".to_string(), "dismiss".to_string(), "subscribe".to_string(), ]
+}
 // routes/session/index.tsx go-upsell storage {lastSeenAt,
 // dontShow}: offer once per 86_400_000ms, never if dontShow
-} // RT-TODO: value binding, call-site shape
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct GoUpsellStore {
-    pub last_seen_at: Option<f64>,
-    pub dont_show: bool,
-}
-
-
+    pub last_seen_at: Option<f64>, pub dont_show: bool, }
 pub fn go_upsell_should_show(now_ms: f64, store: GoUpsellStore) -> bool {
-  (!store.dont_show)
-  &&
-  match store.last_seen_at {
-  None => true,
-  Some(seen) => seen <= 0.0 || now_ms - seen >= 86_400_000.0
+    !store.dont_show
+        && match store.last_seen_at {
+            None => true, Some(seen) => seen <= 0.0 || now_ms - seen >= 86_400_000.0, }
+}
 // dialogs/go_upsell.rs reads and rewrites the store through
 // local/storage.rs: the file parses as a serde_json Value (a
 // number past the f64 range fails the whole read, so the draft
@@ -799,121 +753,138 @@ pub fn go_upsell_should_show(now_ms: f64, store: GoUpsellStore) -> bool {
 // keys keep insertion order (serde preserve_order, no JS
 // array-index reordering), a duplicate keeping its first
 // position and its last value.
-}}
-
-
-pub fn go_upsell_number_text(raw: String) -> String {
-  let integer =
-    let body =
-      if rt_string_length(raw) > 0 && raw(vec![0]) == b'-' {
-        rt_string_sub(raw, 1, (rt_string_length(raw) - 1))
-      } else { raw
-    ;
-    body != ""
-    && rt_string_for_all((|c| c >= b'0' && c <= b'9'), body)
-  ;
-  let raw =
-    if integer {
-      let (sign, body) =
-        if rt_string_length(raw) > 0 && raw[0] == b'-' {
-          ("-".to_string(), rt_string_sub(raw, 1, (rt_string_length(raw) - 1)))
-        } else { ("".to_string(), raw)
-      ;
-      let strip = |text| 
-        if rt_string_length(text) > 1 && text[0] == b'0' {
-          strip((rt_string_sub(text, 1, (rt_string_length(text) - 1))))
-        } else { text
-      ;
-      let body = strip(body) ;
-      if body == "0" { "0".to_string() } else { sign  +  body
-    } else { raw
-  ;
-  if integer && raw != "0" {
-    if rt_int64_of_string_opt(raw) != None { Some(raw)
-    } else { if
-      raw[0] != b'-'
-      && (rt_string_length(raw) < 20
-         || (rt_string_length(raw) == 20 && raw <= "18446744073709551615"))
-    { Some(raw)
+pub fn go_upsell_number_text(raw: String) -> Option<String> {
+    let body = if rt_string_length(raw.clone()) > 0
+        && raw.as_bytes()[0] == b'-'
+    {
+        rt_string_sub(raw.clone(), 1, rt_string_length(raw.clone()) - 1)
     } else {
-      match float_of_string_opt(raw) {
-      Some(value) if rt_float_is_finite(value) =>
-          Some(crate::json::js_number_text(value)),
-      _ => None,
-      }
-  } else {
-    match float_of_string_opt(raw) {
-    Some(value) if rt_float_is_finite(value) =>
-        Some(crate::json::js_number_text(value)),
-    _ => None,
-}}
-
-
-}}}}}}}}
-pub fn go_upsell_normalize_json(arg0: crate::json::Json) -> (i64, Vec<String>) { match arg0 {
-  crate::json::Json::Number(raw) =>
-      rt_option_map((|text| crate::json::Json::Number(text)), (go_upsell_number_text(raw))),
-  crate::json::Json::Array(items) => { let go = |acc, arg0|  match arg0 {
-        [] => Some(crate::json::Json::Array((rt_list_rev(acc)))),
-        [item, rest @ ..] => (
-            match go_upsell_normalize_json(item) {
-            Some(item) => go((rt_cons(item, acc)), rest),
-            None => None),
-}}
-      ;
-      go(Vec::new(), items),
-  crate::json::Json::Object(fields) => { let go = |acc, arg0|  match arg0 {
-        [] => Some(crate::json::Json::Object(acc)),
-        rt_cons((name, item), rest) => (
-            match go_upsell_normalize_json(item) {
-            None => None,
-            Some(item) => { let acc =
-                  if rt_list_mem_assoc(name, acc) {
-                    rt_list_map
-                      (|(other, value)|
-                        if other == name( { (other, item)
-                        }) else { (other, value))
-                      acc
-                  } else { rt_append(acc, vec![ (name, item) ])
-                ;
-                go(acc, rest)),
-} }}
-      ;
-      go(Vec::new(), fields)
-  value => Some(value),
- }
-} // RT-TODO: value binding, call-site shape
-
-
-  }}}}
-pub fn go_upsell_store_of_json<T0: Clone + Drop>(json: T0) -> Option<RtTodo> {
-  match go_upsell_normalize_json(json) {
-  Some(crate::json::Json::Object(fields)) =>
-      {
-        last_seen_at: 
-          (match rt_list_assoc_opt("lastSeenAt".to_string(), fields) {
-           Some(crate::json::Json::Number(n)) => float_of_string_opt(n),
-           _ => None);
-          }
-        dont_show: 
-          (match rt_list_assoc_opt("dontShow".to_string(), fields) {
-           Some(crate::json::Json::Bool(b)) => b,
-           _ => false);
-          }
-      },
-  _ => GoUpsellStore { last_seen_at:  None, dont_show:  false }
+        raw.clone()
+    };
+    let integer = body != ""
+        && rt_string_for_all(|c| c >= b'0' && c <= b'9', body.clone());
+    let raw = if integer {
+        let (sign, body) = if rt_string_length(raw.clone()) > 0
+            && raw.as_bytes()[0] == b'-'
+        {
+            (
+                "-".to_string(), rt_string_sub(raw.clone(), 1, rt_string_length(raw.clone()) - 1), )
+        } else {
+            ("".to_string(), raw.clone())
+        };
+        let mut body = body;
+        while rt_string_length(body.clone()) > 1 && body.as_bytes()[0] == b'0' {
+            body = rt_string_sub(body.clone(), 1, rt_string_length(body) - 1);
+        }
+        if body == "0" {
+            "0".to_string()
+        } else {
+            sign + &body
+        }
+    } else {
+        raw
+    };
+    if integer && raw != "0" {
+        if raw.parse::<i64>().is_ok() {
+            Some(raw)
+        } else if raw.as_bytes()[0] != b'-'
+            && (rt_string_length(raw.clone()) < 20
+                || (rt_string_length(raw.clone()) == 20
+                    && raw.as_str() <= "18446744073709551615"))
+        {
+            Some(raw)
+        } else {
+            match float_of_string_opt(raw.clone()) {
+                Some(value) if rt_float_is_finite(value) => {
+                    let text: String = crate::json::js_number_text(value);
+                    Some(text)
+                }
+                _ => None, }
+        }
+    } else {
+        match float_of_string_opt(raw.clone()) {
+            Some(value) if rt_float_is_finite(value) => {
+                let text: String = crate::json::js_number_text(value);
+                Some(text)
+            }
+            _ => None, }
+    }
+}
+pub fn go_upsell_normalize_json(
+    value: crate::json::Json, ) -> Option<crate::json::Json> {
+    match value {
+        crate::json::Json::Number(raw) => rt_option_map(
+            |text: String| crate::json::Json::Number(text), go_upsell_number_text(raw), ), crate::json::Json::Array(items) => {
+            let mut acc: Vec<crate::json::Json> = Vec::new();
+            let mut failed = false;
+            for item in items {
+                match go_upsell_normalize_json(item) {
+                    Some(item) => acc.push(item), None => {
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+            if failed {
+                None
+            } else {
+                Some(crate::json::Json::Array(acc))
+            }
+        }
+        crate::json::Json::Object(fields) => {
+            let mut acc: Vec<(String, crate::json::Json)> = Vec::new();
+            let mut failed = false;
+            for (name, item) in fields {
+                match go_upsell_normalize_json(item) {
+                    None => {
+                        failed = true;
+                        break;
+                    }
+                    Some(item) => {
+                        if rt_list_mem_assoc(name.clone(), acc.clone()) {
+                            acc = rt_list_map(
+                                |(other, value): (String, crate::json::Json)| {
+                                    if other == name {
+                                        (other, item.clone())
+                                    } else {
+                                        (other, value)
+                                    }
+                                }, acc, );
+                        } else {
+                            acc.push((name, item));
+                        }
+                    }
+                }
+            }
+            if failed {
+                None
+            } else {
+                Some(crate::json::Json::Object(acc))
+            }
+        }
+        value => Some(value), }
+}
+pub fn go_upsell_store_of_json(json: crate::json::Json) -> GoUpsellStore {
+    match go_upsell_normalize_json(json) {
+        Some(crate::json::Json::Object(fields)) => GoUpsellStore {
+            last_seen_at: match rt_list_assoc_opt(
+                "lastSeenAt".to_string(), fields.clone(), ) {
+                Some(crate::json::Json::Number(n)) => float_of_string_opt(n), _ => None, }, dont_show: match rt_list_assoc_opt("dontShow".to_string(), fields) {
+                Some(crate::json::Json::Bool(b)) => b, _ => false, }, }, _ => GoUpsellStore {
+            last_seen_at: None, dont_show: false, }, }
+}
 // dialogs/go_upsell.rs claim writes json!(now as i64): the
 // fractional millisecond truncates toward zero (the caller's
 // clock is fractional), saturating at the i64 ends, NaN as 0 --
 // never rounded up into the next millisecond.
-}}
-
-
-pub fn go_upsell_last_seen_text(now_ms: i64) -> String {
-  if rt_float_is_nan(now_ms) { "0".to_string()
-  } else { if now_ms >= 9223372036854775808.0 { "9223372036854775807".to_string()
-  } else { if now_ms <= -9223372036854775808.0 { "-9223372036854775808".to_string()
-  } else { format!("{{}}".to_string(), (rt_float_trunc(now_ms)))
+pub fn go_upsell_last_seen_text(now_ms: f64) -> String {
+    if rt_float_is_nan(now_ms) {
+        "0".to_string()
+    } else if now_ms >= 9223372036854775808.0 {
+        "9223372036854775807".to_string()
+    } else if now_ms <= -9223372036854775808.0 {
+        "-9223372036854775808".to_string()
+    } else {
+        format!("{:.0}", rt_float_trunc(now_ms))
+    }
 }
-
-}}}

@@ -329,41 +329,40 @@ pub fn dialog(
     let options: Vec<crate::tui_dialog::Item> = rows(integration_id, list)
         .into_iter()
         .map(|row| {
-            crate::tui_dialog::make_item(
-                row.value,
-                row.title,
-                Some(row.category),
-                row.description,
-                row.footer,
-                Some(row.search_text),
-                row.disabled,
-                row.footer_warning,
-                false,
-                if row.gutter_check {
+            crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
+                value: row.value,
+                title: row.title,
+                category: Some(row.category),
+                description: row.description,
+                footer: row.footer,
+                search_text: Some(row.search_text),
+                disabled: row.disabled,
+                footer_warning: row.footer_warning,
+                current: false,
+                gutter: if row.gutter_check {
                     Some("\u{2713}".to_string())
                 } else {
                     None
                 },
-                None::<String>,
-                None::<String>,
-            )
+                ..Default::default()
+            })
         })
         .collect();
-    crate::tui_dialog::create(
+    crate::tui_dialog::create(crate::tui_dialog::CreateDialog {
         theme,
         color_enabled,
-        new_designs,
-        crate::tui_dialog::Kind::Commands,
-        dialog_title.to_string(),
-        "Search".to_string(),
-        Some(empty_text.to_string()),
-        Some(no_match_text.to_string()),
-        true,
-        true,
-        false,
-        Vec::<String>::new(),
+        new_designs: Some(new_designs),
+        kind: Some(crate::tui_dialog::Kind::Commands),
+        title: dialog_title.to_string(),
+        title_placeholder: Some("Search".to_string()),
+        empty_view: Some(empty_text.to_string()),
+        no_match_view: Some(no_match_text.to_string()),
+        render_filter: Some(true),
+        focus_current: Some(true),
+        preserve_selection: false,
         options,
-    )
+        ..Default::default()
+    })
 }
 
 // autoConnect: existing credentials open account management,

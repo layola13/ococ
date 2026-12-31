@@ -4,791 +4,834 @@ use super::*;
 pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn http_json(method_name: RtAny, url: &str, headers: RtAny, body: RtAny) -> RtAny {
-      match
-        crate::mcp_remote::http_request(method_name, url, headers, body, 30_000, ())
-      {
-       Err(error) => ( Err( crate::mcp_remote::error_to_string(error))
-      ),  Ok(response) => ( Ok(response)
-) } }
+pub fn http_json(
+    method_name: &str,
+    url: &str,
+    headers: Vec<(String, String)>,
+    body: &str,
+) -> Result<crate::mcp_remote::HttpResponse, String> {
+    crate::mcp_remote::http_request(
+        None, method_name, url, &headers, body, 30_000,
+    )
+    .map_err(|error| crate::mcp_remote::error_to_string(&error))
+}
 
 /* Discovery fetches go through oauth_headers: the serverRtAny
    configured headers ride only to its own origin. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn fetch_json(server_url: RtAny, configured: RtAny, url: &str) -> RtAny {
-      match
-        http_json("GET", url, ( crate::mcp_remote::oauth_headers(server_url, configured, url, [ ("Accept", "application/json") ])), "")
-      {
-       Ok(response) if response.status >= 200 && response.status < 300 => ( (
-          match crate::json::parse(response.body) {
-           Ok(json) => ( Some(json)
-          ),  Err(_) => ( None) } )
-      ),  _ => ( None
-) } }
+pub fn fetch_json(
+    server_url: &str,
+    configured: Vec<(String, String)>,
+    url: &str,
+) -> Option<crate::json::Json> {
+    match http_json(
+        "GET",
+        url,
+        crate::mcp_remote::oauth_headers(
+            server_url,
+            &configured,
+            url,
+            &[("Accept".to_string(), "application/json".to_string())],
+        ),
+        "",
+    ) {
+        Ok(response) if (200..300).contains(&response.status) => {
+            crate::json::parse(&response.body).ok()
+        }
+        _ => None,
+    }
+}
 
-/* authorize steps over real HTTP: RFC 9728 protected-resource
-   metadata, RFC 8414/OpenID authorization-server metadata, static /
-   CIMD / dynamic client registration, browser open, loopback
-   callback listener, token exchange. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-pub fn mcp_authorize(ctx: RtAny, plan: crate::mcp_wiring::AuthPlan) -> RtAny {
-      match plan.server.config {
-       crate::mcp::Remote { identity = Some(identity_id); _ } => ( (
-          let entries = crate::cli_wire::entries_configs(ctx.config_entries) ;
-          match
-            rt_list_assoc_opt(identity_id, ( crate::identity_wire::configured(entries)))
-          {
-           Some(crate::identity::Oidc(identity)) => ( (
-              match
-                crate::identity::authorize((oauth_env(ctx)), identity_id, identity)
-              {
-               Err(message) => ( Err(message)
-              ),  Ok(authorization) => (
-                  print!("Sign in: {}\n", authorization.url);
-                  let poll() =
-                    match authorization.poll() {
-                    )  Some(crate::oauth_exec::Settled((_, value))) => ( Ok(value)
-                    ) ),  Some(crate::oauth_exec::Failed(message)) => ( Err(message)
-                    ) ),  None => (
-                        rt_unix_sleepf(0.5);
-                        poll()
-                  ) } ;
-                  poll()) } )
-          ),  _ => ( Err( crate::mcp_remote::auth_not_oauth_capable(plan.server.name))) } )
-      ),  _ => ( (
-          match plan.server.config {
-       crate::mcp::Local(_) => ( Err( crate::mcp_remote::auth_not_oauth_capable(plan.server.name))
-      ),  crate::mcp::Remote(remote) => (
-          let oauth =
-            match remote.oauth {
-            ),  crate::mcp::Oauth_config(config) => ( config
-            ) ),  crate::mcp::Oauth_default | [crate, mcp, Oauth_disabled @ ..] => (
-                {
-                  crate::mcp::client_id = None;
-                  client_secret = None;
-                  scope = None;
-                  callback_port = None;
-                  redirect_uri = None;
-                  auth_server_metadata_url = None;
-                }
-          ) } ) } ;
-          let port = rt_option_value(oauth.callback_port, 19876) ;
-          let redirect_uri =
-            rt_option_value(oauth.redirect_uri, (format!("http://127.0.0.1:{}/callback", port)))
-          ;
-          let state = crate::mcp_remote::new_state() ;
-          let verifier = crate::mcp_remote::new_code_verifier() ;
-          let configured_headers = rt_option_value(remote.headers, vec![]) ;
-          let fetch_json =
-            fetch_json(remote.url, configured_headers)
-          ;
-          let oauth_headers = |url, headers|
-            crate::mcp_remote::oauth_headers(remote.url, configured_headers, url, headers)
-          ;
-          let listener = rt_ref(None) ;
-          let steps : crate::mcp_remote::authorize_steps =
-            {
-              discover =
-                (||
-                  let resource_meta =
-                    match crate::mcp_remote::protected_resource_metadata_url(remote.url) {
-                     None => ( None
-                    ),  Some(url) => (
-                        rt_option_fold(fetch_json(url)) none: None
-                             some: crate::mcp_remote::decode_resource_metadata
-                  ) } ;
-                  let issuer =
-                    match oauth.auth_server_metadata_url {
-                     Some(_) => ( None
-                    ),  None => ( (
-                        match resource_meta {
-                         Some { authorization_servers = first :: _; _ } => (
-                            Some(first)
-                        ),  _ => ( (
-                            match crate::mcp_remote::parse_url(remote.url) {
-                             Some(parts) => ( Some( crate::mcp_remote::origin_of(parts))
-                            ),  None => ( None) } )) } )
-                  ) } ;
-                  let metadata_urls =
-                    match oauth.auth_server_metadata_url {
-                     Some(url) => ( [ url ]
-                    ),  None => ( (
-                        match issuer {
-                         Some(issuer) => (
-                            crate::mcp_remote::authorization_server_metadata_urls(issuer)
-                        ),  None => ( vec![]) } )
-                  ) } ;
-                  let metadata =
-                    rt_list_find_map((|url|
-                        rt_option_fold(fetch_json(url)) none: None
-                             some: crate::mcp_remote::decode_server_metadata), metadata_urls)
-                  ;
-                  match (issuer, metadata) {
-                   None, None => (
-                      Err((format!
-                           "Could not discover OAuth authorization server for %s"
-                           plan.server.name))
-                  ),  Some(expected), Some(metadata) => ( (
-                      /* RFC 8414 section 3.3, with EntraRtAny
-                         {tenantid} template forgiven. */
-                      match
-                        crate::mcp_remote::validate_metadata_issuer(expected, metadata)
-                      {
-                       Err(_), as error => ( error
-                      ),  Ok() => (
-                          Ok
-                            {
-                              crate::mcp_remote::authorization_server = expected;
-                              metadata = Some(metadata);
-                              resource =
-                                rt_option_bind(resource_meta, (|meta|
-                                    meta.resource));
-                            }) } )
-                  ),  _ => (
-                      Ok
-                        {
-                          crate::mcp_remote::authorization_server =
-                            (match (issuer, metadata) {
-                             Some(issuer), _ => ( issuer
-                            )  None, Some { issuer = Some(issuer); _ } => ( issuer
-                            ),  None, _ => ( remote.url) } );
-                          metadata;
-                          resource =
-                            rt_option_bind(resource_meta, (|meta| meta.resource));
-                        }) } );
-              register =
-                (|discovery|
-                  match
-                    crate::mcp_remote::registration_kind(remote.oauth, discovery.metadata)
-                  {
-                   [Poly, Static @ ..] => (
-                      Ok
-                        {
-                          crate::mcp_remote::client_id = rt_option_get(oauth.client_id);
-                          client_secret = oauth.client_secret;
-                          redirect_uris = Some([ redirect_uri ]);
-                          raw = crate::json::Object(vec![]);
-                        }
-                  ),  [Poly, Cimd @ ..] => (
-                      Ok
-                        {
-                          crate::mcp_remote::client_id = crate::mcp_remote::client_metadata_url;
-                          client_secret = None;
-                          redirect_uris = None;
-                          raw = crate::json::Object(vec![]);
-                        }
-                  ),  [Poly, Dynamic @ ..] => ( (
-                      let endpoint =
-                        match discovery.metadata {
-                         Some { registration_endpoint = Some(endpoint); _ } => (
-                            Some(endpoint)
-                        ),  _ => ( None
-                      ) } ;
-                      match endpoint {
-                       None => (
-                          Err("OAuth server does not support dynamic client registration")
-                      ),  Some(endpoint) => ( (
-                          let body =
-                            crate::json::to_string(( crate::mcp_remote::client_metadata
-                                 redirect_uris: 
-                                   ( crate::mcp_remote::loopback_redirects(port, "/callback"))
-                                 scope: oauth.scope
-                                 has_secret: (oauth.client_secret != None)))
-                          ;
-                          match
-                            http_json("POST", endpoint, (oauth_headers url: endpoint
-                                   vec![ ("Content-Type", "application/json"),
-                                     ("Accept", "application/json") ]), body)
-                          {
-                           Err(_), as error => ( error
-                          ),  Ok(response) => ( (
-                              match crate::json::parse(response.body) {
-                               Ok(json) => ( (
-                                  match crate::mcp_remote::decode_client_information(json) {
-                                   Some(client) => ( Ok(client)
-                                  ),  None => (
-                                      Err("OAuth client registration did not return a client_id")) } )
-                              ),  Err(_) => (
-                                  Err("OAuth client registration failed")) } )) } )) } )) } );
-              open_url =
-                (|url|
-                  /* Bind the loopback listener before opening the browser
-                     so the redirect cannot race past us. */
-                  (match crate::mcp_remote::parse_url(redirect_uri) {
-                   Some(parts)
-                    if rt_string_starts_with("127.0.0.1", parts.authority)
-                         || rt_string_starts_with("localhost", parts.authority) => (
-                      let sock = rt_unix_socket(crate::unix::PF_INET, crate::unix::SOCK_STREAM, 0) ;
-                      rt_unix_set_close_on_exec(sock);
-                      rt_unix_setsockopt(sock, crate::unix::SO_REUSEADDR) true;
-                      rt_unix_bind(sock, (crate::unix::ADDR_INET((rt_unix_inet_addr_loopback, port))));
-                      rt_unix_listen(sock, 4);
-                      listener = Some(sock)
-                  ),  _ => ( ()) } );
-                  clack_log("◇", ( crate::mcp_remote::authorize_instructions(plan.server.name)));
-                  print!("│  {}\n", url);
-                  ignore
-                    (match crate::platform::open::argv(url) {
-                      None => ( -1
-                     ),  Some(argv) => ( (
-                         try
-                           crate::platform::process::create_process(argv).(0) argv rt_unix_stdin(rt_unix_stdout, rt_unix_stderr)
-                         with _ -> -1) } ));
-                  Ok());
-              wait_callback =
-                (||
-                  match *listener {
-                   None => (
-                      Err("OAuth callback listener is not available for this redirect_uri")
-                  ),  Some(sock) => ( (
-                      match crate::platform::process::select([ sock ], vec![], vec![], 300.0) {
-                       vec![], _, _ => ( Err("OAuth authorization timed out")
-                      ),  _ => (
-                          let (client, _ ) = rt_unix_accept cloexec: true sock ;
-                          let buf = crate::bytes::create(8192) ;
-                          let count = rt_unix_read(client, buf, 0, ( crate::bytes::length(buf))) ;
-                          let request = crate::bytes::sub_string(buf, 0, count) ;
-                          let target =
-                            match rt_string_split_on_char(b' ', request) {
-                            ),  [_, target, _ @ ..] => ( target
-                            ) ),  _ => ( "/"
-                          ) } ;
-                          let html =
-                            "<!doctype html><html><body><p>Authorization complete. You can close this window.</p></body></html>"
-                          ;
-                          let response =
-                            format!
-                              "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
-                              (rt_string_length(html)) html
-                          ;
-                          ignore
-                            (rt_unix_write(client, ( crate::bytes::of_string(response)), 0, (rt_string_length(response))));
-                          rt_unix_close(client);
-                          Ok(( crate::mcp_remote::parse_callback(state, (Some("127.0.0.1")), (rt_cat("http://127.0.0.1", target)))))) } )) } );
-              exchange =
-                (|discovery, client, code, redirect_uri, verifier|
-                  let endpoint =
-                    match discovery.metadata {
-                     Some { token_endpoint = Some(endpoint); _ } => ( endpoint
-                    ),  _ => ( rt_cat(discovery.authorization_server, "/token")
-                  ) } ;
-                  let resource =
-                    match
-                      crate::mcp_remote::select_resource(remote.url, discovery.resource)
-                    {
-                     Ok(resource) => ( Some(resource)
-                    ),  Err(_) => ( None
-                  ) } ;
-                  let body =
-                    crate::mcp_remote::token_request_body("authorization_code", client, (Some(redirect_uri)), (Some(code)), (Some(verifier))) refresh_token: None
-                      scope: oauth.scope ~resource
-                  ;
-                  match
-                    http_json("POST", endpoint, (oauth_headers url: endpoint
-                           vec![ ("Content-Type", "application/x-www-form-urlencoded"),
-                             ("Accept", "application/json") ]), body)
-                  {
-                   Err(_), as error => ( error
-                  ),  Ok(response) => ( (
-                      match crate::json::parse(response.body) {
-                       Ok(json) => ( crate::mcp_remote::decode_tokens(json)
-                      ),  Err(_) => ( Err("OAuth token response was not JSON")) } )) } );
+pub fn mcp_authorize(_ctx: &mut Context, _plan: crate::mcp_wiring::AuthPlan) -> Result<(), String> {
+    panic!("RT-STUB: mcp_authorize body stitch")
+}
+// RT-STUB-BODY: pub fn mcp_authorize(ctx: RtAny, plan: crate::mcp_wiring::AuthPlan) -> RtAny {
+// RT-STUB-BODY:       match plan.server.config {
+// RT-STUB-BODY:        crate::mcp::Remote { identity = Some(identity_id); _ } => ( (
+// RT-STUB-BODY:           let entries = crate::cli_wire::entries_configs(ctx.config_entries) ;
+// RT-STUB-BODY:           match
+// RT-STUB-BODY:             rt_list_assoc_opt(identity_id, ( crate::identity_wire::configured(entries)))
+// RT-STUB-BODY:           {
+// RT-STUB-BODY:            Some(crate::identity::Oidc(identity)) => ( (
+// RT-STUB-BODY:               match
+// RT-STUB-BODY:                 crate::identity::authorize((oauth_env(ctx)), identity_id, identity)
+// RT-STUB-BODY:               {
+// RT-STUB-BODY:                Err(message) => ( Err(message)
+// RT-STUB-BODY:               ),  Ok(authorization) => (
+// RT-STUB-BODY:                   print!("Sign in: {}\n", authorization.url);
+// RT-STUB-BODY:                   let poll() =
+// RT-STUB-BODY:                     match authorization.poll() {
+// RT-STUB-BODY:                     )  Some(crate::oauth_exec::Outcome::Settled((_, value))) => ( Ok(value)
+// RT-STUB-BODY:                     ) ),  Some(crate::oauth_exec::Failed(message)) => ( Err(message)
+// RT-STUB-BODY:                     ) ),  None => (
+// RT-STUB-BODY:                         rt_unix_sleepf(0.5);
+// RT-STUB-BODY:                         poll()
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   poll()) } )
+// RT-STUB-BODY:           ),  _ => ( Err( crate::mcp_remote::auth_not_oauth_capable(plan.server.name))) } )
+// RT-STUB-BODY:       ),  _ => ( (
+// RT-STUB-BODY:           match plan.server.config {
+// RT-STUB-BODY:        crate::mcp::Local(_) => ( Err( crate::mcp_remote::auth_not_oauth_capable(plan.server.name))
+// RT-STUB-BODY:       ),  crate::mcp::Remote(remote) => (
+// RT-STUB-BODY:           let oauth =
+// RT-STUB-BODY:             match remote.oauth {
+// RT-STUB-BODY:             ),  crate::mcp::OauthSetting::Oauth_config(config) => ( config
+// RT-STUB-BODY:             ) ),  crate::mcp::OauthSetting::Oauth_default | [crate, mcp, Oauth_disabled @ ..] => (
+// RT-STUB-BODY:                 {
+// RT-STUB-BODY:                   crate::mcp::client_id = None;
+// RT-STUB-BODY:                   client_secret = None;
+// RT-STUB-BODY:                   scope = None;
+// RT-STUB-BODY:                   callback_port = None;
+// RT-STUB-BODY:                   redirect_uri = None;
+// RT-STUB-BODY:                   auth_server_metadata_url = None;
+// RT-STUB-BODY:                 }
+// RT-STUB-BODY:           ) } ) } ;
+// RT-STUB-BODY:           let port = rt_option_value(oauth.callback_port, 19876) ;
+// RT-STUB-BODY:           let redirect_uri =
+// RT-STUB-BODY:             rt_option_value(oauth.redirect_uri, (format!("http://127.0.0.1:{}/callback", port)))
+// RT-STUB-BODY:           ;
+// RT-STUB-BODY:           let state = crate::mcp_remote::new_state() ;
+// RT-STUB-BODY:           let verifier = crate::mcp_remote::new_code_verifier() ;
+// RT-STUB-BODY:           let configured_headers = rt_option_value(remote.headers, vec![]) ;
+// RT-STUB-BODY:           let fetch_json =
+// RT-STUB-BODY:             fetch_json(remote.url, configured_headers)
+// RT-STUB-BODY:           ;
+// RT-STUB-BODY:           let oauth_headers = |url, headers|
+// RT-STUB-BODY:             crate::mcp_remote::oauth_headers(remote.url, configured_headers, url, headers)
+// RT-STUB-BODY:           ;
+// RT-STUB-BODY:           let listener = rt_ref(None) ;
+// RT-STUB-BODY:           let steps : crate::mcp_remote::authorize_steps =
+// RT-STUB-BODY:             {
+// RT-STUB-BODY:               discover =
+// RT-STUB-BODY:                 (||
+// RT-STUB-BODY:                   let resource_meta =
+// RT-STUB-BODY:                     match crate::mcp_remote::protected_resource_metadata_url(remote.url) {
+// RT-STUB-BODY:                      None => ( None
+// RT-STUB-BODY:                     ),  Some(url) => (
+// RT-STUB-BODY:                         rt_option_fold(fetch_json(url)) none: None
+// RT-STUB-BODY:                              some: crate::mcp_remote::decode_resource_metadata
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   let issuer =
+// RT-STUB-BODY:                     match oauth.auth_server_metadata_url {
+// RT-STUB-BODY:                      Some(_) => ( None
+// RT-STUB-BODY:                     ),  None => ( (
+// RT-STUB-BODY:                         match resource_meta {
+// RT-STUB-BODY:                          Some { authorization_servers = first :: _; _ } => (
+// RT-STUB-BODY:                             Some(first)
+// RT-STUB-BODY:                         ),  _ => ( (
+// RT-STUB-BODY:                             match crate::mcp_remote::parse_url(remote.url) {
+// RT-STUB-BODY:                              Some(parts) => ( Some( crate::mcp_remote::origin_of(parts))
+// RT-STUB-BODY:                             ),  None => ( None) } )) } )
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   let metadata_urls =
+// RT-STUB-BODY:                     match oauth.auth_server_metadata_url {
+// RT-STUB-BODY:                      Some(url) => ( [ url ]
+// RT-STUB-BODY:                     ),  None => ( (
+// RT-STUB-BODY:                         match issuer {
+// RT-STUB-BODY:                          Some(issuer) => (
+// RT-STUB-BODY:                             crate::mcp_remote::authorization_server_metadata_urls(issuer)
+// RT-STUB-BODY:                         ),  None => ( vec![]) } )
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   let metadata =
+// RT-STUB-BODY:                     rt_list_find_map((|url|
+// RT-STUB-BODY:                         rt_option_fold(fetch_json(url)) none: None
+// RT-STUB-BODY:                              some: crate::mcp_remote::decode_server_metadata), metadata_urls)
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   match (issuer, metadata) {
+// RT-STUB-BODY:                    None, None => (
+// RT-STUB-BODY:                       Err((format!
+// RT-STUB-BODY:                            "Could not discover OAuth authorization server for %s"
+// RT-STUB-BODY:                            plan.server.name))
+// RT-STUB-BODY:                   ),  Some(expected), Some(metadata) => ( (
+// RT-STUB-BODY:                       /* RFC 8414 section 3.3, with EntraRtAny
+// RT-STUB-BODY:                          {tenantid} template forgiven. */
+// RT-STUB-BODY:                       match
+// RT-STUB-BODY:                         crate::mcp_remote::validate_metadata_issuer(expected, metadata)
+// RT-STUB-BODY:                       {
+// RT-STUB-BODY:                        Err(_), as error => ( error
+// RT-STUB-BODY:                       ),  Ok() => (
+// RT-STUB-BODY:                           Ok
+// RT-STUB-BODY:                             {
+// RT-STUB-BODY:                               crate::mcp_remote::authorization_server = expected;
+// RT-STUB-BODY:                               metadata = Some(metadata);
+// RT-STUB-BODY:                               resource =
+// RT-STUB-BODY:                                 rt_option_bind(resource_meta, (|meta|
+// RT-STUB-BODY:                                     meta.resource));
+// RT-STUB-BODY:                             }) } )
+// RT-STUB-BODY:                   ),  _ => (
+// RT-STUB-BODY:                       Ok
+// RT-STUB-BODY:                         {
+// RT-STUB-BODY:                           crate::mcp_remote::authorization_server =
+// RT-STUB-BODY:                             (match (issuer, metadata) {
+// RT-STUB-BODY:                              Some(issuer), _ => ( issuer
+// RT-STUB-BODY:                             )  None, Some { issuer = Some(issuer); _ } => ( issuer
+// RT-STUB-BODY:                             ),  None, _ => ( remote.url) } );
+// RT-STUB-BODY:                           metadata;
+// RT-STUB-BODY:                           resource =
+// RT-STUB-BODY:                             rt_option_bind(resource_meta, (|meta| meta.resource));
+// RT-STUB-BODY:                         }) } );
+// RT-STUB-BODY:               register =
+// RT-STUB-BODY:                 (|discovery|
+// RT-STUB-BODY:                   match
+// RT-STUB-BODY:                     crate::mcp_remote::registration_kind(remote.oauth, discovery.metadata)
+// RT-STUB-BODY:                   {
+// RT-STUB-BODY:                    [Poly, Static @ ..] => (
+// RT-STUB-BODY:                       Ok
+// RT-STUB-BODY:                         {
+// RT-STUB-BODY:                           crate::mcp_remote::client_id = rt_option_get(oauth.client_id);
+// RT-STUB-BODY:                           client_secret = oauth.client_secret;
+// RT-STUB-BODY:                           redirect_uris = Some([ redirect_uri ]);
+// RT-STUB-BODY:                           raw = crate::json::Json::Object(vec![]);
+// RT-STUB-BODY:                         }
+// RT-STUB-BODY:                   ),  [Poly, Cimd @ ..] => (
+// RT-STUB-BODY:                       Ok
+// RT-STUB-BODY:                         {
+// RT-STUB-BODY:                           crate::mcp_remote::client_id = crate::mcp_remote::client_metadata_url;
+// RT-STUB-BODY:                           client_secret = None;
+// RT-STUB-BODY:                           redirect_uris = None;
+// RT-STUB-BODY:                           raw = crate::json::Json::Object(vec![]);
+// RT-STUB-BODY:                         }
+// RT-STUB-BODY:                   ),  [Poly, Dynamic @ ..] => ( (
+// RT-STUB-BODY:                       let endpoint =
+// RT-STUB-BODY:                         match discovery.metadata {
+// RT-STUB-BODY:                          Some { registration_endpoint = Some(endpoint); _ } => (
+// RT-STUB-BODY:                             Some(endpoint)
+// RT-STUB-BODY:                         ),  _ => ( None
+// RT-STUB-BODY:                       ) } ;
+// RT-STUB-BODY:                       match endpoint {
+// RT-STUB-BODY:                        None => (
+// RT-STUB-BODY:                           Err("OAuth server does not support dynamic client registration")
+// RT-STUB-BODY:                       ),  Some(endpoint) => ( (
+// RT-STUB-BODY:                           let body =
+// RT-STUB-BODY:                             crate::json::to_string(( crate::mcp_remote::client_metadata
+// RT-STUB-BODY:                                  redirect_uris: 
+// RT-STUB-BODY:                                    ( crate::mcp_remote::loopback_redirects(port, "/callback"))
+// RT-STUB-BODY:                                  scope: oauth.scope
+// RT-STUB-BODY:                                  has_secret: (oauth.client_secret != None)))
+// RT-STUB-BODY:                           ;
+// RT-STUB-BODY:                           match
+// RT-STUB-BODY:                             http_json("POST", endpoint, (oauth_headers url: endpoint
+// RT-STUB-BODY:                                    vec![ ("Content-Type", "application/json"),
+// RT-STUB-BODY:                                      ("Accept", "application/json") ]), body)
+// RT-STUB-BODY:                           {
+// RT-STUB-BODY:                            Err(_), as error => ( error
+// RT-STUB-BODY:                           ),  Ok(response) => ( (
+// RT-STUB-BODY:                               match crate::json::parse(response.body) {
+// RT-STUB-BODY:                                Ok(json) => ( (
+// RT-STUB-BODY:                                   match crate::mcp_remote::decode_client_information(json) {
+// RT-STUB-BODY:                                    Some(client) => ( Ok(client)
+// RT-STUB-BODY:                                   ),  None => (
+// RT-STUB-BODY:                                       Err("OAuth client registration did not return a client_id")) } )
+// RT-STUB-BODY:                               ),  Err(_) => (
+// RT-STUB-BODY:                                   Err("OAuth client registration failed")) } )) } )) } )) } );
+// RT-STUB-BODY:               open_url =
+// RT-STUB-BODY:                 (|url|
+// RT-STUB-BODY:                   /* Bind the loopback listener before opening the browser
+// RT-STUB-BODY:                      so the redirect cannot race past us. */
+// RT-STUB-BODY:                   (match crate::mcp_remote::parse_url(redirect_uri) {
+// RT-STUB-BODY:                    Some(parts)
+// RT-STUB-BODY:                     if rt_string_starts_with("127.0.0.1", parts.authority)
+// RT-STUB-BODY:                          || rt_string_starts_with("localhost", parts.authority) => (
+// RT-STUB-BODY:                       let sock = rt_unix_socket(PF_INET, SOCK_STREAM, 0) ;
+// RT-STUB-BODY:                       rt_unix_set_close_on_exec(sock);
+// RT-STUB-BODY:                       rt_unix_setsockopt(sock, SO_REUSEADDR) true;
+// RT-STUB-BODY:                       rt_unix_bind(sock, (ADDR_INET((rt_unix_inet_addr_loopback, port))));
+// RT-STUB-BODY:                       rt_unix_listen(sock, 4);
+// RT-STUB-BODY:                       listener = Some(sock)
+// RT-STUB-BODY:                   ),  _ => ( ()) } );
+// RT-STUB-BODY:                   clack_log("◇", ( crate::mcp_remote::authorize_instructions(plan.server.name)));
+// RT-STUB-BODY:                   print!("│  {}\n", url);
+// RT-STUB-BODY:                   ignore
+// RT-STUB-BODY:                     (match crate::platform::open::argv(url) {
+// RT-STUB-BODY:                       None => ( -1
+// RT-STUB-BODY:                      ),  Some(argv) => ( (
+// RT-STUB-BODY:                          try
+// RT-STUB-BODY:                            crate::platform::process::create_process(argv).(0) argv rt_unix_stdin(rt_unix_stdout, rt_unix_stderr)
+// RT-STUB-BODY:                          with _ -> -1) } ));
+// RT-STUB-BODY:                   Ok());
+// RT-STUB-BODY:               wait_callback =
+// RT-STUB-BODY:                 (||
+// RT-STUB-BODY:                   match *listener {
+// RT-STUB-BODY:                    None => (
+// RT-STUB-BODY:                       Err("OAuth callback listener is not available for this redirect_uri")
+// RT-STUB-BODY:                   ),  Some(sock) => ( (
+// RT-STUB-BODY:                       match crate::platform::process::select([ sock ], vec![], vec![], 300.0) {
+// RT-STUB-BODY:                        vec![], _, _ => ( Err("OAuth authorization timed out")
+// RT-STUB-BODY:                       ),  _ => (
+// RT-STUB-BODY:                           let (client, _ ) = rt_unix_accept cloexec: true sock ;
+// RT-STUB-BODY:                           let buf = rt_bytes_create(8192) ;
+// RT-STUB-BODY:                           let count = rt_unix_read(client, buf, 0, ( rt_bytes_length(buf))) ;
+// RT-STUB-BODY:                           let request = rt_bytes_sub_string(buf, 0, count) ;
+// RT-STUB-BODY:                           let target =
+// RT-STUB-BODY:                             match rt_string_split_on_char(b' ', request) {
+// RT-STUB-BODY:                             ),  [_, target, _ @ ..] => ( target
+// RT-STUB-BODY:                             ) ),  _ => ( "/"
+// RT-STUB-BODY:                           ) } ;
+// RT-STUB-BODY:                           let html =
+// RT-STUB-BODY:                             "<!doctype html><html><body><p>Authorization complete. You can close this window.</p></body></html>"
+// RT-STUB-BODY:                           ;
+// RT-STUB-BODY:                           let response =
+// RT-STUB-BODY:                             format!
+// RT-STUB-BODY:                               "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
+// RT-STUB-BODY:                               (rt_string_length(html)) html
+// RT-STUB-BODY:                           ;
+// RT-STUB-BODY:                           ignore
+// RT-STUB-BODY:                             (rt_unix_write(client, ( rt_bytes_of_string(response)), 0, (rt_string_length(response))));
+// RT-STUB-BODY:                           rt_unix_close(client);
+// RT-STUB-BODY:                           Ok(( crate::mcp_remote::parse_callback(state, (Some("127.0.0.1")), (rt_cat("http://127.0.0.1", target)))))) } )) } );
+// RT-STUB-BODY:               exchange =
+// RT-STUB-BODY:                 (|discovery, client, code, redirect_uri, verifier|
+// RT-STUB-BODY:                   let endpoint =
+// RT-STUB-BODY:                     match discovery.metadata {
+// RT-STUB-BODY:                      Some { token_endpoint = Some(endpoint); _ } => ( endpoint
+// RT-STUB-BODY:                     ),  _ => ( rt_cat(discovery.authorization_server, "/token")
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   let resource =
+// RT-STUB-BODY:                     match
+// RT-STUB-BODY:                       crate::mcp_remote::select_resource(remote.url, discovery.resource)
+// RT-STUB-BODY:                     {
+// RT-STUB-BODY:                      Ok(resource) => ( Some(resource)
+// RT-STUB-BODY:                     ),  Err(_) => ( None
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   let body =
+// RT-STUB-BODY:                     crate::mcp_remote::token_request_body("authorization_code", client, (Some(redirect_uri)), (Some(code)), (Some(verifier))) refresh_token: None
+// RT-STUB-BODY:                       scope: oauth.scope ~resource
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   match
+// RT-STUB-BODY:                     http_json("POST", endpoint, (oauth_headers url: endpoint
+// RT-STUB-BODY:                            vec![ ("Content-Type", "application/x-www-form-urlencoded"),
+// RT-STUB-BODY:                              ("Accept", "application/json") ]), body)
+// RT-STUB-BODY:                   {
+// RT-STUB-BODY:                    Err(_), as error => ( error
+// RT-STUB-BODY:                   ),  Ok(response) => ( (
+// RT-STUB-BODY:                       match crate::json::parse(response.body) {
+// RT-STUB-BODY:                        Ok(json) => ( crate::mcp_remote::decode_tokens(json)
+// RT-STUB-BODY:                       ),  Err(_) => ( Err("OAuth token response was not JSON")) } )) } );
+// RT-STUB-BODY:             }
+// RT-STUB-BODY:           ;
+// RT-STUB-BODY:           let result_ =
+// RT-STUB-BODY:             crate::mcp_remote::run_authorize(plan.server.name, remote.url, plan.method_id, oauth.scope, redirect_uri, state, verifier, (rt_int_of_float((rt_unix_gettimeofday() * 1000.))), steps)
+// RT-STUB-BODY:           ;
+// RT-STUB-BODY:           (match *listener {
+// RT-STUB-BODY:            Some(sock) => ( ( match rt_try(|| (rt_unix_close(sock))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */)
+// RT-STUB-BODY:           ),  None => ( ()) } );
+// RT-STUB-BODY:           rt_result_map((|r: crate::mcp_remote::authorize_result| r.credential), result)) } )
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, match arms/application
+
+pub fn pick_mcp_server(_choices: Vec<String>) -> Option<String> {
+    panic!("RT-STUB: pick_mcp_server body stitch")
+}
+// RT-STUB-BODY: pub fn pick_mcp_server(choices: RtAny) -> RtAny {
+// RT-STUB-BODY:       rt_list_iteri((|index, choice: crate::mcp_remote::auth_choice|
+// RT-STUB-BODY:           print! "│  %d. %s%s%s\n%!" (index + 1) choice.label
+// RT-STUB-BODY:             (if choice.connected { " (connected)" } else { "" } )
+// RT-STUB-BODY:             (match choice.hint { Some(hint) -> rt_cat(rt_cat(" (", hint), ")"),  None => ( "") } )), choices);
+// RT-STUB-BODY:       print!("│  Select MCP server: ", );
+// RT-STUB-BODY:       match read_line() {
+// RT-STUB-BODY:        exception End_of_file => ( Err("Cancelled")
+// RT-STUB-BODY:       ),  line => ( (
+// RT-STUB-BODY:           match rt_int_of_string_opt((rt_string_trim(line)), {
+// RT-STUB-BODY:            Some(n) if n >= 1 && n <= rt_list_length(choices) => (
+// RT-STUB-BODY:               Ok(rt_list_nth(choices, (n - 1))).label
+// RT-STUB-BODY:           ),  _ => (
+// RT-STUB-BODY:               let name = rt_string_trim(line) ;
+// RT-STUB-BODY:               if
+// RT-STUB-BODY:                 rt_list_exists((|c: crate::mcp_remote::auth_choice| c.label = name), choices)
+// RT-STUB-BODY:               { Ok(name)
+// RT-STUB-BODY:               } else { Err("Cancelled")) }  }) )
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
+
+pub fn mcp_auth_command(_args: Vec<String>) -> i64 {
+    panic!("RT-STUB: mcp_auth_command body stitch")
+}
+// RT-STUB-BODY: pub fn mcp_auth_command(args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       if has_help(args) { {
+// RT-STUB-BODY:         print_string(mcp_auth_help());
+// RT-STUB-BODY:         0
+// RT-STUB-BODY:       }
+// RT-STUB-BODY:       } else { if has_version(args) { print_version()
+// RT-STUB-BODY:       } else {
+// RT-STUB-BODY:         match
+// RT-STUB-BODY:           parse_spec("opencode mcp auth", vec![], vec![], args)
+// RT-STUB-BODY:         {
+// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(mcp_auth_help(), message)
+// RT-STUB-BODY:         ),  Ok(parsed) => ( (
+// RT-STUB-BODY:             require_positionals help: mcp_auth_help(1, parsed);
+// RT-STUB-BODY:             let name =
+// RT-STUB-BODY:               match parsed.positionals { vec![] -> None  [name, _ @ ..] => ( Some(name)
+// RT-STUB-BODY:             ) } ;
+// RT-STUB-BODY:             let interactive = interactive_terminal() ;
+// RT-STUB-BODY:             if name == None && !interactive { {
+// RT-STUB-BODY:               print!("│\n■  {}\n", crate::mcp_remote::auth_pass_name);
+// RT-STUB-BODY:               clack_outro("Failed");
+// RT-STUB-BODY:               1
+// RT-STUB-BODY:             }
+// RT-STUB-BODY:             } else { {
+// RT-STUB-BODY:               clack_intro(crate::mcp_remote::auth_intro);
+// RT-STUB-BODY:               let ctx = load_context() ;
+// RT-STUB-BODY:               let before = crate::credential::all(ctx.credentials) ;
+// RT-STUB-BODY:               let registry = mcp_registry(ctx) ;
+// RT-STUB-BODY:               let finish = |code|
+// RT-STUB-BODY:                 let synced = sync_credentials(ctx, before) ;
+// RT-STUB-BODY:                 close_context(ctx);
+// RT-STUB-BODY:                 match synced {
+// RT-STUB-BODY:                  Ok() => ( code
+// RT-STUB-BODY:                 ),  Err(message) => (
+// RT-STUB-BODY:                     prerr_endline((rt_cat("failed to save credential changes: ", message)));
+// RT-STUB-BODY:                     if code == 0 { 1 } else { code
+// RT-STUB-BODY:               ) }  } ;
+// RT-STUB-BODY:               let fail = |message|
+// RT-STUB-BODY:                 clack_log("■", message);
+// RT-STUB-BODY:                 clack_outro("Failed");
+// RT-STUB-BODY:                 finish 1
+// RT-STUB-BODY:               ;
+// RT-STUB-BODY:               let run_plan (plan : crate::mcp_wiring::auth_plan) =
+// RT-STUB-BODY:                 (match plan.warning {
+// RT-STUB-BODY:                  Some(warning) => ( clack_log("▲", warning)
+// RT-STUB-BODY:                 ),  None => ( ()) } );
+// RT-STUB-BODY:                 let proceed =
+// RT-STUB-BODY:                   match plan.confirm {
+// RT-STUB-BODY:                    None => ( Ok(true)
+// RT-STUB-BODY:                   ),  Some(question) => (
+// RT-STUB-BODY:                       print!("│  {} (y/N) ", question);
+// RT-STUB-BODY:                       (match read_line() {
+// RT-STUB-BODY:                        exception End_of_file => ( Ok(false)
+// RT-STUB-BODY:                       ),  line => (
+// RT-STUB-BODY:                           let answer = rt_string_lowercase_ascii((rt_string_trim(line))) ;
+// RT-STUB-BODY:                           Ok(answer = "y" || answer = "yes")) } )
+// RT-STUB-BODY:                 ) } ;
+// RT-STUB-BODY:                 match proceed {
+// RT-STUB-BODY:                  Err(message) => ( fail message
+// RT-STUB-BODY:                 ),  Ok(false) => (
+// RT-STUB-BODY:                     clack_outro("Cancelled");
+// RT-STUB-BODY:                     finish 0
+// RT-STUB-BODY:                 ),  Ok(true) => ( (
+// RT-STUB-BODY:                     match
+// RT-STUB-BODY:                       crate::mcp_wiring::complete_auth(registry, plan, (mcp_authorize(ctx)))
+// RT-STUB-BODY:                     {
+// RT-STUB-BODY:                      Ok(_) => (
+// RT-STUB-BODY:                         clack_outro("Done");
+// RT-STUB-BODY:                         finish 0
+// RT-STUB-BODY:                     ),  Err(message) => ( fail message) } )
+// RT-STUB-BODY:               ) } ;
+// RT-STUB-BODY:               match
+// RT-STUB-BODY:                 crate::mcp_wiring::start_auth(interactive, registry, name)
+// RT-STUB-BODY:               {
+// RT-STUB-BODY:                Err(message) => ( fail message
+// RT-STUB-BODY:               ),  Ok(crate::mcp_wiring::Auth_no_servers(message)) => (
+// RT-STUB-BODY:                   clack_log("▲", crate::mcp_remote::auth_no_servers);
+// RT-STUB-BODY:                   clack_log("●", (rt_string_sub(message, (rt_string_length(crate::mcp_remote::auth_no_servers) + 1), (rt_string_length(message, - rt_string_length, crate::mcp_remote::auth_no_servers) - 1))));
+// RT-STUB-BODY:                   clack_outro("Done");
+// RT-STUB-BODY:                   finish 0
+// RT-STUB-BODY:               ),  Ok(crate::mcp_wiring::Auth_plan(plan)) => ( run_plan plan
+// RT-STUB-BODY:               ),  Ok(crate::mcp_wiring::Auth_pick(choices)) => ( (
+// RT-STUB-BODY:                   match pick_mcp_server(choices) {
+// RT-STUB-BODY:                    Err(_) => (
+// RT-STUB-BODY:                       clack_outro("Cancelled");
+// RT-STUB-BODY:                       finish 0
+// RT-STUB-BODY:                   ),  Ok(picked) => ( (
+// RT-STUB-BODY:                       match crate::mcp_wiring::plan_auth(interactive, registry, picked) {
+// RT-STUB-BODY:                        Err(message) => ( fail message
+// RT-STUB-BODY:                       ),  Ok(plan) => ( run_plan plan) } )) } )
+// RT-STUB-BODY:             ) } } } )
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
+
+pub fn mcp_logout_command(_args: Vec<String>) -> i64 {
+    panic!("RT-STUB: mcp_logout_command body stitch")
+}
+// RT-STUB-BODY: pub fn mcp_logout_command(args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       if has_help(args) { {
+// RT-STUB-BODY:         print_string(mcp_logout_help());
+// RT-STUB-BODY:         0
+// RT-STUB-BODY:       }
+// RT-STUB-BODY:       } else { if has_version(args) { print_version()
+// RT-STUB-BODY:       } else {
+// RT-STUB-BODY:         match
+// RT-STUB-BODY:           parse_spec("opencode mcp logout", vec![], vec![], args)
+// RT-STUB-BODY:         {
+// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(mcp_logout_help(), message)
+// RT-STUB-BODY:         ),  Ok(parsed) => ( (
+// RT-STUB-BODY:             require_positionals help: mcp_logout_help(1, parsed);
+// RT-STUB-BODY:             match parsed.positionals {
+// RT-STUB-BODY:              vec![] => ( error_exit(mcp_logout_help(), "Missing required argument: name")
+// RT-STUB-BODY:             ),  [name, _ @ ..] => (
+// RT-STUB-BODY:                 let ctx = load_context() ;
+// RT-STUB-BODY:                 let before = crate::credential::all(ctx.credentials) ;
+// RT-STUB-BODY:                 let registry = mcp_registry(ctx) ;
+// RT-STUB-BODY:                 let result_ = crate::mcp_wiring::logout(registry, name) ;
+// RT-STUB-BODY:                 let synced = sync_credentials(ctx, before) ;
+// RT-STUB-BODY:                 close_context(ctx);
+// RT-STUB-BODY:                 (match (result, synced) {
+// RT-STUB-BODY:                  Ok(_), Err(message) => (
+// RT-STUB-BODY:                     prerr_endline((rt_cat("failed to save credential changes: ", message)));
+// RT-STUB-BODY:                     1
+// RT-STUB-BODY:                 ),  Ok(message), Ok() => (
+// RT-STUB-BODY:                     print_endline(message);
+// RT-STUB-BODY:                     0
+// RT-STUB-BODY:                 ),  Err(message), _ => (
+// RT-STUB-BODY:                     raise((handler_fail(message)
+// RT-STUB-BODY:                          [ "at <anonymous> \
+// RT-STUB-BODY:                             (/$bunfs/root/chunk-c44mwh5r.js:2:1066)";
+// RT-STUB-BODY:                            "at cli.mcp.logout \
+// RT-STUB-BODY:                             (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+// RT-STUB-BODY:                            "at cli.mcp.logout (definition) \
+// RT-STUB-BODY:                             (/$bunfs/root/chunk-c44mwh5r.js:2:1303)" ])))
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments
+
+pub fn mcp_command(args: Vec<String>) -> i64 {
+    // RT-TODO: parent_dispatch sibling signature is RtAny.
+    match args.first().map(|arg| arg.as_str()) {
+        Some("list") => mcp_list_command(args[1..].to_vec()),
+        Some("add") => mcp_add_command(args[1..].to_vec()),
+        Some("auth") => mcp_auth_command(args[1..].to_vec()),
+        Some("logout") => mcp_logout_command(args[1..].to_vec()),
+        _ => {
+            if has_help(args) {
+                print_string(&mcp_help());
+                0
+            } else {
+                rt_error_exit(&mcp_help(), "Unknown command")
             }
-          ;
-          let result_ =
-            crate::mcp_remote::run_authorize(plan.server.name, remote.url, plan.method_id, oauth.scope, redirect_uri, state, verifier, (rt_int_of_float((rt_unix_gettimeofday() * 1000.))), steps)
-          ;
-          (match *listener {
-           Some(sock) => ( ( match rt_try(|| (rt_unix_close(sock))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */)
-          ),  None => ( ()) } );
-          crate::result::map((|r: crate::mcp_remote::authorize_result| r.credential), result)) } )
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn pick_mcp_server(choices: RtAny) -> RtAny {
-      rt_list_iteri((|index, choice: crate::mcp_remote::auth_choice|
-          print! "│  %d. %s%s%s\n%!" (index + 1) choice.label
-            (if choice.connected { " (connected)" } else { "" } )
-            (match choice.hint { Some(hint) -> rt_cat(rt_cat(" (", hint), ")"),  None => ( "") } )), choices);
-      print!("│  Select MCP server: ", );
-      match read_line() {
-       exception End_of_file => ( Err("Cancelled")
-      ),  line => ( (
-          match rt_int_of_string_opt((rt_string_trim(line)), {
-           Some(n) if n >= 1 && n <= rt_list_length(choices) => (
-              Ok(rt_list_nth(choices, (n - 1))).label
-          ),  _ => (
-              let name = rt_string_trim(line) ;
-              if
-                rt_list_exists((|c: crate::mcp_remote::auth_choice| c.label = name), choices)
-              { Ok(name)
-              } else { Err("Cancelled")) }  }) )
-) } }
-
-// RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
-pub fn mcp_auth_command(args: Vec<String>) -> RtAny {
-      if has_help(args) { {
-        print_string(mcp_auth_help());
-        0
-      }
-      } else { if has_version(args) { print_version()
-      } else {
-        match
-          parse_spec("opencode mcp auth", vec![], vec![], args)
-        {
-         }  }  Err(message) => ( error_exit(mcp_auth_help(), message)
-        ),  Ok(parsed) => ( (
-            require_positionals help: mcp_auth_help(1, parsed);
-            let name =
-              match parsed.positionals { vec![] -> None  [name, _ @ ..] => ( Some(name)
-            ) } ;
-            let interactive = interactive_terminal() ;
-            if name == None && not interactive { {
-              print!("│\n■  {}\n", crate::mcp_remote::auth_pass_name);
-              clack_outro("Failed");
-              1
-            }
-            } else { {
-              clack_intro(crate::mcp_remote::auth_intro);
-              let ctx = load_context() ;
-              let before = crate::credential::all(ctx.credentials) ;
-              let registry = mcp_registry(ctx) ;
-              let finish = |code|
-                let synced = sync_credentials(ctx, before) ;
-                close_context(ctx);
-                match synced {
-                 Ok() => ( code
-                ),  Err(message) => (
-                    prerr_endline((rt_cat("failed to save credential changes: ", message)));
-                    if code == 0 { 1 } else { code
-              ) }  } ;
-              let fail = |message|
-                clack_log("■", message);
-                clack_outro("Failed");
-                finish 1
-              ;
-              let run_plan (plan : crate::mcp_wiring::auth_plan) =
-                (match plan.warning {
-                 Some(warning) => ( clack_log("▲", warning)
-                ),  None => ( ()) } );
-                let proceed =
-                  match plan.confirm {
-                   None => ( Ok(true)
-                  ),  Some(question) => (
-                      print!("│  {} (y/N) ", question);
-                      (match read_line() {
-                       exception End_of_file => ( Ok(false)
-                      ),  line => (
-                          let answer = rt_string_lowercase_ascii((rt_string_trim(line))) ;
-                          Ok(answer = "y" || answer = "yes")) } )
-                ) } ;
-                match proceed {
-                 Err(message) => ( fail message
-                ),  Ok(false) => (
-                    clack_outro("Cancelled");
-                    finish 0
-                ),  Ok(true) => ( (
-                    match
-                      crate::mcp_wiring::complete_auth(registry, plan, (mcp_authorize(ctx)))
-                    {
-                     Ok(_) => (
-                        clack_outro("Done");
-                        finish 0
-                    ),  Err(message) => ( fail message) } )
-              ) } ;
-              match
-                crate::mcp_wiring::start_auth(interactive, registry, name)
-              {
-               Err(message) => ( fail message
-              ),  Ok(crate::mcp_wiring::Auth_no_servers(message)) => (
-                  clack_log("▲", crate::mcp_remote::auth_no_servers);
-                  clack_log("●", (rt_string_sub(message, (rt_string_length(crate::mcp_remote::auth_no_servers) + 1), (rt_string_length(message, - rt_string_length, crate::mcp_remote::auth_no_servers) - 1))));
-                  clack_outro("Done");
-                  finish 0
-              ),  Ok(crate::mcp_wiring::Auth_plan(plan)) => ( run_plan plan
-              ),  Ok(crate::mcp_wiring::Auth_pick(choices)) => ( (
-                  match pick_mcp_server(choices) {
-                   Err(_) => (
-                      clack_outro("Cancelled");
-                      finish 0
-                  ),  Ok(picked) => ( (
-                      match crate::mcp_wiring::plan_auth(interactive, registry, picked) {
-                       Err(message) => ( fail message
-                      ),  Ok(plan) => ( run_plan plan) } )) } )
-            ) } } } )
-) } }
-
-// RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
-pub fn mcp_logout_command(args: Vec<String>) -> RtAny {
-      if has_help(args) { {
-        print_string(mcp_logout_help());
-        0
-      }
-      } else { if has_version(args) { print_version()
-      } else {
-        match
-          parse_spec("opencode mcp logout", vec![], vec![], args)
-        {
-         }  }  Err(message) => ( error_exit(mcp_logout_help(), message)
-        ),  Ok(parsed) => ( (
-            require_positionals help: mcp_logout_help(1, parsed);
-            match parsed.positionals {
-             vec![] => ( error_exit(mcp_logout_help(), "Missing required argument: name")
-            ),  [name, _ @ ..] => (
-                let ctx = load_context() ;
-                let before = crate::credential::all(ctx.credentials) ;
-                let registry = mcp_registry(ctx) ;
-                let result_ = crate::mcp_wiring::logout(registry, name) ;
-                let synced = sync_credentials(ctx, before) ;
-                close_context(ctx);
-                (match (result, synced) {
-                 Ok(_), Err(message) => (
-                    prerr_endline((rt_cat("failed to save credential changes: ", message)));
-                    1
-                ),  Ok(message), Ok() => (
-                    print_endline(message);
-                    0
-                ),  Err(message), _ => (
-                    raise((handler_fail(message)
-                         [ "at <anonymous> \
-                            (/$bunfs/root/chunk-c44mwh5r.js:2:1066)";
-                           "at cli.mcp.logout \
-                            (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-                           "at cli.mcp.logout (definition) \
-                            (/$bunfs/root/chunk-c44mwh5r.js:2:1303)" ])))
-}
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn mcp_command(args: Vec<String>) -> RtAny {
-      parent_dispatch help: mcp_help command: "opencode mcp"
-        subs: 
-          [
-            ("list", mcp_list_help, mcp_list_command);
-            ("add", mcp_add_help, mcp_add_command);
-            ("auth", mcp_auth_help, mcp_auth_command);
-            ("logout", mcp_logout_help, mcp_logout_command);
-          ]
-        args
-}
-
-/* --- plugin --- */
-
-/* cli/src/config/config.ts Config.get, plugins field only:
-   OPENCODE_CLI_CONFIG_CONTENT is parsed as a record and deep-merged
-   over cli.json (mergeRecords), so its Vec<plugins> replaces the
-   file'Vec<s> wholesale (arrays are not records; an Vec<empty>
-   clears the Vec<file>, a missing key keeps it). Content that
-   fails the whole Info decode (any field, not just plugins) is
-   ignored entirely, keeping the Vec<file>. An invalid cli.json
-   fails the load and get() returns the serviceRtAny last-good
-   value (config.ts `last`, starting as merge(content)): within
-   one process a file edited into invalidity keeps the plugins
-   from the last successful load instead of dropping to the env
-   content alone; a missing file loads as merge(content) and
-   replaces last-good. No {env:} substitution happens on this
-   path, unlike server config. */
 pub fn cli_config_plugins_last(arg0: RtAny /* pattern: String * Vec<Json> */, list_: RtAny, ref_: RtAny) -> RtAny {
      ref []
 }
 
 // RT-TODO: compile-loop fix: cons/list pattern, exception handling, match arms/application
-pub fn cli_config_plugins(path: &str) -> RtAny {
-      /* The whole document goes through the Info decode first: a
-         schema-invalid field anywhere (not just plugins) fails the
-         load, and a schema-invalid env document is dropped whole,
-         its plugins included. */
-      let plugins_field = |fields|
-        match rt_list_assoc_opt "plugins" fields with
-        | Some(crate::json::Array entries) -> Some(Some entries)
-        | _ -> Some None
-      ;
-      let of_text = |text|
-        match crate::json::parse text with
-        | Ok json -> (
-            match crate::tui_effects::decode_cli_config json with
-            | Some(crate::json::Object fields) -> plugins_field fields
-            | _ -> None)
-        | Error _ -> None
-      ;
-      let file =
-        match (try Some(read_file path) with Sys_error _ -> None) with
-        | None -> if rt_sys_file_exists path then None else Some None
-        | Some text -> of_text text
-      ;
-      let content =
-        match rt_sys_getenv_opt "OPENCODE_CLI_CONFIG_CONTENT" with
-        | Some text when text != "" -> of_text text
-        | _ -> Some None
-      ;
-      let remember = |entries|
-        cli_config_plugins_last =
-          (path, entries)
-          :: rt_list_remove_assoc path *cli_config_plugins_last;
-        entries
-      ;
-      match file with
-      | None ->
-          /* Load failed: last-good, which starts as merge(content). */
-          (match rt_list_assoc_opt path *cli_config_plugins_last with
-           | Some entries -> entries
-           | None -> (
-               match content with Some(Some entries) -> entries | _ -> []))
-      | Some file_plugins ->
-          remember
-            (match content with
-             | Some(Some entries) -> entries
-             | Some None | None -> (
-                 match file_plugins with Some entries -> entries | None -> []))
+pub fn cli_config_plugins(_path: &str) -> Vec<(String, crate::json::Json)> {
+    panic!("RT-STUB: cli_config_plugins body stitch")
 }
+// RT-STUB-BODY: pub fn cli_config_plugins(path: &str) -> RtAny {
+// RT-STUB-BODY:       /* The whole document goes through the Info decode first: a
+// RT-STUB-BODY:          schema-invalid field anywhere (!just plugins) fails the
+// RT-STUB-BODY:          load, and a schema-invalid env document is dropped whole,
+// RT-STUB-BODY:          its plugins included. */
+// RT-STUB-BODY:       let plugins_field = |fields|
+// RT-STUB-BODY:         match rt_list_assoc_opt "plugins" fields with
+// RT-STUB-BODY:         | Some(crate::json::Json::Array entries) -> Some(Some(entries))
+// RT-STUB-BODY:         | _ -> Some None
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let of_text = |text|
+// RT-STUB-BODY:         match crate::json::parse text with
+// RT-STUB-BODY:         | Ok(json) -> (
+// RT-STUB-BODY:             match crate::tui_effects::decode_cli_config json with
+// RT-STUB-BODY:             | Some(crate::json::Json::Object fields) -> plugins_field fields
+// RT-STUB-BODY:             | _ -> None)
+// RT-STUB-BODY:         | Error _ -> None
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let file =
+// RT-STUB-BODY:         match (try Some(read_file path) with Sys_error _ -> None) with
+// RT-STUB-BODY:         | None -> if rt_sys_file_exists path then None else Some None
+// RT-STUB-BODY:         | Some(text) -> of_text text
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let content =
+// RT-STUB-BODY:         match rt_sys_getenv_opt "OPENCODE_CLI_CONFIG_CONTENT" with
+// RT-STUB-BODY:         | Some(text) when text != "" -> of_text text
+// RT-STUB-BODY:         | _ -> Some None
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let remember = |entries|
+// RT-STUB-BODY:         cli_config_plugins_last =
+// RT-STUB-BODY:           (path, entries)
+// RT-STUB-BODY:           :: rt_list_remove_assoc path *cli_config_plugins_last;
+// RT-STUB-BODY:         entries
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       match file with
+// RT-STUB-BODY:       | None ->
+// RT-STUB-BODY:           /* Load failed: last-good, which starts as merge(content). */
+// RT-STUB-BODY:           (match rt_list_assoc_opt path *cli_config_plugins_last with
+// RT-STUB-BODY:            | Some(entries) -> entries
+// RT-STUB-BODY:            | None -> (
+// RT-STUB-BODY:                match content with Some(Some(entries)) -> entries | _ -> []))
+// RT-STUB-BODY:       | Some(file_plugins) ->
+// RT-STUB-BODY:           remember
+// RT-STUB-BODY:             (match content with
+// RT-STUB-BODY:              | Some(Some(entries)) -> entries
+// RT-STUB-BODY:              | Some None | None -> (
+// RT-STUB-BODY:                  match file_plugins with Some(entries) -> entries | None -> []))
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: function pattern match, match arms/application
 
-// RT-TODO: compile-loop fix: function pattern match, match arms/application
 pub fn plugin_entry_target() -> RtAny {
-     function
-      | crate::json::String target -> Some target
-      | crate::json::Object fields -> (
-          match rt_list_assoc_opt "package" fields with
-          | Some(crate::json::String target) -> Some target
-          | _ -> None)
-      | _ -> None
+    panic!("RT-STUB: plugin_entry_target body stitch")
+}
+// RT-STUB-BODY: pub fn plugin_entry_target() -> RtAny {
+// RT-STUB-BODY:      function
+// RT-STUB-BODY:       | crate::json::Json::String target -> Some(target)
+// RT-STUB-BODY:       | crate::json::Json::Object fields -> (
+// RT-STUB-BODY:           match rt_list_assoc_opt "package" fields with
+// RT-STUB-BODY:           | Some(crate::json::Json::String target) -> Some(target)
+// RT-STUB-BODY:           | _ -> None)
+// RT-STUB-BODY:       | _ -> None
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: /* npm-package-arg registry/git classification (util/npm.ts parse):
+// RT-STUB-BODY:    registry name[@spec] or a git specifier; local paths, file: and
+// RT-STUB-BODY:    bare URLs are !installable plugin targets. */
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+
+pub fn plugin_target_kind(_spec: &str) -> RtAny {
+    panic!("RT-STUB: plugin_target_kind body stitch")
+}
+// RT-STUB-BODY: pub fn plugin_target_kind(spec: RtAny) -> RtAny {
+// RT-STUB-BODY:       let starts = |prefix| rt_string_starts_with prefix spec ;
+// RT-STUB-BODY:       if
+// RT-STUB-BODY:         starts "rt_cat(git, " || starts ")git://" || starts "github:" || starts "gitlab:"
+// RT-STUB-BODY:         || starts "bitbucket:" || starts "gist:"
+// RT-STUB-BODY:         || (rt_string_contains(spec, b'/') && rt_string_contains(spec, b':')
+// RT-STUB-BODY:             && (starts "http://" || starts "https://" || starts "ssh://")
+// RT-STUB-BODY:             && rt_string_ends_with(".git", (match rt_string_index_opt(spec, b'#') {
+// RT-STUB-BODY:                   Some(i) => ( rt_string_sub(spec, 0, i)
+// RT-STUB-BODY:                  ),  None => ( spec) } )))
+// RT-STUB-BODY:       then Poly::Git
+// RT-STUB-BODY:       else if
+// RT-STUB-BODY:         starts "." || starts "/" || starts "~" || starts "file:" || starts "link:"
+// RT-STUB-BODY:         || starts "http://" || starts "https://" || spec == ""
+// RT-STUB-BODY:         || rt_string_contains(spec, b' ') || rt_string_contains(spec, b'\\')
+// RT-STUB-BODY:       { Poly::Invalid
+// RT-STUB-BODY:       } else {
+// RT-STUB-BODY:         /* name or @scope/name, optional @spec */
+// RT-STUB-BODY:         let name_part =
+// RT-STUB-BODY:           if starts "@" {
+// RT-STUB-BODY:             match rt_string_index_from_opt(spec, 1, b'/') {
+// RT-STUB-BODY:              }  }  None => ( None
+// RT-STUB-BODY:             ),  Some(slash) => ( (
+// RT-STUB-BODY:                 match rt_string_index_from_opt(spec, (slash + 1), b'@') {
+// RT-STUB-BODY:                  Some(at) => ( Some(rt_string_sub(spec, 0, at))
+// RT-STUB-BODY:                 ),  None => ( Some(spec)) } )
+// RT-STUB-BODY:           else
+// RT-STUB-BODY:             match rt_string_index_opt(spec, b'@') {
+// RT-STUB-BODY:             ),  Some(at) => ( Some(rt_string_sub(spec, 0, at))
+// RT-STUB-BODY:             ) )),  None => ( Some(spec)
+// RT-STUB-BODY:         ) } ) } ;
+// RT-STUB-BODY:         match name_part {
+// RT-STUB-BODY:          Some(name)
+// RT-STUB-BODY:           if name != ""
+// RT-STUB-BODY:                && rt_string_for_all((|c|
+// RT-STUB-BODY:                       (c >= b'a' && c <= b'z')
+// RT-STUB-BODY:                       || (c >= b'0' && c <= b'9')
+// RT-STUB-BODY:                       || c = b'-' || c = b'.' || c = b'_' || c = b'~' || c = b'@'
+// RT-STUB-BODY:                       || c = b'/'), name) => (
+// RT-STUB-BODY:             Poly::Registry(name)
+// RT-STUB-BODY:         ),  _ => ( Poly::Invalid
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: match arms/application
+
+pub fn plugin_cache_key(_spec: &str) -> String {
+    panic!("RT-STUB: plugin_cache_key body stitch")
+}
+// RT-STUB-BODY: pub fn plugin_cache_key(spec: RtAny) -> RtAny {
+// RT-STUB-BODY:       match plugin_target_kind(spec) {
+// RT-STUB-BODY:        Poly::Registry(name) => (
+// RT-STUB-BODY:           let spec_part =
+// RT-STUB-BODY:             if spec == name { "latest"
+// RT-STUB-BODY:             } else { rt_string_sub(spec, (rt_string_length(name) + 1), (rt_string_length(spec, - rt_string_length, name) - 1))
+// RT-STUB-BODY:            } ;
+// RT-STUB-BODY:           rt_cat(name, "@"), + spec_part
+// RT-STUB-BODY:       ),  _ => ( spec
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: cons/list pattern, exception handling, match arms/application
+
+pub fn plugin_install_dir(_paths: &crate::platform::paths::Paths, _spec: &str) -> String {
+    panic!("RT-STUB: plugin_install_dir body stitch")
+}
+// RT-STUB-BODY: pub fn plugin_install_dir(paths: RtAny, spec: RtAny) -> RtAny {
+// RT-STUB-BODY:       let base =
+// RT-STUB-BODY:         rt_filename_concat((rt_filename_concat(paths).paths::cache "npm"), (plugin_cache_key(spec)))
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let generations =
+// RT-STUB-BODY:         match rt_try(|| (rt_list_sort(compare, rt_list_filter_map(rt_int_of_string_opt), rt_array_to_list(rt_sys_readdir(base))))) { Ok(__rt_v) => (__rt_v), Err(_) => (vec![]) } /* RT-TODO: try handler pattern */;
+// RT-STUB-BODY:       match rt_list_rev(generations) {
+// RT-STUB-BODY:        [latest, _ @ ..] => ( rt_filename_concat(base, (rt_string_of_int(latest)))
+// RT-STUB-BODY:       ),  vec![] => ( rt_filename_concat(base, "1")
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: /* handlers/plugin/list.ts configured TUI rows: entries from the
+// RT-STUB-BODY:    merged cli config (file + OPENCODE_CLI_CONFIG_CONTENT); skipped
+// RT-STUB-BODY:    directives drop out, a local directory lists only with a TUI
+// RT-STUB-BODY:    entrypoint, and a package lists only when installed in the npm
+// RT-STUB-BODY:    cache with a TUI entrypoint (npm.resolve + Host.resolve). */
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
+
+pub fn tui_plugin_rows(_paths: &crate::platform::paths::Paths) -> RtAny {
+    panic!("RT-STUB: tui_plugin_rows body stitch")
+}
+// RT-STUB-BODY: pub fn tui_plugin_rows(paths: RtAny) -> RtAny {
+// RT-STUB-BODY:       let config_path = rt_filename_concat(paths).paths::config "cli.json" ;
+// RT-STUB-BODY:       rt_list_filter_map((|target|
+// RT-STUB-BODY:              let local =
+// RT-STUB-BODY:                if rt_string_starts_with("file://", target) {
+// RT-STUB-BODY:                  Some(rt_string_sub(target, 7, (rt_string_length(target) - 7)))
+// RT-STUB-BODY:                } else { if
+// RT-STUB-BODY:                  rt_string_starts_with("./", target)
+// RT-STUB-BODY:                  || rt_string_starts_with("../", target)
+// RT-STUB-BODY:                { Some(rt_filename_concat(paths).paths::config target)
+// RT-STUB-BODY:                } else { if rt_string_starts_with("/", target) { Some(target)
+// RT-STUB-BODY:                } else { None
+// RT-STUB-BODY:               }  }  } ;
+// RT-STUB-BODY:              match local {
+// RT-STUB-BODY:               Some(directory) => (
+// RT-STUB-BODY:                  let directory = crate::plugin::normalize_path(directory) ;
+// RT-STUB-BODY:                  if
+// RT-STUB-BODY:                    is_directory(directory)
+// RT-STUB-BODY:                    && ( crate::plugin::resolve_entrypoints(directory)).tui != None
+// RT-STUB-BODY:                  {
+// RT-STUB-BODY:                    Some
+// RT-STUB-BODY:                      { crate::plugin::target = directory; version() = Some("local") }
+// RT-STUB-BODY:                  } else { None
+// RT-STUB-BODY:              )  }  None => ( (
+// RT-STUB-BODY:                  match plugin_target_kind(target) {
+// RT-STUB-BODY:                   [Poly, Invalid @ ..] => ( None
+// RT-STUB-BODY:                  ),  kind => (
+// RT-STUB-BODY:                      let name =
+// RT-STUB-BODY:                        match kind { Poly::Registry(name), -> name ),  _ => ( target
+// RT-STUB-BODY:                      ) } ;
+// RT-STUB-BODY:                      let directory =
+// RT-STUB-BODY:                        rt_filename_concat((rt_filename_concat((plugin_install_dir(paths, target)), "node_modules")), name)
+// RT-STUB-BODY:                      ;
+// RT-STUB-BODY:                      if
+// RT-STUB-BODY:                        !(is_directory(directory))
+// RT-STUB-BODY:                        || ( crate::plugin::resolve_entrypoints(name, directory)).tui
+// RT-STUB-BODY:                           == None
+// RT-STUB-BODY:                      { None
+// RT-STUB-BODY:                      } else {
+// RT-STUB-BODY:                        let version() =
+// RT-STUB-BODY:                          match
+// RT-STUB-BODY:                            (match rt_try(|| (Some((read_file((rt_filename_concat(directory, "package.json"))))))) { Ok(__rt_v) => (__rt_v), Err(_) => (None) } /* RT-TODO: try handler pattern */)
+// RT-STUB-BODY:                          {
+// RT-STUB-BODY:                          )  }  Some(text) => ( (
+// RT-STUB-BODY:                              match crate::json::parse(text) {
+// RT-STUB-BODY:                               Ok(json) => ( (
+// RT-STUB-BODY:                                  match crate::json::find("version", json) {
+// RT-STUB-BODY:                                   Some(crate::json::Json::String(version())) => ( Some(version())
+// RT-STUB-BODY:                                  ),  _ => ( None) } )
+// RT-STUB-BODY:                              ),  Err(_) => ( None) } )
+// RT-STUB-BODY:                          ) ),  None => ( None
+// RT-STUB-BODY:                        ) } ;
+// RT-STUB-BODY:                        Some { crate::plugin::target; version() }) } , dedup_targets(rt_list_filter((|target| !( crate::plugin::is_skipped_target(target)))), rt_list_filter_map(plugin_entry_target(), cli_config_plugins(config_path))))) } ))
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+
+pub fn plugin_list_command(_args: Vec<String>) -> i64 {
+    panic!("RT-STUB: plugin_list_command body stitch")
+}
+// RT-STUB-BODY: pub fn plugin_list_command(args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       if has_help(args) { {
+// RT-STUB-BODY:         print_string(plugin_list_help());
+// RT-STUB-BODY:         0
+// RT-STUB-BODY:       }
+// RT-STUB-BODY:       } else { if has_version(args) { print_version()
+// RT-STUB-BODY:       } else {
+// RT-STUB-BODY:         match
+// RT-STUB-BODY:           parse_spec("opencode Vec<plugin>", vec![], [ "--builtin" ], args)
+// RT-STUB-BODY:         {
+// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(plugin_list_help(), message)
+// RT-STUB-BODY:         ),  Ok(parsed) => (
+// RT-STUB-BODY:             require_positionals(plugin_list_help(), 0, parsed);
+// RT-STUB-BODY:             match explicit_server_endpoint(parsed) {
+// RT-STUB-BODY:             ),  Err(message) => (
+// RT-STUB-BODY:                 raise((server_connection_error handler: "plugin.list"
+// RT-STUB-BODY:                      chunk: "chunk-a1hjtrtz.js" resolve_at: "2:1572"
+// RT-STUB-BODY:                      definition_at: "2:1515" message))
+// RT-STUB-BODY:             ) ),  Ok(Some(endpoint)) => ( (
+// RT-STUB-BODY:                 match remote_data(endpoint, "GET", "/api/plugin") None {
+// RT-STUB-BODY:                  Err(message) => ( prerr_endline(message); 1
+// RT-STUB-BODY:                 ),  Ok(crate::json::Json::Array(rows)) => (
+// RT-STUB-BODY:                     let builtin = has_bool(parsed, "--builtin") ;
+// RT-STUB-BODY:                     let plugins =
+// RT-STUB-BODY:                       rt_list_map((|row|
+// RT-STUB-BODY:                           let source =
+// RT-STUB-BODY:                             match crate::json::find("source", row) {
+// RT-STUB-BODY:                              Some(source) => ( (
+// RT-STUB-BODY:                                 match remote_string(source, "type") {
+// RT-STUB-BODY:                                  Some("package") => (
+// RT-STUB-BODY:                                     crate::plugin::Source::Package
+// RT-STUB-BODY:                                       {
+// RT-STUB-BODY:                                         target =
+// RT-STUB-BODY:                                           rt_option_value((remote_string(source, "target")), "-");
+// RT-STUB-BODY:                                         version() = remote_string(source, "version");
+// RT-STUB-BODY:                                         outdated = false;
+// RT-STUB-BODY:                                         updating = false;
+// RT-STUB-BODY:                                       }
+// RT-STUB-BODY:                                 ),  Some("local") => (
+// RT-STUB-BODY:                                     crate::plugin::Source::Local((rt_option_value((remote_string(source, "path")), "-")))
+// RT-STUB-BODY:                                 ),  Some("sdk") => ( crate::plugin::Source::Sdk
+// RT-STUB-BODY:                                 ),  _ => ( crate::plugin::Source::Builtin) } )
+// RT-STUB-BODY:                             ),  None => ( crate::plugin::Source::Builtin
+// RT-STUB-BODY:                           ) } ;
+// RT-STUB-BODY:                           {
+// RT-STUB-BODY:                             crate::plugin::id = remote_string(row, "id");
+// RT-STUB-BODY:                             source;
+// RT-STUB-BODY:                             features = crate::plugin::no_features;
+// RT-STUB-BODY:                             state = crate::plugin::State::Active;
+// RT-STUB-BODY:                           }), rows)
+// RT-STUB-BODY:                     ;
+// RT-STUB-BODY:                     print_endline(( crate::plugin::list_output(builtin, plugins, vec![])));
+// RT-STUB-BODY:                     0
+// RT-STUB-BODY:                 ),  Ok(_) => ( prerr_endline("Invalid response from server"); 1) } )
+// RT-STUB-BODY:             ) ),  Ok(None) => (
+// RT-STUB-BODY:             let ctx = load_context() ) } ;
+// RT-STUB-BODY:             let plugins = plugins_of_ctx(ctx) ;
+// RT-STUB-BODY:             print_endline(( crate::plugin::list_output builtin: (has_bool(parsed, "--builtin")) plugins
+// RT-STUB-BODY:                  (tui_plugin_rows(( crate::platform::paths::current())))));
+// RT-STUB-BODY:             close_context(ctx);
+// RT-STUB-BODY:             0
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: /* --- plugin add/check/update/remove (handlers/plugin/ * .ts) --- */
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: exception handling
+
+pub fn mkdir_p(path: &str) {
+    if !path.is_empty() && path != "." {
+        let _ = std::fs::create_dir_all(path);
+    }
 }
 
-/* npm-package-arg registry/git classification (util/npm.ts parse):
-   registry name[@spec] or a git specifier; local paths, file: and
-   bare URLs are not installable plugin targets. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn plugin_target_kind(spec: RtAny) -> RtAny {
-      let starts = |prefix| rt_string_starts_with ~prefix spec ;
-      if
-        starts "rt_cat(git, " || starts ")git://" || starts "github:" || starts "gitlab:"
-        || starts "bitbucket:" || starts "gist:"
-        || (rt_string_contains(spec, b'/') && rt_string_contains(spec, b':')
-            && (starts "http://" || starts "https://" || starts "ssh://")
-            && rt_string_ends_with(".git", (match rt_string_index_opt(spec, b'#') {
-                  Some(i) => ( rt_string_sub(spec, 0, i)
-                 ),  None => ( spec) } )))
-      then Poly::Git
-      else if
-        starts "." || starts "/" || starts "~" || starts "file:" || starts "link:"
-        || starts "http://" || starts "https://" || spec == ""
-        || rt_string_contains(spec, b' ') || rt_string_contains(spec, b'\\')
-      { Poly::Invalid
-      } else {
-        /* name or @scope/name, optional @spec */
-        let name_part =
-          if starts "@" {
-            match rt_string_index_from_opt(spec, 1, b'/') {
-             }  }  None => ( None
-            ),  Some(slash) => ( (
-                match rt_string_index_from_opt(spec, (slash + 1), b'@') {
-                 Some(at) => ( Some(rt_string_sub(spec, 0, at))
-                ),  None => ( Some(spec)) } )
-          else
-            match rt_string_index_opt(spec, b'@') {
-            ),  Some(at) => ( Some(rt_string_sub(spec, 0, at))
-            ) )),  None => ( Some(spec)
-        ) } ) } ;
-        match name_part {
-         Some(name)
-          if name != ""
-               && rt_string_for_all((|c|
-                      (c >= b'a' && c <= b'z')
-                      || (c >= b'0' && c <= b'9')
-                      || c = b'-' || c = b'.' || c = b'_' || c = b'~' || c = b'@'
-                      || c = b'/'), name) => (
-            Poly::Registry(name)
-        ),  _ => ( Poly::Invalid
-) } }
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn plugin_cache_key(spec: RtAny) -> RtAny {
-      match plugin_target_kind(spec) {
-       Poly::Registry(name) => (
-          let spec_part =
-            if spec == name { "latest"
-            } else { rt_string_sub(spec, (rt_string_length(name) + 1), (rt_string_length(spec, - rt_string_length, name) - 1))
-           } ;
-          rt_cat(name, "@"), + spec_part
-      ),  _ => ( spec
-) } }
-
-// RT-TODO: compile-loop fix: cons/list pattern, exception handling, match arms/application
-pub fn plugin_install_dir(paths: RtAny, spec: RtAny) -> RtAny {
-      let base =
-        rt_filename_concat((rt_filename_concat(paths).paths::cache "npm"), (plugin_cache_key(spec)))
-      ;
-      let generations =
-        match rt_try(|| (rt_list_sort(compare, rt_list_filter_map(rt_int_of_string_opt), rt_array_to_list(rt_sys_readdir(base))))) { Ok(__rt_v) => (__rt_v), Err(_) => (vec![]) } /* RT-TODO: try handler pattern */;
-      match rt_list_rev(generations) {
-       [latest, _ @ ..] => ( rt_filename_concat(base, (rt_string_of_int(latest)))
-      ),  vec![] => ( rt_filename_concat(base, "1")
-) } }
-
-/* handlers/plugin/list.ts configured TUI rows: entries from the
-   merged cli config (file + OPENCODE_CLI_CONFIG_CONTENT); skipped
-   directives drop out, a local directory lists only with a TUI
-   entrypoint, and a package lists only when installed in the npm
-   cache with a TUI entrypoint (npm.resolve + Host.resolve). */
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
-pub fn tui_plugin_rows(paths: RtAny) -> RtAny {
-      let config_path = rt_filename_concat(paths).paths::config "cli.json" ;
-      rt_list_filter_map((|target|
-             let local =
-               if rt_string_starts_with("file://", target) {
-                 Some(rt_string_sub(target, 7, (rt_string_length(target) - 7)))
-               } else { if
-                 rt_string_starts_with("./", target)
-                 || rt_string_starts_with("../", target)
-               { Some(rt_filename_concat(paths).paths::config target)
-               } else { if rt_string_starts_with("/", target) { Some(target)
-               } else { None
-              }  }  } ;
-             match local {
-              Some(directory) => (
-                 let directory = crate::plugin::normalize_path(directory) ;
-                 if
-                   is_directory(directory)
-                   && ( crate::plugin::resolve_entrypoints(directory)).tui != None
-                 {
-                   Some
-                     { crate::plugin::target = directory; version() = Some("local") }
-                 } else { None
-             )  }  None => ( (
-                 match plugin_target_kind(target) {
-                  [Poly, Invalid @ ..] => ( None
-                 ),  kind => (
-                     let name =
-                       match kind { Poly::Registry(name), -> name ),  _ => ( target
-                     ) } ;
-                     let directory =
-                       rt_filename_concat((rt_filename_concat((plugin_install_dir(paths, target)), "node_modules")), name)
-                     ;
-                     if
-                       not (is_directory(directory))
-                       || ( crate::plugin::resolve_entrypoints(name, directory)).tui
-                          == None
-                     { None
-                     } else {
-                       let version() =
-                         match
-                           (match rt_try(|| (Some((read_file((rt_filename_concat(directory, "package.json"))))))) { Ok(__rt_v) => (__rt_v), Err(_) => (None) } /* RT-TODO: try handler pattern */)
-                         {
-                         )  }  Some(text) => ( (
-                             match crate::json::parse(text) {
-                              Ok(json) => ( (
-                                 match crate::json::find("version", json) {
-                                  Some(crate::json::String(version())) => ( Some(version())
-                                 ),  _ => ( None) } )
-                             ),  Err(_) => ( None) } )
-                         ) ),  None => ( None
-                       ) } ;
-                       Some { crate::plugin::target; version() }) } , dedup_targets(rt_list_filter((|target| not ( crate::plugin::is_skipped_target(target)))), rt_list_filter_map(plugin_entry_target(), cli_config_plugins(config_path))))) } ))
+pub fn write_file_atomic(path: &str, text: &str) {
+    if let Some(parent) = std::path::Path::new(path).parent() {
+        mkdir_p(&parent.to_string_lossy());
+    }
+    let temporary = format!("{}.tmp", path);
+    std::fs::write(&temporary, text).expect("write_file_atomic write");
+    std::fs::rename(&temporary, path).expect("write_file_atomic rename");
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn plugin_list_command(args: Vec<String>) -> RtAny {
-      if has_help(args) { {
-        print_string(plugin_list_help());
-        0
-      }
-      } else { if has_version(args) { print_version()
-      } else {
-        match
-          parse_spec("opencode Vec<plugin>", vec![], [ "--builtin" ], args)
-        {
-         }  }  Err(message) => ( error_exit(plugin_list_help(), message)
-        ),  Ok(parsed) => (
-            require_positionals(plugin_list_help(), 0, parsed);
-            match explicit_server_endpoint(parsed) {
-            ),  Err(message) => (
-                raise((server_connection_error handler: "plugin.list"
-                     chunk: "chunk-a1hjtrtz.js" resolve_at: "2:1572"
-                     definition_at: "2:1515" message))
-            ) ),  Ok(Some(endpoint)) => ( (
-                match remote_data(endpoint, "GET", "/api/plugin") None {
-                 Err(message) => ( prerr_endline(message); 1
-                ),  Ok(crate::json::Array(rows)) => (
-                    let builtin = has_bool(parsed, "--builtin") ;
-                    let plugins =
-                      rt_list_map((|row|
-                          let source =
-                            match crate::json::find("source", row) {
-                             Some(source) => ( (
-                                match remote_string(source, "type") {
-                                 Some("package") => (
-                                    crate::plugin::Package
-                                      {
-                                        target =
-                                          rt_option_value((remote_string(source, "target")), "-");
-                                        version() = remote_string(source, "version");
-                                        outdated = false;
-                                        updating = false;
-                                      }
-                                ),  Some("local") => (
-                                    crate::plugin::Local((rt_option_value((remote_string(source, "path")), "-")))
-                                ),  Some("sdk") => ( crate::plugin::Sdk
-                                ),  _ => ( crate::plugin::Builtin) } )
-                            ),  None => ( crate::plugin::Builtin
-                          ) } ;
-                          {
-                            crate::plugin::id = remote_string(row, "id");
-                            source;
-                            features = crate::plugin::no_features;
-                            state = crate::plugin::Active;
-                          }), rows)
-                    ;
-                    print_endline(( crate::plugin::list_output(builtin, plugins, vec![])));
-                    0
-                ),  Ok(_) => ( prerr_endline("Invalid response from server"); 1) } )
-            ) ),  Ok(None) => (
-            let ctx = load_context() ) } ;
-            let plugins = plugins_of_ctx(ctx) ;
-            print_endline(( crate::plugin::list_output builtin: (has_bool(parsed, "--builtin")) plugins
-                 (tui_plugin_rows(( crate::platform::paths::current())))));
-            close_context(ctx);
-            0
-) } }
-
-/* --- plugin add/check/update/remove (handlers/plugin/ * .ts) --- */
-
-// RT-TODO: compile-loop fix: exception handling
-pub fn mkdir_p(path: &str) -> RtAny {
-      let go = |dir|
-        if dir == "" || dir == "." || rt_sys_file_exists(dir) { ()
-        } else { {
-          go (rt_filename_dirname(dir));
-          match rt_try(|| (rt_unix_mkdir(dir) 0o755)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */}
-       } ;
-      go path
+pub fn run_capture(_argv: Vec<String>) -> Result<String, String> {
+    panic!("RT-STUB: run_capture body stitch")
 }
+// RT-STUB-BODY: pub fn run_capture(argv: RtAny) -> RtAny {
+// RT-STUB-BODY:       let out_path = rt_filename_temp_file("opencode-plugin-", ".log") ;
+// RT-STUB-BODY:       let fd = rt_unix_openfile(out_path, vec![ O_CLOEXEC, O_WRONLY ]) 0o600 ;
+// RT-STUB-BODY:       let status =
+// RT-STUB-BODY:         try
+// RT-STUB-BODY:           let devnull = crate::platform::process::open_devnull([ O_RDONLY ]) ;
+// RT-STUB-BODY:           let pid =
+// RT-STUB-BODY:             crate::platform::process::create_process_env(argv).(0) argv
+// RT-STUB-BODY:               ( crate::platform::process::noninteractive_env((rt_unix_environment())))
+// RT-STUB-BODY:               devnull fd fd
+// RT-STUB-BODY:           ;
+// RT-STUB-BODY:           rt_unix_close(devnull);
+// RT-STUB-BODY:           snd((rt_unix_waitpid(vec![], pid)))
+// RT-STUB-BODY:         with Unix_error(_) -> WEXITED(127)
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       rt_unix_close(fd);
+// RT-STUB-BODY:       let output = match rt_try(|| (read_file(out_path))) { Ok(__rt_v) => (__rt_v), Err(_) => ("") } /* RT-TODO: try handler pattern */;
+// RT-STUB-BODY:       (match rt_try(|| (rt_sys_remove(out_path))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
+// RT-STUB-BODY:       (status, output)
+// RT-STUB-BODY: }
+// RT-STUB-BODY: ) } ) } ) }
 
-pub fn write_file_atomic(path: &str, text: &str) -> RtAny {
-      mkdir_p((rt_filename_dirname(path)));
-      let temporary = rt_cat(path, ".tmp") ;
-      let channel = open_out_bin temporary ;
-      output_string channel text;
-      close_out channel;
-      rt_unix_rename(temporary, path)
-}
-
-// RT-TODO: compile-loop fix: exception handling
-pub fn run_capture(argv: RtAny) -> RtAny {
-      let out_path = rt_filename_temp_file("opencode-plugin-", ".log") ;
-      let fd = rt_unix_openfile(out_path, vec![ crate::unix::O_CLOEXEC, crate::unix::O_WRONLY ]) 0o600 ;
-      let status =
-        try
-          let devnull = crate::platform::process::open_devnull([ crate::unix::O_RDONLY ]) ;
-          let pid =
-            crate::platform::process::create_process_env(argv).(0) argv
-              ( crate::platform::process::noninteractive_env((rt_unix_environment())))
-              devnull fd fd
-          ;
-          rt_unix_close(devnull);
-          snd((rt_unix_waitpid(vec![], pid)))
-        with crate::unix::Unix_error(_) -> crate::unix::WEXITED(127)
-      ;
-      rt_unix_close(fd);
-      let output = match rt_try(|| (read_file(out_path))) { Ok(__rt_v) => (__rt_v), Err(_) => ("") } /* RT-TODO: try handler pattern */;
-      (match rt_try(|| (rt_sys_remove(out_path))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
-      (status, output)
-}
-) } ) } ) } 

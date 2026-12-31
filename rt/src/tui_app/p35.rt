@@ -15,8 +15,8 @@ use super::DialogKind::*;
 use super::ConnectView::*;
 pub fn p35_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key, plain_click: bool, steer_click_hit: Option<super::PendingPrompt>, sel_lo: i64, sel_hi: i64, sel_ok: bool, sel_dragging: bool, autoscroll: Option<(i64, i64, f64)>, clamp_sel: Box<dyn Fn((i64, i64)) -> (i64, i64)>, scrollbar: Option<(i64, i64, i64, i64, i64, i64)>, scrollbar_to: Box<dyn Fn(super::State, i64, i64) -> super::State>) -> (super::State, super::Action) {
 if true { // stitch: pane-resizing arm continued from p34 tail
-     let layout = layout_of(/*width=*/ w, state);
-     let resizing = state.pane_resizing;
+     let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
+     let resizing = state.pane_resizing.clone();
      let moved = state.pane_resize_moved || kind == super::TermMouseKind::Drag;
      let state = if !(moved) {
          state
@@ -26,7 +26,7 @@ if true { // stitch: pane-resizing arm continued from p34 tail
 /* frame/mod.rs tabs_rules: width from the pointer
         column; a drag past the compact rail's middle
         (below 3) hides the tabs live instead */
-                 match state.tabs_resize_drag {
+                 match state.tabs_resize_drag.clone() {
                      None => state,
                      Some((start_hidden, _, start_width)) => {
                      let wanted = x + 1;
@@ -38,7 +38,7 @@ if true { // stitch: pane-resizing arm continued from p34 tail
                      } else {
                      crate::tui_sidebar::clamp_tabs_width(wanted, w)
                      },
-                     ..state
+                     ..state.clone()
                      }
                      }
                  }
@@ -47,18 +47,18 @@ if true { // stitch: pane-resizing arm continued from p34 tail
                  let available = w - layout.tabs_width;
                  State {
                      pane_width: Some(crate::tui_sidebar::clamp_pane_width((w - x - 1), available)),
-                     ..state
+                     ..state.clone()
                  }
              }
              Some("Sidebar") => {
 /* frame/mod.rs sidebar_rules: width from the
         right edge; past half the minimum the drag
         hides the sidebar live instead of resizing */
-                 match state.sidebar_resize_drag {
+                 match state.sidebar_resize_drag.clone() {
                      None => state,
                      Some((start_hidden, _, start_width)) => {
                      let wanted = w - x;
-                     let hidden_now = !(state.sidebar.locked)
+                     let hidden_now = !(state.sidebar.locked.clone())
                      && wanted < crate::tui_sidebar::sidebar_collapse_below();
                      State {
                      sidebar_resize_drag: Some((start_hidden, hidden_now, start_width)),
@@ -72,7 +72,7 @@ if true { // stitch: pane-resizing arm continued from p34 tail
                      ),
                      )
                      },
-                     ..state
+                     ..state.clone()
                      }
                      }
                  }
@@ -80,7 +80,7 @@ if true { // stitch: pane-resizing arm continued from p34 tail
              None => state,
          }
      };
-     let state = State { pane_resize_moved: moved, ..state };
+     let state = State { pane_resize_moved: moved, ..state.clone() };
      if kind == super::TermMouseKind::Release && resizing == Some("Sidebar") {
 /* frame/resize.rs finish, collapse form: a click on
   the shown handle hides, a click on the hidden edge
@@ -90,7 +90,7 @@ if true { // stitch: pane-resizing arm continued from p34 tail
   from the press-time shown state. A shown drag commits
   sidebarWidth, unless it lands on the width already
   stored (resize.rs commit). */
-         let (start_hidden, hidden_now, start_width) = (state.sidebar_resize_drag).unwrap_or((false, false, state.sidebar_custom_width));
+         let (start_hidden, hidden_now, start_width) = (state.sidebar_resize_drag.clone()).unwrap_or((false, false, state.sidebar_custom_width.clone()));
          let final_hidden = if state.sidebar.locked {
              false
          } else if moved {
@@ -121,14 +121,14 @@ if true { // stitch: pane-resizing arm continued from p34 tail
              pane_resize_click: None,
              sidebar_resize_drag: None,
              sidebar_custom_width: final_width,
-             ..state
+             ..state.clone()
          };
          if final_hidden == start_hidden {
-             (state, if writes.is_empty() { Continue } else { Layout_changed(writes) })
+             (state.clone(), if writes.is_empty() { Continue } else { Layout_changed(writes) })
          } else {
-             let (state, action) = dispatch_command(state, "session.sidebar.toggle".to_string());
+             let (state, action) = dispatch_command(state.clone(), "session.sidebar.toggle".to_string());
              (
-                 state,
+                 state.clone(),
                  match action {
                      Layout_changed(more) => Layout_changed(([writes, more].concat())),
                      Plugin_panel_close_layout(more) => {
@@ -143,7 +143,7 @@ if true { // stitch: pane-resizing arm continued from p34 tail
   a click on the shown handle hides the tabs, a click
   on the hidden left edge shows them, a drag keeps what
   shows and commits verticalTabsWidth when it changed */
-         let (start_hidden, hidden_now, start_width) = (state.tabs_resize_drag).unwrap_or((false, false, state.tab_rail_width));
+         let (start_hidden, hidden_now, start_width) = (state.tabs_resize_drag.clone()).unwrap_or((false, false, state.tab_rail_width.clone()));
          let final_hidden = if moved { hidden_now } else { !(start_hidden) };
          let final_width = if final_hidden {
              start_width
@@ -168,14 +168,14 @@ if true { // stitch: pane-resizing arm continued from p34 tail
              pane_resize_click: None,
              tabs_resize_drag: None,
              tab_rail_width: final_width,
-             ..state
+             ..state.clone()
          };
          if final_hidden == start_hidden {
-             (state, if writes.is_empty() { Continue } else { Layout_changed(writes) })
+             (state.clone(), if writes.is_empty() { Continue } else { Layout_changed(writes) })
          } else {
-             let (state, action) = set_rail_hidden(state, final_hidden);
+             let (state, action) = set_rail_hidden(state.clone(), final_hidden);
              (
-                 state,
+                 state.clone(),
                  match action {
                      Layout_changed(more) => Layout_changed(([writes, more].concat())),
                      other => other,
@@ -186,10 +186,10 @@ if true { // stitch: pane-resizing arm continued from p34 tail
 /* frame/resize.rs commit for the right pane: a moved
     drag stores paneWidth unless it lands on the width
     already stored (or the half-frame default) */
-         let writes = match (kind, resizing, state.pane_width) {
+         let writes = match (kind, resizing, state.pane_width.clone()) {
              (super::TermMouseKind::Release, Some("Pane"), Some(width)) if moved => {
                  let available = w - layout.tabs_width;
-                 let requested = (state.pane_resize_start).unwrap_or(std::cmp::max(1, (available / 2)));
+                 let requested = (state.pane_resize_start.clone()).unwrap_or(std::cmp::max(1, (available / 2)));
                  if width == requested {
                      Vec::new()
                  } else {
@@ -206,36 +206,36 @@ if true { // stitch: pane-resizing arm continued from p34 tail
                  pane_resize_moved: false,
                  pane_resize_start: None,
                  pane_resize_click: (if moved { None } else { (resizing).map(|__x| ((|which| (which, now)))(__x)) }),
-                 ..state
+                 ..state.clone()
              }
          } else {
              state
          };
          if state.terminal_active && moved {
-             let (cols, rows) = terminal_pane_size(state);
+             let (cols, rows) = terminal_pane_size(state.clone());
              (
-                 resize_terminal(state, /*cols=*/ (cols + 2), /*rows=*/ rows),
+                 resize_terminal(/*state=*/ state.clone(), /*cols=*/ (cols + 2), /*rows=*/ rows),
                  Terminal_resize(cols, rows),
              )
          } else {
-             (state, if writes.is_empty() { Continue } else { Layout_changed(writes) })
+             (state.clone(), if writes.is_empty() { Continue } else { Layout_changed(writes) })
          }
      }
  } else if {
- let layout = layout_of(/*width=*/ w, state);
+ let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
 
      kind == super::TermMouseKind::Press(super::PressKind::Left)
          && state.dialog.is_none()
-         && (state.panel.is_none() || diff_docked_at(/*width=*/ w, state))
+         && (state.panel.is_none() || diff_docked_at(/*width=*/ w, /*state=*/ state.clone()))
          && state.connect_view.is_none()
          
          (layout.tabs_width > 0 && x >= layout.tabs_width - 1 && x <= layout.tabs_width)
 /* frame/mod.rs sync: hidden, the rail's handle waits at
  the screen's left edge, where a click or a drag
  brings the tabs back */
-             || (rail_hidden(state) && tabs_toggle_available(state) && x < 2)
-             || right_pane_at(/*width=*/ w, state)
-                 && panel_presentation_at(/*width=*/ w, state) != Some("fullscreen".to_string())
+             || (rail_hidden(state.clone()) && tabs_toggle_available(state.clone()) && x < 2)
+             || right_pane_at(/*width=*/ w, /*state=*/ state.clone())
+                 && panel_presentation_at(/*width=*/ w, /*state=*/ state.clone()) != Some("fullscreen".to_string())
                  && w - layout.tabs_width >= 3
                  && x >= w - layout.sidebar_width - 1
                  && x <= w - layout.sidebar_width
@@ -245,12 +245,12 @@ if true { // stitch: pane-resizing arm continued from p34 tail
  none, and neither do home (session route only) or a
  panel/terminal/diff right pane; a child session
  keeps its handle (frame/mod.rs sidebar_state) */
-             || !(is_home(state))
+             || !(is_home(state.clone()))
                  && state.panel.is_none()
                  && state.screens.plugin_panel.is_none()
-                 && !(state.terminal_active)
-                 && !(diff_panel_open(state))
-                 && !(crate::gc_policy::minimal_ui(()))
+                 && !(state.terminal_active.clone())
+                 && !(diff_panel_open(state.clone()))
+                 && !(crate::gc_policy::minimal_ui())
                  && if layout.sidebar_width > 0 {
                      x >= w - layout.sidebar_width - 1 && x <= w - layout.sidebar_width
                  } else if layout.sidebar_overlay {
@@ -260,32 +260,32 @@ if true { // stitch: pane-resizing arm continued from p34 tail
                  }
  
 } {
-     let layout = layout_of(/*width=*/ w, state);
+     let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
      let which = if 
          (layout.tabs_width > 0 && x >= layout.tabs_width - 1 && x <= layout.tabs_width)
-             || (rail_hidden(state) && tabs_toggle_available(state) && x < 2)
+             || (rail_hidden(state.clone()) && tabs_toggle_available(state.clone()) && x < 2)
       {
-         "Tabs"
-     } else if right_pane_at(/*width=*/ w, state) {
-         Pane
+         "Tabs".to_string()
+     } else if right_pane_at(/*width=*/ w, /*state=*/ state.clone()) {
+         "Pane".to_string()
      } else {
-         Sidebar
+         "Sidebar".to_string()
      };
 /* frame/resize.rs down: a second press within 300ms of a
 no-move boundary click resets to the default (pane
 half the available width) instead of starting a drag;
 the rail and sidebar handles never arm it, their click
 hides/shows */
-     match state.pane_resize_click {
+     match state.pane_resize_click.clone() {
          Some((clicked, at)) if clicked == which && now - at < 0.3 => {
-             let state = match which {
+             let state = match which.as_str() {
                  "Tabs" => {
                      State {
                      tab_rail_width: crate::tui_sidebar::clamp_tabs_width(crate::tui_sidebar::SIDEBAR_WIDTH, w),
                      pane_resizing: None,
                      pane_resize_click: None,
                      pane_resize_moved: false,
-                     ..state
+                     ..state.clone()
                      }
                  }
                  "Pane" => {
@@ -300,7 +300,7 @@ hides/shows */
                      pane_resizing: None,
                      pane_resize_click: None,
                      pane_resize_moved: false,
-                     ..state
+                     ..state.clone()
                      }
                  }
                  "Sidebar" => {
@@ -311,21 +311,21 @@ hides/shows */
                      pane_resizing: None,
                      pane_resize_click: None,
                      pane_resize_moved: false,
-                     ..state
+                     ..state.clone()
                      }
                  }
              };
              if state.terminal_active {
-                 let (cols, rows) = terminal_pane_size(state);
+                 let (cols, rows) = terminal_pane_size(state.clone());
                  (
-                     resize_terminal(state, /*cols=*/ (cols + 2), /*rows=*/ rows),
+                     resize_terminal(/*state=*/ state.clone(), /*cols=*/ (cols + 2), /*rows=*/ rows),
                      Terminal_resize(cols, rows),
                  )
              } else {
                  (
-                     state,
+                     state.clone(),
 /* resize.rs down commits the reset default */
-                     match (which, state.pane_width) {
+                     match (which.as_str(), state.pane_width.clone()) {
                      ("Pane", Some(width)) => {
                      Layout_changed(
                      vec![
@@ -344,29 +344,29 @@ hides/shows */
          _ => {
              (
                  State {
-                     pane_resizing: Some(which),
+                     pane_resizing: Some(match which.as_str() { "Tabs" => "Tabs", "Pane" => "Pane", _ => "Sidebar" }),
                      pane_resize_moved: false,
-                     sidebar_resize_drag: if which == "Sidebar" {
+                     sidebar_resize_drag: if which.as_str() == "Sidebar" {
                      let hidden = layout.sidebar_width == 0;
-                     Some((hidden, hidden, state.sidebar_custom_width))
+                     Some((hidden, hidden, state.sidebar_custom_width.clone()))
                      } else {
                      state.sidebar_resize_drag
                      },
-                     tabs_resize_drag: if which == "Tabs" {
-                     let hidden = rail_hidden(state);
-                     Some((hidden, hidden, state.tab_rail_width))
+                     tabs_resize_drag: if which.as_str() == "Tabs" {
+                     let hidden = rail_hidden(state.clone());
+                     Some((hidden, hidden, state.tab_rail_width.clone()))
                      } else {
                      state.tabs_resize_drag
                      },
-                     pane_resize_start: (if which == "Pane" { state.pane_width } else { state.pane_resize_start }),
-                     ..state
+                     pane_resize_start: (if which.as_str() == "Pane" { state.pane_width } else { state.pane_resize_start }),
+                     ..state.clone()
                  },
                  Continue,
              )
          }
      }
  } else if {
- let layout = layout_of(/*width=*/ w, state);
+ let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
 
      kind == super::TermMouseKind::Press(super::PressKind::Right)
          && state.dialog.is_none()
@@ -383,16 +383,10 @@ hides/shows */
 } {
 /* session-tabs.tsx onMouseDown button=2: tab menu;
 the + / draft new-session tab lists Recently closed */
-     let layout = layout_of(/*width=*/ w, state);
+     let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
      let target = if layout.tabs_horizontal && y == 0 {
          match
-             crate::tui_sidebar::tab_at_horizontal(
-                 /*hold=*/ Some(tab_close_hold_at(/*width=*/ w, state)),
-                 /*previous_start=*/ state.tab_window_start,
-                 /*width=*/ w,
-                 state.tabs,
-                 x,
-             )
+             crate::tui_sidebar::tab_at_horizontal(/*hold=*/ tab_close_hold_at(/*width=*/ w, /*state=*/ state.clone()), /*previous_start=*/ state.tab_window_start.clone(), /*width=*/ w, /*state=*/ state.tabs.clone(), /*x=*/ x)
          {
              Some((_, tab, _)) => {
                  if tab.draft {
@@ -403,13 +397,7 @@ the + / draft new-session tab lists Recently closed */
              }
              None => {
                  if 
-                     crate::tui_sidebar::add_at_horizontal(
-                     /*hold=*/ Some(tab_close_hold_at(/*width=*/ w, state)),
-                     /*previous_start=*/ state.tab_window_start,
-                     /*width=*/ w,
-                     state.tabs,
-                     x,
-                     )
+                     crate::tui_sidebar::add_at_horizontal(/*hold=*/ tab_close_hold_at(/*width=*/ w, /*state=*/ state.clone()), /*previous_start=*/ state.tab_window_start.clone(), /*width=*/ w, /*state=*/ state.tabs.clone(), /*x=*/ x)
                   {
                      Some((None, None))
                  } else {
@@ -419,12 +407,7 @@ the + / draft new-session tab lists Recently closed */
          }
      } else if !(layout.tabs_horizontal) && x < layout.tabs_width {
          match
-             crate::tui_sidebar::tab_at_vertical(
-                 /*height=*/ h,
-                 /*width=*/ layout.tabs_width,
-                 state.tabs,
-                 y,
-             )
+             crate::tui_sidebar::tab_at_vertical(/*height=*/ h, /*width=*/ layout.tabs_width, /*state=*/ state.tabs.clone(), /*y=*/ y)
          {
              Some((_, tab)) => {
                  if tab.draft {
@@ -435,12 +418,7 @@ the + / draft new-session tab lists Recently closed */
              }
              None => {
                  if 
-                     crate::tui_sidebar::add_at_vertical(
-                     /*height=*/ h,
-                     /*width=*/ layout.tabs_width,
-                     state.tabs,
-                     y,
-                     )
+                     crate::tui_sidebar::add_at_vertical(/*height=*/ h, /*width=*/ layout.tabs_width, /*state=*/ state.tabs.clone(), /*y=*/ y)
                   {
                      Some((None, None))
                  } else {
@@ -449,7 +427,7 @@ the + / draft new-session tab lists Recently closed */
              }
          }
      } else if !state.plugin_menu_items.is_empty() {
-         let session = tui(state).session;
+         let session = tui(state.clone()).session;
          Some((Some(crate::session::id(session)), session.title))
      } else {
          None
@@ -464,12 +442,12 @@ the + / draft new-session tab lists Recently closed */
 /* right press on a tab/add slot releases the
          close hold; a plugin menu elsewhere does not */
                      tab_close_hold: (if layout.tabs_horizontal && y == 0 { None } else { state.tab_close_hold }),
-                     ..state
+                     ..state.clone()
                  },
                  Continue,
              )
          }
-         None => (state, Continue),
+         None => (state.clone(), Continue),
      }
  } else if 
      plain_click
@@ -477,27 +455,24 @@ the + / draft new-session tab lists Recently closed */
          && state.panel.is_none()
          && state.connect_view.is_none()
          && state.text_selection.is_none()
-         && location_unavailable(state).is_some()
-         && visible_form(state).is_none()
-         && !(awaiting_visible_permission(state))
+         && location_unavailable(state.clone()).is_some()
+         && visible_form(state.clone()).is_none()
+         && !(awaiting_visible_permission(state.clone()))
          && y == h - (if state.live.app.width < 80 { 5 } else { 3 })
   {
 /* location-missing.tsx Choose directory button: the
 actions row of the SessionQuestion footer, above its
 paddingBottom (and, narrow, the stacked hints) */
      (
-         open_dialog(
-             State {
+         open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ State {
                  workspace_recovery: true,
-                 screens: Screens {
-                     workspace_project_id: tui(state).session.projectID,
-                     workspace_current_directory: location_unavailable(state),
+                 screens: crate::tui_screens::Data {
+                     workspace_project_id: tui(state.clone()).session.projectID,
+                     workspace_current_directory: location_unavailable(state.clone()),
                      ..state.screens.clone()
                  },
-                 ..state
-             },
-             Workspaces,
-         ),
+                 ..state.clone()
+             }, /*kind=*/ Workspaces),
          Continue,
      )
  } else if steer_click_hit.is_some() {
@@ -505,26 +480,15 @@ paddingBottom (and, narrow, the stacked hints) */
 row opens Pending steer dialog */
      let entry = (steer_click_hit).unwrap();
      (
-         open_dialog(
-             State { pending_steer_target: Some(entry.pending_id), ..state },
-             Pending_steer,
-         ),
+         open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ State { pending_steer_target: Some(entry.pending_id), ..state.clone() }, /*kind=*/ Pending_steer),
          Continue,
      )
  } else if sel_dragging {
-     let anchor = (state.mouse_press).unwrap();
-     let selection = match (state.sel_behavior, state.sel_anchor_span) {
+     let anchor = (state.mouse_press.clone()).unwrap();
+     let selection = match (state.sel_behavior.clone(), state.sel_anchor_span.clone()) {
          (behavior @ ("Word" | "Line"), Some(span)) => {
              Some(
-                 extend_span(
-                     /*clip_lo=*/ sel_lo,
-                     /*clip_hi=*/ (sel_hi + 1),
-                     render_lines(/*color=*/ Some(false), /*width=*/ w, /*height=*/ h, state),
-                     behavior,
-                     span,
-                     x,
-                     y,
-                 ),
+                 extend_span(/*clip_lo=*/ sel_lo, /*clip_hi=*/ (sel_hi + 1), /*lines=*/ render_lines(/*color=*/ Some(false), /*width=*/ w, /*height=*/ h, /*state=*/ state.clone()), /*behavior=*/ behavior.to_string(), /*anchor=*/ span, /*x=*/ x, /*y=*/ y),
              )
          }
          _ => Some((anchor, (x, y))),
@@ -534,34 +498,26 @@ row opens Pending steer dialog */
              text_selection: (match selection { Some((a, b)) => Some((a, clamp_sel(b))), None => None }),
              text_selecting: true,
              sel_autoscroll: autoscroll,
-             ..state
+             ..state.clone()
          },
          Continue,
      )
  } else if sel_ok && kind == super::TermMouseKind::Release && state.text_selecting {
-     let selection = match (state.sel_behavior, state.sel_anchor_span) {
+     let selection = match (state.sel_behavior.clone(), state.sel_anchor_span.clone()) {
          (behavior @ ("Word" | "Line"), Some(span)) if 
              state.mouse_press.is_none()
-                 || match state.mouse_press {
+                 || match state.mouse_press.clone() {
                      Some((px, py)) => ((x - px)).abs() > 2 || ((y - py)).abs() > 1,
                      None => false,
                  }
           => {
              Some(
-                 extend_span(
-                     /*clip_lo=*/ sel_lo,
-                     /*clip_hi=*/ (sel_hi + 1),
-                     render_lines(/*color=*/ Some(false), /*width=*/ w, /*height=*/ h, state),
-                     behavior,
-                     span,
-                     x,
-                     y,
-                 ),
+                 extend_span(/*clip_lo=*/ sel_lo, /*clip_hi=*/ (sel_hi + 1), /*lines=*/ render_lines(/*color=*/ Some(false), /*width=*/ w, /*height=*/ h, /*state=*/ state.clone()), /*behavior=*/ behavior.to_string(), /*anchor=*/ span, /*x=*/ x, /*y=*/ y),
              )
          }
-         (Word | Line, Some(span)) => Some(span),
+         ("Word" | "Line", Some(span)) => Some(span),
          _ => {
-             match state.text_selection {
+             match state.text_selection.clone() {
                  Some((anchor, _)) => Some((anchor, (x, y))),
                  None => None,
              }
@@ -571,36 +527,33 @@ row opens Pending steer dialog */
          text_selection: selection,
          text_selecting: false,
          sel_autoscroll: None,
-         ..state
+         ..state.clone()
      };
-     if copy_on_select_enabled(state) {
+     if copy_on_select_enabled(state.clone()) {
          match selection {
              Some(sel) => {
-                 let text = selection_copy_text(state, sel);
+                 let text = selection_copy_text(state.clone(), sel);
                  if text == "".to_string() {
-                     (state, Continue)
+                     (state.clone(), Continue)
                  } else {
                      (
-                     show_toast(
-                     state,
-                     crate::tui_screens::toast_make(
-                     /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
-                     crate::i18n::tr("Copied to clipboard".to_string()),
-                     ),
+                     show_toast(/*now=*/ None, 
+                     state.clone(),
+                     crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ crate::i18n::tr("Copied to clipboard".to_string())),
                      ),
                      Copy_selection(text),
                      )
                  }
              }
-             None => (state, Continue),
+             None => (state.clone(), Continue),
          }
      } else {
-         (state, Continue)
+         (state.clone(), Continue)
      }
  } else if sel_ok && kind == super::TermMouseKind::Press(super::PressKind::Right) && state.text_selection.is_some() {
-     let text = selection_copy_text(state, (state.text_selection).unwrap());
+     let text = selection_copy_text(state.clone(), (state.text_selection.clone()).unwrap());
      if (text).trim().to_string() == "".to_string() {
-         (state, Continue)
+         (state.clone(), Continue)
 /* cxu handleRowContextMenu: selection menu with
   Copy selection / Reply with quote; snapshot the text
   now, the row may scroll away before the click.
@@ -608,16 +561,16 @@ row opens Pending steer dialog */
   copies directly (app.tsx onMouseDown); the shipped
   cxu menu supersedes it in both modes here. */
      } else {
-         (State { reply_menu: Some((x, y, text, None)), ..state }, Continue)
+         (State { reply_menu: Some((x, y, text, None)), ..state.clone() }, Continue)
      }
  } else if state.scrollbar_drag.is_some() {
      match kind {
          super::TermMouseKind::Drag => {
-             let grab = (state.scrollbar_drag).unwrap();
-             (scrollbar_to(state, grab, y), Continue)
+             let grab = (state.scrollbar_drag.clone()).unwrap();
+             (scrollbar_to(state.clone(), grab, y), Continue)
          }
-         super::TermMouseKind::Release => (State { scrollbar_drag: None, ..state }, Continue),
-         _ => (state, Continue),
+         super::TermMouseKind::Release => (State { scrollbar_drag: None, ..state.clone() }, Continue),
+         _ => (state.clone(), Continue),
      }
  } else if 
      kind == super::TermMouseKind::Press(super::PressKind::Left)
@@ -630,27 +583,22 @@ row opens Pending steer dialog */
   {
      let (_, strip, _, _, start, thumb) = (scrollbar).unwrap();
      let grab = if y >= strip + start && y < strip + start + thumb { y - strip - start } else { thumb / 2 };
-     (scrollbar_to(State { scrollbar_drag: Some(grab), ..state }, grab, y), Continue)
+     (scrollbar_to(State { scrollbar_drag: Some(grab), ..state.clone() }, grab, y), Continue)
  } else if state.sidebar_drag.is_some() || state.perm_drag.is_some() {
 /* sidebar / permission-diff scrollbox thumb drags
 (opentui ScrollBar: drag moves, release ends) */
-     let layout = layout_of(/*width=*/ w, state);
+     let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
      let strip = if layout.tabs_horizontal { 1 } else { 0 };
      let sidebar_to = |state, grab| {
-         match sidebar_geometry(/*width=*/ w, state, layout) {
+         match sidebar_geometry(/*width=*/ w, /*state=*/ state.clone(), /*layout=*/ layout) {
              None => state,
              Some((_sidebar_x, sidebar_w)) => {
                  match
-                     crate::tui_sidebar::scrollbar_geometry(
-                     /*terminal_height=*/ h,
-                     /*width=*/ sidebar_w,
-                     /*height=*/ (h - strip),
-                     Sidebar {
+                     crate::tui_sidebar::scrollbar_geometry(/*terminal_height=*/ h, /*width=*/ sidebar_w, /*height=*/ (h - strip), /*s=*/ crate::tui_sidebar::Sidebar {
                      visible: true,
                      disabled_sections: state.plugin_disabled,
                      ..state.sidebar.clone()
-                     },
-                     )
+                     })
                  {
                      None => state,
                      Some((head, body_height, total, _offset, _thumb_y, thumb_h)) => {
@@ -661,13 +609,8 @@ row opens Pending steer dialog */
                      start * (total - body_height) / (body_height - thumb_h)
                      };
                      State {
-                     sidebar: crate::tui_sidebar::scroll_sidebar_to(
-                     /*total=*/ total,
-                     /*body_height=*/ body_height,
-                     /*offset=*/ offset,
-                     state.sidebar,
-                     ),
-                     ..state
+                     sidebar: crate::tui_sidebar::scroll_sidebar_to(/*total=*/ total, /*body_height=*/ body_height, /*offset=*/ offset, /*s=*/ state.sidebar.clone()),
+                     ..state.clone()
                      }
                      }
                  }
@@ -675,19 +618,19 @@ row opens Pending steer dialog */
          }
      };
      let perm_to = |state, grab| {
-         let pad = narrow_pad(width(state));
+         let pad = narrow_pad(width(state.clone()));
          let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
          let metrics = std::cell::RefCell::new((0, 0, 0, 0));
          let box_ = crate::tui_live::permission_lines(
              /*color=*/ Some(false),
-             /*waiting=*/ permission_waiting(state),
-             /*diff_view=*/ diff_view_setting(state),
-             /*diff_wrap=*/ diff_wrap_of_setting(state),
-             /*fullscreen_key=*/ permission_fullscreen_key(state),
+             /*waiting=*/ permission_waiting(state.clone()),
+             /*diff_view=*/ diff_view_setting(state.clone()),
+             /*diff_wrap=*/ diff_wrap_of_setting(state.clone()),
+             /*fullscreen_key=*/ permission_fullscreen_key(state.clone()),
              /*height=*/ h,
              /*scroll_metrics=*/ metrics,
              /*width=*/ inner,
-             enrich_permission(state),
+             enrich_permission(state.clone()),
          );
          let (header_len, room, total, _offset) = *metrics.borrow();
          if room <= 0 || total <= room {
@@ -702,42 +645,37 @@ row opens Pending steer dialog */
                  start * (total - room) / (room - thumb_h)
              };
              State {
-                 live: crate::tui_live::permission_set_scroll(state.live, offset),
-                 ..state
+                 live: crate::tui_live::permission_set_scroll(state.live.clone(), offset),
+                 ..state.clone()
              }
          }
      };
      match kind {
          super::TermMouseKind::Drag => {
-             let state = match state.sidebar_drag { Some(grab) => sidebar_to(state, grab), None => state };
-             let state = match state.perm_drag { Some(grab) => perm_to(state, grab), None => state };
-             (state, Continue)
+             let state = match state.sidebar_drag.clone() { Some(grab) => sidebar_to(state.clone(), grab), None => state };
+             let state = match state.perm_drag.clone() { Some(grab) => perm_to(state.clone(), grab), None => state };
+             (state.clone(), Continue)
          }
-         super::TermMouseKind::Release => (State { sidebar_drag: None, perm_drag: None, ..state }, Continue),
-         _ => (state, Continue),
+         super::TermMouseKind::Release => (State { sidebar_drag: None, perm_drag: None, ..state.clone() }, Continue),
+         _ => (state.clone(), Continue),
      }
  } else if {
- let layout = layout_of(/*width=*/ w, state);
+ let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
  let strip = if layout.tabs_horizontal { 1 } else { 0 };
      kind == super::TermMouseKind::Press(super::PressKind::Left)
          && state.dialog.is_none()
          && state.panel.is_none()
          && state.connect_view.is_none()
 /* sidebar scrollbox track press: thumb grab or track jump */
-         && match sidebar_geometry(/*width=*/ w, state, layout) {
+         && match sidebar_geometry(/*width=*/ w, /*state=*/ state.clone(), /*layout=*/ layout) {
              None => false,
              Some((sidebar_x, sidebar_w)) => {
                  match
-                     crate::tui_sidebar::scrollbar_geometry(
-                     /*terminal_height=*/ h,
-                     /*width=*/ sidebar_w,
-                     /*height=*/ (h - strip),
-                     Sidebar {
+                     crate::tui_sidebar::scrollbar_geometry(/*terminal_height=*/ h, /*width=*/ sidebar_w, /*height=*/ (h - strip), /*s=*/ crate::tui_sidebar::Sidebar {
                      visible: true,
                      disabled_sections: state.plugin_disabled,
                      ..state.sidebar.clone()
-                     },
-                     )
+                     })
                  {
                      None => false,
                      Some((head, body_height, _total, _offset, _thumb_y, _thumb_h)) => {
@@ -750,11 +688,11 @@ row opens Pending steer dialog */
          }
  
 } {
-     let layout = layout_of(/*width=*/ w, state);
+     let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
      let strip = if layout.tabs_horizontal { 1 } else { 0 };
-     let (sidebar_x, sidebar_w) = (sidebar_geometry(/*width=*/ w, state, layout)).unwrap();
+     let (sidebar_x, sidebar_w) = (sidebar_geometry(/*width=*/ w, /*state=*/ state.clone(), /*layout=*/ layout)).unwrap();
      { let _ = sidebar_x; }
-     let (head, body_height, total, _offset, thumb_y, thumb_h) = (crate::tui_sidebar::scrollbar_geometry(/*terminal_height=*/ h, /*width=*/ sidebar_w, /*height=*/ (h - strip), crate::tui_sidebar::Sidebar { visible: true, disabled_sections: state.plugin_disabled, ..state.sidebar.clone() })).unwrap();
+     let (head, body_height, total, _offset, thumb_y, thumb_h) = (crate::tui_sidebar::scrollbar_geometry(/*terminal_height=*/ h, /*width=*/ sidebar_w, /*height=*/ (h - strip), /*s=*/ crate::tui_sidebar::Sidebar { visible: true, disabled_sections: state.plugin_disabled, ..state.sidebar.clone() })).unwrap();
      let row = y - strip - head;
      let grab = if row >= thumb_y && row < thumb_y + thumb_h { row - thumb_y } else { thumb_h / 2 };
      let start = std::cmp::max(0, std::cmp::min((body_height - thumb_h), (row - grab)));
@@ -766,27 +704,22 @@ row opens Pending steer dialog */
      (
          State {
              sidebar_drag: Some(grab),
-             sidebar: crate::tui_sidebar::scroll_sidebar_to(
-                 /*total=*/ total,
-                 /*body_height=*/ body_height,
-                 /*offset=*/ offset,
-                 state.sidebar,
-             ),
-             ..state
+             sidebar: crate::tui_sidebar::scroll_sidebar_to(/*total=*/ total, /*body_height=*/ body_height, /*offset=*/ offset, /*s=*/ state.sidebar.clone()),
+             ..state.clone()
          },
          Continue,
      )
  } else if {
- let layout = layout_of(/*width=*/ w, state);
- let pad = narrow_pad(width(state));
+ let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
+ let pad = narrow_pad(width(state.clone()));
  let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
  let metrics = std::cell::RefCell::new((0, 0, 0, 0));
- let box_ = crate::tui_live::permission_lines(/*color=*/ Some(false), /*waiting=*/ permission_waiting(state), /*diff_view=*/ diff_view_setting(state), /*diff_wrap=*/ diff_wrap_of_setting(state), /*fullscreen_key=*/ permission_fullscreen_key(state), /*height=*/ h, /*scroll_metrics=*/ metrics, /*width=*/ inner, enrich_permission(state));
+ let box_ = crate::tui_live::permission_lines(/*color=*/ Some(false), /*waiting=*/ permission_waiting(state.clone()), /*diff_view=*/ diff_view_setting(state.clone()), /*diff_wrap=*/ diff_wrap_of_setting(state.clone()), /*fullscreen_key=*/ permission_fullscreen_key(state.clone()), /*height=*/ h, /*scroll_metrics=*/ metrics, /*width=*/ inner, enrich_permission(state.clone()));
  let (header_len, room, total, _offset) = *metrics.borrow();
  let box_top = h - 1 - (box_).len() as i64;
      kind == super::TermMouseKind::Press(super::PressKind::Left)
-         && awaiting_visible_permission(state)
-         && !(is_home(state))
+         && awaiting_visible_permission(state.clone())
+         && !(is_home(state.clone()))
          && state.dialog.is_none()
          && state.panel.is_none()
          && state.connect_view.is_none()
@@ -798,20 +731,20 @@ row opens Pending steer dialog */
              && y < box_top + header_len + room
  
 } {
-     let layout = layout_of(/*width=*/ w, state);
-     let pad = narrow_pad(width(state));
+     let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
+     let pad = narrow_pad(width(state.clone()));
      let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
      let metrics = std::cell::RefCell::new((0, 0, 0, 0));
      let box_ = crate::tui_live::permission_lines(
          /*color=*/ Some(false),
-         /*waiting=*/ permission_waiting(state),
-         /*diff_view=*/ diff_view_setting(state),
-         /*diff_wrap=*/ diff_wrap_of_setting(state),
-         /*fullscreen_key=*/ permission_fullscreen_key(state),
+         /*waiting=*/ permission_waiting(state.clone()),
+         /*diff_view=*/ diff_view_setting(state.clone()),
+         /*diff_wrap=*/ diff_wrap_of_setting(state.clone()),
+         /*fullscreen_key=*/ permission_fullscreen_key(state.clone()),
          /*height=*/ h,
          /*scroll_metrics=*/ metrics,
          /*width=*/ inner,
-         enrich_permission(state),
+         enrich_permission(state.clone()),
      );
      let (header_len, room, total, offset) = *metrics.borrow();
      let box_top = h - 1 - (box_).len() as i64;
@@ -824,14 +757,14 @@ row opens Pending steer dialog */
      (
          State {
              perm_drag: Some(grab),
-             live: crate::tui_live::permission_set_scroll(state.live, offset),
-             ..state
+             live: crate::tui_live::permission_set_scroll(state.live.clone(), offset),
+             ..state.clone()
          },
          Continue,
      )
  } else if {
-     awaiting_visible_permission(state)
-         && !(is_home(state))
+     awaiting_visible_permission(state.clone())
+         && !(is_home(state.clone()))
          && state.dialog.is_none()
          && state.panel.is_none()
          && state.connect_view.is_none()
@@ -840,39 +773,21 @@ wheel, tab clicks, selection and copy keep working
 over the transcript while the ask is pending */
          && match kind {
              super::TermMouseKind::Drag | super::TermMouseKind::Release => {
-                 let layout = layout_of(/*width=*/ w, state);
-                 let pad = narrow_pad(width(state));
+                 let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
+                 let pad = narrow_pad(width(state.clone()));
                  let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
-                 let live = enrich_permission(state);
-                 let fullscreen_key = permission_fullscreen_key(state);
-                 let box_ = crate::tui_live::permission_lines(
-                     /*color=*/ Some(false),
-                     /*waiting=*/ permission_waiting(state),
-                     /*diff_view=*/ diff_view_setting(state),
-                     /*diff_wrap=*/ diff_wrap_of_setting(state),
-                     /*fullscreen_key=*/ fullscreen_key,
-                     /*height=*/ h,
-                     /*width=*/ inner,
-                     live,
-                 );
+                 let live = enrich_permission(state.clone());
+                 let fullscreen_key = permission_fullscreen_key(state.clone());
+                 let box_ = crate::tui_live::permission_lines(/*color=*/ Some(false), /*diff_view=*/ diff_view_setting(state.clone()), /*diff_wrap=*/ diff_wrap_of_setting(state.clone()), /*fullscreen_key=*/ Some(fullscreen_key.clone()), /*waiting=*/ permission_waiting(state.clone()), /*height=*/ Some(h), /*scroll_metrics=*/ None, /*width=*/ inner, /*state=*/ &live);
                  let box_top = h - 1 - (box_).len() as i64;
-                 let stacked = crate::tui_live::permission_stacked(
-                     /*fullscreen_key=*/ fullscreen_key,
-                     /*width=*/ inner,
-                     live,
-                 );
+                 let stacked = crate::tui_live::permission_stacked(/*fullscreen_key=*/ fullscreen_key, /*width=*/ inner, /*state=*/ live);
                  let actions_y = box_top + (box_).len() as i64 - (if stacked { 3 } else { 2 });
                  let hints_y = box_top + (box_).len() as i64 - 2;
                  let col = x - (layout.tabs_width + pad);
                  y == actions_y
-                     && crate::tui_live::permission_option_at(/*width=*/ inner, live, col).is_some()
+                     && crate::tui_live::permission_option_at(/*width=*/ inner, /*state=*/ live, /*x=*/ col).is_some()
                      || y == hints_y
-                     && crate::tui_live::permission_reject_hint_at(
-                     /*fullscreen_key=*/ fullscreen_key,
-                     /*width=*/ inner,
-                     live,
-                     col,
-                     )
+                     && crate::tui_live::permission_reject_hint_at(/*fullscreen_key=*/ fullscreen_key, /*width=*/ inner, /*state=*/ live, /*x=*/ col)
                      != None
              }
              _ => false,
@@ -882,81 +797,63 @@ over the transcript while the ask is pending */
 the reject band's enter/esc hints click too. The box
 sits above the bottom pad row; a stacked footer puts
 the actions row one above the hints row. */
-     let layout = layout_of(/*width=*/ w, state);
-     let pad = narrow_pad(width(state));
+     let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
+     let pad = narrow_pad(width(state.clone()));
      let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
-     let live = enrich_permission(state);
-     let fullscreen_key = permission_fullscreen_key(state);
-     let box_ = crate::tui_live::permission_lines(
-         /*color=*/ Some(false),
-         /*waiting=*/ permission_waiting(state),
-         /*diff_view=*/ diff_view_setting(state),
-         /*diff_wrap=*/ diff_wrap_of_setting(state),
-         /*fullscreen_key=*/ fullscreen_key,
-         /*height=*/ h,
-         /*width=*/ inner,
-         live,
-     );
+     let live = enrich_permission(state.clone());
+     let fullscreen_key = permission_fullscreen_key(state.clone());
+     let box_ = crate::tui_live::permission_lines(/*color=*/ Some(false), /*diff_view=*/ diff_view_setting(state.clone()), /*diff_wrap=*/ diff_wrap_of_setting(state.clone()), /*fullscreen_key=*/ Some(fullscreen_key.clone()), /*waiting=*/ permission_waiting(state.clone()), /*height=*/ Some(h), /*scroll_metrics=*/ None, /*width=*/ inner, /*state=*/ &live);
      let box_top = h - 1 - (box_).len() as i64;
-     let stacked = crate::tui_live::permission_stacked(
-         /*fullscreen_key=*/ fullscreen_key,
-         /*width=*/ inner,
-         live,
-     );
+     let stacked = crate::tui_live::permission_stacked(/*fullscreen_key=*/ fullscreen_key, /*width=*/ inner, /*state=*/ live);
      let actions_y = box_top + (box_).len() as i64 - (if stacked { 3 } else { 2 });
      let hints_y = box_top + (box_).len() as i64 - 2;
      let col = x - (layout.tabs_width + pad);
      let option = if y == actions_y {
-         crate::tui_live::permission_option_at(/*width=*/ inner, live, col)
+         crate::tui_live::permission_option_at(/*width=*/ inner, /*state=*/ live, /*x=*/ col)
      } else {
          None
      };
      let reject_hint = if y == hints_y {
-         crate::tui_live::permission_reject_hint_at(
-             /*fullscreen_key=*/ fullscreen_key,
-             /*width=*/ inner,
-             live,
-             col,
-         )
+         crate::tui_live::permission_reject_hint_at(/*fullscreen_key=*/ fullscreen_key, /*width=*/ inner, /*state=*/ live, /*x=*/ col)
      } else {
          None
      };
      let finish = |live, action| {
-         let state = State { live, ..state };
+         let state = State { live, ..state.clone() };
          match action {
              crate::tui_live::Action::Permission_reply(reply) => {
-                 (State { permission_owner: None, ..state }, Permission_reply(reply))
+                 (State { permission_owner: None, ..state.clone() }, Permission_reply(reply))
              }
              crate::tui_live::Action::Permission_view(session_id) => {
-                 (state, Activate_session(session_id))
+                 (state.clone(), Activate_session(session_id))
              }
-             _ => (state, Continue),
+             _ => (state.clone(), Continue),
          }
      };
      match (kind, option, reject_hint) {
          (super::TermMouseKind::Drag, Some(option), _) => {
              (
-                 State { live: crate::tui_live::permission_select(live, option), ..state },
+                 State { live: crate::tui_live::permission_select(live, option), ..state.clone() },
                  Continue,
              )
          }
          (super::TermMouseKind::Release, Some(option), _) if plain_click => {
              let live = crate::tui_live::permission_select(live, option);
-             let (live, action) = crate::tui_live::step_term_event(/*now=*/ now, false, live, super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'M'), vec![crate::tui_app::notty::Mod::Ctrl])));
+             let (live, action) = crate::tui_live::step_term_event(/*now=*/ Some(now), live, super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'M'), vec![crate::tui_app::notty::Mod::Ctrl])));
              finish(live, action)
          }
          (super::TermMouseKind::Release, _, Some(hint)) if plain_click => {
              let event = match hint {
-                 crate::mini_service::PermissionOption::Confirm => super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'M'), vec![crate::tui_app::notty::Mod::Ctrl])),
-                 crate::mini_service::PermissionOption::Cancel => super::TermEvent::Key((crate::tui_app::notty::Key::Escape, Vec::new())),
+                 crate::tui_live::RejectHint::Confirm => super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'M'), vec![crate::tui_app::notty::Mod::Ctrl])),
+                 crate::tui_live::RejectHint::Cancel => super::TermEvent::Key((crate::tui_app::notty::Key::Escape, Vec::new())),
              };
-             let (live, action) = crate::tui_live::step_term_event(/*now=*/ now, false, live, event);
+             let (live, action) = crate::tui_live::step_term_event(/*now=*/ Some(now), live, event);
              finish(live, action)
          }
-         _ => (state, Continue),
+         _ => (state.clone(), Continue),
      }
  } else {
-     let strip_layout = layout_of(/*width=*/ w, state);
+     let strip_layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
      if 
          strip_layout.tabs_width > 0
              && state.panel.is_none()
@@ -967,7 +864,11 @@ the actions row one above the hints row. */
 /* vertical tab rail: click activates, drag reorders with
 preview (session-tabs.tsx; the rail previously had no
 mouse handling at all) */
-         let tabs = state.tabs.tabs;
-}
+         let tabs = state.tabs.tabs.clone();
+         let _ = tabs;
+         panic!("RT-STUB: p35 fragment tail (tab rail arm) not yet stitched")
+     } else {
+         (state.clone(), Continue)
+     }
 }
 }

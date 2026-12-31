@@ -27,42 +27,42 @@ use super::*;
 
 // module PM = Provider_media (paths expanded to crate::provider_media)
 
-pub type Http = std::sync::Arc<dyn Fn(&crate::provider_transport::Request) -> Result<(crate::provider_transport::ResponseInfo, String), crate::provider_transport::Error>>;
+pub type Http = std::sync::Arc<dyn Fn(&crate::provider_transport::Request) -> Result<(crate::provider_transport::ResponseInfo, String), crate::provider_transport::Error> + Send + Sync + Drop>;
 
 // Language-model transcription seam: cli runs one stateless
 // Runner_routing turn (fresh ses_ session header, tools=[],
 // retryOneShot) and reports text/usage/finish back; provider
 // failures arrive already mapped to gen_error (ContentFilter
 // keeps status/message with reason content_filter).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum LanguagePart {
     Language_text(String),
     Language_media { data: String, mime: String },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct LanguageResult {
     pub text: String,
     pub usage: Option<crate::turn::Usage>,
     pub finish: Option<crate::turn::FinishDetails>,
 }
 
-pub type TextGenerate = std::sync::Arc<dyn Fn(String, Option<crate::server_media::ModelRef>) -> Result<String, crate::server_media::GenError>>;
-pub type LanguageGenerate = std::sync::Arc<dyn Fn(crate::server_media::ModelRef, String, Vec<LanguagePart>, Option<Vec<(String, String)>>) -> Result<LanguageResult, crate::server_media::GenError>>;
+pub type TextGenerate = std::sync::Arc<dyn Fn(String, Option<crate::server_media::ModelRef>) -> Result<String, crate::server_media::GenError> + Send + Sync + Drop>;
+pub type LanguageGenerate = std::sync::Arc<dyn Fn(crate::server_media::ModelRef, String, Vec<LanguagePart>, Option<Vec<(String, String)>>) -> Result<LanguageResult, crate::server_media::GenError> + Send + Sync + Drop>;
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Env {
     pub catalog: crate::models_catalog::Catalog,
     pub credentials: crate::credential::Store,
     // Generate.text: cli feeds Runner_routing with a fresh session id
     // for gateway attribution; no Session is stored.
-    pub getenv: std::sync::Arc<dyn Fn(String) -> Option<String>>,
+    pub getenv: std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync + Drop>,
     pub connected_ids: Vec<String>,
     pub http: Http,
     pub text_generate: TextGenerate,
     pub language_generate: LanguageGenerate,
     pub user_agent: String,
-    pub now_ms: Box<dyn Fn(()) -> i64>,
+    pub now_ms: std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync + Drop>,
     pub video_jobs: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, (crate::server_media::ModelRef, String)>>>,
     pub db: Option<crate::sqlite_store::SqliteStore>,
     // VideoGeneration service wiring: kv + blob store when a
@@ -74,7 +74,7 @@ pub struct Env {
     pub video_service: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<crate::video_generation::Service>>>>,
 }
 
-pub fn make_env(catalog: crate::models_catalog::Catalog, credentials: crate::credential::Store, getenv: Option<std::sync::Arc<dyn Fn(String) -> Option<String>>>, connected_ids: Option<Vec<String>>, http: Option<Http>, text_generate: TextGenerate, language_generate: Option<LanguageGenerate>, user_agent: Option<String>, now_ms: Option<std::sync::Arc<dyn Fn(()) -> i64>>, db: Option<crate::sqlite_store::SqliteStore>, blob_dir: Option<String>, directory: Option<String>, video_retry_delay_s: Option<f64>, _unit: ()) -> Env {
+pub fn make_env(catalog: crate::models_catalog::Catalog, credentials: crate::credential::Store, getenv: Option<std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync + Drop>>, connected_ids: Option<Vec<String>>, http: Option<Http>, text_generate: TextGenerate, language_generate: Option<LanguageGenerate>, user_agent: Option<String>, now_ms: Option<std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync + Drop>>, db: Option<crate::sqlite_store::SqliteStore>, blob_dir: Option<String>, directory: Option<String>, video_retry_delay_s: Option<f64>, _unit: ()) -> Env {
     let getenv = getenv.unwrap_or_else(|| std::sync::Arc::new(|__n: String| std::env::var(__n).ok()));
     let connected_ids = connected_ids.unwrap_or_default();
     let http = http.unwrap_or_else(|| std::sync::Arc::new(|request: &crate::provider_transport::Request| match crate::provider_transport::send_collect(request) {
@@ -93,7 +93,7 @@ pub fn make_env(catalog: crate::models_catalog::Catalog, credentials: crate::cre
 
 // ---------- helpers ----------
 pub fn string_field(payload: Json, name: &str) -> Option<String> {
-    match crate::json::find(name.to_string(), payload) {
+    match crate::json::find(name, &payload) {
         Some(Json::String(value)) => {
             Some(value)
         }
@@ -104,9 +104,9 @@ pub fn string_field(payload: Json, name: &str) -> Option<String> {
 }
 
 pub fn int_field(payload: Json, name: &str) -> Option<i64> {
-    match crate::json::find(name.to_string(), payload) {
+    match crate::json::find(name, &payload) {
         Some(value) => {
-            crate::json::as_float(value).map(|v| v as i64)
+            crate::json::as_float(&value).map(|v| v as i64)
         }
         None => {
             None
@@ -115,9 +115,9 @@ pub fn int_field(payload: Json, name: &str) -> Option<i64> {
 }
 
 pub fn float_field(payload: Json, name: &str) -> Option<f64> {
-    match crate::json::find(name.to_string(), payload) {
+    match crate::json::find(name, &payload) {
         Some(value) => {
-            crate::json::as_float(value)
+            crate::json::as_float(&value)
         }
         None => {
             None
@@ -181,7 +181,7 @@ pub fn base64_encode(data: String) -> String {
 }
 
 // ---------- credential resolution ----------
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 // key | oauth | external | env
 pub struct Connection {
     pub method_name: String,
@@ -301,7 +301,7 @@ pub fn connection_org_id(connection: &Connection) -> Option<String> {
 }
 
 // ---------- model resolution (ModelResolver + missing()) ----------
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Resolved {
     pub snapshot: crate::models_catalog::Snapshot,
     pub model: crate::models_catalog::ModelInfo,
@@ -359,14 +359,14 @@ pub fn resolve(env: &Env, ref_: &crate::server_media::ModelRef, type_: &str) -> 
                             let connection = find_connection(env, &ref_.provider, None, ());
                             let keyless = (match &model.settings {
                                 Some(settings) => {
-                                    (crate::json::find("apiKey".to_string(), settings.clone()) == Some(Json::Bool(false)))
+                                    (crate::json::find("apiKey", &settings) == Some(Json::Bool(false)))
                                 }
                                 None => {
                                     false
                                 }
                             } || match &snapshot.provider.settings {
                                 Some(settings) => {
-                                    (crate::json::find("apiKey".to_string(), settings.clone()) == Some(Json::Bool(false)))
+                                    (crate::json::find("apiKey", &settings) == Some(Json::Bool(false)))
                                 }
                                 None => {
                                     false
@@ -476,11 +476,11 @@ pub fn headers_of_json(__arg: Option<Json>) -> Vec<(String, String)> {
 pub fn setting_headers(resolved: &Resolved) -> Vec<(String, String)> {
     let settings = |name: &str| {
         let mut __v = headers_of_json(match &resolved.model.settings {
-            Some(settings) => crate::json::find(name.to_string(), settings.clone()),
+            Some(settings) => crate::json::find(name, &settings),
             None => None,
         });
         __v.extend(headers_of_json(match &resolved.snapshot.provider.settings {
-            Some(settings) => crate::json::find(name.to_string(), settings.clone()),
+            Some(settings) => crate::json::find(name, &settings),
             None => None,
         }));
         __v
@@ -528,12 +528,12 @@ pub fn body_overlay(resolved: &Resolved) -> Option<Json> {
                 None => {
                     match &resolved.model.settings {
                         Some(settings) => {
-                            pick(crate::json::find("body".to_string(), settings.clone()))
+                            pick(crate::json::find("body", &settings))
                         }
                         None => {
                             match &resolved.snapshot.provider.settings {
                                 Some(settings) => {
-                                    pick(crate::json::find("body".to_string(), settings.clone()))
+                                    pick(crate::json::find("body", &settings))
                                 }
                                 None => {
                                     None
@@ -632,10 +632,10 @@ pub fn merge_body_overlay(resolved: &Resolved, route: &crate::provider_media::Ro
             body
         }
         Some(overlay) => {
-            match crate::json::parse(body.clone()) {
+            match crate::json::parse(&body) {
                 Ok(json @ Json::Object(_)) => {
                     let merged = if (route.id == "cloudflare-run-decisions") {
-                        match crate::json::find("input".to_string(), json.clone()) {
+                        match crate::json::find("input", &json) {
                             Some(input @ Json::Object(_)) => {
                                 crate::provider_media::merge(json, Json::Object(vec![("input".to_string(), crate::provider_media::merge(overlay, input))]))
                             }
@@ -646,7 +646,7 @@ pub fn merge_body_overlay(resolved: &Resolved, route: &crate::provider_media::Ro
                     } else {
                         crate::provider_media::merge(overlay, json)
                     };
-                    crate::json::to_string(merged)
+                    crate::json::to_string(&merged)
                 }
                 _ => {
                     body
@@ -726,7 +726,7 @@ pub fn provider_error(provider: &str, error: &crate::provider_transport::Error) 
 // the gen_error until the retry decision is made. A success
 // clears it: a later decode failure is then judged from the
 // gen_error alone, not from an earlier read that recovered.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct AttemptState {
     pub requests: i64,
     pub transport_error: Option<crate::provider_transport::Error>,
@@ -769,8 +769,8 @@ pub fn note_transport_ok(__arg: Option<&mut AttemptState>) {
     }
 }
 
-// RT-STUB: Unix.gmtime (no std equivalent; compile phase supplies it)
-#[derive(Clone, Debug, PartialEq)]
+// Unix.gmtime: civil-from-days conversion (Howard Hinnant).
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct UnixTm {
     pub tm_sec: i64,
     pub tm_min: i64,
@@ -783,12 +783,61 @@ pub struct UnixTm {
     pub tm_isdst: bool,
 }
 
-// RT-STUB: Unix.gmtime
-pub fn rt_stub_unix_gmtime(_seconds: f64) -> UnixTm {
-    panic!("RT-STUB: Unix.gmtime")
+pub fn rt_stub_unix_gmtime(seconds: f64) -> UnixTm {
+    let total = seconds.floor() as i64;
+    let days = total.div_euclid(86400);
+    let day_secs = total.rem_euclid(86400);
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let mday = doy - (153 * mp + 2) / 5 + 1;
+    let mon = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if mon <= 2 { y + 1 } else { y };
+    // days_from_civil(year, 1, 1) for tm_yday.
+    let jan1 = {
+        let yy = year - 1;
+        let era = yy.div_euclid(400);
+        let yoe = yy - era * 400;
+        era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + 306 - 719468
+    };
+    UnixTm {
+        tm_sec: day_secs % 60,
+        tm_min: (day_secs % 3600) / 60,
+        tm_hour: day_secs / 3600,
+        tm_mday: mday,
+        tm_mon: mon - 1,
+        tm_year: year - 1900,
+        tm_wday: (days + 4).rem_euclid(7),
+        tm_yday: days - jan1,
+        tm_isdst: false,
+    }
 }
 
-// RT-STUB: Random.int (no std equivalent; compile phase supplies it)
-pub fn rt_stub_random_int(_bound: i64) -> i64 {
-    panic!("RT-STUB: Random.int")
+// Random.float/int: xorshift64 seeded from time/pid (OCaml Random
+// state has no std equivalent; distribution, not sequence, matters
+// at these call sites: retry jitter and boundary/token suffixes).
+pub fn rt_random_unit() -> f64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static STATE: AtomicU64 = AtomicU64::new(0);
+    let mut state = STATE.load(Ordering::Relaxed);
+    if state == 0 {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64).unwrap_or(0);
+        state = now ^ (std::process::id() as u64) << 32
+            | 0x9e3779b97f4a7c15;
+    }
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    STATE.store(state, Ordering::Relaxed);
+    (state >> 11) as f64 / (1u64 << 53) as f64
+}
+pub fn rt_stub_random_int(bound: i64) -> i64 {
+    if bound <= 0 { panic!("Invalid_argument: Random.int") }
+    (rt_random_unit() * bound as f64) as i64
 }

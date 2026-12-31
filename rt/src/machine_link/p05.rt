@@ -1,15 +1,17 @@
 // Ported from lib/machine_link.ml (ococ 0.1.249).
 // Part p05: WebSocket carrier and worker side.
-// RT-STUB: raw fd socket/read/write/shutdown/close and subprocess
-// spawn stay loud until the C shim lands (rt/C-SHIM.md).
+// Raw fd read/write go through ManuallyDrop<File> (the fd stays
+// owned by the caller / ws_close); shutdown/close via cshim.
+// ws_client_carrier (socket connect + handshake) stays a loud
+// RT-STUB.
 use super::*;
 
 // --- WebSocket carrier (handlers/machine.ts upgrade/carrier) ---
 
 pub const ws_guid: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
-pub fn ws_accept_key(key: String) -> String {
-    base64_encode(sha1(format!("{}{}", key, ws_guid)))
+pub fn ws_accept_key(key: &str) -> String {
+    base64_encode(&sha1(format!("{}{}", key, ws_guid).as_bytes()))
 }
 
 pub fn is_websocket_upgrade(request: crate::http_server::Request) -> bool {
@@ -37,7 +39,7 @@ pub fn is_websocket_upgrade(request: crate::http_server::Request) -> bool {
 pub struct WsStateInner {
     pub fd: i64,
     pub mask_outgoing: bool,
-    pub buffer: String,
+    pub buffer: Vec<u8>,
     pub closed: bool,
 }
 
@@ -47,18 +49,32 @@ pub struct WsState {
     pub send_mutex: std::sync::Arc<std::sync::Mutex<()>>,
 }
 
-pub fn ws_fill(_state: WsState) -> bool {
-    // RT-STUB: Unix.read on a raw fd until the C shim lands.
-    panic!("RT-STUB ws_fill (Unix.read)")
+pub fn ws_fill(state: WsState) -> bool {
+    use std::io::Read;
+    use std::os::unix::io::FromRawFd;
+    let fd = state.inner.lock().fd;
+    // ManuallyDrop: reading must not close the carrier's fd.
+    let mut file = std::mem::ManuallyDrop::new(unsafe {
+        std::fs::File::from_raw_fd(fd as i32)
+    });
+    let mut chunk = vec![0u8; 65536];
+    match file.read(&mut chunk) {
+        Ok(0) | Err(_) => false,
+        Ok(n) => {
+            chunk.truncate(n);
+            state.inner.lock().buffer.extend_from_slice(&chunk);
+            true
+        }
+    }
 }
 
-pub fn ws_take(state: WsState, count: i64) -> Option<String> {
+pub fn ws_take(state: WsState, count: i64) -> Option<Vec<u8>> {
     loop {
         {
             let mut inner = state.inner.lock();
             if inner.buffer.len() as i64 >= count {
-                let taken = inner.buffer[..count as usize].to_string();
-                inner.buffer = inner.buffer[count as usize..].to_string();
+                let taken = inner.buffer[..count as usize].to_vec();
+                inner.buffer = inner.buffer[count as usize..].to_vec();
                 return Some(taken);
             }
         }
@@ -68,7 +84,7 @@ pub fn ws_take(state: WsState, count: i64) -> Option<String> {
     }
 }
 
-pub fn ws_send_frame(state: WsState, opcode: i64, payload: String) {
+pub fn ws_send_frame(state: WsState, opcode: i64, payload: Vec<u8>) {
     let _guard = state.send_mutex.lock();
     let mask_outgoing = state.inner.lock().mask_outgoing;
     let length = payload.len() as i64;
@@ -89,27 +105,27 @@ pub fn ws_send_frame(state: WsState, opcode: i64, payload: String) {
     }
     let payload = if mask_outgoing {
         let mask = random_bytes(4);
-        header.extend_from_slice(mask.as_bytes());
-        String::from_utf8_lossy(
-            &payload
-                .bytes()
-                .enumerate()
-                .map(|(i, c)| c ^ mask.as_bytes()[i % 4])
-                .collect::<Vec<u8>>(),
-        )
-        .into_owned()
+        header.extend_from_slice(&mask);
+        payload
+            .iter()
+            .enumerate()
+            .map(|(i, c)| c ^ mask[i % 4])
+            .collect::<Vec<u8>>()
     } else {
         payload
     };
     let fd = state.inner.lock().fd;
-    crate::http_server::write_all(
-        fd,
-        format!(
-            "{}{}",
-            String::from_utf8_lossy(&header).into_owned(),
-            payload
-        ),
-    );
+    // Binary frame: raw fd write, never the text write_all.
+    use std::io::Write;
+    use std::os::unix::io::FromRawFd;
+    let mut file = std::mem::ManuallyDrop::new(unsafe {
+        std::fs::File::from_raw_fd(fd as i32)
+    });
+    if file.write_all(&header).is_err()
+        || file.write_all(&payload).is_err()
+    {
+        panic!("Refused");
+    }
 }
 
 pub fn ws_close(state: WsState) {
@@ -123,39 +139,45 @@ pub fn ws_close(state: WsState) {
         }
     };
     if should_close {
-        let payload = String::from_utf8_lossy(&[
+        let payload = vec![
             (close_code >> 8) as u8,
             (close_code & 0xff) as u8,
-        ])
-        .into_owned();
-        ws_send_frame(state.clone(), 8, payload);
-        // RT-STUB: Unix.shutdown/close on a raw fd until the C
-        // shim lands; loud panic, never fake success.
-        panic!("RT-STUB ws_close (Unix.shutdown/close)");
+        ];
+        // OCaml ignores errors from the close frame, shutdown
+        // and close alike.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+            || ws_send_frame(state.clone(), 8, payload),
+        ));
+        let fd = state.inner.lock().fd;
+        use std::os::unix::io::FromRawFd;
+        let stream = std::mem::ManuallyDrop::new(unsafe {
+            std::net::TcpStream::from_raw_fd(fd as i32)
+        });
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        let _ = crate::cshim::close(fd as i32);
     }
 }
 
 // One binary message; text, oversize (> MAX_FRAME) and undersize
 // (< MIN_FRAME) messages end the carrier, ping is answered.
-pub fn ws_receive(state: WsState) -> Option<String> {
+pub fn ws_receive(state: WsState) -> Option<Vec<u8>> {
     loop {
         let head = ws_take(state.clone(), 2)?;
-        let fin = head.as_bytes()[0] & 0x80 != 0;
-        let opcode = (head.as_bytes()[0] & 0x0f) as i64;
-        let masked = head.as_bytes()[1] & 0x80 != 0;
-        let length_code = (head.as_bytes()[1] & 0x7f) as i64;
+        let fin = head[0] & 0x80 != 0;
+        let opcode = (head[0] & 0x0f) as i64;
+        let masked = head[1] & 0x80 != 0;
+        let length_code = (head[1] & 0x7f) as i64;
         let length = if length_code < 126 {
             Some(length_code)
         } else if length_code == 126 {
             ws_take(state.clone(), 2).map(|bytes| {
-                ((bytes.as_bytes()[0] as i64) << 8)
-                    | (bytes.as_bytes()[1] as i64)
+                ((bytes[0] as i64) << 8) | (bytes[1] as i64)
             })
         } else {
             ws_take(state.clone(), 8).map(|bytes| {
                 bytes
-                    .bytes()
-                    .fold(0i64, |value, c| (value << 8) | (c as i64))
+                    .iter()
+                    .fold(0i64, |value, c| (value << 8) | (*c as i64))
             })
         }?;
         if length > max_frame {
@@ -165,25 +187,26 @@ pub fn ws_receive(state: WsState) -> Option<String> {
         let mask = if masked {
             ws_take(state.clone(), 4)?
         } else {
-            "".to_string()
+            vec![]
         };
         let payload = ws_take(state.clone(), length)?;
         let payload = if masked {
-            String::from_utf8_lossy(
-                &payload
-                    .bytes()
-                    .enumerate()
-                    .map(|(i, c)| c ^ mask.as_bytes()[i % 4])
-                    .collect::<Vec<u8>>(),
-            )
-            .into_owned()
+            payload
+                .iter()
+                .enumerate()
+                .map(|(i, c)| c ^ mask[i % 4])
+                .collect::<Vec<u8>>()
         } else {
             payload
         };
         if !fin {
             // Fragmented messages: reassemble continuations.
             return match ws_receive(state) {
-                Some(rest) => Some(format!("{}{}", payload, rest)),
+                Some(rest) => {
+                    let mut joined = payload;
+                    joined.extend_from_slice(&rest);
+                    Some(joined)
+                }
                 None => None,
             };
         }
@@ -211,7 +234,7 @@ pub fn ws_carrier(state: WsState) -> Carrier {
     let send_state = state.clone();
     let receive_state = state;
     Carrier {
-        send: std::sync::Arc::new(move |message: String| {
+        send: std::sync::Arc::new(move |message: Vec<u8>| {
             if message.len() as i64 > max_frame {
                 panic!("Refused");
             }
@@ -239,14 +262,14 @@ pub fn ws_server_carrier(
     )?;
     let response = format!(
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
-        ws_accept_key(key)
+        ws_accept_key(&key)
     );
-    crate::http_server::write_all(fd, response);
+    crate::http_server::write_all(fd as i32, &response);
     Some(ws_carrier(WsState {
         inner: std::sync::Arc::new(std::sync::Mutex::new(WsStateInner {
             fd,
             mask_outgoing: false,
-            buffer: "".to_string(),
+            buffer: vec![],
             closed: false,
         })),
         send_mutex: std::sync::Arc::new(std::sync::Mutex::new(())),

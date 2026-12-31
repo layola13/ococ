@@ -1,143 +1,317 @@
-// Ported from lib/session_cmd.ml (ococ 0.1.249) (part p02)
-// Copy phase: no compile/run/proof. OCaml-inferred types are
-// marked RtTodo; compile phase replaces them with real types.
-// Labelled/optional OCaml args are positionalised in OCaml order;
-// cross-module call sites may need None padding for omitted optionals.
-// RT-TODO categories in this module (counts): cons-pattern x4, ctor-owning-type x149, nested-fn-capture x20, param-type x75, partial-application x10, pipe-complex x2, polyvariant x7, record-type-ambiguous x6, reserved-name x3, return-type x53, value-as-fn x1
-// RT-STUBs in this module: unix_localtime
+// Ported from lib/session_cmd.ml (ococ 0.1.249): import boundary.
+
 use crate::json::Json;
+use crate::message::T as MessageT;
 use super::p01::*;
 
-pub fn import_into(
-    directory: Option<super::RtTodo>, project_id: Option<super::RtTodo>, store: super::RtTodo, text: super::RtTodo
-) -> super::RtTodo {
-    match import_parse(text) {
-        Error(message) => Error(message),
-        Ok((info, session_id, messages)) => {
-            if crate::session_store::get(store, session_id) != None {
-                Ok(Already_exists)
-            } else {
-                let ids = super::p01::rt_map(crate::message::id, messages);
-                fn has_dup(seen: super::RtTodo) -> super::RtTodo {
-                    |__rt_arg| match __rt_arg {
-                        [] => false,
-                        [id, rest @ ..] => super::p01::rt_mem(id, seen) || has_dup((super::p01::rt_cons(id, seen)), rest),
-                    }
-                }
-                // Message ids are global: importing ids already owned by
-                // another session would make id-keyed prompt/message
-                // lookups resolve across conversations.
-                let owned_elsewhere = super::p01::rt_exists(
-                    (|id| crate::session_store::find_message_owner(store, id) != None), ids
-                );
-                if has_dup(Vec::new(), ids) || owned_elsewhere {
-                    Error((format!("Session messages already exist: {}", session_id)))
-                } else {
-                    let parentID = string_field("parentID", info);
-                    match parentID {
-                        Some(parent_id) if crate::session_store::get(
-                            store, parent_id
-                        ) == None => Error((format!("Session not found: {}", parent_id))),
-                        _ => {
-                            let time = field("time");
-                            let created = ((crate::message::now_ms())).unwrap_or((time).and_then((int64_field("created"))));
-                            // transfer.ts import: time.updated is the import
-                            // time; busy/viewed clamp to idle, outcome only
-                            // survives with an idle time.
-                            let updated = crate::message::now_ms();
-                            let idle = (time).and_then((int64_field("idle")));
-                            fn clamp_to_idle(name: super::RtTodo) -> super::RtTodo {
-                                match ((idle, (time).and_then((int64_field(name))))) {
-                                    (Some(idle), Some(value)) => Some(((idle).min(value))),
-                                    _ => None,
-                                }
-                            }
-                            let outcome = match idle {
-                                Some(_) => string_field("outcome", info),
-                                None => None,
-                            };
-                            fn number_field(name: super::RtTodo, json: super::RtTodo) -> super::RtTodo {
-                                match field(name) {
-                                    Some(Json::Number(raw)) => (raw).parse::<f64>().ok(),
-                                    _ => None,
-                                }
-                            }
-                            let tokens = match field("tokens") {
-                                Some(tokens) => {
-                                    fn int(name: super::RtTodo, json: super::RtTodo) -> super::RtTodo {
-                                        (((number_field(name, json))).unwrap_or(0.0)) as i64
-                                    }
-                                    let cache = field("cache");
-                                    crate::session::Tokens {
-                                        input: int("input", tokens),
-                                        output: int("output", tokens),
-                                        reasoning: int("reasoning", tokens),
-                                        cache_read: {
-                                            match cache {
-                                            Some(cache) => int("read", cache),
-                                            None => 0,
-                                        }
-                                        },
-                                        cache_write: {
-                                            match cache {
-                                            Some(cache) => int("write", cache),
-                                            None => 0,
-                                        }
-                                        },
-                                    }
-                                }
-                                None => crate::session::zero_tokens,
-                            };
-                            let metadata = match field("metadata") {
-                                Some(Json::Object(fields)) => Some(fields),
-                                _ => None,
-                            };
-                            let location = match directory {
-                                Some(directory) => Some { directory, workspaceID: None },
-                                None => {
-                                    {
-                                        match field("location") {
-                                        // PublicSessionInfo location is
-                                        // Location.PublicRef (protocol/src/groups/
-                                        // session.ts, schema/src/location.ts), which
-                                        // omits workspaceID, so an imported
-                                        // info.location workspaceID is excess and
-                                        // never reaches the row; the other info
-                                        // nested Structs (fork/model/tokens/time/
-                                        // revert) are typed-picked or not carried
-                                        // by import, pinned by
-                                        // test_serve_session_import_info_nested_excess.
-                                        // A stored-row workspaceID likewise never
-                                        // echoes in info_json (par749).
-                                        Some(loc) => ((string_field("directory", loc))).map(|directory| crate::session::Location { directory, workspaceID: None }),
-                                        None => None,
-                                    }
-                                    }
-                                }
-                            };
-                            let mut session = crate::session::create(Some((string_field("parentID", info))), Some({
-                                match project_id {
-                                p @ Some(_) => p,
-                                None => string_field("projectID", info),
-                            }
-                            }), Some((string_field(
-                                "agent", info
-                            ))), Some((((field("model"))).and_then(model_of_json))), Some((number_field("cost", info))), tokens, outcome, Some((string_field("title", info))), location, Some((string_field("subpath", info))), metadata, Some((((field("permissions"))).map(permissions_ruleset))), created, updated, Some((clamp_to_idle("busy"))), Some(idle), Some((clamp_to_idle("viewed"))), Some(((time).and_then((int64_field("archived"))))), session_id);
-                            session.messages_rev = (messages).into_iter().rev().collect::<Vec<_>>();
-                            super::p01::rt_ignore((crate::session_store::put(store, session)));
-                            Ok((Imported(session_id)))
-                        }
-                    }
-                }
-            }
+/* Payload decode strips excess keys at the message level and
+   inside user file/agent/skill items (see OCaml). */
+pub fn imported_message(message: MessageT) -> MessageT {
+    use crate::message::Json as MJson;
+    fn strip(mut base: crate::message::Base) -> crate::message::Base {
+        base.extra = Vec::new();
+        base
+    }
+    fn keep_fields(names: &[&str], item: MJson) -> MJson {
+        match item {
+            MJson::Object(fields) => MJson::Object(
+                fields.into_iter()
+                    .filter(|(name, _)| names.contains(&name.as_str()))
+                    .collect()),
+            other => other,
         }
     }
-}
-
-pub fn import_output(__rt_arg: super::RtTodo) -> super::RtTodo {
-    match __rt_arg {
-        Imported(session_id) => format!("Imported session: {}{}", session_id, eol),
-        Already_exists => import_already_exists_output,
+    fn strip_mention(item: MJson) -> MJson {
+        match item {
+            MJson::Object(fields) => MJson::Object(
+                fields.into_iter().map(|(name, value)| {
+                    if name == "mention" {
+                        (name, keep_fields(
+                            &["start", "end", "text"], value))
+                    } else {
+                        (name, value)
+                    }
+                }).collect()),
+            other => other,
+        }
+    }
+    fn strip_file(item: MJson) -> MJson {
+        let item = keep_fields(
+            &["data", "mime", "source", "name", "description",
+              "mention"], item);
+        match item {
+            MJson::Object(fields) => strip_mention(MJson::Object(
+                fields.into_iter().map(|(name, value)| {
+                    if name == "source" {
+                        let source_names: Vec<String> = match &value {
+                            MJson::Object(source) => match source.iter()
+                                .find(|(n, _)| n == "type")
+                                .map(|(_, v)| v.clone()) {
+                                Some(MJson::String(t))
+                                    if t == "inline" =>
+                                    vec!["type".to_string()],
+                                Some(MJson::String(t)) if t == "uri" =>
+                                    vec!["type".to_string(),
+                                         "uri".to_string()],
+                                _ => source.iter()
+                                    .map(|(n, _)| n.clone()).collect(),
+                            },
+                            _ => Vec::new(),
+                        };
+                        let names: Vec<&str> = source_names.iter()
+                            .map(|s| s.as_str()).collect();
+                        (name, keep_fields(&names, value))
+                    } else {
+                        (name, value)
+                    }
+                }).collect())),
+            other => other,
+        }
+    }
+    fn strip_items<F: Fn(MJson) -> MJson + Drop>(
+        strip_item: F, items: Option<Vec<MJson>>,
+    ) -> Option<Vec<MJson>> {
+        items.map(|items| items.into_iter().map(strip_item).collect())
+    }
+    match message {
+        MessageT::User { base, text, files, agents, skills } =>
+            MessageT::User {
+                base: strip(base), text,
+                files: strip_items(strip_file, files),
+                agents: strip_items(
+                    |item| strip_mention(
+                        keep_fields(&["name", "mention"], item)),
+                    agents),
+                skills: strip_items(
+                    |item| strip_mention(keep_fields(
+                        &["id", "name", "text", "mention"], item)),
+                    skills),
+            },
+        MessageT::Assistant { base, agent, model, credentialID,
+                              content, snapshot, finish, rawFinish,
+                              native, cost, tokens, error, retry,
+                              time_first_token, time_streamed,
+                              time_completed } =>
+            MessageT::Assistant {
+                base: strip(base), agent, model, credentialID, content,
+                snapshot, finish, rawFinish, native, cost, tokens,
+                error, retry, time_first_token, time_streamed,
+                time_completed,
+            },
+        MessageT::System { base, text, description } =>
+            MessageT::System { base: strip(base), text, description },
+        MessageT::Synthetic { base, text, description } =>
+            MessageT::Synthetic { base: strip(base), text, description },
+        MessageT::AgentSelected { base, agent, previous } =>
+            MessageT::AgentSelected {
+                base: strip(base), agent, previous,
+            },
+        MessageT::ModelSelected { base, model, previous } =>
+            MessageT::ModelSelected {
+                base: strip(base), model, previous,
+            },
+        MessageT::Idle { base, outcome, error } =>
+            MessageT::Idle { base: strip(base), outcome, error },
+        MessageT::Compaction { base, reason, status } =>
+            MessageT::Compaction { base: strip(base), reason, status },
+        MessageT::LocationSwitched { base, location, projectID,
+                                     subpath, previous } => {
+            // PublicRef omits workspaceID; only import strips.
+            let public_ref = |mut location: crate::message::LocationRef| {
+                location.workspaceID = None;
+                location
+            };
+            MessageT::LocationSwitched {
+                base: strip(base),
+                location: public_ref(location),
+                projectID, subpath,
+                previous: previous.map(|(location, projectID, subpath)| {
+                    (public_ref(location), projectID, subpath)
+                }),
+            }
+        }
+        MessageT::Skill { base, skill, name, text } =>
+            MessageT::Skill { base: strip(base), skill, name, text },
+        MessageT::Shell { base, shellID, command, status, exit,
+                          output, time_completed } =>
+            MessageT::Shell {
+                base: strip(base), shellID, command, status, exit,
+                output, time_completed,
+            },
     }
 }
 
+pub fn import_parse(text: &str)
+    -> Result<(Json, String, Vec<MessageT>), String> {
+    match crate::json::parse(text) {
+        Err(_) => Err("SchemaError: Expected a valid JSON string"
+            .to_string()),
+        Ok(data @ Json::Object(_)) => {
+            match (field("info", &data), field("messages", &data)) {
+                (Some(info), Some(Json::Array(raw_messages))) => {
+                    match string_field("id", &info) {
+                        Some(session_id)
+                            if session_id.len() >= 3
+                                && &session_id[..3] == "ses"
+                                && valid_info(&info) =>
+                        {
+                            let mut messages: Vec<MessageT> =
+                                Vec::new();
+                            for raw in raw_messages {
+                                match crate::message_json::of_json(
+                                    message_json_of_json(raw)) {
+                                    Ok(message) => messages.push(
+                                        imported_message(message)),
+                                    Err(_) => return Err(
+                                        bad_request.to_string()),
+                                }
+                            }
+                            Ok((info, session_id, messages.into_iter()
+                                .filter(|m| is_settled(m)).collect()))
+                        }
+                        _ => Err(bad_request.to_string()),
+                    }
+                }
+                _ => Err(bad_request.to_string()),
+            }
+        }
+        Ok(_) => Err("SchemaError: Expected object".to_string()),
+    }
+}
+
+pub fn import_into(directory: Option<String>,
+                   project_id: Option<String>,
+                   store: &crate::session_store::SessionStore,
+                   text: String) -> Result<ImportResult, String> {
+    let (info, session_id, messages) = import_parse(&text)?;
+    if crate::session_store::get(store, &session_id).is_some() {
+        return Ok(Already_exists);
+    }
+    let ids: Vec<String> = messages.iter()
+        .map(|m| crate::message::id(m)).collect();
+    let mut seen: Vec<String> = Vec::new();
+    let mut has_dup = false;
+    for id in &ids {
+        if seen.contains(id) { has_dup = true; }
+        seen.push(id.clone());
+    }
+    /* Message ids are global: importing ids already owned by
+       another session would make id-keyed lookups resolve across
+       conversations. */
+    let owned_elsewhere = ids.iter().any(|id| {
+        crate::session_store::find_message_owner(store, id).is_some()
+    });
+    if has_dup || owned_elsewhere {
+        return Err(format!(
+            "Session messages already exist: {}", session_id));
+    }
+    let parent_id = string_field("parentID", &info);
+    if let Some(parent_id) = &parent_id {
+        if crate::session_store::get(store, parent_id).is_none() {
+            return Err(format!("Session not found: {}", parent_id));
+        }
+    }
+    let time = field("time", &info);
+    let created = time.as_ref()
+        .and_then(|t| int64_field("created", t))
+        .unwrap_or_else(crate::message::now_ms);
+    /* transfer.ts import: time.updated is the import time;
+       busy/viewed clamp to idle, outcome only survives with an
+       idle time. */
+    let updated = crate::message::now_ms();
+    let idle = time.as_ref().and_then(|t| int64_field("idle", t));
+    let clamp_to_idle = |name: &str| -> Option<i64> {
+        match (idle, time.as_ref()
+            .and_then(|t| int64_field(name, t))) {
+            (Some(idle), Some(value)) => Some(idle.min(value)),
+            _ => None,
+        }
+    };
+    let outcome = match idle {
+        Some(_) => string_field("outcome", &info),
+        None => None,
+    };
+    fn number_field(name: &str, json: &Json) -> Option<f64> {
+        match field(name, json) {
+            Some(Json::Number(raw)) => raw.parse::<f64>().ok(),
+            _ => None,
+        }
+    }
+    let tokens = match field("tokens", &info) {
+        Some(tokens) => {
+            let int = |name: &str, json: &Json| -> i64 {
+                number_field(name, json).unwrap_or(0.0) as i64
+            };
+            let cache = field("cache", &tokens);
+            crate::session::Tokens {
+                input: int("input", &tokens),
+                output: int("output", &tokens),
+                reasoning: int("reasoning", &tokens),
+                cache_read: match &cache {
+                    Some(cache) => int("read", cache),
+                    None => 0,
+                },
+                cache_write: match &cache {
+                    Some(cache) => int("write", cache),
+                    None => 0,
+                },
+            }
+        }
+        None => crate::session::zero_tokens(),
+    };
+    let metadata = match field("metadata", &info) {
+        Some(Json::Object(fields)) => Some(fields),
+        _ => None,
+    };
+    let location = match directory {
+        Some(directory) => Some(crate::session::Location {
+            directory, workspaceID: None,
+        }),
+        None => match field("location", &info) {
+            Some(loc) => string_field("directory", &loc).map(
+                |directory| crate::session::Location {
+                    directory, workspaceID: None,
+                }),
+            None => None,
+        },
+    };
+    let mut session = crate::session::create(
+        parent_id,
+        None,
+        match project_id {
+            Some(p) => Some(p),
+            None => string_field("projectID", &info),
+        },
+        string_field("agent", &info),
+        field("model", &info).as_ref().and_then(model_of_json),
+        number_field("cost", &info),
+        Some(tokens),
+        outcome,
+        string_field("title", &info),
+        location,
+        string_field("subpath", &info),
+        metadata,
+        field("permissions", &info).map(permissions_ruleset),
+        None,
+        Some(created),
+        Some(updated),
+        clamp_to_idle("busy"),
+        idle,
+        clamp_to_idle("viewed"),
+        time.as_ref().and_then(|t| int64_field("archived", t)),
+        session_id.clone(),
+    );
+    let mut messages_rev = messages;
+    messages_rev.reverse();
+    session.messages_rev = messages_rev;
+    let _ = crate::session_store::put(store, session);
+    Ok(Imported(session_id))
+}
+
+pub fn import_output(result: ImportResult) -> String {
+    match result {
+        Imported(session_id) =>
+            format!("Imported session: {}{}", session_id, eol),
+        Already_exists => import_already_exists_output(),
+    }
+}

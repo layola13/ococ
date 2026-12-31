@@ -205,7 +205,7 @@ pub fn js_number(f: f64) -> String {
     }
 }
 
-pub fn json_stringify(s: &str) -> String { crate::json::to_string(Json::String(s.to_string())) }
+pub fn json_stringify(s: &str) -> String { crate::json::to_string(&Json::String(s.to_string())) }
 
 pub fn format_g17(value: f64) -> String {
     let text = format!("{:.16e}", value);
@@ -270,15 +270,15 @@ pub fn fields_of(value: Json) -> Vec<(String, Json)> {
 }
 
 pub fn string_field(name: &str, json: &Json) -> Option<String> {
-    match crate::json::find(name, json.clone()) {
+    match crate::json::find(name, json) {
         Some(Json::String(s)) => Some(s),
         _ => None,
     }
 }
 
 pub fn number_field(name: &str, json: &Json) -> Option<f64> {
-    match crate::json::find(name, json.clone()) {
-        Some(value) => crate::json::as_float(value),
+    match crate::json::find(name, json) {
+        Some(value) => crate::json::as_float(&value),
         None => None,
     }
 }
@@ -423,7 +423,7 @@ pub fn authorize_files(directory: &str, action: &str, paths: Vec<String>) -> Res
             paths.iter().cloned().map(crate::message::Json::String).collect())),
     ]))];
     let assert_leaf = |action: &str, resources: Vec<String>, save: Option<Vec<String>>| {
-        crate::permission::assert_leaf(crate::permission::LeafRequest {
+        crate::permission::assert_leaf(&crate::permission::LeafRequest {
             action: action.to_string(), resources, save, metadata: metadata.clone(),
         })
     };

@@ -6,7 +6,7 @@
 use super::p01::{
     answer_string, attempt_lifetime_ms, close_loopback, form_encode, jfloat,
     json_of_body, jstring, listen_loopback, oauth_credential, page_bootstrap,
-    poll_loopback, CallbackRequest, CommandPending, Env, Executor, Outcome,
+    poll_loopback, trim, CallbackRequest, CommandPending, Env, Executor, Outcome,
     Pending,
 };
 use super::p02::{
@@ -385,20 +385,35 @@ pub fn supported(integration_id: &str, method_id: &str) -> bool {
 
 // --- command methods (integration.ts connectCommand) ---
 
-// RT-STUB: subprocess spawn (Unix.pipe/openfile devnull +
-// Platform.Process.spawn/set_nonblock, Windows CreateProcess
-// failure as Error) has no Rattle std equivalent; the C shim
-// (rt/cshim, rt/src/cshim.rt) is not yet wired into main.rt /
-// the dev build, so this stays a loud panic, never fake success.
-// Returns (pid, stdout_read fd, stderr_read fd) once wired.
+// Spawn argv with stdin from devnull and stdout/stderr piped,
+// through crate::cshim (rt/C-SHIM.md). Returns (pid, stdout_read
+// fd, stderr_read fd), both nonblocking for the poll drain. A
+// Windows CreateProcess failure is Error, this function's
+// spawn-failure shape; on Unix a missing program exits 127 in
+// the child, as in the OCaml original.
 pub fn spawn_command(argv: &[String]) -> Result<(i64, i32, i32), String> {
     if argv.is_empty() {
         return Err("empty command".to_string());
     }
-    panic!(
-        "RT-STUB: oauth_exec::spawn_command subprocess spawn of {:?} awaiting cshim wiring",
-        argv[0]
-    );
+    let child = match crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv: argv.to_vec(),
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Null,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Pipe,
+    }) {
+        Ok(child) => child,
+        Err(error) if crate::platform::is_windows() => {
+            return Err(error.message())
+        }
+        Err(error) => panic!("Unix_error: {}", error.message()),
+    };
+    let stdout_read = child.stdout.expect("piped stdout");
+    let stderr_read = child.stderr.expect("piped stderr");
+    let _ = crate::cshim::set_nonblock(stdout_read, true);
+    let _ = crate::cshim::set_nonblock(stderr_read, true);
+    Ok((child.pid as i64, stdout_read, stderr_read))
 }
 
 pub fn create(env: &Rc<Env>) -> Executor {
@@ -556,37 +571,134 @@ pub fn create(env: &Rc<Env>) -> Executor {
                     ))
                 }
             };
-            // spawn_command is an RT-STUB panic until the cshim is
-            // wired; the Ok arm below preserves the original
-            // pending shape (stderr is the pending message, stdout
-            // trimmed is the key credential, exit code != 0 fails
-            // with trimmed stderr or "Authentication command
-            // exited <code>", empty stdout fails with
-            // "Authentication command returned no credential").
+            // stderr is the pending message, stdout trimmed is
+            // the key credential, exit code != 0 fails with
+            // trimmed stderr or "Authentication command exited
+            // <code>", empty stdout fails with "Authentication
+            // command returned no credential".
             let (pid, stdout_read, stderr_read) = spawn_command(&argv)?;
             let attempt_id = format!("con_{}", crate::message::identifier::ascending());
             let created = (env.now_ms)();
+            let stdout_buf: Rc<RefCell<String>> =
+                Rc::new(RefCell::new(String::new()));
+            let stderr_buf: Rc<RefCell<String>> =
+                Rc::new(RefCell::new(String::new()));
+            let exited: Rc<Cell<Option<i64>>> = Rc::new(Cell::new(None));
+            let closed: Rc<Cell<bool>> = Rc::new(Cell::new(false));
+            let outcome: Rc<RefCell<Option<Outcome>>> =
+                Rc::new(RefCell::new(None));
+            let message: Rc<RefCell<String>> =
+                Rc::new(RefCell::new(String::new()));
+            let drain = |fd: i32, buf: &Rc<RefCell<String>>| {
+                use std::io::Read as _;
+                use std::os::unix::io::FromRawFd as _;
+                let mut file = std::mem::ManuallyDrop::new(unsafe {
+                    std::fs::File::from_raw_fd(fd)
+                });
+                let mut chunk = [0u8; 4096];
+                loop {
+                    match file.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => buf.borrow_mut().push_str(
+                            &String::from_utf8_lossy(&chunk[..n]),
+                        ),
+                        Err(_) => break,
+                    }
+                }
+            };
+            let command_poll = {
+                let stdout_buf = stdout_buf.clone();
+                let stderr_buf = stderr_buf.clone();
+                let exited = exited.clone();
+                let closed = closed.clone();
+                let outcome = outcome.clone();
+                let message = message.clone();
+                move || {
+                    if !closed.get() {
+                        drain(stdout_read, &stdout_buf);
+                        drain(stderr_read, &stderr_buf);
+                    }
+                    if exited.get().is_none() {
+                        match crate::cshim::wait_pid(pid as i32, 1) {
+                            Ok(None) => {}
+                            Ok(Some(crate::cshim::ExitStatus::Exited(code))) => {
+                                exited.set(Some(code as i64))
+                            }
+                            Ok(Some(crate::cshim::ExitStatus::Signaled(sig))) => {
+                                exited.set(Some(128 + sig as i64))
+                            }
+                            Ok(Some(crate::cshim::ExitStatus::Stopped(sig))) => {
+                                exited.set(Some(128 + sig as i64))
+                            }
+                            Ok(Some(crate::cshim::ExitStatus::Continued)) => {}
+                            Err(_) => exited.set(Some(127)),
+                        }
+                    }
+                    *message.borrow_mut() = stderr_buf.borrow().clone();
+                    if let Some(exit_code) = exited.get() {
+                        if !closed.get() {
+                            drain(stdout_read, &stdout_buf);
+                            drain(stderr_read, &stderr_buf);
+                            let _ = crate::cshim::close(stdout_read);
+                            let _ = crate::cshim::close(stderr_read);
+                            closed.set(true);
+                            *message.borrow_mut() =
+                                stderr_buf.borrow().clone();
+                        }
+                        if outcome.borrow().is_none() {
+                            *outcome.borrow_mut() = Some(
+                                if exit_code != 0 {
+                                    let text = trim(&stderr_buf.borrow());
+                                    Outcome::Failed(if !text.is_empty() {
+                                        text
+                                    } else {
+                                        format!(
+                                            "Authentication command exited {}",
+                                            exit_code
+                                        )
+                                    })
+                                } else {
+                                    let credential =
+                                        trim(&stdout_buf.borrow());
+                                    if credential.is_empty() {
+                                        Outcome::Failed(
+                                            "Authentication command returned no credential"
+                                                .to_string(),
+                                        )
+                                    } else {
+                                        Outcome::Settled(
+                                            None,
+                                            CredentialValue::Key {
+                                                key: credential,
+                                                metadata: None,
+                                            },
+                                        )
+                                    }
+                                },
+                            );
+                        }
+                    }
+                }
+            };
+            let command_cancel = {
+                let closed = closed.clone();
+                move || {
+                    let _ = crate::cshim::kill_pid(pid as i32, 15);
+                    if !closed.get() {
+                        let _ = crate::cshim::close(stdout_read);
+                        let _ = crate::cshim::close(stderr_read);
+                        closed.set(true);
+                    }
+                }
+            };
             let pending = CommandPending {
                 command_integration_id: integration_id,
                 command_label: None,
                 command_expires_ms: created + attempt_lifetime_ms(),
-                command_outcome: RefCell::new(None),
-                command_message: RefCell::new(String::new()),
-                // RT-STUB: drain pipes (Platform.Process.select +
-                // Unix.read), waitpid WNOHANG, close fds.
-                command_poll: Box::new(move || {
-                    panic!(
-                        "RT-STUB: oauth_exec command_poll drain/waitpid pid={} stdout_fd={} stderr_fd={} awaiting cshim wiring",
-                        pid, stdout_read, stderr_read
-                    )
-                }),
-                // RT-STUB: Platform.Process.kill Term + close fds.
-                command_cancel: Box::new(move || {
-                    panic!(
-                        "RT-STUB: oauth_exec command_cancel kill pid={} awaiting cshim wiring",
-                        pid
-                    )
-                }),
+                command_outcome: outcome,
+                command_message: message,
+                command_poll: Box::new(command_poll),
+                command_cancel: Box::new(command_cancel),
             };
             let attempt = CommandAttempt {
                 command_attempt_id: attempt_id.clone(),

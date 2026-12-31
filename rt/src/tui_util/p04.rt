@@ -98,6 +98,7 @@ pub fn marquee_overflows(value: &str, width: i64) -> bool {
 
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub struct MarqueePart { pub value: String, pub separator: bool }
+pub type marquee_part = MarqueePart;
 
 pub fn marquee_text_parts(value: &str, width: i64, offset: i64)
         -> Vec<MarqueePart> {

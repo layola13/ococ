@@ -306,6 +306,7 @@ pub fn rt_unix_gmtime(t: f64) -> RtTm {
         tm_wday: (days + 4).rem_euclid(7), tm_yday: 0, tm_isdst: false,
     }
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct RtChannel { pub is_err: bool }
 pub fn stdout() -> RtChannel { RtChannel { is_err: false } }
 pub fn stderr() -> RtChannel { RtChannel { is_err: true } }
@@ -413,8 +414,8 @@ pub fn rt_uchar_utf_decode_is_valid(d: (bool, i64, i64)) -> bool { d.0 }
 pub fn rt_uchar_utf_decode_length(d: (bool, i64, i64)) -> i64 { d.1 }
 pub fn rt_uchar_utf_decode_uchar(d: (bool, i64, i64)) -> i64 { d.2 }
 pub fn rt_fun_id<A: Drop>(x: A) -> A { x }
-pub fn rt_json_find<K: AsRef<str> + Drop>(key: K, value: crate::json::Json) -> Option<crate::json::Json> {
-    crate::json::find(key.as_ref().to_string(), value)
+pub fn rt_json_find<K: AsRef<str> + Drop>(key: K, value: &crate::json::Json) -> Option<crate::json::Json> {
+    crate::json::find(key.as_ref(), value)
 }
 pub fn rt_sys_os_type() -> String { "Unix".to_string() }
 pub fn rt_unix_localtime(t: f64) -> (i64, i64, i64, i64, i64, i64, i64, i64, bool) {

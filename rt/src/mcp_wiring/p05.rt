@@ -1,0 +1,916 @@
+// Ported from lib/mcp_wiring.ml (ococ 0.1.249), part 5:
+// auth CLI operations, timeouts, prompts, resources.
+use super::*;
+
+// ---------- auth CLI operations (cli/cmd/mcp.ts) ----------
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum AuthPlan {
+    Not_found,
+    Not_capable,
+    Start { server: ServerState },
+    Expired { server: ServerState },
+    Already_valid { server: ServerState },
+}
+
+// mcp auth [name]: with no name, only OAuth-capable servers that
+// are not connected are offered (v2.5.1 authChoices); a connected
+// one is already-valid only when named.
+pub fn auth_choices(
+    registry: &Registry,
+) -> Vec<crate::mcp_remote::AuthChoice> {
+    let entries: Vec<(
+        String,
+        String,
+        bool,
+        (crate::mcp::Status, bool),
+    )> = registry
+        .servers()
+        .into_iter()
+        .map(|server| {
+            (
+                server.name.clone(),
+                server
+                    .integration_id
+                    .clone()
+                    .unwrap_or_default(),
+                oauth_capable(&server.config()),
+                (server.status(), server.with(|f| f.shared)),
+            )
+        })
+        .collect();
+    crate::mcp_remote::auth_choices(&entries)
+}
+
+pub fn plan_auth(registry: &Registry, name: &str) -> AuthPlan {
+    match find(registry, name) {
+        None => AuthPlan::Not_found,
+        Some(server) => {
+            if !oauth_capable(&server.config()) {
+                AuthPlan::Not_capable
+            } else {
+                match server.status() {
+                    crate::mcp::Status::Needs_auth(_) => {
+                        AuthPlan::Start { server }
+                    }
+                    crate::mcp::Status::Connected => {
+                        match server.with(|f| f.connection.clone()) {
+                            Some(Connection::Remote_client(client)) => {
+                                if client.modern.get() {
+                                    // The live connection accepted the
+                                    // credential, so it is valid
+                                    // (mcp.ts auth).
+                                    AuthPlan::Already_valid { server }
+                                } else {
+                                    // Legacy is connection-scoped: a
+                                    // fresh auth replaces it.
+                                    AuthPlan::Start { server }
+                                }
+                            }
+                            _ => AuthPlan::Already_valid { server },
+                        }
+                    }
+                    crate::mcp::Status::Failed(_) => {
+                        let expired = match latest_credential(
+                            registry,
+                            &server.integration_id.clone().unwrap_or_default(),
+                        ) {
+                            Some(entry) => match entry.value {
+                                crate::credential::Value::OAuth {
+                                    expires,
+                                    ..
+                                } => {
+                                    expires
+                                        <= crate::sqlite_store::now_ms()
+                                }
+                                _ => false,
+                            },
+                            None => false,
+                        };
+                        if expired {
+                            AuthPlan::Expired { server }
+                        } else {
+                            AuthPlan::Start { server }
+                        }
+                    }
+                    _ => AuthPlan::Start { server },
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuthStart {
+    pub authorize_url: String,
+    pub redirect_uri: String,
+    pub code_verifier: String,
+    pub state: String,
+    pub discovery: crate::mcp_remote::Discovery,
+    pub client_information:
+        crate::mcp_remote::ClientInformation,
+}
+
+// Start an authorization flow. OAuth client config resolution
+// matches Mcp_remote; the redirect URI is the configured
+// redirect_uri, or the callback port (default 19876) path
+// /mcp/oauth/callback.
+pub fn start_auth(
+    registry: &Registry,
+    server: &ServerState,
+) -> Result<AuthStart, String> {
+    let remote = match server.config() {
+        crate::mcp::ServerConfig::Remote(remote) => remote,
+        crate::mcp::ServerConfig::Local(_) => {
+            return Err(crate::mcp_remote::auth_not_oauth_capable(
+                &server.name,
+            ))
+        }
+    };
+    let (client_id, client_secret, scope, callback_port, redirect_uri) =
+        match &remote.oauth {
+            crate::mcp::OauthSetting::Oauth_config(oauth) => (
+                oauth.client_id.clone(),
+                oauth.client_secret.clone(),
+                oauth.scope.clone(),
+                oauth.callback_port,
+                oauth.redirect_uri.clone(),
+            ),
+            _ => (None, None, None, None, None),
+        };
+    let redirect_uri = redirect_uri.unwrap_or_else(|| {
+        format!(
+            "http://127.0.0.1:{}/mcp/oauth/callback",
+            callback_port
+                .unwrap_or(crate::mcp_remote::default_callback_port)
+        )
+    });
+    let integration_id = server.integration_id.clone().unwrap_or_default();
+    let saved = latest_credential(registry, &integration_id);
+    let client_information = saved
+        .as_ref()
+        .and_then(|entry| {
+            crate::mcp_remote::client_from_credential(&entry.value)
+        })
+        .unwrap_or(crate::mcp_remote::ClientInformation {
+            client_id: client_id.clone().unwrap_or_default(),
+            client_secret: client_secret.clone(),
+            redirect_uris: vec![redirect_uri.clone()],
+            grant_types: vec!["authorization_code".to_string()],
+            response_types: vec!["code".to_string()],
+            token_endpoint_auth_method: None,
+            scope: scope.clone(),
+            raw: None,
+        });
+    // startAuthorization (sdk auth.ts): discovery uses the saved
+    // authorization-server metadata when present.
+    let saved_discovery = saved.as_ref().and_then(|entry| {
+        crate::mcp_remote::discovery_from_credential(&entry.value)
+    });
+    let (discovery, _) = crate::mcp_remote::start_authorization(
+        &remote.url,
+        match &remote.oauth {
+            crate::mcp::OauthSetting::Oauth_config(oauth) => {
+                oauth.auth_server_metadata_url.as_deref()
+            }
+            _ => None,
+        },
+        saved_discovery.as_ref(),
+        &client_information,
+        &redirect_uri,
+        scope.as_deref(),
+        &server.name,
+    )?;
+    // startAuthorization's returned authorize URL carries the PKCE
+    // challenge and state; the caller listens and completes.
+    let state =
+        crate::platform::process::random_bytes(16)
+            .iter()
+            .map(|byte| format!("{:02x}", byte))
+            .collect::<String>();
+    let code_verifier = {
+        let bytes = crate::platform::process::random_bytes(32);
+        let mut out = String::new();
+        for chunk in bytes.chunks(3) {
+            let b0 = chunk[0] as u32;
+            let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+            let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+            let triple = (b0 << 16) | (b1 << 8) | b2;
+            let chars = [
+                (triple >> 18) & 63,
+                (triple >> 12) & 63,
+                (triple >> 6) & 63,
+                triple & 63,
+            ];
+            let n = match chunk.len() {
+                1 => 2,
+                2 => 3,
+                _ => 4,
+            };
+            for value in &chars[..n] {
+                out.push(
+                    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+                        .as_bytes()[*value as usize] as char,
+                );
+            }
+        }
+        out
+    };
+    let code_challenge =
+        crate::provider_bedrock::sha256_hex(code_verifier.as_bytes());
+    let code_challenge = {
+        // base64url of the raw digest, not the hex text.
+        let mut raw = Vec::new();
+        let bytes = code_challenge.as_bytes();
+        let mut i = 0;
+        while i + 1 < bytes.len() {
+            let hi = (bytes[i] as char).to_digit(16).unwrap_or(0);
+            let lo = (bytes[i + 1] as char).to_digit(16).unwrap_or(0);
+            raw.push(((hi << 4) | lo) as u8);
+            i += 2;
+        }
+        let mut out = String::new();
+        for chunk in raw.chunks(3) {
+            let b0 = chunk[0] as u32;
+            let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+            let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+            let triple = (b0 << 16) | (b1 << 8) | b2;
+            let chars = [
+                (triple >> 18) & 63,
+                (triple >> 12) & 63,
+                (triple >> 6) & 63,
+                triple & 63,
+            ];
+            let n = match chunk.len() {
+                1 => 2,
+                2 => 3,
+                _ => 4,
+            };
+            for value in &chars[..n] {
+                out.push(
+                    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+                        .as_bytes()[*value as usize] as char,
+                );
+            }
+        }
+        out
+    };
+    let mut authorize_url = discovery
+        .authorization_endpoint
+        .clone()
+        .unwrap_or_default();
+    let separator = if authorize_url.contains('?') {
+        "&"
+    } else {
+        "?"
+    };
+    let mut query = vec![
+        format!(
+            "response_type=code&client_id={}",
+            url_encode(&client_information.client_id)
+        ),
+        format!("redirect_uri={}", url_encode(&redirect_uri)),
+        format!("code_challenge={}", url_encode(&code_challenge)),
+        "code_challenge_method=S256".to_string(),
+        format!("state={}", url_encode(&state)),
+        format!("resource={}", url_encode(&remote.url)),
+    ];
+    if let Some(scope) = &scope {
+        query.push(format!("scope={}", url_encode(scope)));
+    }
+    authorize_url.push_str(separator);
+    authorize_url.push_str(&query.join("&"));
+    Ok(AuthStart {
+        authorize_url,
+        redirect_uri,
+        code_verifier,
+        state,
+        discovery,
+        client_information,
+    })
+}
+
+pub fn url_encode(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric()
+            || matches!(byte, b'-' | b'_' | b'.' | b'~')
+        {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
+}
+
+// Complete the authorization: exchange the code (sdk auth.ts
+// exchangeAuthorization) and store the OAuth credential under
+// this server's integration.
+pub fn complete_auth(
+    registry: &Registry,
+    server: &ServerState,
+    start: &AuthStart,
+    code: &str,
+) -> Result<(), String> {
+    let token_url = start
+        .discovery
+        .token_endpoint
+        .clone()
+        .ok_or_else(|| {
+            "authorization server has no token endpoint".to_string()
+        })?;
+    let mut fields = vec![
+        format!("grant_type=authorization_code"),
+        format!("code={}", url_encode(code)),
+        format!("code_verifier={}", url_encode(&start.code_verifier)),
+        format!("redirect_uri={}", url_encode(&start.redirect_uri)),
+        format!(
+            "client_id={}",
+            url_encode(&start.client_information.client_id)
+        ),
+    ];
+    if let Some(secret) = &start.client_information.client_secret {
+        fields.push(format!("client_secret={}", url_encode(secret)));
+    }
+    let body = fields.join("&");
+    let (status, response) = (registry.inner.refresh_send)(
+        &crate::oauth_refresh::TokenRequest {
+            url: token_url,
+            content_type: "application/x-www-form-urlencoded"
+                .to_string(),
+            body,
+            headers: Vec::new(),
+        },
+    )?;
+    if !(200..300).contains(&status) {
+        return Err(format!(
+            "token endpoint returned {}: {}",
+            status, response
+        ));
+    }
+    let json = crate::json::parse(&response)
+        .map_err(|_| "token endpoint returned invalid JSON".to_string())?;
+    let access = match crate::json::find("access_token", &json) {
+        Some(crate::json::Json::String(text)) => text,
+        _ => return Err("token response has no access_token".to_string()),
+    };
+    let refresh = match crate::json::find("refresh_token", &json) {
+        Some(crate::json::Json::String(text)) => text,
+        _ => String::new(),
+    };
+    let expires_in = match crate::json::find("expires_in", &json) {
+        Some(crate::json::Json::Number(text)) => {
+            text.parse::<i64>().unwrap_or(3600)
+        }
+        _ => 3600,
+    };
+    let value = crate::credential::Value::OAuth {
+        method_id: method_id(&server.name),
+        refresh,
+        access,
+        expires: crate::sqlite_store::now_ms() + expires_in * 1000,
+        metadata: Some(crate::json::Json::Object(vec![
+            (
+                "clientInformation".to_string(),
+                crate::mcp_remote::client_information_json(
+                    &start.client_information,
+                ),
+            ),
+            (
+                "discoveryState".to_string(),
+                crate::mcp_remote::discovery_json(&start.discovery),
+            ),
+        ])),
+    };
+    let integration_id =
+        server.integration_id.clone().unwrap_or_default();
+    let entry = {
+        let mut store = registry.inner.credentials.lock().unwrap();
+        let entry = crate::credential::create(
+            &mut store,
+            None,
+            Some(server.name.clone()),
+            Some(true),
+            integration_id,
+            value,
+        );
+        entry
+    };
+    server.with(|f| f.credential_id = Some(entry.id));
+    Ok(())
+}
+
+// mcp logout [name]: remove the server's credential; when the
+// live connection holds it, reconnect without it.
+pub fn logout(registry: &Registry, name: &str) -> Result<String, String> {
+    let server = match find(registry, name) {
+        Some(server) => server,
+        None => return Err(crate::mcp_remote::auth_not_found(name)),
+    };
+    let integration_id =
+        server.integration_id.clone().unwrap_or_default();
+    let entries = {
+        let store = registry.inner.credentials.lock().unwrap();
+        crate::credential::list(&store, &integration_id)
+    };
+    if entries.is_empty() {
+        return Ok(crate::mcp_remote::logout_no_credentials(name));
+    }
+    {
+        let mut store = registry.inner.credentials.lock().unwrap();
+        for entry in &entries {
+            crate::credential::remove(&mut store, &entry.id);
+        }
+    }
+    switch_credential(registry, &server);
+    Ok(crate::mcp_remote::logout_removed(name))
+}
+
+pub fn not_found(name: &str) -> String {
+    crate::mcp_remote::auth_not_found(name)
+}
+
+// ---------- timeouts ----------
+
+pub fn timeouts(
+    registry: &Registry,
+    server: &ServerState,
+) -> crate::mcp::Timeout {
+    let server_timeout = match server.config() {
+        crate::mcp::ServerConfig::Local(local) => local.timeout,
+        crate::mcp::ServerConfig::Remote(remote) => remote.timeout,
+    };
+    crate::mcp::resolve_timeout(
+        registry.inner.global_timeout.clone(),
+        server_timeout,
+    )
+}
+
+pub fn catalog_timeout(
+    registry: &Registry,
+    server: &ServerState,
+) -> i64 {
+    timeouts(registry, server)
+        .catalog
+        .unwrap_or(crate::mcp::default_catalog_timeout)
+}
+
+pub fn execution_timeout(
+    registry: &Registry,
+    server: &ServerState,
+) -> i64 {
+    timeouts(registry, server)
+        .execution
+        .unwrap_or(crate::mcp::default_execution_timeout)
+}
+
+// ---------- prompts ----------
+
+// handlers/mcp.ts refreshPrompts: a connected server's prompts
+// reload and broadcast; a disconnected one keeps the retained
+// listing and reports it unchanged.
+pub fn refresh_prompts(registry: &Registry, name: &str) {
+    if let Some(server) = find(registry, name) {
+        let connection = server.with(|f| f.connection.clone());
+        if let Some(connection) = connection {
+            let timeout = catalog_timeout(registry, &server);
+            let loaded = match &connection {
+                Connection::Local_client(client) => {
+                    crate::mcp::prompts_list(timeout, client)
+                        .map_err(|message| message)
+                }
+                Connection::Remote_client(client) => {
+                    crate::mcp_remote::prompts_list(timeout, client)
+                        .map_err(|error| {
+                            crate::mcp_remote::error_to_string(&error)
+                        })
+                }
+            };
+            if let Ok(prompts) = loaded {
+                let prompts = prompts
+                    .into_iter()
+                    .map(|prompt| rename_prompt(&server.name, prompt))
+                    .collect::<Vec<_>>();
+                server.with(|f| {
+                    f.prompts = prompts;
+                    f.prompts_stale = false;
+                });
+                record_changed(
+                    registry,
+                    "mcp.prompts.changed",
+                    &server.name,
+                );
+            }
+        }
+    }
+}
+
+pub fn prompts(registry: &Registry) -> Vec<crate::mcp::Prompt> {
+    registry
+        .servers()
+        .into_iter()
+        .flat_map(|server| server.with(|f| f.prompts.clone()))
+        .collect()
+}
+
+// Prompt get (prompt.ts get): name is server:prompt or the bare
+// prompt name; arguments are validated before the call.
+pub fn prompt(
+    registry: &Registry,
+    name: &str,
+    arguments: &[(String, String)],
+) -> Result<crate::mcp::PromptResult, String> {
+    let found = prompts(registry).into_iter().find(|prompt| {
+        format!("{}:{}", prompt.server, prompt.name) == name
+            || prompt.name == name
+    });
+    let prompt = match found {
+        Some(prompt) => prompt,
+        None => {
+            return Err(format!(
+                "Prompt not found: {}",
+                name
+            ))
+        }
+    };
+    for argument in &prompt.arguments {
+        if argument.required
+            && !arguments.iter().any(|(key, _)| key == &argument.name)
+        {
+            return Err(format!(
+                "Missing required argument: {}",
+                argument.name
+            ));
+        }
+    }
+    let server = match find(registry, &prompt.server) {
+        Some(server) => server,
+        None => {
+            return Err(format!(
+                "MCP server \"{}\" is not available",
+                prompt.server
+            ))
+        }
+    };
+    ensure_ready(registry, &server);
+    let connection = match server.with(|f| f.connection.clone()) {
+        Some(connection) => connection,
+        None => {
+            return Err(format!(
+                "MCP server \"{}\" is not available",
+                prompt.server
+            ))
+        }
+    };
+    let timeout = execution_timeout(registry, &server);
+    let elicitation = elicitation_handler(registry);
+    match &connection {
+        Connection::Local_client(client) => crate::mcp::prompt_get(
+            elicitation,
+            timeout,
+            client,
+            &prompt.name,
+            arguments,
+        ),
+        Connection::Remote_client(client) => {
+            crate::mcp_remote::prompt_get(
+                elicitation,
+                timeout,
+                client,
+                &prompt.name,
+                arguments,
+            )
+            .map_err(|error| crate::mcp_remote::error_to_string(&error))
+        }
+    }
+}
+
+// ---------- resources ----------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResourceCatalog {
+    pub resources: Vec<crate::mcp::Resource>,
+    pub templates: Vec<crate::mcp::ResourceTemplate>,
+    pub unavailable: Vec<String>,
+}
+
+pub fn empty_catalog() -> ResourceCatalog {
+    ResourceCatalog {
+        resources: Vec::new(),
+        templates: Vec::new(),
+        unavailable: Vec::new(),
+    }
+}
+
+pub fn sort_catalog(catalog: &mut ResourceCatalog) {
+    catalog.resources.sort_by(|a, b| {
+        (a.server.clone(), a.uri.clone())
+            .cmp(&(b.server.clone(), b.uri.clone()))
+    });
+    catalog.templates.sort_by(|a, b| {
+        (a.server.clone(), a.uri_template.clone())
+            .cmp(&(b.server.clone(), b.uri_template.clone()))
+    });
+    catalog.unavailable.sort();
+}
+
+// One server's catalog (resources.ts catalogOf): a list failure
+// marks the server unavailable rather than dropping the rest.
+pub fn catalog_of(
+    registry: &Registry,
+    server: &ServerState,
+) -> ResourceCatalog {
+    ensure_ready(registry, server);
+    let connection = match server.with(|f| f.connection.clone()) {
+        Some(connection) => connection,
+        None => {
+            return ResourceCatalog {
+                resources: Vec::new(),
+                templates: Vec::new(),
+                unavailable: vec![server.name.clone()],
+            }
+        }
+    };
+    let timeout = catalog_timeout(registry, server);
+    let (resources, templates) = match &connection {
+        Connection::Local_client(client) => (
+            crate::mcp::resources_list(timeout, client)
+                .map_err(|message| message),
+            crate::mcp::resource_templates_list(timeout, client)
+                .map_err(|message| message),
+        ),
+        Connection::Remote_client(client) => (
+            crate::mcp_remote::resources_list(timeout, client).map_err(
+                |error| crate::mcp_remote::error_to_string(&error),
+            ),
+            crate::mcp_remote::resource_templates_list(timeout, client)
+                .map_err(|error| {
+                    crate::mcp_remote::error_to_string(&error)
+                }),
+        ),
+    };
+    match (resources, templates) {
+        (Ok(resources), Ok(templates)) => ResourceCatalog {
+            resources: resources
+                .into_iter()
+                .map(|mut resource| {
+                    resource.server = server.name.clone();
+                    resource
+                })
+                .collect(),
+            templates: templates
+                .into_iter()
+                .map(|mut template| {
+                    template.server = server.name.clone();
+                    template
+                })
+                .collect(),
+            unavailable: Vec::new(),
+        },
+        _ => ResourceCatalog {
+            resources: Vec::new(),
+            templates: Vec::new(),
+            unavailable: vec![server.name.clone()],
+        },
+    }
+}
+
+pub fn resources(registry: &Registry) -> ResourceCatalog {
+    let mut catalog = empty_catalog();
+    for server in registry.servers() {
+        let one = catalog_of(registry, &server);
+        catalog.resources.extend(one.resources);
+        catalog.templates.extend(one.templates);
+        catalog.unavailable.extend(one.unavailable);
+    }
+    sort_catalog(&mut catalog);
+    catalog
+}
+
+pub fn resource_catalog(
+    registry: &Registry,
+    name: &str,
+) -> ResourceCatalog {
+    match find(registry, name) {
+        None => ResourceCatalog {
+            resources: Vec::new(),
+            templates: Vec::new(),
+            unavailable: vec![name.to_string()],
+        },
+        Some(server) => {
+            let mut catalog = catalog_of(registry, &server);
+            sort_catalog(&mut catalog);
+            catalog
+        }
+    }
+}
+
+// Read one resource by URI; the owning server is the one whose
+// catalog lists it (resources.ts read).
+pub fn read_resource(
+    registry: &Registry,
+    uri: &str,
+) -> Result<crate::mcp::ResourceContent, String> {
+    let catalog = resources(registry);
+    let owner = catalog
+        .resources
+        .iter()
+        .find(|resource| resource.uri == uri)
+        .map(|resource| resource.server.clone());
+    let server_name = match owner {
+        Some(name) => name,
+        None => return Err(format!("Resource not found: {}", uri)),
+    };
+    let server = match find(registry, &server_name) {
+        Some(server) => server,
+        None => {
+            return Err(format!(
+                "MCP server \"{}\" is not available",
+                server_name
+            ))
+        }
+    };
+    let connection = match server.with(|f| f.connection.clone()) {
+        Some(connection) => connection,
+        None => {
+            return Err(format!(
+                "MCP server \"{}\" is not available",
+                server_name
+            ))
+        }
+    };
+    let timeout = execution_timeout(registry, &server);
+    let elicitation = elicitation_handler(registry);
+    let mut content = match &connection {
+        Connection::Local_client(client) => crate::mcp::read_resource(
+            elicitation,
+            timeout,
+            client,
+            uri,
+        )?,
+        Connection::Remote_client(client) => {
+            crate::mcp_remote::read_resource(
+                elicitation,
+                timeout,
+                client,
+                uri,
+            )
+            .map_err(|error| crate::mcp_remote::error_to_string(&error))?
+        }
+    };
+    content.server = server_name;
+    Ok(content)
+}
+
+// ---------- catalog JSON (handlers/mcp.ts shapes) ----------
+
+pub fn opt_string_json(value: &Option<String>) -> crate::json::Json {
+    match value {
+        Some(text) => crate::json::Json::String(text.clone()),
+        None => crate::json::Json::Null,
+    }
+}
+
+pub fn resource_json(resource: &crate::mcp::Resource) -> crate::json::Json {
+    crate::json::Json::Object(vec![
+        (
+            "server".to_string(),
+            crate::json::Json::String(resource.server.clone()),
+        ),
+        (
+            "name".to_string(),
+            crate::json::Json::String(resource.name.clone()),
+        ),
+        (
+            "uri".to_string(),
+            crate::json::Json::String(resource.uri.clone()),
+        ),
+        ("title".to_string(), opt_string_json(&resource.title)),
+        (
+            "description".to_string(),
+            opt_string_json(&resource.description),
+        ),
+        ("mimeType".to_string(), opt_string_json(&resource.mime_type)),
+    ])
+}
+
+pub fn resource_template_json(
+    template: &crate::mcp::ResourceTemplate,
+) -> crate::json::Json {
+    crate::json::Json::Object(vec![
+        (
+            "server".to_string(),
+            crate::json::Json::String(template.server.clone()),
+        ),
+        (
+            "name".to_string(),
+            crate::json::Json::String(template.name.clone()),
+        ),
+        (
+            "uriTemplate".to_string(),
+            crate::json::Json::String(template.uri_template.clone()),
+        ),
+        ("title".to_string(), opt_string_json(&template.title)),
+        (
+            "description".to_string(),
+            opt_string_json(&template.description),
+        ),
+        ("mimeType".to_string(), opt_string_json(&template.mime_type)),
+    ])
+}
+
+pub fn catalog_json(catalog: &ResourceCatalog) -> crate::json::Json {
+    crate::json::Json::Object(vec![
+        (
+            "resources".to_string(),
+            crate::json::Json::Array(
+                catalog.resources.iter().map(resource_json).collect(),
+            ),
+        ),
+        (
+            "templates".to_string(),
+            crate::json::Json::Array(
+                catalog
+                    .templates
+                    .iter()
+                    .map(resource_template_json)
+                    .collect(),
+            ),
+        ),
+        (
+            "unavailable".to_string(),
+            crate::json::Json::Array(
+                catalog
+                    .unavailable
+                    .iter()
+                    .map(|name| crate::json::Json::String(name.clone()))
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
+pub fn resource_content_json(
+    content: &crate::mcp::ResourceContent,
+) -> crate::json::Json {
+    crate::json::Json::Object(vec![
+        (
+            "server".to_string(),
+            crate::json::Json::String(content.server.clone()),
+        ),
+        (
+            "uri".to_string(),
+            crate::json::Json::String(content.uri.clone()),
+        ),
+        (
+            "contents".to_string(),
+            crate::json::Json::Array(
+                content
+                    .contents
+                    .iter()
+                    .map(|part| match part {
+                        crate::mcp::ResourceContentPart::Resource_text {
+                            uri,
+                            text,
+                            mime_type,
+                            ..
+                        } => crate::json::Json::Object(vec![
+                            (
+                                "uri".to_string(),
+                                crate::json::Json::String(uri.clone()),
+                            ),
+                            (
+                                "text".to_string(),
+                                crate::json::Json::String(text.clone()),
+                            ),
+                            (
+                                "mimeType".to_string(),
+                                opt_string_json(mime_type),
+                            ),
+                        ]),
+                        crate::mcp::ResourceContentPart::Resource_blob {
+                            uri,
+                            blob,
+                            mime_type,
+                            ..
+                        } => crate::json::Json::Object(vec![
+                            (
+                                "uri".to_string(),
+                                crate::json::Json::String(uri.clone()),
+                            ),
+                            (
+                                "blob".to_string(),
+                                crate::json::Json::String(blob.clone()),
+                            ),
+                            (
+                                "mimeType".to_string(),
+                                opt_string_json(mime_type),
+                            ),
+                        ]),
+                    })
+                    .collect(),
+            ),
+        ),
+    ])
+}

@@ -1,9 +1,9 @@
 // Ported from lib/tui_plugin_js.ml (ococ 0.1.249)
 // Compile/fix round 3: typed bodies. NDJSON protocol logic is real;
-// raw fd select/read, pipe spawn and waitpid/kill remain loud
-// RT-STUBs until the C shim lands (see rt/C-SHIM.md).
+// raw fd read/waitpid/kill go through crate::cshim (rt/C-SHIM.md);
+// plugin spawn in p02 remains a loud RT-STUB.
 use crate::json::Json;
-use std::io::Write;
+use std::io::{Read, Write};
 
 // OCaml out_channel / in_channel over the plugin pipe fds
 // (Unix.out_channel_of_descr / in_channel_of_descr; C-shim backed
@@ -449,7 +449,7 @@ pub fn resolve_entry(path: &str) -> Option<String> {
             None => {
                 let manifest = concat(path, "package.json");
                 let from_manifest = std::fs::read_to_string(&manifest).ok()
-                    .and_then(|text| match crate::json::parse(text) {
+                    .and_then(|text| match crate::json::parse(&text) {
                         Ok(Json::Object(fields)) => {
                             let exports_tui = match assoc(&fields, "exports") {
                                 Some(Json::Object(exports)) =>
@@ -498,10 +498,11 @@ pub enum LineStatus {
    every 4K read -- O(n^2) copying that froze the TUI for
    seconds between the loading dialog clearing and the
    panel painting, with Esc queued behind it.
-   Pending/inbuf lines are served here; the select+read chunk
-   loop is a loud RT-STUB until the C shim lands. */
+   Pending/inbuf lines are served here; the fd loop polls a
+   non-blocking read (crate::cshim set_nonblock) to the deadline,
+   where the original select()s. */
 // OCaml default timeout_s = 120.
-pub fn host_read_line_status(_timeout_s: f64, loaded: &mut Loaded) -> LineStatus {
+pub fn host_read_line_status(timeout_s: f64, loaded: &mut Loaded) -> LineStatus {
     let _guard = loaded.read_mutex.lock();
     if !loaded.pending_lines.is_empty() {
         return LineStatus::PolyLine(loaded.pending_lines.remove(0));
@@ -511,7 +512,42 @@ pub fn host_read_line_status(_timeout_s: f64, loaded: &mut Loaded) -> LineStatus
         loaded.inbuf = loaded.inbuf[at + 1..].to_string();
         return LineStatus::PolyLine(line);
     }
-    panic!("RT-STUB: Unix.select/read on plugin pipe (C shim)")
+    let fd = std::os::unix::io::AsRawFd::as_raw_fd(&loaded.ic);
+    let _ = crate::cshim::set_nonblock(fd, true);
+    let deadline = std::time::Instant::now()
+        + std::time::Duration::from_secs_f64(timeout_s.max(0.0));
+    let mut buf = std::mem::take(&mut loaded.inbuf);
+    let mut chunk = [0u8; 65536];
+    loop {
+        if std::time::Instant::now() >= deadline {
+            loaded.inbuf = buf;
+            return LineStatus::PolyTimeout;
+        }
+        match loaded.ic.read(&mut chunk) {
+            Ok(0) => {
+                loaded.inbuf = buf;
+                return LineStatus::PolyEof;
+            }
+            Ok(count) => {
+                let text = String::from_utf8_lossy(&chunk[..count]).into_owned();
+                match text.find('\n') {
+                    Some(at) => {
+                        buf.push_str(&text[..at]);
+                        loaded.inbuf = text[at + 1..].to_string();
+                        return LineStatus::PolyLine(buf);
+                    }
+                    None => buf.push_str(&text),
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(_) => {
+                loaded.inbuf = buf;
+                return LineStatus::PolyEof;
+            }
+        }
+    }
 }
 
 pub fn host_read_line(timeout_s: f64, loaded: &mut Loaded) -> Option<String> {
@@ -525,7 +561,7 @@ pub fn host_read_line(timeout_s: f64, loaded: &mut Loaded) -> Option<String> {
    from the plugin, replying on the same pipe. True when the
    line was a reverse request (handled, never queued). */
 pub fn service_reverse_line(loaded: &mut Loaded, line: &str) -> bool {
-    match crate::json::parse(line.to_string()) {
+    match crate::json::parse(&line) {
         Ok(Json::Object(fields)) => {
             let (reverse_key, reverse_id) = match assoc(&fields, "reverse_id") {
                 found @ Some(_) => ("reverse_id", found),
@@ -552,7 +588,7 @@ pub fn service_reverse_line(loaded: &mut Loaded, line: &str) -> bool {
                                 "Reverse RPC is not available: {}", method_name))),
                         ]),
                     };
-                    let text = format!("{}\n", crate::json::to_string(outcome));
+                    let text = format!("{}\n", crate::json::to_string(&outcome));
                     // OCaml swallows Sys_error on the reply write.
                     let _guard = loaded.write_mutex.lock();
                     let _ = loaded.oc.write_all(text.as_bytes());
@@ -570,7 +606,7 @@ pub fn service_reverse_line(loaded: &mut Loaded, line: &str) -> bool {
    dialog_clear/dialog_set are consumed live, anything else
    queues for the request loop. Host EOF clears (PluginBoundary
    onCrash dialog.clear). Pending/inbuf lines are handled here;
-   the fd drain is a loud RT-STUB until the C shim lands. */
+   the fd drain is one non-blocking read (crate::cshim). */
 // OCaml default seq = 0.
 pub fn host_poll_dialog(seq: i64, loaded: &mut Loaded) -> ClearPoll {
     let guard = match loaded.read_mutex.try_lock() {
@@ -583,7 +619,7 @@ pub fn host_poll_dialog(seq: i64, loaded: &mut Loaded) -> ClearPoll {
     let mut kept: Vec<String> = Vec::new();
     let pending = std::mem::take(&mut loaded.pending_lines);
     for (index, line) in pending.iter().enumerate() {
-        let parsed = crate::json::parse(line.clone());
+        let parsed = crate::json::parse(&line);
         if let Ok(Json::Object(fields)) = &parsed {
             if string_field(fields, "type").as_deref() == Some("dialog_clear") {
                 let stale = match assoc(fields, "seq") {
@@ -624,11 +660,27 @@ pub fn host_poll_dialog(seq: i64, loaded: &mut Loaded) -> ClearPoll {
     drop(guard);
     loop {
         let Some(at) = loaded.inbuf.find('\n') else {
-            panic!("RT-STUB: Unix.select/read drain on plugin pipe (C shim)")
+            // drain(): one non-blocking read; nothing ready is
+            // PolyNone, EOF clears, a chunk feeds lines().
+            let fd = std::os::unix::io::AsRawFd::as_raw_fd(&loaded.ic);
+            let _ = crate::cshim::set_nonblock(fd, true);
+            let mut chunk = [0u8; 4096];
+            match loaded.ic.read(&mut chunk) {
+                Ok(0) => {
+                    loaded.alive = false;
+                    return ClearPoll::PolyClear;
+                }
+                Ok(count) => {
+                    loaded.inbuf.push_str(
+                        &String::from_utf8_lossy(&chunk[..count]));
+                    continue;
+                }
+                Err(_) => return ClearPoll::PolyNone,
+            }
         };
         let line = loaded.inbuf[..at].to_string();
         loaded.inbuf = loaded.inbuf[at + 1..].to_string();
-        match crate::json::parse(line.clone()) {
+        match crate::json::parse(&line) {
             Ok(Json::Object(fields))
                 if string_field(&fields, "type").as_deref() == Some("dialog_clear") => {
                 let stale = match assoc(&fields, "seq") {

@@ -2,24 +2,50 @@
 /* Logging.file (util/src/observability/logging.ts): local installs
    log to a channel-specific file, others to opencode.log. */
 
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn file(local: Option<RtAny>) {
-    true) channel: RtAny () =
-  let log = (crate::platform::paths::current ()).log;
-  if *local { filename::concat log "opencode.log"
-  } else {
-    let mut sanitized = 
-      String::map
-        (|c|
-          if
-            (c >= b'a' && c <= b'z')
-            || (c >= b'A' && c <= b'Z')
-            || (c >= b'0' && c <= b'9')
-            || c = b'.' || c = b'_' || c = b'-'
-          { c
-          } else { b'-')
-        channel
-    filename::concat log ("opencode-" + sanitized + ".log")
+use std::sync::Mutex;
+
+fn concat(dir: &str, name: &str) -> String {
+    // Filename.concat
+    if dir.is_empty() || dir == "." {
+        name.to_string()
+    } else if dir.ends_with('/') {
+        format!("{}{}", dir, name)
+    } else {
+        format!("{}/{}", dir, name)
+    }
+}
+
+pub fn file_with(local: bool, channel: &str) -> String {
+    let log = crate::platform::paths::current().log;
+    if !local {
+        concat(&log, "opencode.log")
+    } else {
+        let sanitized: String = channel
+            .chars()
+            .map(|c| {
+                if (c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9')
+                    || c == '.'
+                    || c == '_'
+                    || c == '-'
+                {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        concat(&log, &format!("opencode-{}.log", sanitized))
+    }
+}
+
+pub fn file(local: Option<bool>, channel: Option<String>) -> String {
+    file_with(
+        local.unwrap_or(true),
+        channel.as_deref().unwrap_or("local"),
+    )
+}
 
 /* Console capture (opentui renderer.console): the renderer
    intercepts console.* calls in-process and the app.console
@@ -30,9 +56,7 @@ pub fn file(local: Option<RtAny>) {
    overlay, seeding it with [recent] so lines logged before the
    TUI mounted still show. Without a sink (serve/run), entries
    still ring-buffer and also go to stderr, as before. */
-
-
-}}}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Level {
     Debug,
     Info,
@@ -40,175 +64,189 @@ pub enum Level {
     Error,
 }
 
-pub fn level_name() {
-    function
-  Debug => "DEBUG"
-  Info => "INFO"
-  Warn => "WARN"
-  Error => "ERROR"
-
-
+pub fn level_name(level: Level) -> &'static str {
+    match level {
+        Level::Debug => "DEBUG",
+        Level::Info => "INFO",
+        Level::Warn => "WARN",
+        Level::Error => "ERROR",
+    }
 }
-pub fn capacity() {
-    200
 
+pub const capacity: i64 = 200;
+
+struct State {
+    entries: Vec<String>,
+    sink: Option<fn(String)>,
 }
-pub fn entries(__arg0: RtAny /*RT-TODO: pattern :*/, string_: RtAny, list_: RtAny, ref_: RtAny) {
-    ref []
 
+static STATE: Mutex<State> = Mutex::new(State {
+    entries: Vec::new(),
+    sink: None,
+});
+
+pub fn set_sink(value: Option<fn(String)>) {
+    STATE.lock().sink = value;
 }
-pub fn sink(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string -> unit)*/, option_: RtAny, ref_: RtAny) {
-    ref None
 
+pub fn recent(_unit: ()) -> Vec<String> {
+    STATE.lock().entries.clone()
 }
-pub fn mutex() {
-    mutex::create ()
 
-
+pub fn log<S: AsRef<str> + Drop>(level: Level, message: S) {
+    let lines: Vec<String> = message
+        .as_ref()
+        .split('\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| format!("{} {}", level_name(level), line))
+        .collect();
+    let current_sink = {
+        let mut state = STATE.lock();
+        let mut all = state.entries.clone();
+        all.extend(lines.iter().cloned());
+        let excess = all.len() as i64 - capacity;
+        state.entries = if excess <= 0 {
+            all
+        } else {
+            all.split_off(excess as usize)
+        };
+        state.sink
+    };
+    match current_sink {
+        Some(feed) => {
+            for line in lines {
+                feed(line);
+            }
+        }
+        None => {
+            for line in lines {
+                eprintln!("{}", line);
+            }
+        }
+    }
 }
-pub fn set_sink(value: RtAny) {
-    mutex::lock mutex; sink = value; mutex::unlock mutex
 
-
+pub fn debug<S: AsRef<str> + Drop>(message: S) {
+    log(Level::Debug, message)
 }
-pub fn recent() {
-  mutex::lock mutex,
-  let lines = *entries;
-  mutex::unlock mutex,
-  lines
 
-
+pub fn info<S: AsRef<str> + Drop>(message: S) {
+    log(Level::Info, message)
 }
-pub fn log(level: RtAny, message: RtAny) {
-  let mut lines =
-    String::split_on_char b'\n' message
-    /*RT-TODO: pipe |>*/ list::filter (|line| line != "")
-    /*RT-TODO: pipe |>*/ list::map (|line| level_name level + " " + line)
-  mutex::lock mutex,
-  let mut all = *entries /*RT-TODO: list append @*/ + lines;
-  let mut excess = list::length all - capacity;
-  entries =
-    (if excess <= 0 { all
-     } else {
-       let drop = |n| { match __arg { // RT-TODO: function };
-         [] => []
-         | _ /*RT-TODO: cons ::*/ , rest when n > 0 => drop (n - 1) rest
-         kept => kept
-       drop excess all);
-  let mut current_sink = *sink;
-  mutex::unlock mutex,
-  match current_sink {
-  Some(feed) => list::iter feed lines
-  None => 
-      list::iter (|line| eprint! "%s\n%!" line) lines
 
-
-
-
-}}}}}
-pub fn debug(message: RtAny) {
-    log Debug message
-
+pub fn warn<S: AsRef<str> + Drop>(message: S) {
+    log(Level::Warn, message)
 }
-pub fn info(message: RtAny) {
-    log Info message
 
+pub fn error<S: AsRef<str> + Drop>(message: S) {
+    log(Level::Error, message)
 }
-pub fn warn(message: RtAny) {
-    log Warn message
-
-}
-pub fn error(message: RtAny) {
-    log Error message
 
 /* Logging.trim (util observability/logging.ts): one shared log
    file, compacted in place once past 50MB keeping roughly the
    last 25MB from the next line boundary; mkdir lock so racing
    processes skip, stale lock (>5min) broken for next round. */
-
-}
-pub fn log_max_bytes() {
-    50 * 1024 * 1024
-
-}
-pub fn log_keep_bytes() {
-    25 * 1024 * 1024
+pub const log_max_bytes: i64 = 50 * 1024 * 1024;
+pub const log_keep_bytes: i64 = 25 * 1024 * 1024;
 
 /* LOG_TRIM_INTERVAL: fileLogger forks trim immediately and repeats
    it spaced one hour for the life of the process. */
+pub const log_trim_interval_seconds: f64 = 3600.0;
 
-}
-pub fn log_trim_interval_seconds() {
-    3600.
-
-
-}
-pub fn trim_due(last: RtAny, now: RtAny) {
+pub fn trim_due(last: f64, now: f64) -> bool {
     now - last >= log_trim_interval_seconds
-
-
 }
-pub fn trim(max: Option<RtAny>) {
-    log_max_bytes) keep: RtAny target =
-  let mut lock = target + ".trim";
-  let mut acquired = 
-    /*RT-TODO: try*/
-      unix::mkdir lock 0o755,
-      true
-    { // RT-TODO: with unix::Unix_error (unix::EEXIST, _, _) -> (
-      (/*RT-TODO: try*/
-         let mut info = unix::stat lock;
-         if unix::gettimeofday () - info.unix::st_mtime > 300. {
-           unix::rmdir lock
-       { // RT-TODO: with unix::Unix_error _ -> ());
-      false)
-  if acquired {
-    fun_mod::protect
-      /*~*/finally: (|| /*RT-TODO: try*/ unix::rmdir lock { // RT-TODO: with unix::Unix_error _ -> ())
-      (||
-        /*RT-TODO: try*/
-          let mut size = (unix::stat target).unix::st_size;
-          if size > max { {
-            let mut fd = unix::openfile target [ unix::O_RDWR ] 0;
-            fun_mod::protect
-              /*~*/finally: (|| unix::close fd)
-              (||
-                /* first byte after first newline at/after size-keep */
-                let mut from = if size > keep { size - keep } else { 0;
-                let mut chunk = Vec<u8>::create 65536;
-                let line_start = |cursor| {  };
-                  let mut _ = (unix::lseek fd cursor unix::SEEK_SET);
-                  match unix::read fd chunk 0 (Vec<u8>::length chunk) {
-                  0 => cursor
-                  n => (
-                      let find = |i| {  };
-                        if i >= n { None
-                        } else { if Vec<u8>::get chunk i = b'\n' { Some(i)
-                        } else { find (i + 1)
-                      match find 0 {
-                      Some(i) => cursor + i + 1
-                      None => line_start (cursor + n))
-                let mut start = line_start from;
-                let mut read_pos = ref start and write_pos = ref 0;
-                let copy = || {  };
-                  let mut _ = (unix::lseek fd *read_pos unix::SEEK_SET);
-                  match unix::read fd chunk 0 (Vec<u8>::length chunk) {
-                  0 => ()
-                  n => 
-                      read_pos = *read_pos + n;
-                      let mut _ = (unix::lseek fd *write_pos unix::SEEK_SET);
-                      let write_all = |off| {  };
-                        if off < n {
-                          write_all
-                            (off + unix::write fd chunk off (n - off))
-                      write_all 0;
-                      write_pos = *write_pos + n;
-                      copy ()
-                copy ();
-                unix::ftruncate fd *write_pos)
 
-        { // RT-TODO: with unix::Unix_error _ -> ())
+fn gettimeofday() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
 
+pub fn trim_with(max: i64, keep: i64, target: &str) {
+    use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
+    use std::os::unix::fs::MetadataExt as _;
+    let lock = format!("{}.trim", target);
+    let acquired = match std::fs::create_dir(&lock) {
+        Ok(()) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            if let Ok(info) = std::fs::metadata(&lock) {
+                if gettimeofday() - info.mtime() as f64 > 300.0 {
+                    let _ = std::fs::remove_dir(&lock);
+                }
+            }
+            false
+        }
+        Err(error) => panic!("Unix_error: {}", error),
+    };
+    if !acquired {
+        return;
+    }
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let size = match std::fs::metadata(target) {
+            Ok(info) => info.len() as i64,
+            Err(_) => return,
+        };
+        if size <= max {
+            return;
+        }
+        let mut fd = match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(target)
+        {
+            Ok(fd) => fd,
+            Err(_) => return,
+        };
+        // first byte after first newline at/after size-keep
+        let from = if size > keep { size - keep } else { 0 };
+        let mut chunk = [0u8; 65536];
+        let mut cursor = from;
+        let start = loop {
+            if fd.seek(SeekFrom::Start(cursor as u64)).is_err() {
+                break cursor;
+            }
+            match fd.read(&mut chunk) {
+                Ok(0) | Err(_) => break cursor,
+                Ok(n) => match chunk[..n].iter().position(|b| *b == b'\n') {
+                    Some(i) => break cursor + i as i64 + 1,
+                    None => cursor += n as i64,
+                },
+            }
+        };
+        let mut read_pos = start;
+        let mut write_pos = 0i64;
+        loop {
+            if fd.seek(SeekFrom::Start(read_pos as u64)).is_err() {
+                break;
+            }
+            match fd.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    read_pos += n as i64;
+                    if fd.seek(SeekFrom::Start(write_pos as u64)).is_err() {
+                        break;
+                    }
+                    let mut off = 0usize;
+                    while off < n {
+                        match fd.write(&chunk[off..n]) {
+                            Ok(0) | Err(_) => break,
+                            Ok(written) => off += written,
+                        }
+                    }
+                    write_pos += n as i64;
+                }
+            }
+        }
+        let _ = fd.set_len(write_pos as u64);
+    }));
+    let _ = std::fs::remove_dir(&lock);
+    if let Err(payload) = result {
+        std::panic::resume_unwind(payload);
+    }
+}
 
-
-}}}}}}}}}}}}}}}}
+pub fn trim<S: AsRef<str> + Drop>(target: S) {
+    trim_with(log_max_bytes, log_keep_bytes, target.as_ref())
+}

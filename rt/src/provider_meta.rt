@@ -97,7 +97,7 @@ pub fn opt_string(
     value: Option<String>,
     fields: Vec<(String, crate::message::Json)>,
 ) -> Vec<(String, crate::message::Json)> {
-    crate::provider_openai::opt_field(name, value.map(|value| str(value)), fields)
+    crate::provider_openai::opt_field(&name, value.map(|value| str(value)), fields)
 }
 
 pub fn opt_bool(
@@ -106,7 +106,7 @@ pub fn opt_bool(
     fields: Vec<(String, crate::message::Json)>,
 ) -> Vec<(String, crate::message::Json)> {
     crate::provider_openai::opt_field(
-        name,
+        &name,
         value.map(|b| crate::message::Json::Bool(b)),
         fields,
     )
@@ -127,7 +127,7 @@ pub fn web_search(
     let mut native = vec![("type".to_string(), str("web_search".to_string()))];
     native = opt_string("search_context_size".to_string(), search_context_size, native);
     native = crate::provider_openai::opt_field(
-        "user_location".to_string(),
+        "user_location",
         user_location.map(|loc| {
             let mut fields = vec![("type".to_string(), str("approximate".to_string()))];
             fields = opt_string("city".to_string(), loc.city.clone(), fields);
@@ -178,29 +178,29 @@ pub fn image_generation(
 // than a local function.
 pub fn validate_native(native: crate::message::Json) -> Result<crate::message::Json, Error> {
     let check_string_fields = |names: Vec<String>| {
-        names.into_iter().all(|name| match field(name, native.clone()) {
+        names.into_iter().all(|name| match field(&name, &native) {
             None => true,
             Some(crate::message::Json::String(_)) => true,
             Some(_) => false,
         })
     };
     let check_bool_fields = |names: Vec<String>| {
-        names.into_iter().all(|name| match field(name, native.clone()) {
+        names.into_iter().all(|name| match field(&name, &native) {
             None => true,
             Some(crate::message::Json::Bool(_)) => true,
             Some(_) => false,
         })
     };
-    match string_field("type".to_string(), native.clone()) {
+    match string_field("type", &native) {
         Some(kind) if kind == "web_search" => {
-            let location_ok = match field("user_location".to_string(), native.clone()) {
+            let location_ok = match field("user_location", &native) {
                 None => true,
                 Some(loc) => {
-                    string_field("type".to_string(), loc.clone())
+                    string_field("type", &loc)
                         == Some("approximate".to_string())
                         && vec!["city", "region", "country", "timezone"]
                             .into_iter()
-                            .all(|name| match field(name.to_string(), loc.clone()) {
+                            .all(|name| match field(name, &loc) {
                                 None => true,
                                 Some(crate::message::Json::String(_)) => true,
                                 Some(_) => false,
@@ -354,9 +354,9 @@ pub fn image_replay_item(id: String) -> crate::message::Json {
 }
 
 pub fn is_image_item(json: crate::message::Json) -> bool {
-    string_field("type".to_string(), json.clone())
+    string_field("type", &json)
         == Some("image_generation_call".to_string())
-        && string_field("id".to_string(), json).is_some()
+        && string_field("id", &json).is_some()
 }
 
 // --- Messages body ---
@@ -371,18 +371,18 @@ pub fn lower_messages_tool(tool: Tool) -> Result<crate::message::Json, Error> {
         Some(native) => match validate_native(native) {
             Err(error) => Err(error),
             Ok(native) => {
-                if string_field("type".to_string(), native.clone())
+                if string_field("type", &native)
                     != Some("web_search".to_string())
                 {
                     Err(invalid_request("Unsupported Meta native tool".to_string()))
-                } else if field("search_context_size".to_string(), native.clone()).is_some() {
+                } else if field("search_context_size", &native).is_some() {
                     Err(invalid_request(
                         "Meta Messages does not support searchContextSize".to_string(),
                     ))
                 } else {
                     Ok(obj(crate::provider_openai::opt_field(
-                        "user_location".to_string(),
-                        field("user_location".to_string(), native),
+                        "user_location",
+                        field("user_location", &native),
                         vec![
                             ("type".to_string(), str("web_search".to_string())),
                             ("name".to_string(), str("web_search".to_string())),
@@ -397,24 +397,24 @@ pub fn lower_messages_tool(tool: Tool) -> Result<crate::message::Json, Error> {
 // Video blocks inside user tool_results hoist to the end of the
 // user message content.
 pub fn hoist_videos(message: crate::message::Json) -> crate::message::Json {
-    if string_field("role".to_string(), message.clone()) != Some("user".to_string()) {
+    if string_field("role", &message) != Some("user".to_string()) {
         return message;
     }
-    match field("content".to_string(), message.clone()) {
+    match field("content", &message) {
         Some(crate::message::Json::Array(blocks)) => {
             let mut videos: Vec<crate::message::Json> = Vec::new();
             let mut content: Vec<crate::message::Json> = Vec::new();
             for block in blocks {
-                if string_field("type".to_string(), block.clone())
+                if string_field("type", &block)
                     != Some("tool_result".to_string())
                 {
                     content.push(block);
                 } else {
-                    match field("content".to_string(), block.clone()) {
+                    match field("content", &block) {
                         Some(crate::message::Json::Array(items)) => {
                             let mut kept: Vec<crate::message::Json> = Vec::new();
                             for item in items {
-                                if string_field("type".to_string(), item.clone())
+                                if string_field("type", &item)
                                     != Some("video".to_string())
                                 {
                                     kept.push(item);
@@ -459,7 +459,7 @@ pub fn messages_body(
     base_request.tool_choice = None;
     let mut base: crate::message::Json = crate::provider_anthropic::body(base_request);
     if let Some(crate::message::Json::Array(messages)) =
-        field("messages".to_string(), base.clone())
+        field("messages", &base)
     {
         base = set_field(
             "messages".to_string(),
@@ -469,7 +469,7 @@ pub fn messages_body(
             base,
         );
     }
-    if field("thinking".to_string(), base.clone()).is_none() {
+    if field("thinking", &base).is_none() {
         base = set_field(
             "thinking".to_string(),
             Some(obj(vec![
@@ -528,7 +528,7 @@ pub fn messages_body(
 pub fn chat_body(request: crate::provider_openai::Request) -> crate::message::Json {
     let mut request = request;
     request.provider = provider_id.to_string();
-    let body: crate::message::Json = crate::provider_openai::body(request);
+    let body: crate::message::Json = crate::provider_openai::body(&request);
     body
 }
 
@@ -638,9 +638,9 @@ pub fn detect_media_type(bytes: String) -> Option<String> {
 }
 
 pub fn hosted_result(item: crate::message::Json) -> Result<crate::message::Json, Error> {
-    match string_field("type".to_string(), item.clone()) {
+    match string_field("type", &item) {
         Some(kind) if kind == "web_search_call" => {
-            match field("error".to_string(), item.clone()) {
+            match field("error", &item) {
                 Some(crate::message::Json::Null) | None => Ok(obj(vec![
                     ("type".to_string(), str("json".to_string())),
                     ("value".to_string(), item),
@@ -652,9 +652,9 @@ pub fn hosted_result(item: crate::message::Json) -> Result<crate::message::Json,
             }
         }
         Some(kind) if kind == "image_generation_call" => {
-            match field("error".to_string(), item.clone()) {
+            match field("error", &item) {
                 Some(crate::message::Json::Null) | None => {
-                    match string_field("result".to_string(), item.clone()) {
+                    match string_field("result", &item) {
                         None => {
                             Err(event_error("Meta returned an image without data".to_string()))
                         }
@@ -667,7 +667,7 @@ pub fn hosted_result(item: crate::message::Json) -> Result<crate::message::Json,
                             )),
                             Some(bytes) => {
                                 let mime =
-                                    match string_field("output_format".to_string(), item) {
+                                    match string_field("output_format", &item) {
                                         Some(format) => format!("image/{}", format),
                                         None => detect_media_type(bytes).unwrap_or_else(|| {
                                             "application/octet-stream".to_string()
@@ -702,11 +702,11 @@ pub fn hosted_result(item: crate::message::Json) -> Result<crate::message::Json,
 }
 
 pub fn hosted_events(item: crate::message::Json) -> Result<Vec<crate::turn::Event>, Error> {
-    let id = string_field("id".to_string(), item.clone()).unwrap_or_default();
-    let (name, input) = match string_field("type".to_string(), item.clone()) {
+    let id = string_field("id", &item).unwrap_or_default();
+    let (name, input) = match string_field("type", &item) {
         Some(kind) if kind == "web_search_call" => (
             "web_search".to_string(),
-            field("action".to_string(), item.clone()).unwrap_or_else(|| obj(Vec::new())),
+            field("action", &item).unwrap_or_else(|| obj(Vec::new())),
         ),
         _ => ("image_generation".to_string(), obj(Vec::new())),
     };
@@ -735,12 +735,12 @@ pub fn hosted_events(item: crate::message::Json) -> Result<Vec<crate::turn::Even
 }
 
 pub fn annotations_of(item: crate::message::Json) -> Vec<crate::message::Json> {
-    match field("content".to_string(), item) {
+    match field("content", &item) {
         Some(crate::message::Json::Array(parts)) => {
             let mut annotations = Vec::new();
             for part in parts {
                 if let Some(crate::message::Json::Array(part_annotations)) =
-                    field("annotations".to_string(), part)
+                    field("annotations", &part)
                 {
                     annotations.extend(part_annotations);
                 }
@@ -790,7 +790,7 @@ pub fn attach_annotations(
 }
 
 pub fn is_hosted(item: crate::message::Json) -> bool {
-    match string_field("type".to_string(), item) {
+    match string_field("type", &item) {
         Some(kind) => kind == "web_search_call" || kind == "image_generation_call",
         None => false,
     }
@@ -800,19 +800,19 @@ pub fn step_json(
     parser: &mut Parser,
     json: crate::message::Json,
 ) -> Result<Vec<crate::turn::Event>, Error> {
-    let kind = string_field("type".to_string(), json.clone());
-    let item = field("item".to_string(), json.clone());
+    let kind = string_field("type", &json);
+    let item = field("item", &json);
     let output_index: Option<i64> =
-        crate::provider_openai::int_field("output_index".to_string(), json.clone());
+        crate::provider_openai::int_field("output_index", &json);
     if let (Some(index), Some(item)) = (output_index, item.clone()) {
-        if let Some(id) = string_field("id".to_string(), item) {
+        if let Some(id) = string_field("id", &item) {
             parser.output_items.insert(index, id);
         }
     }
     let kind_is = |expected: &str| kind.as_deref() == Some(expected);
     if kind_is("response.output_item.done") {
         if let Some(item) = item.clone() {
-            let already = string_field("id".to_string(), item.clone())
+            let already = string_field("id", &item)
                 .map(|id| parser.completed.contains_key(&id))
                 .unwrap_or(false);
             if already {
@@ -822,7 +822,7 @@ pub fn step_json(
                 match hosted_events(item.clone()) {
                     Err(error) => return Err(error),
                     Ok(events) => {
-                        if let Some(id) = string_field("id".to_string(), item) {
+                        if let Some(id) = string_field("id", &item) {
                             parser.completed.insert(id, ());
                         }
                         return Ok(events);
@@ -835,8 +835,8 @@ pub fn step_json(
         // Recover terminal-only items in order, without duplicating
         // streamed items (Spark changes reasoning IDs in the terminal
         // snapshot; output indices still identify streamed items).
-        let output = match field("response".to_string(), json.clone()) {
-            Some(response) => match field("output".to_string(), response) {
+        let output = match field("response", &json) {
+            Some(response) => match field("output", &response) {
                 Some(crate::message::Json::Array(items)) => items,
                 _ => Vec::new(),
             },
@@ -845,7 +845,7 @@ pub fn step_json(
         let mut recovered: Vec<crate::turn::Event> = Vec::new();
         for (index, item) in output.into_iter().enumerate() {
             let index = index as i64;
-            let id = string_field("id".to_string(), item.clone());
+            let id = string_field("id", &item);
             let streamed_id = parser.output_items.get(&index).cloned();
             let done = id
                 .as_ref()
@@ -867,7 +867,7 @@ pub fn step_json(
                 }
             }
         }
-        let payload: String = crate::provider_openai::json_to_string(json);
+        let payload: String = crate::provider_openai::json_to_string(&json);
         let events: Result<Vec<crate::turn::Event>, Error> =
             crate::provider_responses::step(parser.inner.clone(), payload);
         return match events {
@@ -878,7 +878,7 @@ pub fn step_json(
             }
         };
     }
-    let payload: String = crate::provider_openai::json_to_string(json);
+    let payload: String = crate::provider_openai::json_to_string(&json);
     let events: Result<Vec<crate::turn::Event>, Error> =
         crate::provider_responses::step(parser.inner.clone(), payload);
     match events {
@@ -887,7 +887,7 @@ pub fn step_json(
             let events = if kind_is("response.output_item.done") {
                 match item.clone() {
                     Some(item)
-                        if string_field("type".to_string(), item.clone())
+                        if string_field("type", &item)
                             == Some("message".to_string()) =>
                     {
                         attach_annotations(annotations_of(item), events)
@@ -899,7 +899,7 @@ pub fn step_json(
             };
             if kind_is("response.output_item.done") {
                 if let Some(item) = item {
-                    if let Some(id) = string_field("id".to_string(), item) {
+                    if let Some(id) = string_field("id", &item) {
                         parser.completed.insert(id, ());
                     }
                 }

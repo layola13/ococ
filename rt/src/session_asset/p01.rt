@@ -29,7 +29,7 @@ pub fn ordinal(part: i64, item: i64) -> i64 {
     part * slots + item
 }
 
-pub const asset_extensions: [(&str, &str); 52] = [
+pub const asset_extensions: [(&str, &str); 48] = [
     (".avif", "image/avif"), (".bmp", "image/bmp"), (".gif", "image/gif"),
     (".heic", "image/heic"), (".heif", "image/heif"), (".ico", "image/x-icon"),
     (".jpeg", "image/jpeg"), (".jpg", "image/jpeg"), (".png", "image/png"),

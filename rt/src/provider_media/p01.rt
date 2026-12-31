@@ -301,7 +301,7 @@ pub(crate) fn assoc<'a>(fields: &'a [(String, Json)], key: &str) -> Option<&'a J
 }
 
 pub(crate) fn find_str(json: &Json, key: &str) -> Option<String> {
-    match crate::json::find(key.to_string(), json.clone()) {
+    match crate::json::find(key, json) {
         Some(Json::String(s)) => Some(s),
         _ => None,
     }
@@ -736,14 +736,14 @@ pub fn image_mask(r: &ImageRequest) -> Option<String> {
             Some(Json::String(m)) => Some(m.clone()),
             Some(asset @ Json::Object(_)) => {
                 match (
-                    crate::json::find("data".to_string(), asset.clone()),
-                    crate::json::find("url".to_string(), asset.clone()),
-                    crate::json::find("uri".to_string(), asset.clone()),
+                    crate::json::find("data", asset),
+                    crate::json::find("url", asset),
+                    crate::json::find("uri", asset),
                 ) {
                     (Some(Json::String(data)), _, _) => {
                         let mime = match (
-                            crate::json::find("mime".to_string(), asset.clone()),
-                            crate::json::find("mediaType".to_string(), asset.clone()),
+                            crate::json::find("mime", asset),
+                            crate::json::find("mediaType", asset),
                         ) {
                             (Some(Json::String(mime)), _) => mime,
                             (_, Some(Json::String(mime))) => mime,

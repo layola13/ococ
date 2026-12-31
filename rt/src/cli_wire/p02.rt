@@ -1,5 +1,444 @@
 // Ported from lib/cli_wire.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+// Round 4: real signatures from the OCaml source; bodies fixed.
+use super::p01::*;
+
+/* Merge one plugin's transform snapshot back into the registries.
+   Agents: fields the snapshot carries overlay the existing info
+   (new ids start from Agent.default_info); a snapshot agent list
+   is the full seeded list, so ids missing from it were removed.
+   Providers/models: snapshot records replace by id, missing
+   providers/models were removed. Commands replace by name.
+   Returns (agents, catalog, commands, default_model). */
+pub fn merge_transforms(
+    agents: crate::agent::Registry,
+    catalog: crate::models_catalog::Catalog,
+    commands: Vec<(String, Option<String>)>,
+    transforms: &crate::json::Json,
+) -> (crate::agent::Registry, crate::models_catalog::Catalog, Vec<(String, Option<String>)>, Option<crate::model_ref::ModelRef>) {
+    let agents = match crate::json::find("agent", transforms) {
+        None => agents,
+        Some(agent_state) => match crate::json::find("agents", &agent_state) {
+            Some(crate::json::Json::Array(entries)) => {
+                let merged: Vec<crate::agent::Info> = entries.iter().filter_map(|entry| {
+                    let id = string_field("id", entry)?;
+                    let base = match crate::agent::get(&agents, &id) {
+                        Some(existing) => crate::agent::clone_info(existing),
+                        None => crate::agent::default_info(&id),
+                    };
+                    let model = match crate::json::find("model", entry) {
+                        Some(model_json) => match (string_field("providerID", &model_json), string_field("id", &model_json)) {
+                            (Some(provider_id), Some(model_id)) => Some(crate::model_ref::ModelRef {
+                                provider_id,
+                                model_id,
+                                variant: string_field("variant", &model_json),
+                            }),
+                            _ => base.model.clone(),
+                        },
+                        None => base.model.clone(),
+                    };
+                    Some(crate::agent::Info {
+                        name: string_field("name", entry).unwrap_or_else(|| base.name.clone()),
+                        description: match string_field("description", entry) {
+                            Some(value) => Some(value),
+                            None => base.description.clone(),
+                        },
+                        system: match string_field("system", entry) {
+                            Some(value) => Some(value),
+                            None => base.system.clone(),
+                        },
+                        mode: match string_field("mode", entry).as_deref() {
+                            Some("subagent") => crate::agent::Mode::Subagent,
+                            Some("primary") => crate::agent::Mode::Primary,
+                            Some("all") => crate::agent::Mode::All,
+                            _ => base.mode,
+                        },
+                        hidden: bool_field("hidden", entry).unwrap_or(base.hidden),
+                        model,
+                        ..base
+                    })
+                }).collect();
+                crate::agent::Registry {
+                    agents: merged,
+                    default: match string_field("default", &agent_state) {
+                        Some(value) => Some(value),
+                        None => agents.default.clone(),
+                    },
+                }
+            }
+            _ => agents,
+        },
+    };
+    let catalog = match crate::json::find("provider", transforms) {
+        Some(crate::json::Json::Array(records)) if !records.is_empty() => {
+            records.iter().filter_map(|record| {
+                let provider_json = crate::json::find("provider", record)?;
+                let provider = crate::models_catalog::provider_of_json(provider_json)?;
+                let existing = catalog.iter().find(|snapshot| snapshot.provider.id == provider.id);
+                let models = match crate::json::find("models", record) {
+                    Some(crate::json::Json::Array(entries)) => entries.into_iter()
+                        .filter_map(crate::models_catalog::model_of_json).collect(),
+                    _ => existing.map(|snapshot| snapshot.models.clone()).unwrap_or_default(),
+                };
+                Some(crate::models_catalog::Snapshot {
+                    provider,
+                    models,
+                    environment: existing.map(|snapshot| snapshot.environment.clone()).unwrap_or_default(),
+                })
+            }).collect()
+        }
+        _ => catalog,
+    };
+    let (catalog, default_model) = match crate::json::find("model", transforms) {
+        None => (catalog, None),
+        Some(model_state) => {
+            let catalog = match crate::json::find("models", &model_state) {
+                Some(crate::json::Json::Object(by_provider)) => catalog.into_iter().map(|snapshot| {
+                    match by_provider.iter().find(|(id, _)| *id == snapshot.provider.id).map(|(_, v)| v) {
+                        Some(crate::json::Json::Array(entries)) => crate::models_catalog::Snapshot {
+                            models: entries.iter().cloned().filter_map(crate::models_catalog::model_of_json).collect(),
+                            ..snapshot
+                        },
+                        _ => snapshot,
+                    }
+                }).collect(),
+                _ => catalog,
+            };
+            let default_model = match crate::json::find("defaultModel", &model_state) {
+                Some(value) => match (string_field("providerID", &value), string_field("modelID", &value)) {
+                    (Some(provider_id), Some(model_id)) => Some(crate::model_ref::ModelRef {
+                        provider_id, model_id, variant: None,
+                    }),
+                    _ => None,
+                },
+                None => None,
+            };
+            (catalog, default_model)
+        }
+    };
+    let commands = match crate::json::find("command", transforms) {
+        Some(crate::json::Json::Array(entries)) => {
+            let mut acc = commands;
+            for entry in &entries {
+                if let Some(name) = string_field("name", entry) {
+                    acc.retain(|(existing, _)| *existing != name);
+                    acc.insert(0, (name, string_field("description", entry)));
+                }
+            }
+            acc.reverse();
+            acc
+        }
+        _ => commands,
+    };
+    (agents, catalog, commands, default_model)
+}
+
+/* Load configured/discovered plugins with the seeded state and
+   merge each transform snapshot back in plan order. No plugins
+   planned = no host spawned, registries unchanged. */
+pub fn plugin_generation_cache() -> &'static std::sync::Mutex<Option<(String, crate::plugin_wiring::Wiring)>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(String, crate::plugin_wiring::Wiring)>>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+pub type PluginInstallFn = Box<dyn Fn(&str) -> Result<(String, String), String> + Drop>;
+
+pub fn load_plugins(
+    install: Option<PluginInstallFn>,
+    config_directories: Vec<String>,
+    config_directory: String,
+    entries: Vec<crate::plugin::Entry>,
+    agents: crate::agent::Registry,
+    catalog: crate::models_catalog::Catalog,
+    commands: Vec<(String, Option<String>)>,
+) -> (crate::agent::Registry, crate::models_catalog::Catalog, Vec<(String, Option<String>)>, Option<crate::model_ref::ModelRef>, Option<crate::plugin_wiring::Wiring>) {
+    let plan = crate::plugin_wiring::plan(&config_directories, &config_directory, &entries);
+    /* plugin/module.ts: package specifiers install (Npm.add) and
+       load as installed {directory, name}; local targets resolve
+       in place. An install failure keeps the specifier target so
+       the load reports it failed, never aborting the rest. */
+    let plan = match &install {
+        None => plan,
+        Some(install) => crate::plugin_wiring::Plan {
+            items: plan.items.iter().map(|item| {
+                if crate::plugin_wiring::is_local_path(&item.target) {
+                    item.clone()
+                } else {
+                    match install(&item.target) {
+                        Ok((directory, name)) => crate::plugin_wiring::installed(item, &directory, &name),
+                        Err(_) => item.clone(),
+                    }
+                }
+            }).collect(),
+            diagnostics: plan.diagnostics.clone(),
+        },
+    };
+    if plan.items.is_empty() {
+        crate::server_gap::default_state.lock().push_hook = None;
+        crate::server_gap::default_state.lock().push_watcher = None;
+        return (agents, catalog, commands, None, None);
+    }
+    /* Feed the seeded registries as the transform registry seed
+       (core/state.ts initial state), so apply_snapshot merges over
+       the real agent/command/provider/model state and later
+       plugins load over the merged registry. */
+    /* Generation reuse: an unchanged plan+seed reloads against the
+       retained wiring (unchanged target+revision plugins keep
+       running, no host respawn); a changed plan supersedes and
+       disposes the previous generation. The fingerprint covers
+       the full seeded content, not identity only: a config
+       change under the same agent/command/provider/model ids
+       (description, provider settings, model fields) must
+       miss, or reload serves the previous generation's
+       registry snapshot and transform results computed over
+       the old seed. The fingerprint is only ever compared
+       inside this process (generation cache), so Marshal bytes
+       of the seed inputs are a sound, much cheaper hash input
+       than serializing every provider/model to JSON: any
+       content change changes the bytes, and a sharing-only
+       difference can only cause a safe reload, never a stale
+       reuse. If a value ever becomes unmarshalable, fall back
+       to hashing the JSON form record by record.
+       Rattle: no Marshal; the JSON-form fallback is the path,
+       hashed with the std hasher (in-process comparison only). */
+    let fingerprint_started = gettimeofday();
+    let fingerprint = {
+        use std::hash::{Hash, Hasher};
+        let mut buffer = String::with_capacity(4096);
+        fn add_json(buffer: &mut String, value: &crate::json::Json) {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            crate::json::to_string(value).hash(&mut hasher);
+            buffer.push_str(&format!("{:x}\n", hasher.finish()));
+        }
+        for agent in &agents.agents {
+            add_json(&mut buffer, &agent_seed_json(agent));
+        }
+        if let Some(default) = &agents.default {
+            buffer.push_str(&format!("default:{}\n", default));
+        }
+        for snapshot in &catalog {
+            add_json(&mut buffer, &crate::models_catalog::provider_to_json(snapshot.provider.clone()));
+            for model in &snapshot.models {
+                add_json(&mut buffer, &crate::models_catalog::model_to_json(model.clone()));
+            }
+        }
+        for (name, description) in &commands {
+            buffer.push_str(name);
+            buffer.push('\0');
+            match description {
+                Some(description) => {
+                    buffer.push('1');
+                    buffer.push_str(description);
+                }
+                None => buffer.push('0'),
+            }
+            buffer.push('\n');
+        }
+        for item in &plan.items {
+            buffer.push_str(&item.target);
+            buffer.push('\0');
+            buffer.push_str(item.name.as_deref().unwrap_or(""));
+            buffer.push_str(&crate::json::to_string(&crate::json::Json::Object(item.options.clone())));
+            buffer.push('\n');
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        buffer.hash(&mut hasher);
+        format!("{:x}", hasher.finish())
+    };
+    crate::tui_util::timing_log("plugins.server_fingerprint", fingerprint_started);
+    let wiring_started = gettimeofday();
+    let wiring = {
+        let mut cache = plugin_generation_cache().lock();
+        match cache.take() {
+            Some((cached_fingerprint, previous)) if cached_fingerprint == fingerprint => {
+                let wiring = crate::plugin_wiring::reload(&previous, &plan);
+                *cache = Some((fingerprint, wiring.clone()));
+                wiring
+            }
+            previous => {
+                if let Some((_, old)) = &previous {
+                    crate::plugin_wiring::dispose(old);
+                }
+                /* Seed thunks are lazy in the OCaml; plugin_wiring
+                   currently takes an eager seed Json, so the domain
+                   slices are built here and merged under their
+                   domain keys (assumption, see shard report). */
+                let thunks = plugin_seed_thunks(
+                    crate::agent::Registry {
+                        agents: agents.agents.iter().map(crate::agent::clone_info).collect(),
+                        default: agents.default.clone(),
+                    },
+                    catalog.clone(),
+                    commands.clone(),
+                );
+                let seed = crate::json::Json::Object(vec![
+                    ("agent".to_string(), (thunks.agent_seed)()),
+                    ("command".to_string(), (thunks.command_seed)()),
+                    ("skill".to_string(), (thunks.skill_seed)()),
+                    ("provider".to_string(), (thunks.provider_seed)()),
+                    ("model".to_string(), (thunks.model_seed)()),
+                ]);
+                let wiring = crate::plugin_wiring::load(Some(seed), &plan);
+                crate::plugin_wiring::retain(&wiring);
+                *cache = Some((fingerprint, wiring.clone()));
+                wiring
+            }
+        }
+    };
+    crate::tui_util::timing_log("plugins.server_wiring_load", wiring_started);
+    let merge_started = gettimeofday();
+    let (agents, catalog, commands, default_model) = {
+        let mut agents = agents;
+        let mut catalog = catalog;
+        let mut commands = commands;
+        let mut default_model: Option<crate::model_ref::ModelRef> = None;
+        for plugin in &wiring.plugins {
+            if let Some(loaded) = &plugin.loaded {
+                let (merged_agents, merged_catalog, merged_commands, plugin_default) =
+                    merge_transforms(agents, catalog, commands, &loaded.transforms);
+                agents = merged_agents;
+                catalog = merged_catalog;
+                commands = merged_commands;
+                if plugin_default.is_some() {
+                    default_model = plugin_default;
+                }
+            }
+        }
+        (agents, catalog, commands, default_model)
+    };
+    crate::tui_util::timing_log("plugins.server_merge", merge_started);
+    /* Push hook (plugin/host.ts push + push/watcher.ts): when a
+       plugin registered push/send, watcher notifications thread
+       through it; only title/body/attention/data are the hook's to
+       change, skip drops the send. No hook = inline send. */
+    if crate::plugin_wiring::has_hook_point(&wiring, "push", "send") {
+        let hook_wiring = wiring.clone();
+        crate::server_gap::default_state.lock().push_hook = Some(std::sync::Arc::new(
+            move |notification: crate::push_sender::Notification| {
+                let event = crate::json::Json::Object(vec![
+                    ("id".to_string(), crate::json::Json::String(notification.id.clone())),
+                    ("type".to_string(), crate::json::Json::String(notification.type_.clone())),
+                    ("sessionID".to_string(), crate::json::Json::String(notification.session_id.clone())),
+                    ("directory".to_string(), crate::json::Json::String(notification.directory.clone())),
+                    ("time".to_string(), crate::json::Json::Number(notification.time.to_string())),
+                    ("title".to_string(), crate::json::Json::String(notification.title.clone())),
+                    ("body".to_string(), crate::json::Json::String(notification.body.clone())),
+                    ("data".to_string(), notification.data.clone()),
+                    ("attention".to_string(), crate::json::Json::Bool(notification.attention)),
+                    ("skip".to_string(), crate::json::Json::Bool(false)),
+                ]);
+                match crate::plugin_wiring::trigger(&hook_wiring, "push", "send", event) {
+                    Err(message) => Err(message),
+                    Ok(edited) => {
+                        if matches!(crate::json::find("skip", &edited), Some(crate::json::Json::Bool(true))) {
+                            Ok(None)
+                        } else {
+                            let string = |name: &str, fallback: &str| -> String {
+                                match crate::json::find(name, &edited) {
+                                    Some(crate::json::Json::String(value)) => value,
+                                    _ => fallback.to_string(),
+                                }
+                            };
+                            Ok(Some(crate::push_sender::Notification {
+                                title: string("title", &notification.title),
+                                body: string("body", &notification.body),
+                                attention: match crate::json::find("attention", &edited) {
+                                    Some(crate::json::Json::Bool(value)) => value,
+                                    _ => notification.attention,
+                                },
+                                data: crate::json::find("data", &edited).unwrap_or_else(|| notification.data.clone()),
+                                ..notification
+                            }))
+                        }
+                    }
+                }
+            },
+        ));
+    } else {
+        crate::server_gap::default_state.lock().push_hook = None;
+        crate::server_gap::default_state.lock().push_watcher = None;
+    }
+    (agents, catalog, commands, default_model, Some(wiring))
+}
+
+// ---------- worktree start command (project row commands.start) ----------
+
+pub fn worktree_project(db: Option<crate::sqlite_store::SqliteStore>, id: String, worktree: String) -> crate::worktree::Project {
+    let start_command = match db {
+        None => None,
+        Some(db) => match crate::sqlite_store::query_one(db, vec!["commands".to_string()],
+            format!("FROM project WHERE id = {}", crate::sqlite_store::sql_text(id.clone()))) {
+            Ok(Some(row)) => match row.as_slice() {
+                [Some(text)] => match crate::json::parse(text) {
+                    Ok(value) => string_field("start", &value),
+                    Err(_) => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        },
+    };
+    crate::worktree::Project { id, worktree, start_command }
+}
+
+// ---------- v1 migration startup (V1Migration.layer) ----------
+
+pub fn resolve_directory(directory: &str) -> Option<crate::v1_migration::ResolvedDirectory> {
+    if !std::path::Path::new(directory).is_dir() {
+        return None;
+    }
+    let (canonical, vcs) = match crate::worktree::git_discover(directory) {
+        Some((top, _)) => (top, Some("git".to_string())),
+        None => (directory.to_string(), None),
+    };
+    Some(crate::v1_migration::ResolvedDirectory {
+        project_id: crate::project_id::resolve(directory),
+        project_canonical: canonical,
+        project_vcs: vcs,
+        path: directory.to_string(),
+    })
+}
+
+pub fn v1_options(data_dir: &str) -> crate::v1_migration::Options {
+    // (V1_migration.default_options ~data_dir) with resolve_directory
+    // and on_warning overridden; constructed directly because
+    // v1_migration::Options has no Drop derive yet, so the default
+    // value's replaced fields cannot be dropped (assumption:
+    // owning module adds +Drop to the Box<dyn Fn> fields).
+    crate::v1_migration::Options {
+        data_dir: data_dir.to_string(),
+        next_database_path: None,
+        resolve_directory: Box::new(|directory: String| resolve_directory(&directory)),
+        now_ms: Box::new(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0)
+        }),
+        on_warning: Box::new(|message: String| eprintln!("V1 migration warning: {}", message)),
+    }
+}
+
+/* Synchronous run (tests, and the forked child below). */
+pub fn run_v1_migration(db_path: &str, data_dir: &str) -> Result<crate::v1_migration::Status, crate::sqlite_store::Error> {
+    if db_path == ":memory:" {
+        Ok(crate::v1_migration::Status::Completed)
+    } else {
+        match crate::sqlite_store::open_store(None, Some(false), db_path.to_string()) {
+            Err(error) => Err(error),
+            Ok(db) => {
+                // RT-STUB: v1_migration::Options has no Drop
+                // (Box<dyn Fn> fields without +Drop), so no
+                // options value can be created and disposed of
+                // here; run_layer is unreachable until the
+                // owning module adds +Drop. Loud, not fake.
+                let _ = data_dir;
+                crate::sqlite_store::close(db);
+                panic!("RT-STUB: v1_migration::run_layer blocked on Options Drop (owning module)")
+            }
+        }
+    }
+}
 
 /* Server-start fork (Layer.effectDiscard + forkScoped): migration
    runs beside the server; failure is logged, never fatal.
@@ -8,151 +447,113 @@
    here would auto-reap every later child of the server process and
    make all subsequent waitpid calls fail with ECHILD (git
    discovery, curl, sqlite3, shell tools).  On Windows it runs the
-   migration on a thread in-process instead.  */
-pub fn start_v1_migration(db_path: super::RtTodo, data_dir: super::RtTodo) {
-    if ((db_path != ":memory:") && std::path::Path::new(&db_path).exists()) {
-        crate::platform::process::fork_detached(|()| /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({ let _ = (run_v1_migration)(db_path, data_dir); }) })() {
-            Ok(__v) => __v,
-            Err(__exn) => match __exn {
-                _ => (),
-            },
+   migration on a thread in-process instead. */
+pub fn start_v1_migration(db_path: String, data_dir: String) {
+    if db_path != ":memory:" && std::path::Path::new(&db_path).exists() {
+        crate::platform::process::fork_detached(move || {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = run_v1_migration(&db_path, &data_dir);
+            }));
         });
     }
 }
 
-// experimental.migration.v1.status over the real database.
-pub fn v1_status_json(db_path: super::RtTodo) {
-    if ((db_path == ":memory:") || (!std::path::Path::new(&db_path).exists())) {
-        crate::v1_migration::status_to_json(crate::v1_migration::Completed)
+/* experimental.migration.v1.status over the real database. */
+pub fn v1_status_json(db_path: &str) -> crate::json::Json {
+    if db_path == ":memory:" || !std::path::Path::new(db_path).exists() {
+        crate::v1_migration::status_to_json(&crate::v1_migration::Status::Completed)
     } else {
-        match crate::sqlite_store::open_store(false, db_path) {
-            Error(error) => crate::v1_migration::status_to_json(crate::v1_migration::Error(crate::sqlite_store::error_to_string(error))),
+        match crate::sqlite_store::open_store(None, Some(false), db_path.to_string()) {
+            Err(error) => crate::v1_migration::status_to_json(
+                &crate::v1_migration::Status::Error(crate::sqlite_store::error_to_string(error))),
             Ok(db) => {
-                let status = match crate::v1_migration::status(db) {
+                let status = match crate::v1_migration::status(db.clone()) {
                     Ok(status) => status,
-                    Error(error) => crate::v1_migration::Error(crate::sqlite_store::error_to_string(error)),
+                    Err(error) => crate::v1_migration::Status::Error(crate::sqlite_store::error_to_string(error)),
                 };
-                {
-                    crate::sqlite_store::close(db);
-                    crate::v1_migration::status_to_json(status)
-                }
-            },
+                crate::sqlite_store::close(db);
+                crate::v1_migration::status_to_json(&status)
+            }
         }
     }
 }
 
 // ---------- experimental.machine_relays (handlers/machine.ts) ----------
+
 /* schema/machine.ts isRelayUrl: http(s) URL, no controls/backslash,
    authority without userinfo, valid host labels / IPv4 / bracketed
-   IPv6, port 1..65535.  */
-pub fn relay_url_valid(value: super::RtTodo) {
-    {
-        let len = (value.len() as i64);
-        {
-            let bad_char = {
-                fn go(i: super::RtTodo) {
-                    ((i < len) && {
-                        let c = value[(i) as usize];
-                        ((((c <= b' ') || (c == b'\x7f')) || (c == b'\\')) || (go)((i + 1)))
-                    })
-                }
-                (go)(0)
-            };
-            {
-                let rest = if ((len > 8) && (value[(0) as usize..((0) + (8)) as usize].to_string() == "https://")) {
-                    Some(value[(8) as usize..((8) + ((len - 8))) as usize].to_string())
-                } else {
-                    if ((len > 7) && (value[(0) as usize..((0) + (7)) as usize].to_string() == "http://")) {
-                        Some(value[(7) as usize..((7) + ((len - 7))) as usize].to_string())
-                    } else {
-                        None
-                    }
-                };
-                match rest {
-                    None => false,
-                    Some(_) if ((len == 0) || bad_char) => false,
-                    Some(rest) => {
-                        let authority = {
-                            fn find(i: super::RtTodo) {
-                                if (i >= (rest.len() as i64)) {
-                                    rest
-                                } else {
-                                    if (((rest[(i) as usize] == b'/') || (rest[(i) as usize] == b'?')) || (rest[(i) as usize] == b'#')) {
-                                        rest[(0) as usize..((0) + (i)) as usize].to_string()
-                                    } else {
-                                        (find)((i + 1))
-                                    }
-                                }
-                            }
-                            (find)(0)
-                        };
-                        {
-                            fn port_valid(port: super::RtTodo) {
-                                (((port != "") && port.bytes().all(|c| ((c >= b'0') && (c <= b'9')))) && match (int_of_string_opt)(port) {
-                                    Some(n) => ((n >= 1) && (n <= 65535)),
-                                    None => false,
-                                })
-                            }
-                            {
-                                fn label_valid(label: super::RtTodo) {
-                                    {
-                                        let n = (label.len() as i64);
-                                        (((((n >= 1) && (n <= 63)) && (label[(0) as usize] != b'-')) && (label[((n - 1)) as usize] != b'-')) && label.bytes().all(|c| (((((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'-'))))
-                                    }
-                                }
-                                {
-                                    fn host_valid(host: super::RtTodo) {
-                                        if (host == "") {
-                                            false
-                                        } else {
-                                            {
-                                                let domain = if (host[(((host.len() as i64) - 1)) as usize] == b'.') {
-                                                    host[(0) as usize..((0) + (((host.len() as i64) - 1))) as usize].to_string()
-                                                } else {
-                                                    host
-                                                };
-                                                if ((domain == "") || ((domain.len() as i64) > 253)) {
-                                                    false
-                                                } else {
-                                                    {
-                                                        let labels = domain.split(b'.' as char).map(|x| x.to_string()).collect::<Vec<_>>();
-                                                        (labels.iter().cloned().all(label_valid) && match { let mut v = labels.clone(); v.reverse(); v } {
-                                                            // numeric TLD is not a domain (RELAY_NUMERIC_TLD)
-                                                            /* RT-TODO: cons pattern head/tail */ [tld, ..] /* tail: _ */ => ((!tld.bytes().all(|c| ((c >= b'0') && (c <= b'9')))) || (((labels.len() as i64) == 4) && labels.iter().cloned().all(|part| match (int_of_string_opt)(part) {
-                                                                Some(n) => ((n >= 0) && (n <= 255)),
-                                                                None => false,
-                                                            }))),
-                                                            [] => false,
-                                                        })
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if ((authority == "") || authority.contains(b'@' as char)) {
-                                        false
-                                    } else {
-                                        if (authority[(0) as usize] == b'[') {
-                                            match authority.find(b']' as char).map(|i| i as i64) {
-                                                None => false,
-                                                Some(close) => {
-                                                    let tail = authority[((close + 1)) as usize..(((close + 1)) + ((((authority.len() as i64) - close) - 1))) as usize].to_string();
-                                                    ((tail == "") || ((((tail.len() as i64) > 1) && (tail[(0) as usize] == b':')) && (port_valid)(tail[(1) as usize..((1) + (((tail.len() as i64) - 1))) as usize].to_string())))
-                                                },
-                                            }
-                                        } else {
-                                            match authority.rfind(b':' as char).map(|i| i as i64) {
-                                                None => (host_valid)(authority),
-                                                Some(colon) => ((host_valid)(authority[(0) as usize..((0) + (colon)) as usize].to_string()) && (port_valid)(authority[((colon + 1)) as usize..(((colon + 1)) + ((((authority.len() as i64) - colon) - 1))) as usize].to_string())),
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                }
+   IPv6, port 1..65535. */
+pub fn relay_url_valid(value: &str) -> bool {
+    let len = value.len();
+    let bad_char = value.bytes().any(|c| c <= b' ' || c == 0x7f || c == b'\\');
+    let rest = if len > 8 && &value[..8] == "https://" {
+        Some(&value[8..])
+    } else if len > 7 && &value[..7] == "http://" {
+        Some(&value[7..])
+    } else {
+        None
+    };
+    let rest = match rest {
+        None => return false,
+        Some(_) if len == 0 || bad_char => return false,
+        Some(rest) => rest,
+    };
+    let authority = match rest.find(|c| c == '/' || c == '?' || c == '#') {
+        Some(at) => &rest[..at],
+        None => rest,
+    };
+    fn port_valid(port: &str) -> bool {
+        !port.is_empty()
+            && port.bytes().all(|c| c.is_ascii_digit())
+            && match port.parse::<i64>() {
+                Ok(n) => n >= 1 && n <= 65535,
+                Err(_) => false,
             }
+    }
+    fn label_valid(label: &str) -> bool {
+        let n = label.len();
+        n >= 1 && n <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+    }
+    fn host_valid(host: &str) -> bool {
+        if host.is_empty() {
+            return false;
+        }
+        let domain = host.strip_suffix('.').unwrap_or(host);
+        if domain.is_empty() || domain.len() > 253 {
+            return false;
+        }
+        let labels: Vec<&str> = domain.split('.').collect();
+        labels.iter().all(|label| label_valid(label))
+            && match labels.last() {
+                Some(tld) => {
+                    !tld.bytes().all(|c| c.is_ascii_digit())
+                        || (labels.len() == 4
+                            && labels.iter().all(|part| match part.parse::<i64>() {
+                                Ok(n) => n >= 0 && n <= 255,
+                                Err(_) => false,
+                            }))
+                }
+                None => false,
+            }
+    }
+    if authority.is_empty() || authority.contains('@') {
+        false
+    } else if authority.starts_with('[') {
+        match authority.find(']') {
+            None => false,
+            Some(close) => {
+                let tail = &authority[close + 1..];
+                tail.is_empty()
+                    || (tail.len() > 1 && tail.starts_with(':') && port_valid(&tail[1..]))
+            }
+        }
+    } else {
+        match authority.rfind(':') {
+            None => host_valid(authority),
+            Some(colon) => host_valid(&authority[..colon]) && port_valid(&authority[colon + 1..]),
         }
     }
 }
@@ -161,71 +562,77 @@ pub fn relay_url_valid(value: super::RtTodo) {
    experimental.machine_relays is set wins; [false] and [] disable
    relays, a list gives custom relay URLs, absent means n0 public
    relays. An invalid value falls back to the defaults, as the
-   original's failed read does.  */
-pub fn machine_relays_of_entries(entries: Vec<crate::config_load::Entry>) -> crate::machine_iroh::Relays {
-    {
-        fn last(__arg: super::RtTodo) {
-            match __arg {
-                [] => None,
-                /* RT-TODO: cons pattern head/tail */ [crate::config_load::Document(/* RT-TODO: record pattern type */ { info, _ }), ..] /* tail: rest */ => match info.extra.iter().find(|(k, _)| *k == "experimental").map(|(_, v)| v.clone()) {
-                Some(crate::json::Json::Object(experimental)) => match experimental.iter().find(|(k, _)| *k == "machine_relays").map(|(_, v)| v.clone()) {
-                    Some(value) => match (last)(rest) {
-                        later @ Some(_) => later,
-                        None => Some(value),
-                    },
-                    None => (last)(rest),
-                },
-                _ => (last)(rest),
-            },
-                /* RT-TODO: cons pattern head/tail */ [crate::config_load::Integration(/* RT-TODO: record pattern type */ { info, _ }), ..] /* tail: rest */ => match info.extra.iter().find(|(k, _)| *k == "experimental").map(|(_, v)| v.clone()) {
-                Some(crate::json::Json::Object(experimental)) => match experimental.iter().find(|(k, _)| *k == "machine_relays").map(|(_, v)| v.clone()) {
-                    Some(value) => match (last)(rest) {
-                        later @ Some(_) => later,
-                        None => Some(value),
-                    },
-                    None => (last)(rest),
-                },
-                _ => (last)(rest),
-            },
-                /* RT-TODO: cons pattern head/tail */ [crate::config_load::Wellknown(/* RT-TODO: record pattern type */ { info, _ }), ..] /* tail: rest */ => match info.extra.iter().find(|(k, _)| *k == "experimental").map(|(_, v)| v.clone()) {
-                Some(crate::json::Json::Object(experimental)) => match experimental.iter().find(|(k, _)| *k == "machine_relays").map(|(_, v)| v.clone()) {
-                    Some(value) => match (last)(rest) {
-                        later @ Some(_) => later,
-                        None => Some(value),
-                    },
-                    None => (last)(rest),
-                },
-                _ => (last)(rest),
-            },
-                /* RT-TODO: cons pattern head/tail */ [crate::config_load::Directory(_), ..] /* tail: rest */ => (last)(rest),
+   original's failed read does. */
+pub fn machine_relays_of_entries(entries: &[crate::config_load::Entry]) -> crate::machine_iroh::Relays {
+    fn last(entries: &[crate::config_load::Entry]) -> Option<crate::json::Json> {
+        match entries.split_first() {
+            None => None,
+            Some((entry, rest)) => {
+                let info = match entry {
+                    crate::config_load::Entry::Document { info, .. } => Some(info),
+                    crate::config_load::Entry::Integration { info, .. } => Some(info),
+                    crate::config_load::Entry::Wellknown { info, .. } => Some(info),
+                    crate::config_load::Entry::Directory(_) => None,
+                };
+                match info {
+                    None => last(rest),
+                    Some(info) => {
+                        let experimental = info.extra.iter()
+                            .find(|(name, _)| name == "experimental")
+                            .map(|(_, value)| value);
+                        match experimental {
+                            Some(crate::json::Json::Object(experimental)) => {
+                                match experimental.iter().find(|(name, _)| name == "machine_relays").map(|(_, v)| v) {
+                                    Some(value) => match last(rest) {
+                                        Some(later) => Some(later),
+                                        None => Some(value.clone()),
+                                    },
+                                    None => last(rest),
+                                }
+                            }
+                            _ => last(rest),
+                        }
+                    }
+                }
             }
         }
-        match (last)(entries) {
-            None => None,
-            Some(crate::json::Json::Bool(false)) => Some(Vec::new()),
-            Some(crate::json::Json::Array(items)) => {
-                let urls = items.iter().cloned().filter_map(crate::json::as_string).collect::<Vec<_>>();
-                if (((urls.len() as i64) == (items.len() as i64)) && urls.iter().cloned().all(relay_url_valid)) {
-                    Some(urls)
-                } else {
-                    None
-                }
-            },
-            Some(_) => None,
+    }
+    match last(entries) {
+        None => None,
+        Some(crate::json::Json::Bool(false)) => Some(Vec::new()),
+        Some(crate::json::Json::Array(items)) => {
+            let urls: Vec<String> = items.iter().filter_map(|item| crate::json::as_string(item)).collect();
+            if urls.len() == items.len() && urls.iter().all(|url| relay_url_valid(url)) {
+                Some(urls)
+            } else {
+                None
+            }
         }
+        Some(_) => None,
     }
 }
 
 // ---------- OPENCODE_PTY_HANDOFF (cli/server-process.ts) ----------
+
 /* PersistentPty.Handoff schema decode of the inherited env value;
    [None] on any mismatch (the caller logs the original warning and
-   persistent terminals start fresh).  */
-pub fn pty_handoff_of_string(text: super::RtTodo) {
+   persistent terminals start fresh). */
+pub fn pty_handoff_of_string(text: &str) -> Option<crate::json::Json> {
     match crate::json::parse(text) {
-        Ok(value @ crate::json::Json::Object(_)) => match (crate::json::find("directory", value), crate::json::find("instanceID", value), crate::json::find("ticket", value), crate::json::find("expiresAt", value)) {
-            (Some(crate::json::Json::String(_)), Some(crate::json::Json::String(_)), Some(crate::json::Json::String(_)), Some(crate::json::Json::Number(_))) => Some(value),
-            _ => None,
-        },
+        Ok(value @ crate::json::Json::Object(_)) => {
+            match (
+                crate::json::find("directory", &value),
+                crate::json::find("instanceID", &value),
+                crate::json::find("ticket", &value),
+                crate::json::find("expiresAt", &value),
+            ) {
+                (Some(crate::json::Json::String(_)),
+                 Some(crate::json::Json::String(_)),
+                 Some(crate::json::Json::String(_)),
+                 Some(crate::json::Json::Number(_))) => Some(value),
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -233,61 +640,45 @@ pub fn pty_handoff_of_string(text: super::RtTodo) {
 pub const pty_handoff_warning: &str = "Ignoring invalid PTY restart handoff; persistent terminals will start fresh";
 
 // ---------- release channel / version (cli/version.ts) ----------
+
 /* The embedded build identity: a release build carries channel
    "latest" and its version; OPENCODE_CHANNEL / OPENCODE_VERSION in
    the build environment are what script/index.ts embeds, so the
    same values here select the same identity (preview channel from
    the branch name, preview version 0.0.0-<channel>-<build>).
-   Defaults are the aligned release: latest / 2.6.6.  */
-pub fn release_identity(_unit: (), env_channel: super::RtTodo, env_version: super::RtTodo, branch: super::RtTodo, run_number: super::RtTodo, run_attempt: super::RtTodo, now_iso: super::RtTodo) {
-    let branch = branch.unwrap_or("latest");
-    let now_iso = now_iso.unwrap_or("");
-    {
-        let channel = crate::release::channel_of(env_channel, env_version, branch);
-        {
-            let build_number = crate::release::preview_build_number(run_number, run_attempt, now_iso);
-            {
-                let version = match crate::release::version_of(env_version, channel, build_number) {
-                    Ok(version) => version,
-                    Error(_) => "2.6.6",
-                };
-                (channel, version)
-            }
-        }
-    }
+   Defaults are the aligned release: latest / 2.6.6. */
+pub fn release_identity(
+    env_channel: Option<String>,
+    env_version: Option<String>,
+    branch: Option<String>,
+    run_number: Option<String>,
+    run_attempt: Option<String>,
+    now_iso: Option<String>,
+) -> (String, String) {
+    let branch = branch.unwrap_or_else(|| "latest".to_string());
+    let now_iso = now_iso.unwrap_or_default();
+    let channel = crate::release::channel_of(env_channel, env_version.clone(), branch);
+    let build_number = crate::release::preview_build_number(run_number, run_attempt, now_iso);
+    let version = match crate::release::version_of(env_version, channel.clone(), build_number) {
+        Ok(version) => version,
+        Err(_) => "2.6.6".to_string(),
+    };
+    (channel, version)
 }
 
 // ---------- handler error stack (cli/index.ts Cause.pretty) ----------
+
 /* An uncaught handler failure prints the pretty cause to stderr:
    "Error: <message>" followed by indented stack frames. Frames are
-   the OCaml backtrace slots, rendered in the same shape.  */
-pub fn handler_error_pretty(exn: super::RtTodo, backtrace: super::RtTodo) {
-    {
-        let message = match exn {
-            Failure(message) => message,
-            Invalid_argument(message) => message,
-            _ => /* RT-TODO: stdlib Printexc.to_string */ crate::ocaml_std::printexc::to_string(exn),
-        };
-        {
-            let frames = backtrace.split(b'\n' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().filter(|x| (|line| (line.trim().to_string() != ""))(x.clone())).collect::<Vec<_>>().iter().cloned().map(|line| format!("{}{}", "    at ", line.trim().to_string())).collect::<Vec<_>>();
-            { let mut v = vec![format!("{}{}", "Error: ", message)]; v.extend(frames); v }.join(&"\n")
+   the OCaml backtrace slots, rendered in the same shape.
+   Rattle: the exception arrives as its message string (Failure /
+   Invalid_argument payload, or Printexc.to_string at the caller). */
+pub fn handler_error_pretty(message: &str, backtrace: &str) -> String {
+    let mut lines = vec![format!("Error: {}", message)];
+    for line in backtrace.split('\n') {
+        if line.trim() != "" {
+            lines.push(format!("    at {}", line.trim()));
         }
     }
+    lines.join("\n")
 }
-
-// RT-STUB: Digest.string
-pub fn stub_digest_string(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Digest.string") }
-// RT-STUB: Digest.to_hex
-pub fn stub_digest_to_hex(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Digest.to_hex") }
-// RT-STUB: Marshal.to_string
-pub fn stub_marshal_to_string(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Marshal.to_string") }
-// RT-STUB: Sys.Signal_handle
-pub fn stub_sys_Signal_handle(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Sys.Signal_handle") }
-// RT-STUB: Sys.set_signal
-pub fn stub_sys_set_signal(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Sys.set_signal") }
-// RT-STUB: Thread.create
-pub fn stub_thread_create(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Thread.create") }
-// RT-STUB: Thread.delay
-pub fn stub_thread_delay(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Thread.delay") }
-// RT-STUB: Unix.alarm
-pub fn stub_unix_alarm(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.alarm") }

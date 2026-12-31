@@ -318,6 +318,7 @@ pub fn render_update(previous: &[File], current: &[File]) -> Option<String> {
             match find(&after.path, previous) {
                 Some(before) if before.content != after.content => {
                     let patch = crate::tool_edit::file_diff(
+                        None,
                         &after.path,
                         &before.content,
                         &after.content,

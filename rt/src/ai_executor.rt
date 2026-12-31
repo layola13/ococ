@@ -1,536 +1,848 @@
-// Ported from lib/ai_executor.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
-fn list_filter<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
-fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
-fn list_find_opt<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Option<T> { xs.into_iter().find(|x| f(x)) }
-fn list_for_all<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.into_iter().all(|x| f(&x)) }
-fn list_iter<T: Drop, F: FnMut(T) + Drop>(mut f: F, xs: Vec<T>) { for x in xs { f(x); } }
-fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-fn list_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool { xs.into_iter().any(|y| y == x) }
-fn list_rev<T: Drop>(xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.reverse(); v }
-fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
-fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
-fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
+// Ported from lib/ai_executor.ml (ococ 0.1.249).
+// Port of opencode packages/ai executor + websocket pool pure logic
+// (route/executor.ts, route/transport/websocket*.ts; read as text
+// only). Effect/Stream become synchronous scripted handlers with a
+// virtual clock; classification delegates to Provider_error.
 
-fn string_of_int(n: i64) -> String { n.to_string() }
+use crate::json::Json;
+use crate::provider_error as pe;
+use std::sync::Mutex;
 
-/* Port of opencode packages/ai executor + websocket pool pure logic
-   (route/executor.ts, route/transport/websocket*.ts; read as text
-   only). Effect/Stream become synchronous scripted handlers with a
-   virtual clock; classification delegates to Provider_error. */
-use crate::provider_error as p_e; /* RT-TODO: module alias */
-#[derive(Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Cause {
     pub message: String,
     pub code: Option<String>,
     pub inner: Option<Box<Cause>>,
 }
-pub fn cause<T0: Drop, T1: Drop, T2: Drop>(code: T0, inner: T1, message: T2) /* RT-TODO: labelled/optional params */ {
-Cause { message: message, code: code, inner: inner }
+
+pub fn cause(message: &str, code: Option<String>, inner: Option<Cause>) -> Cause {
+    Cause {
+        message: message.to_string(),
+        code,
+        inner: inner.map(Box::new),
+    }
 }
-#[derive(Drop)]
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Error {
-    pub reason: crate::provider_error::Reason,
+    pub reason: pe::Reason,
     pub cause: Option<Cause>,
-    pub rate_limit: Option<Vec<(String , Vec<(String , String)>)>>,
+    pub rate_limit: Option<Vec<(String, Vec<(String, String)>)>>,
     pub phase: Option<String>,
 }
-pub fn make_error<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(cause: T0, rate_limit: T1, phase: T2, reason: T3) /* RT-TODO: labelled/optional params */ {
-Error { reason: reason, cause: cause, rate_limit: rate_limit, phase: phase }
-}
-pub fn message_of_error<T0: Drop>(e: T0) {
-e.reason.p_e::message
-}
-pub fn is_retryable<T0: Drop>(e: T0) {
-p_e::is_retryable E.reason
 
-/* executor.ts retryAfterMs: retry-after-ms, else retry-after
-   seconds or HTTP-date, ceil-clamped. One parser, in transport. */
+pub fn make_error(
+    reason: pe::Reason,
+    cause: Option<Cause>,
+    rate_limit: Option<Vec<(String, Vec<(String, String)>)>>,
+    phase: Option<String>,
+) -> Error {
+    Error { reason, cause, rate_limit, phase }
 }
-pub fn parse_retry_after() {
-crate::provider_transport::retry_after_ms
-}
-pub fn lower_headers<T0: Drop>(headers: T0) {
-list_map((|(k, v)| (string_lowercase_ascii(k), v)), headers)
 
-/* Rate-limit diagnostics: OpenAI x-ratelimit-* and Anthropic
-   anthropic-ratelimit-* layouts, grouped limit/remaining/reset. */
+pub fn message_of_error(e: &Error) -> String {
+    e.reason.message.clone()
 }
-pub fn rate_limit_diagnostics<T0: Drop>(headers: T0) {
-let headers = lower_headers(headers);
-  let collect = |prefix, suffix|
-    list_filter_map
-      (|(k, v)|         let lp = string_length(prefix); let ls = string_length(suffix);
-        if
-          string_length(k) > lp + ls
-          && string_sub(k, 0, lp) = prefix
-          && string_sub(k, (string_length(k) - ls), ls) = suffix
-        { Some (string_sub(k, lp, (string_length(k) - lp - ls)), v) }
-        else { None }
-      headers;
-  let groups =
-    [
-      ("limit", collect "x-ratelimit-limit-" "" + collect "anthropic-ratelimit-" "-limit"),
-      ( "remaining",
-        collect "x-ratelimit-remaining-" "" + collect "anthropic-ratelimit-" "-remaining" ),
-      ("reset", collect "x-ratelimit-reset-" "" + collect "anthropic-ratelimit-" "-reset"),
+
+pub fn is_retryable(e: &Error) -> bool {
+    pe::is_retryable(&e.reason)
+}
+
+// executor.ts retryAfterMs: retry-after-ms, else retry-after
+// seconds or HTTP-date, ceil-clamped. One parser, in transport.
+pub fn parse_retry_after(headers: &Vec<(String, String)>) -> Option<i64> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    crate::provider_transport::retry_after_ms(now, headers)
+}
+
+pub fn lower_headers(headers: &Vec<(String, String)>) -> Vec<(String, String)> {
+    headers
+        .iter()
+        .map(|(k, v)| (k.to_ascii_lowercase(), v.clone()))
+        .collect()
+}
+
+// Rate-limit diagnostics: OpenAI x-ratelimit-* and Anthropic
+// anthropic-ratelimit-* layouts, grouped limit/remaining/reset.
+pub fn rate_limit_diagnostics(
+    headers: &Vec<(String, String)>,
+) -> Option<Vec<(String, Vec<(String, String)>)>> {
+    let headers = lower_headers(headers);
+    let collect = |prefix: &str, suffix: &str| -> Vec<(String, String)> {
+        headers
+            .iter()
+            .filter_map(|(k, v)| {
+                let lp = prefix.len();
+                let ls = suffix.len();
+                if k.len() > lp + ls
+                    && &k[..lp] == prefix
+                    && &k[k.len() - ls..] == suffix
+                {
+                    Some((k[lp..k.len() - ls].to_string(), v.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+    let mut limit = collect("x-ratelimit-limit-", "");
+    limit.extend(collect("anthropic-ratelimit-", "-limit"));
+    let mut remaining = collect("x-ratelimit-remaining-", "");
+    remaining.extend(collect("anthropic-ratelimit-", "-remaining"));
+    let mut reset = collect("x-ratelimit-reset-", "");
+    reset.extend(collect("anthropic-ratelimit-", "-reset"));
+    let groups: Vec<(String, Vec<(String, String)>)> = vec![
+        ("limit".to_string(), limit),
+        ("remaining".to_string(), remaining),
+        ("reset".to_string(), reset),
     ];
-  if list_for_all((|(_, v)| v == Vec::new()), groups) { None } else { Some(groups) }
-
-/* RequestExecutor.httpFailure: externally captured HTTP errors keep
-   their body/cause; http context exists only with url+status. */
+    if groups.iter().all(|(_, v)| v.is_empty()) {
+        None
+    } else {
+        Some(groups)
+    }
 }
-pub fn http_failure<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop>(message: T0, url: T1, status: T2, headers: T3, body: T4, cause: T5) /* RT-TODO: labelled/optional params */ {
-let headers = lower_headers(headers);
-  let http =
-    match (url, status) { /* RT-TODO: match arms/close */
-    Some(url), Some(status) => Some { p_e::url, status, headers },
-    _ => None;
-  let reason =
-    p_e::classify_provider_failure Message Status Body Http
-      (parse_retry_after headers) ();
-  make_error cause (option_value((rate_limit_diagnostics(headers)), Vec::new()))
-    { reason with p_e::body = (match body { /* RT-TODO: match arms/close */ Some(_) => body, None => reason.p_e::body) }
-  |e| { let mut __r = e; __r.rate_limit = rate_limit_diagnostics(headers); __r }
 
-/* Executor error message for a status response: executor.ts
-   providerMessage, shared with the transport path (trimmed body,
-   HTML fallback with origin+pathname, UTF-16 2000-char cap). */
-}}}
-pub fn status_error_message<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(method_: T0, url: T1, status: T2, body: T3) /* RT-TODO: labelled/optional params */ {
-crate::provider_transport::provider_message(Method, Url, Status, Body)
+// RequestExecutor.httpFailure: externally captured HTTP errors keep
+// their body/cause; http context exists only with url+status.
+pub fn http_failure(
+    message: &str,
+    url: Option<String>,
+    status: Option<i64>,
+    headers: Vec<(String, String)>,
+    body: Option<String>,
+    cause: Option<Cause>,
+) -> Error {
+    let headers = lower_headers(&headers);
+    let http = match (url, status) {
+        (Some(url), Some(status)) => Some(pe::HttpContext {
+            url,
+            status,
+            headers: headers.clone(),
+        }),
+        _ => None,
+    };
+    let mut reason = pe::classify_provider_failure(
+        message.to_string(),
+        status,
+        body.clone(),
+        None,
+        http,
+        parse_retry_after(&headers),
+        None,
+    );
+    if body.is_some() {
+        reason.body = body;
+    }
+    let rate_limit = rate_limit_diagnostics(&headers);
+    make_error(reason, cause, rate_limit, None)
 }
-#[derive(Drop)]
+
+// Executor error message for a status response: executor.ts
+// providerMessage, shared with the transport path (trimmed body,
+// HTML fallback with origin+pathname, UTF-16 2000-char cap).
+pub fn status_error_message(method_: &str, url: &str, status: i64, body: &str) -> String {
+    crate::provider_transport::provider_message(method_, url, status, body)
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Request {
     pub method_: String,
     pub url: String,
-    pub headers: Vec<(String , String)>,
-    pub tls: Option<(String , String)>,
+    pub headers: Vec<(String, String)>,
+    pub tls: Option<(String, String)>,
 }
-#[derive(Drop)]
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Response {
     pub status: i64,
-    pub headers: Vec<(String , String)>,
+    pub headers: Vec<(String, String)>,
     pub body: String,
-    /* RT-TODO: field / * body read failure after headers, with native cause chain */
-  pub read_failure: Option<Cause>,
+    // body read failure after headers, with native cause chain
+    pub read_failure: Option<Cause>,
     pub chunks: Vec<String>,
 }
-pub fn respond<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop>(status: T0, headers: T1, read_failure: T2, chunks: T3, body: T4) /* RT-TODO: labelled/optional params */ {
-Response { status: status, headers: headers, body: body, read_failure: read_failure, chunks: chunks }
-}
-pub type Handler = Box<dyn Fn(Request) -> Result<Response, Error> + Drop>;
-pub type Middleware = Box<dyn Fn(Request, Handler) -> Result<Response, Error> + Drop>;
-pub fn current_tls<T0: Drop, T1: Drop, T2: Drop>(string_arg0: T0, option_arg1: T1, ref_arg2: T2) {
-std::sync::Arc::new(crate::sync::Mutex::new(None))
-}
-pub fn in_scoped() {
-std::sync::Arc::new(crate::sync::Mutex::new(false))
-}
-pub fn deepest_cause<T0: Drop>(c: T0) {
-match c.inner { /* RT-TODO: match arms/close */ Some(inner) => deepest_cause(inner), None => c
 
-/* Transport failure: unwrap native cause; message is
-   "CODE: detail" when a code exists, else the cause message. */
-}}
-pub fn transport_error<T0: Drop, T1: Drop>(url: T0, c: T1) /* RT-TODO: labelled/optional params */ {
-let deep = deepest_cause(c);
-  let message =
-    match deep.code { /* RT-TODO: match arms/close */
-    Some(code) => code + ": " + deep.message,
-    None => deep.message;
-  let reason =
-    {
-      (p_e::make_reason "Network" message) with
-      p_e::transport = Some("http");
-      operation = Some("request");
-      code = deep.code;
+pub fn respond(
+    status: i64,
+    headers: Vec<(String, String)>,
+    read_failure: Option<Cause>,
+    chunks: Vec<String>,
+    body: &str,
+) -> Response {
+    Response { status, headers, body: body.to_string(), read_failure, chunks }
+}
+
+pub type Handler = Box<dyn Fn(&Request) -> Result<Response, Error> + Drop>;
+pub type Middleware = Box<
+    dyn Fn(&Request, &dyn Fn(&Request) -> Result<Response, Error>) -> Result<Response, Error>
+        + Drop,
+>;
+
+static CURRENT_TLS: Mutex<Option<(String, String)>> = Mutex::new(None);
+static IN_SCOPED: Mutex<bool> = Mutex::new(false);
+
+pub fn current_tls() -> Option<(String, String)> {
+    CURRENT_TLS.lock().clone()
+}
+
+pub fn in_scoped() -> bool {
+    *IN_SCOPED.lock()
+}
+
+pub fn deepest_cause(c: &Cause) -> Cause {
+    match &c.inner {
+        Some(inner) => deepest_cause(inner),
+        None => c.clone(),
+    }
+}
+
+// Transport failure: unwrap native cause; message is
+// "CODE: detail" when a code exists, else the cause message.
+pub fn transport_error(url: &str, c: &Cause) -> Error {
+    let _ = url;
+    let deep = deepest_cause(c);
+    let message = match &deep.code {
+        Some(code) => format!("{}: {}", code, deep.message),
+        None => deep.message.clone(),
     };
-  let _ = url;
-  make_error c reason
-}}
-pub fn network_read_error<T0: Drop, T1: Drop, T2: Drop>(url: T0, status: T1, c: T2) /* RT-TODO: labelled/optional params */ {
-let message, code =
-    match c { /* RT-TODO: match arms/close */
-    Some(c) =>         let deep = deepest_cause(c);
-        ( (match deep.code { /* RT-TODO: match arms/close */
-          Some(code) =>               "Connection lost while reading the response: " + code + ": " + deep.message,
-          None => "Connection lost while reading the response"),
-          deep.code )
-    None => ("Connection lost while reading the response", None);
-  let reason =
-    {
-      (p_e::make_reason "Network" message) with
-      p_e::transport = Some("http");
-      operation = Some("read");
-      code;
-      http = Some { p_e::url, status, headers: Vec::new() };
+    let mut reason = pe::make_reason("Network", message);
+    reason.transport = Some("http".to_string());
+    reason.operation = Some("request".to_string());
+    reason.code = deep.code.clone();
+    make_error(reason, Some(c.clone()), None, None)
+}
+
+pub fn network_read_error(url: &str, status: i64, c: &Option<Cause>) -> Error {
+    let (message, code): (String, Option<String>) = match c {
+        Some(c) => {
+            let deep = deepest_cause(c);
+            (
+                match &deep.code {
+                    Some(code) => format!(
+                        "Connection lost while reading the response: {}: {}",
+                        code, deep.message
+                    ),
+                    None => "Connection lost while reading the response".to_string(),
+                },
+                deep.code.clone(),
+            )
+        }
+        None => ("Connection lost while reading the response".to_string(), None),
     };
-  make_error c reason
-}}}
+    let mut reason = pe::make_reason("Network", message);
+    reason.transport = Some("http".to_string());
+    reason.operation = Some("read".to_string());
+    reason.code = code;
+    reason.http = Some(pe::HttpContext {
+        url: url.to_string(),
+        status,
+        headers: Vec::new(),
+    });
+    make_error(reason, c.clone(), None, None)
+}
+
 #[derive(Drop)]
 pub struct Executor {
     pub shared: Vec<Middleware>,
     pub handler: Handler,
 }
-pub fn make_executor<T0: Drop, T1: Drop>(shared: T0, handler: T1) /* RT-TODO: labelled/optional params */ {
-Executor { shared: shared, handler: handler }
 
-/* Execute once (no retry). Middleware order: shared, scoped
-   outer-first, per-call, handler. A request scoped middleware sends
-   itself is not re-wrapped in scoped middleware. */
+pub fn make_executor(shared: Vec<Middleware>, handler: Handler) -> Executor {
+    Executor { shared, handler }
 }
-pub fn execute<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(scoped: T0, per_call: T1, executor: T2, req: T3) /* RT-TODO: labelled/optional params */ {
-let base (req : request) =
-    current_tls = req.tls;
-    let result = executor.handler req;
-    current_tls = None;
-    result;
-  let chain =
-    let layers =
-      executor.shared
-      + (if in_scoped { Vec::new() } else { scoped }
-      + (match per_call { /* RT-TODO: match arms/close */ Some(m) => [ m ], None => Vec::new());
-    list_fold_right((|mw next req| mw req next), layers, base);
-  let was_scoped = in_scoped();
-  if scoped != Vec::new() { in_scoped: true;
-  pub const result: &str =
-    /* RT-TODO: try/exception => Result match */ { chain req { /* RT-TODO: match arms/close */ exn =>       Err
-        (make_error
-           (p_e::make_reason "Provider" (printexc_to_string exn)));
-  in_scoped = was_scoped;
-  match result { /* RT-TODO: match arms/close */
-  Err(_) as e => e,
-  Ok(response) =>       if response.status >= 400 {
-        let message =
-          status_error_message req.method_ req.url
-            response.status response.body;
-        let body = if response.read_failure != None { None } else { Some(response).body;
-        let cause =
-          match response.read_failure { /* RT-TODO: match arms/close */
-          Some(c) => Some(c),
-          None => None;
-        Err
-          (http_failure message req.url response.status
-             response.headers body cause ())
-      } else { Ok(response) }
 
-/* Read a successful response body; a mid-stream failure is a
-   Network/read error, never a decode error, retryable. */
-}}}}}}}}
-pub fn read_body<T0: Drop, T1: Drop, T2: Drop>(req: T0, request: T1, response: T2) {
-match response.read_failure { /* RT-TODO: match arms/close */
-  Some(c) => Err (network_read_error(req.url, response.status, (Some(c)))),
-  None => Ok((response.chunks, response.body))
-}}
-pub fn middleware_error<T0: Drop>(message: T0) {
-make_error (cause message) (p_e::make_reason "Provider" message)
-
-/* ---- WebSocket channel execution ---- */
+// Execute once (no retry). Middleware order: shared, scoped
+// outer-first, per-call, handler. A request scoped middleware sends
+// itself is not re-wrapped in scoped middleware.
+pub fn execute(
+    scoped: Vec<Middleware>,
+    per_call: Option<Middleware>,
+    executor: &Executor,
+    req: &Request,
+) -> Result<Response, Error> {
+    let mut layers: Vec<&Middleware> = Vec::new();
+    for mw in &executor.shared {
+        layers.push(mw);
+    }
+    if !in_scoped() {
+        for mw in &scoped {
+            layers.push(mw);
+        }
+    }
+    if let Some(mw) = &per_call {
+        layers.push(mw);
+    }
+    fn run(
+        layers: &Vec<&Middleware>,
+        index: usize,
+        executor: &Executor,
+        req: &Request,
+    ) -> Result<Response, Error> {
+        if index >= layers.len() {
+            *CURRENT_TLS.lock() = req.tls.clone();
+            let result = (executor.handler)(req);
+            *CURRENT_TLS.lock() = None;
+            result
+        } else {
+            let next = |req2: &Request| run(layers, index + 1, executor, req2);
+            layers[index](req, &next)
+        }
+    }
+    let was_scoped = in_scoped();
+    if !scoped.is_empty() {
+        *IN_SCOPED.lock() = true;
+    }
+    // OCaml: try chain req with exn -> Error (Provider, Printexc)
+    let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run(&layers, 0, executor, req)
+    })) {
+        Ok(result) => result,
+        Err(_) => Err(make_error(
+            pe::make_reason("Provider", "OCaml exception".to_string()),
+            None,
+            None,
+            None,
+        )),
+    };
+    *IN_SCOPED.lock() = was_scoped;
+    match result {
+        Err(e) => Err(e),
+        Ok(response) => {
+            if response.status >= 400 {
+                let message = status_error_message(
+                    &req.method_,
+                    &req.url,
+                    response.status,
+                    &response.body,
+                );
+                let body = if response.read_failure.is_some() {
+                    None
+                } else {
+                    Some(response.body.clone())
+                };
+                Err(http_failure(
+                    &message,
+                    Some(req.url.clone()),
+                    Some(response.status),
+                    response.headers.clone(),
+                    body,
+                    response.read_failure.clone(),
+                ))
+            } else {
+                Ok(response)
+            }
+        }
+    }
 }
-#[derive(Drop)]
+
+// Read a successful response body; a mid-stream failure is a
+// Network/read error, never a decode error, retryable.
+pub fn read_body(
+    req: &Request,
+    response: &Response,
+) -> Result<(Vec<String>, String), Error> {
+    match &response.read_failure {
+        Some(c) => Err(network_read_error(
+            &req.url,
+            response.status,
+            &Some(c.clone()),
+        )),
+        None => Ok((response.chunks.clone(), response.body.clone())),
+    }
+}
+
+pub fn middleware_error(message: &str) -> Error {
+    make_error(
+        pe::make_reason("Provider", message.to_string()),
+        Some(cause(message, None, None)),
+        None,
+        None,
+    )
+}
+
+// ---- WebSocket channel execution ----
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum SocketState {
     Connecting,
     Open,
     Closed,
 }
-#[derive(Drop)]
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Connection {
     pub state: SocketState,
     pub closes: Vec<i64>,
-    pub sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    pub sent: Vec<String>,
     pub send_failure: Option<Cause>,
 }
-pub fn make_connection<T0: Drop, T1: Drop, T2: Drop>(state: T0, pen: T1, send_failure: T2) /* RT-TODO: labelled/optional params */ {
-Connection { state: state, closes: Vec::new(), sent: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())), send_failure: send_failure }
+
+pub fn make_connection(state: SocketState, send_failure: Option<Cause>) -> Connection {
+    Connection { state, closes: Vec::new(), sent: Vec::new(), send_failure }
 }
-pub fn ws_error<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop>(message: T0, code: T1, phase: T2, delivery: T3, body: T4, cause: T5) /* RT-TODO: labelled/optional params */ {
-let reason =
-    {
-      (p_e::make_reason "Network" message) with
-      p_e::transport = Some("websocket");
-      code;
-      delivery;
-      body;
-    };
-  make_error cause phase reason
+
+pub fn ws_error(
+    message: &str,
+    code: Option<String>,
+    phase: Option<String>,
+    delivery: Option<String>,
+    body: Option<String>,
+    cause: Option<Cause>,
+) -> Error {
+    let mut reason = pe::make_reason("Network", message.to_string());
+    reason.transport = Some("websocket".to_string());
+    reason.code = code;
+    reason.delivery = delivery;
+    reason.body = body;
+    make_error(reason, cause, None, phase)
 }
-pub fn close_event_error<T0: Drop, T1: Drop>(code: T0, reason: T1) /* RT-TODO: labelled/optional params */ {
-ws_error (format!("WebSocket closed with code {}", code))
-    (string_of_int(code)) "close" reason
-    (cause reason) ()
+
+pub fn close_event_error(code: i64, reason: &str) -> Error {
+    ws_error(
+        &format!("WebSocket closed with code {}", code),
+        Some(code.to_string()),
+        Some("close".to_string()),
+        None,
+        Some(reason.to_string()),
+        Some(cause(reason, None, None)),
+    )
 }
-pub fn opening_error<T0: Drop, T1: Drop>(message: T0, cause: T1) /* RT-TODO: labelled/optional params */ {
-ws_error message "connect" "not-sent" c ()
+
+pub fn opening_error(message: &str, c: &Cause) -> Error {
+    ws_error(
+        message,
+        None,
+        Some("connect".to_string()),
+        Some("not-sent".to_string()),
+        None,
+        Some(c.clone()),
+    )
 }
-pub fn send_frame<T0: Drop, T1: Drop>(conn: T0, frame: T1) {
-if conn.state != Open {
-    Err
-      (ws_error "WebSocket is not open" "send"
-         "not-sent" ())
-  } else {
-    match conn.send_failure { /* RT-TODO: match arms/close */
-    Some(c) => Err (ws_error c.message "send" c ()),
-    None =>         conn.sent = !(conn.sent) + [ frame ];
-        Ok(())
-}}}
-pub fn max_frame_bytes() {
-16 * 1024 * 1024
+
+pub fn send_frame(conn: &mut Connection, frame: &str) -> Result<(), Error> {
+    if conn.state != SocketState::Open {
+        Err(ws_error(
+            "WebSocket is not open",
+            None,
+            Some("send".to_string()),
+            Some("not-sent".to_string()),
+            None,
+            None,
+        ))
+    } else {
+        match &conn.send_failure {
+            Some(c) => Err(ws_error(
+                &c.message.clone(),
+                None,
+                Some("send".to_string()),
+                None,
+                None,
+                Some(c.clone()),
+            )),
+            None => {
+                conn.sent.push(frame.to_string());
+                Ok(())
+            }
+        }
+    }
 }
-#[derive(Drop)]
+
+pub fn max_frame_bytes() -> i64 {
+    16 * 1024 * 1024
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Frame {
     Text(String),
     Binary(String),
 }
-pub fn receive_frame<T0: Drop>(conn: T0) {
-match _arg { /* RT-TODO: function arms/close */
-  Frame::Binary(_) =>       Err
-        (ws_error "Binary WebSocket frames are not supported"
-           "message" "receive" "accepted" ())
-  Text(text) =>       if string_length(text) > max_frame_bytes { (
-        conn.closes = conn.closes + [ 1009 ];
-        Err
-          (ws_error "WebSocket message too large"
-             "message-too-large" "receive"
-             (crate::tui_util::utf8_prefix(text, 2000)) ()))
-      } else { Ok(text) }
-}}
-#[derive(Drop)]
+
+pub fn receive_frame(conn: &mut Connection, frame: &Frame) -> Result<String, Error> {
+    match frame {
+        Frame::Binary(_) => Err(ws_error(
+            "Binary WebSocket frames are not supported",
+            Some("message".to_string()),
+            Some("receive".to_string()),
+            Some("accepted".to_string()),
+            None,
+            None,
+        )),
+        Frame::Text(text) => {
+            if text.len() as i64 > max_frame_bytes() {
+                conn.closes.push(1009);
+                Err(ws_error(
+                    "WebSocket message too large",
+                    Some("message-too-large".to_string()),
+                    Some("receive".to_string()),
+                    None,
+                    Some(crate::tui_util::utf8_prefix(text, 2000)),
+                    None,
+                ))
+            } else {
+                Ok(text.clone())
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Observation {
     Frame(String),
-    Completed(String , Option<crate::json::Json> /* frame, checkpoint */),
-    Rejected(String, Error /* recovery, error */),
+    Completed(String, Option<Json>), // frame, checkpoint
+    Rejected(String, Error),         // recovery, error
     Provider_failure(Error),
 }
+
 #[derive(Drop)]
 pub struct Driver {
-    pub create: Box<dyn Fn(Option<crate::json::Json>) -> (String, String) + Drop>,
-    pub observe: Box<dyn Fn(String) -> Observation>,
-}/* Annotate transport delivery without dropping diagnostic fields. */
-pub fn annotate_delivery<T0: Drop, T1: Drop>(delivery: T0, e: T1) {
-{ let mut __r = e; __r.reason = { e.reason with p_e::delivery = Some(delivery) }; __r }
-
-/* Run a channel driver over scripted frames. Stops at completed;
-   provider failure keeps the raw frame as body and known http. */
+    pub create: Box<dyn Fn(Option<Json>) -> (String, String) + Drop>, // message, mode
+    pub observe: Box<dyn Fn(&str) -> Observation + Drop>,
 }
-pub fn run_channel<T0: Drop, T1: Drop, T2: Drop>(http: T0, driver: T1, frames: T2) /* RT-TODO: labelled/optional params */ {
-let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => Ok((list_rev(acc), None)),
-    [frame, rest @ ..] => (
-        match driver.observe frame { /* RT-TODO: match arms/close */
-        Observation::Frame(f) => go ({ let mut __v = vec![f]; __v.extend(acc); __v }) rest,
-        Observation::Completed (f, checkpoint) => Ok (list_rev(({ let mut __v = vec![f]; __v.extend(acc); __v })), checkpoint),
-        Observation::Rejected (_, e) => Err(e),
-        Observation::Provider_failure(e) =>             Err
-              {
-                e with
-                reason =
-                  {
-                    e.reason with
-                    p_e::body = Some(frame);
-                    http = (match http { /* RT-TODO: match arms/close */ Some(_) => http, None => e.reason.p_e::http);
-                  };
-              });
-  go Vec::new() frames
 
-/* Commit only after complete consumption: error, partial take, or
-   interruption never commits. */
-}}}}
-#[derive(Drop)]
+// Annotate transport delivery without dropping diagnostic fields.
+pub fn annotate_delivery(delivery: &str, e: &Error) -> Error {
+    let mut e = e.clone();
+    e.reason.delivery = Some(delivery.to_string());
+    e
+}
+
+// Run a channel driver over scripted frames. Stops at completed;
+// provider failure keeps the raw frame as body and known http.
+pub fn run_channel(
+    http: Option<pe::HttpContext>,
+    driver: &Driver,
+    frames: &Vec<String>,
+) -> Result<(Vec<String>, Option<Json>), Error> {
+    let mut acc: Vec<String> = Vec::new();
+    for frame in frames {
+        match (driver.observe)(frame) {
+            Observation::Frame(f) => acc.push(f),
+            Observation::Completed(f, checkpoint) => {
+                acc.push(f);
+                return Ok((acc, checkpoint));
+            }
+            Observation::Rejected(_, e) => return Err(e),
+            Observation::Provider_failure(mut e) => {
+                e.reason.body = Some(frame.clone());
+                if http.is_some() {
+                    e.reason.http = http.clone();
+                }
+                return Err(e);
+            }
+        }
+    }
+    Ok((acc, None))
+}
+
+// Commit only after complete consumption: error, partial take, or
+// interruption never commits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Consumption {
     Complete,
     Failed,
     Partial,
     Interrupted,
 }
-pub fn commit_channel<T0: Drop, T1: Drop>(commits: T0, consumption: T1) /* RT-TODO: labelled/optional params */ {
-match consumption { /* RT-TODO: match arms/close */ Consumption::Complete => commits += 1, _ => ()
 
-/* ---- WebSocket pool ---- */
-}}
-#[derive(Drop)]
+pub fn commit_channel(commits: &mut i64, consumption: Consumption) {
+    if consumption == Consumption::Complete {
+        *commits += 1;
+    }
+}
+
+// ---- WebSocket pool ----
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Fallback {
     Sticky,
     Request,
     Never,
 }
-#[derive(Drop)]
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct PoolSocket {
     pub session: String,
-    pub sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    pub sent: Vec<String>,
     pub closed: i64,
-    pub checkpoint: Option<crate::json::Json>,
+    pub checkpoint: Option<Json>,
     pub opened_at: i64,
     pub poisoned: bool,
 }
+
 #[derive(Drop)]
 pub struct Pool {
     pub now_ms: i64,
     pub sockets: Vec<PoolSocket>,
     pub sticky_http: Vec<String>,
-    pub events: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    pub events: Vec<String>,
     pub fallback: Fallback,
     pub rotate_after_ms: Option<i64>,
-    pub connect: Box<dyn Fn(String) -> Result<PoolSocket, Error> + Drop>,
+    pub connect: Box<dyn Fn(&str) -> Result<PoolSocket, Error> + Drop>,
     pub scope_closed: bool,
 }
-pub fn make_pool<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(fallback: T0, equest: T1, rotate_after_ms: T2, connect: T3) /* RT-TODO: labelled/optional params */ {
-Pool { now_ms: 0, sockets: Vec::new(), sticky_http: Vec::new(), events: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())), fallback: fallback, rotate_after_ms: rotate_after_ms, connect: connect, scope_closed: false }}
-pub fn pool_event<T0: Drop, T1: Drop, T2: Drop>(pool: T0, session: T1, kind: T2) {
-pool.events = !(pool.events) + [ session + ":" + kind ]
+
+pub fn make_pool(
+    fallback: Fallback,
+    rotate_after_ms: Option<i64>,
+    connect: Box<dyn Fn(&str) -> Result<PoolSocket, Error> + Drop>,
+) -> Pool {
+    Pool {
+        now_ms: 0,
+        sockets: Vec::new(),
+        sticky_http: Vec::new(),
+        events: Vec::new(),
+        fallback,
+        rotate_after_ms,
+        connect,
+        scope_closed: false,
+    }
 }
-pub fn advance_clock<T0: Drop, T1: Drop>(pool: T0, ms: T1) {
-pool.now_ms = pool.now_ms + ms
+
+pub fn pool_event(pool: &mut Pool, session: &str, kind: &str) {
+    pool.events.push(format!("{}:{}", session, kind));
 }
-pub fn close_socket<T0: Drop, T1: Drop>(pool: T0, socket: T1) {
-if socket.closed == 0 { socket.closed = 1;
-  pool.sockets = list_filter((|s| s != socket), pool.sockets)
-}}
-pub fn pool_close<T0: Drop, T1: Drop>(pool: T0, session: T1) {
-list_iter
-    (|s| if s.session = session { close_socket(pool, s))
-    (list_filter((|s| s.session = session), pool.sockets))
-}}
-pub fn pool_close_all<T0: Drop>(pool: T0) {
-list_iter((close_socket pool), pool.sockets);
-  pool.sockets = Vec::new()
+
+pub fn advance_clock(pool: &mut Pool, ms: i64) {
+    pool.now_ms += ms;
 }
-pub fn pool_close_scope<T0: Drop>(pool: T0) {
-pool_close_all(pool);
-  pool.scope_closed = true
+
+fn close_socket_at(pool: &mut Pool, index: usize) {
+    if pool.sockets[index].closed == 0 {
+        pool.sockets[index].closed = 1;
+    }
+    pool.sockets.remove(index);
 }
+
+// Close the (first) socket for a session; OCaml closes by physical
+// identity, the session key is the identity available here.
+pub fn close_socket(pool: &mut Pool, session: &str) {
+    if let Some(index) = pool.sockets.iter().position(|s| s.session == session) {
+        close_socket_at(pool, index);
+    }
+}
+
+pub fn pool_close(pool: &mut Pool, session: &str) {
+    while pool.sockets.iter().any(|s| s.session == session) {
+        close_socket(pool, session);
+    }
+}
+
+pub fn pool_close_all(pool: &mut Pool) {
+    for socket in pool.sockets.iter_mut() {
+        if socket.closed == 0 {
+            socket.closed = 1;
+        }
+    }
+    pool.sockets.clear();
+}
+
+pub fn pool_close_scope(pool: &mut Pool) {
+    pool_close_all(pool);
+    pool.scope_closed = true;
+}
+
 #[derive(Drop)]
 pub struct Exchange {
     pub id: String,
     pub rotate_after_ms: Option<i64>,
     pub driver: Driver,
     pub frames: Vec<Frame>,
-    pub idle_timeout_ms: Option<Option<i64>>,
-    /* RT-TODO: field / * None inherit, Some None disabled */
-  pub request_chunk_timeout_ms: Option<i64>,
-    pub stall_ms: i64,
-    /* RT-TODO: field / * simulated silence before frames */
+    pub idle_timeout_ms: Option<Option<i64>>, // None inherit, Some(None) disabled
+    pub request_chunk_timeout_ms: Option<i64>,
+    pub stall_ms: i64, // simulated silence before frames
 }
-pub fn exchange<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop, T6: Drop>(rotate_after_ms: T0, idle_timeout_ms: T1, request_chunk_timeout_ms: T2, stall_ms: T3, id: T4, driver: T5, frames: T6) /* RT-TODO: labelled/optional params */ {
-Exchange { id: id, rotate_after_ms: rotate_after_ms, driver: driver, frames: frames, idle_timeout_ms: idle_timeout_ms, request_chunk_timeout_ms: request_chunk_timeout_ms, stall_ms: stall_ms }}
-pub fn idle_timeout_of<T0: Drop>(ex: T0) {
-match ex.idle_timeout_ms { /* RT-TODO: match arms/close */
-  Some(value) => value,
-  None => ex.request_chunk_timeout_ms
 
-/* One pooled call. Returns frames or fallback marker. */
-}}
-pub fn pool_run<T0: Drop, T1: Drop, T2: Drop>(pool: T0, session: T1, ex: T2) /* RT-TODO: labelled/optional params */ {
-if list_mem(session, pool.sticky_http) && pool.fallback == Sticky {
-    Ok([ "fallback:" + ex.id ])
-  } else {
-    let existing =
-      list_find_opt((|s| s.session = session && !s.poisoned), pool.sockets);
-    let rotate_after =
-      match pool.rotate_after_ms { /* RT-TODO: match arms/close */ Some(_) as v => v, None => ex.rotate_after_ms;
-    let existing =
-      match (existing, rotate_after) { /* RT-TODO: match arms/close */
-      Some(socket), Some(limit) if pool.now_ms - socket.opened_at >= limit =>           pool_event(pool, session, "rotation");
-          close_socket(pool, socket);
-          None
-      other, _ => other;
-    let socket_result =
-      match existing { /* RT-TODO: match arms/close */
-      Some(socket) =>           pool_event(pool, session, "reuse");
-          Ok(socket)
-      None => (
-          match pool.connect session { /* RT-TODO: match arms/close */
-          Ok(socket) =>               socket.opened_at = pool.now_ms;
-              pool.sockets = pool.sockets + [ socket ];
-              pool_event(pool, session, "connect");
-              Ok(socket)
-          Err(e) => Err(e));
-    match socket_result { /* RT-TODO: match arms/close */
-    Err(e) => (
-        match pool.fallback { /* RT-TODO: match arms/close */
-        Fallback::Never => Err(e),
-        Fallback::Sticky =>             pool.sticky_http = { let mut __v = vec![session]; __v.extend(pool.sticky_http); __v };
-            Ok([ "fallback:" + ex.id ])
-        Request => Ok([ "fallback:" + ex.id ])),
-    Ok(socket) => (
-        let checkpoint = socket.checkpoint;
-        let message, _mode = ex.driver.create checkpoint;
-        socket.sent = !(socket.sent) + [ message ];
-        pool_event(pool, session, "send");
-        /* idle timeout */
-        match idle_timeout_of(ex) { /* RT-TODO: match arms/close */
-        Some(limit) if ex.stall_ms >= limit =>             let delivery =
-              if ex.frames == Vec::new() { "ambiguous" } else { "accepted";
-            socket.poisoned = true;
-            close_socket(pool, socket);
-            Err
-              (ws_error "WebSocket idle timeout" "idle-timeout"
-                 "receive" delivery ())
-        _ => (
-            /* binary / oversized frames */
-            let conn = make_connection ();
-            let /* RT-TODO: local rec fn */ check_frames = match _arg { /* RT-TODO: function arms/close */
-              Vec::new() => Ok(()),
-              [frame, rest @ ..] => (
-                  match receive_frame(conn) frame { /* RT-TODO: match arms/close */
-                  Err(e) => Err(e),
-                  Ok(_) => check_frames rest);
-            match check_frames ex.frames { /* RT-TODO: match arms/close */
-            Err(e) =>                 socket.poisoned = true;
-                close_socket(pool, socket);
-                Err(e)
-            Ok(()) => (
-                let texts =
-                  list_filter_map (|_arg| match _arg { /* RT-TODO: function arms/close */ Text(t) => Some(t), Frame::Binary(_) => None) ex.frames;
-                match run_channel(ex.driver, texts, ()) { /* RT-TODO: match arms/close */
-                Ok((frames, new_checkpoint)) =>                     socket.checkpoint = new_checkpoint;
-                    pool_event(pool, session, "terminal");
-                    Ok(frames)
-                Err(e) =>                     /* rejected continuation: drop socket+checkpoint so
-                       the retry goes in full on a new socket */
-                    socket.checkpoint = None;
-                    socket.poisoned = true;
-                    close_socket(pool, socket);
-                    Err(e))))
-
-/* Server close handling: 1009 moves a sticky session to HTTP,
-   other codes just drop the socket. */
-}}}}}}}}}}}}}}}
-pub fn pool_server_close<T0: Drop, T1: Drop, T2: Drop>(pool: T0, session: T1, code: T2) /* RT-TODO: labelled/optional params */ {
-pool_close(pool, session);
-  if code == 1009 && pool.fallback = Sticky {
-    pool.sticky_http = { let mut __v = vec![session]; __v.extend(pool.sticky_http); __v }
-
-/* Interrupted call poisons and closes its socket. */
-}}
-pub fn pool_interrupt<T0: Drop, T1: Drop>(pool: T0, session: T1) /* RT-TODO: labelled/optional params */ {
-list_iter
-    (|s|       if s.session = session { (
-        s.poisoned = true;
-        close_socket(pool, s)))
-    pool.sockets
-
-/* Serialize concurrent calls on one session: frames never
-   interleave; run in submission order. */
-}}
-pub fn pool_run_serial<T0: Drop, T1: Drop, T2: Drop>(pool: T0, session: T1, exchanges: T2) /* RT-TODO: labelled/optional params */ {
-list_map((pool_run pool session), exchanges)
-
-/* Continuation frame: previous_response_id + only the new input. */
+pub fn exchange(
+    rotate_after_ms: Option<i64>,
+    idle_timeout_ms: Option<Option<i64>>,
+    request_chunk_timeout_ms: Option<i64>,
+    stall_ms: i64,
+    id: &str,
+    driver: Driver,
+    frames: Vec<Frame>,
+) -> Exchange {
+    Exchange {
+        id: id.to_string(),
+        rotate_after_ms,
+        driver,
+        frames,
+        idle_timeout_ms,
+        request_chunk_timeout_ms,
+        stall_ms,
+    }
 }
-pub fn continuation_frame<T0: Drop, T1: Drop>(previous_response_id: T0, new_input: T1) /* RT-TODO: labelled/optional params */ {
-crate::json::Object
-    [
-      ("type", crate::json::Json::String("response.create")),
-      ("previous_response_id", crate::json::Json::String(previous_response_id)),
-      ("input", new_input),
-    ]
+
+pub fn idle_timeout_of(ex: &Exchange) -> Option<i64> {
+    match ex.idle_timeout_ms {
+        Some(value) => value,
+        None => ex.request_chunk_timeout_ms,
+    }
 }
-pub fn full_frame<T0: Drop>(input: T0) /* RT-TODO: labelled/optional params */ {
-crate::json::Object [ ("Type", crate::json::Json::String("Response.create")), ("Input", Input) ]
+
+// One pooled call. Returns frames or fallback marker.
+pub fn pool_run(
+    pool: &mut Pool,
+    session: &str,
+    ex: &Exchange,
+) -> Result<Vec<String>, Error> {
+    if pool.sticky_http.iter().any(|s| s == session) && pool.fallback == Fallback::Sticky {
+        return Ok(vec![format!("fallback:{}", ex.id)]);
+    }
+    let rotate_after = match pool.rotate_after_ms {
+        Some(v) => Some(v),
+        None => ex.rotate_after_ms,
+    };
+    let mut existing = pool
+        .sockets
+        .iter()
+        .position(|s| s.session == session && !s.poisoned);
+    if let (Some(index), Some(limit)) = (existing, rotate_after) {
+        if pool.now_ms - pool.sockets[index].opened_at >= limit {
+            pool_event(pool, session, "rotation");
+            close_socket_at(pool, index);
+            existing = None;
+        }
+    }
+    let socket_index = match existing {
+        Some(index) => {
+            pool_event(pool, session, "reuse");
+            index
+        }
+        None => match (pool.connect)(session) {
+            Ok(mut socket) => {
+                socket.opened_at = pool.now_ms;
+                pool.sockets.push(socket);
+                pool_event(pool, session, "connect");
+                pool.sockets.len() - 1
+            }
+            Err(e) => {
+                return match pool.fallback {
+                    Fallback::Never => Err(e),
+                    Fallback::Sticky => {
+                        pool.sticky_http.insert(0, session.to_string());
+                        Ok(vec![format!("fallback:{}", ex.id)])
+                    }
+                    Fallback::Request => Ok(vec![format!("fallback:{}", ex.id)]),
+                };
+            }
+        },
+    };
+    let checkpoint = pool.sockets[socket_index].checkpoint.clone();
+    let (message, _mode) = (ex.driver.create)(checkpoint);
+    pool.sockets[socket_index].sent.push(message);
+    pool_event(pool, session, "send");
+    // idle timeout
+    if let Some(limit) = idle_timeout_of(ex) {
+        if ex.stall_ms >= limit {
+            let delivery = if ex.frames.is_empty() { "ambiguous" } else { "accepted" };
+            pool.sockets[socket_index].poisoned = true;
+            close_socket_at(pool, socket_index);
+            return Err(ws_error(
+                "WebSocket idle timeout",
+                Some("idle-timeout".to_string()),
+                Some("receive".to_string()),
+                Some(delivery.to_string()),
+                None,
+                None,
+            ));
+        }
+    }
+    // binary / oversized frames
+    let mut conn = make_connection(SocketState::Open, None);
+    for frame in &ex.frames {
+        if let Err(e) = receive_frame(&mut conn, frame) {
+            pool.sockets[socket_index].poisoned = true;
+            close_socket_at(pool, socket_index);
+            return Err(e);
+        }
+    }
+    let texts: Vec<String> = ex
+        .frames
+        .iter()
+        .filter_map(|frame| match frame {
+            Frame::Text(t) => Some(t.clone()),
+            Frame::Binary(_) => None,
+        })
+        .collect();
+    match run_channel(None, &ex.driver, &texts) {
+        Ok((frames, new_checkpoint)) => {
+            pool.sockets[socket_index].checkpoint = new_checkpoint;
+            pool_event(pool, session, "terminal");
+            Ok(frames)
+        }
+        Err(e) => {
+            // rejected continuation: drop socket+checkpoint so
+            // the retry goes in full on a new socket
+            pool.sockets[socket_index].checkpoint = None;
+            pool.sockets[socket_index].poisoned = true;
+            close_socket_at(pool, socket_index);
+            Err(e)
+        }
+    }
 }
-pub fn connect_timeout_error() {
-ws_error "WebSocket connect timeout" "connect-timeout"
-    "connect" "not-sent" ()
+
+// Server close handling: 1009 moves a sticky session to HTTP,
+// other codes just drop the socket.
+pub fn pool_server_close(pool: &mut Pool, session: &str, code: i64) {
+    pool_close(pool, session);
+    if code == 1009 && pool.fallback == Fallback::Sticky {
+        pool.sticky_http.insert(0, session.to_string());
+    }
+}
+
+// Interrupted call poisons and closes its socket.
+pub fn pool_interrupt(pool: &mut Pool, session: &str) {
+    let mut index = 0;
+    while index < pool.sockets.len() {
+        if pool.sockets[index].session == session {
+            pool.sockets[index].poisoned = true;
+            close_socket_at(pool, index);
+        } else {
+            index += 1;
+        }
+    }
+}
+
+// Serialize concurrent calls on one session: frames never
+// interleave; run in submission order.
+pub fn pool_run_serial(
+    pool: &mut Pool,
+    session: &str,
+    exchanges: &Vec<Exchange>,
+) -> Vec<Result<Vec<String>, Error>> {
+    exchanges.iter().map(|ex| pool_run(pool, session, ex)).collect()
+}
+
+// Continuation frame: previous_response_id + only the new input.
+pub fn continuation_frame(previous_response_id: &str, new_input: Json) -> Json {
+    Json::Object(vec![
+        ("type".to_string(), Json::String("response.create".to_string())),
+        (
+            "previous_response_id".to_string(),
+            Json::String(previous_response_id.to_string()),
+        ),
+        ("input".to_string(), new_input),
+    ])
+}
+
+pub fn full_frame(input: Json) -> Json {
+    Json::Object(vec![
+        ("type".to_string(), Json::String("response.create".to_string())),
+        ("input".to_string(), input),
+    ])
+}
+
+pub fn connect_timeout_error() -> Error {
+    ws_error(
+        "WebSocket connect timeout",
+        Some("connect-timeout".to_string()),
+        Some("connect".to_string()),
+        Some("not-sent".to_string()),
+        None,
+        None,
+    )
 }

@@ -1,0 +1,268 @@
+// Ported from lib/acp.ml (ococ 0.1.249), round 4: config options.
+use crate::json::Json;
+use super::*;
+
+pub fn config_options_of(
+    server: &Server,
+    attached: &Attached,
+    catalog: &Catalog,
+) -> Vec<Json> {
+    let (has_catalog_for, config_options) = {
+        let inner = server.inner.lock();
+        (inner.catalog_for.is_some(), inner.config_options.clone())
+    };
+    if !has_catalog_for && catalog.models.is_empty() && catalog.modes.is_empty()
+    {
+        return config_options(attached.clone());
+    }
+    let session = &attached.session;
+    let current = match &session.model {
+        Some(model) => {
+            Some((model.providerID.clone(), model.id.clone()))
+        }
+        None => catalog.default_model.clone(),
+    };
+    let current_model = current.as_ref().and_then(|(provider, model)| {
+        catalog
+            .models
+            .iter()
+            .find(|item| {
+                &item.provider_id == provider && &item.model_id == model
+            })
+            .cloned()
+    });
+    let variants = match &current_model {
+        Some(item) => item.variants.clone(),
+        None => Vec::new(),
+    };
+    let current_variant = match &session.model {
+        Some(model) => model.variant.clone(),
+        None => None,
+    };
+    let select_variant = match &current_variant {
+        Some(variant) if variants.contains(variant) => variant.clone(),
+        _ => {
+            if variants.iter().any(|v| v == "default") || variants.is_empty()
+            {
+                "default".to_string()
+            } else {
+                variants[0].clone()
+            }
+        }
+    };
+    fn title_case(variant: &str) -> String {
+        variant
+            .split('_')
+            .flat_map(|part| part.split('-'))
+            .map(|part| {
+                if part.is_empty() {
+                    part.to_string()
+                } else {
+                    format!(
+                        "{}{}",
+                        part[..1].to_ascii_uppercase(),
+                        &part[1..]
+                    )
+                }
+            })
+            .collect::<Vec<String>>()
+            .join(" ")
+    }
+    let mut sorted = catalog.models.clone();
+    sorted.sort_by(|a, b| {
+        match a.provider_id.cmp(&b.provider_id) {
+            std::cmp::Ordering::Equal => a.model_name.cmp(&b.model_name),
+            order => order,
+        }
+    });
+    let model_option = obj(vec![
+        ("id".to_string(), str("model".to_string())),
+        ("name".to_string(), str("Model".to_string())),
+        ("category".to_string(), str("model".to_string())),
+        ("type".to_string(), str("select".to_string())),
+        (
+            "currentValue".to_string(),
+            str(match &current {
+                Some((provider, model)) => {
+                    format!("{}/{}", provider, model)
+                }
+                None => String::new(),
+            }),
+        ),
+        (
+            "options".to_string(),
+            arr(sorted
+                .iter()
+                .map(|item| {
+                    obj(vec![
+                        (
+                            "value".to_string(),
+                            str(format!(
+                                "{}/{}",
+                                item.provider_id, item.model_id
+                            )),
+                        ),
+                        (
+                            "name".to_string(),
+                            str(format!(
+                                "{} / {}",
+                                item.provider_name, item.model_name
+                            )),
+                        ),
+                    ])
+                })
+                .collect()),
+        ),
+    ]);
+    let mut out = vec![model_option];
+    if !variants.is_empty() {
+        let mut options = variants.clone();
+        if !options.iter().any(|v| v == "default") {
+            options.push("default".to_string());
+        }
+        out.push(obj(vec![
+            ("id".to_string(), str("effort".to_string())),
+            ("name".to_string(), str("Effort".to_string())),
+            (
+                "description".to_string(),
+                str("Available effort levels for this model".to_string()),
+            ),
+            ("category".to_string(), str("thought_level".to_string())),
+            ("type".to_string(), str("select".to_string())),
+            ("currentValue".to_string(), str(select_variant)),
+            (
+                "options".to_string(),
+                arr(options
+                    .iter()
+                    .map(|variant| {
+                        obj(vec![
+                            ("value".to_string(), str(variant.clone())),
+                            (
+                                "name".to_string(),
+                                str(title_case(variant)),
+                            ),
+                        ])
+                    })
+                    .collect()),
+            ),
+        ]));
+    }
+    out.push(obj(vec![
+        ("id".to_string(), str("mode".to_string())),
+        ("name".to_string(), str("Session Mode".to_string())),
+        ("category".to_string(), str("mode".to_string())),
+        ("type".to_string(), str("select".to_string())),
+        (
+            "currentValue".to_string(),
+            str(match &session.agent {
+                Some(agent) => agent.clone(),
+                None => catalog
+                    .default_mode
+                    .clone()
+                    .unwrap_or_else(|| "build".to_string()),
+            }),
+        ),
+        (
+            "options".to_string(),
+            arr(catalog
+                .modes
+                .iter()
+                .map(|mode| {
+                    obj(opt_field(
+                        "description",
+                        match &mode.mode_description {
+                            Some(text) if !text.is_empty() => {
+                                Some(str(text.clone()))
+                            }
+                            _ => None,
+                        },
+                        vec![
+                            (
+                                "value".to_string(),
+                                str(mode.mode_id.clone()),
+                            ),
+                            (
+                                "name".to_string(),
+                                str(mode.mode_name.clone()),
+                            ),
+                        ],
+                    ))
+                })
+                .collect()),
+        ),
+    ]));
+    out
+}
+
+pub fn invalid_model(provider_id: String, model_id: String) -> RpcError {
+    invalid_params(
+        Some(obj(vec![
+            ("providerId".to_string(), str(provider_id)),
+            ("modelId".to_string(), str(model_id.clone())),
+        ])),
+        format!("model not found: {}", model_id),
+    )
+}
+
+pub fn invalid_effort(effort: String) -> RpcError {
+    invalid_params(
+        Some(obj(vec![("effort".to_string(), str(effort.clone()))])),
+        format!("effort not found: {}", effort),
+    )
+}
+
+pub fn invalid_mode(mode: String) -> RpcError {
+    invalid_params(
+        Some(obj(vec![("mode".to_string(), str(mode.clone()))])),
+        format!("mode not found: {}", mode),
+    )
+}
+
+pub fn queue_attach_updates(
+    server: &Server,
+    attached: &Attached,
+    catalog: &Catalog,
+) {
+    let session_id = attached.session.id.clone();
+    let mut commands = catalog.commands.clone();
+    commands.push((
+        "compact".to_string(),
+        "Compact the session".to_string(),
+    ));
+    commands.extend(catalog.skills.clone());
+    let notification = update_notification(
+        session_id,
+        obj(vec![
+            (
+                "sessionUpdate".to_string(),
+                str("available_commands_update".to_string()),
+            ),
+            (
+                "availableCommands".to_string(),
+                arr(commands
+                    .into_iter()
+                    .map(|(name, description)| {
+                        obj(vec![
+                            ("name".to_string(), str(name)),
+                            ("description".to_string(), str(description)),
+                        ])
+                    })
+                    .collect()),
+            ),
+        ]),
+    );
+    let mut inner = server.inner.lock();
+    match inner.dispatches.get_mut(&thread_key()) {
+        Some((_, after)) => after.push(notification),
+        None => inner.after_response.push(notification),
+    }
+}
+
+pub fn additional_of(params: &Json) -> Vec<String> {
+    array_field("additionalDirectories", params)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|value| crate::json::as_string(value))
+        .collect()
+}
+

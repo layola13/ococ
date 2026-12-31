@@ -458,7 +458,7 @@ pub mod media {
     }
 
     pub fn media_type_extension(media_type: &str) -> Option<String> {
-        crate::mime::media_type_extension(media_type)
+        crate::mime::media_type_extension(media_type).map(|s| s.to_string())
     }
 
     pub fn kind_of(media_type: &str) -> &'static str {
@@ -893,7 +893,7 @@ pub mod media {
 
     pub fn source_of_json(json: &Json) -> Option<Source> {
         let str_field = |k: &str| -> Option<String> {
-            match crate::json::find(k.to_string(), json.clone()) {
+            match crate::json::find(k, &json) {
                 Some(Json::String(s)) => Some(s),
                 _ => None,
             }
@@ -907,7 +907,7 @@ pub mod media {
             },
             Some("bytes") => match (str_field("data"), str_field("mediaType")) {
                 (Some(data), Some(media_type)) => Some(Source::Bytes {
-                    data: crate::mime::base64_decode(&data),
+                    data: String::from_utf8_lossy(&crate::mime::base64_decode(&data)).into_owned(),
                     media_type,
                 }),
                 _ => None,
@@ -916,8 +916,8 @@ pub mod media {
                 Some(url) => Some(Source::Url {
                     url: url.trim().to_string(),
                     media_type: str_field("mediaType"),
-                    expires_at: crate::json::find("expiresAt".to_string(), json.clone())
-                        .and_then(|v| crate::json::as_float(v)),
+                    expires_at: crate::json::find("expiresAt", &json)
+                        .and_then(|v| crate::json::as_float(&v)),
                 }),
                 None => None,
             },

@@ -4,33 +4,33 @@ use super::*;
 pub fn websearch_query(state: &mut State, request: &crate::http_server::Request) -> RtValue {
 let directory = location_directory(state, request); match 
         parse_body(request) { 
-    Error(response) => { response } 
+    Err(response) => { response } 
     Ok(payload) => { (
       { let providers = (*((collection(state, "websearch"))).lock()).clone(); 
-          let provider_id = string_field(payload, "providerID"); 
+          let provider_id = string_field(&payload, "providerID"); 
             match provider_id { 
         Some(id) if 
              !(
                (rt_list_exists(
-                  (std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(id)) })), 
+                  (move |item| { (string_field(&item, "id") == Some(id)) }), 
                   providers))) => { 
-          invalid(Some("providerID"), Some("websearch_provider_not_found"), 
+          invalid(Some("providerID".to_string()), Some("websearch_provider_not_found".to_string()), 
             (rt_concat(&("Web search provider not found: "), &(id)))) } 
         _ => { (
                 match (*websearch_executor_hook.lock()).clone() { 
             Some(executor) => { (match 
                     executor(payload) { 
                 Ok(result) => { location_data_at(directory, result) } 
-                Error(WebsearchError::Websearch_provider_required) => { 
+                Err(WebsearchError::Websearch_provider_required) => { 
                   invalid(Some(
                            "providerID"), Some("websearch_provider_required"), "Web search provider is required") } 
-                Error(WebsearchError::Websearch_provider_not_found(id)) => { 
+                Err(WebsearchError::Websearch_provider_not_found(id)) => { 
                   invalid(Some(
                            "providerID"), Some("websearch_provider_not_found"), 
                     (rt_concat(&("Web search provider not found: "), &(id)))) } 
-                Error(WebsearchError::Websearch_disabled) => { 
-                  invalid(None, Some("websearch_disabled"), "Web search is disabled") } 
-                Error(WebsearchError::Websearch_request_failed(id)) => { 
+                Err(WebsearchError::Websearch_disabled) => { 
+                  invalid(None, Some("websearch_disabled".to_string()), "Web search is disabled") } 
+                Err(WebsearchError::Websearch_request_failed(id)) => { 
                   unavailable(id, (rt_concat(&("Web search request failed: "), &(id)))) }  }) } 
             None => { 
               if (provider_id == None) { 
@@ -52,14 +52,14 @@ pub fn rpc_call(state: &mut State, request: &crate::http_server::Request, params
       let rpc_id = rt_option_value((rt_list_assoc_opt("rpcID", params)), ""); 
       let method_ = rt_option_value((rt_list_assoc_opt("method", params)), ""); match 
         parse_body(request) { 
-    Error(response) => { response } 
+    Err(response) => { response } 
     Ok(payload) => { (
-      { let input = crate::json::find("input", payload); 
+      { let input = crate::json::find("input", &payload); 
           let result = 
               match (*rpc_handler_hook.lock()).clone() { 
           Some(handler) => { handler(rpc_id, method_, input) } 
           None => { 
-            Error(
+            Err(
               ("rpc.unavailable", 
                                 rt_concat(&("RPC is unavailable: "), &(rpc_id)), 
                 None)) }  }; 
@@ -67,13 +67,13 @@ pub fn rpc_call(state: &mut State, request: &crate::http_server::Request, params
             match result { 
         Ok(None) => { json(None, (crate::json::Json::Object(vec![]))) } 
         Ok(Some(output)) => { json(None, (crate::json::Json::Object(vec![("output", output)]))) } 
-        Error((type_, message, data)) => { 
+        Err((type_, message, data)) => { 
           if ((type_ == "rpc.invalid_output") || (type_ == "rpc.internal")) { 
-            error("RpcInternalError", vec![("type", crate::json::Json::String(type_))], message) } else { 
+            error("RpcInternalError", vec![("type".to_string(), crate::json::Json::String(type_))], message) } else { 
 
             error("RpcError", 
               (
-              rt_list_append(vec![("type", crate::json::Json::String(type_))], match data { 
+              rt_list_append(vec![("type".to_string(), crate::json::Json::String(type_))], match data { 
                   Some(data) => { vec![("data", data)] } 
                   None => { vec![] }  })), 
               message) } }  } }) }  }
@@ -88,28 +88,25 @@ pub fn job_json(job: crate::background_jobs::Job) -> crate::json::Json {
 crate::json::Json::Object(
     (
 
-    rt_list_append(vec![("id", crate::json::Json::String(job.id)), ("kind", crate::json::Json::String((crate::background_jobs::kind_to_string(job.kind)))), 
-       ("sessionID", crate::json::Json::String(job.session_id)), 
-       ("status", 
-         crate::json::Json::String((crate::background_jobs::status_to_string(job.status))))], 
+    rt_list_append(vec![("id".to_string(), crate::json::Json::String(job.id)), ("kind".to_string(), crate::json::Json::String((crate::background_jobs::kind_to_string(job.kind)))), 
+       ("sessionID".to_string(), crate::json::Json::String(job.session_id)), 
+       ("status".to_string(), crate::json::Json::String((crate::background_jobs::status_to_string(job.status))))], 
 
     rt_list_append((match job.command { 
-         Some(command) => { vec![("title", crate::json::Json::String(command))] } 
+         Some(command) => { vec![("title".to_string(), crate::json::Json::String(command))] } 
          None => { vec![] }  }), 
 
-    rt_list_append(vec![("time", 
-          crate::json::Json::Object(
+    rt_list_append(vec![("time".to_string(), crate::json::Json::Object(
             (
 
-            rt_list_append(vec![("started", crate::json::Json::Number(
+            rt_list_append(vec![("started".to_string(), crate::json::Json::Number(
                    ((((((job.started_at * 1000.0)) as i64))).to_string())))], 
 
                      match 
                   job.completed_at { 
               Some(at) => { 
                 vec![
-                  ("completed", 
-                    crate::json::Json::Number(((((((at * 1000.0)) as i64))).to_string())))] } 
+                  ("completed".to_string(), crate::json::Json::Number(((((((at * 1000.0)) as i64))).to_string())))] } 
 
               None => { vec![] }  }))))], 
 
@@ -117,22 +114,22 @@ crate::json::Json::Object(
          Some(progress) => { vec![("progress", progress)] } 
          None => { vec![] }  }), 
 
-    rt_list_append((match job.kind { crate::background_jobs::Shell => { vec![("shellID", crate::json::Json::String(job.id))] } 
+    rt_list_append((match job.kind { crate::background_jobs::Shell => { vec![("shellID".to_string(), crate::json::Json::String(job.id))] } 
          _ => { vec![] }  }), 
 
-    rt_list_append((if job.persistent { vec![("persistent", crate::json::Json::Bool(true))] } else { vec![] }), 
+    rt_list_append((if job.persistent { vec![("persistent".to_string(), crate::json::Json::Bool(true))] } else { vec![] }), 
     // schema/job.ts: path rides image/video only (a shell job's
 // stored path is its output file, never listed), model
 // rides image only.
 
 
-    rt_list_append((match job.command { Some(command) => { vec![("command", crate::json::Json::String(command))] } None => { vec![] }  }), 
+    rt_list_append((match job.command { Some(command) => { vec![("command".to_string(), crate::json::Json::String(command))] } None => { vec![] }  }), 
 
-    rt_list_append((match (job.kind, job.path) { (crate::background_jobs::Image | crate::background_jobs::Video, Some(path)) => { vec![("path", crate::json::Json::String(path))] } 
+    rt_list_append((match (job.kind, job.path) { (crate::background_jobs::Image | crate::background_jobs::Video, Some(path)) => { vec![("path".to_string(), crate::json::Json::String(path))] } 
          _ => { vec![] }  }), 
             match (job.kind, job.model) { (
         crate::background_jobs::Image, Some(model)) => { 
-          vec![("model", crate::json::Json::String(model))] } 
+          vec![("model".to_string(), crate::json::Json::String(model))] } 
         _ => { vec![] }  }))))))))))
 }
 
@@ -141,23 +138,21 @@ crate::json::Json::Object(
 pub fn codemode_job_json(id: String, session_id: String, status: i64, started_at: i64, completed_at: i64) -> crate::json::Json {
 crate::json::Json::Object(
     vec![
-      ("kind", crate::json::Json::String("codemode")), 
-      ("id", crate::json::Json::String(id)), 
-      ("sessionID", crate::json::Json::String(session_id)), 
-      ("status", crate::json::Json::String(status)), 
-      ("title", crate::json::Json::String("Code Mode script")), 
-      ("time", 
-        crate::json::Json::Object(
+      ("kind".to_string(), crate::json::Json::String("codemode".to_string())), 
+      ("id".to_string(), crate::json::Json::String(id)), 
+      ("sessionID".to_string(), crate::json::Json::String(session_id)), 
+      ("status".to_string(), crate::json::Json::String(status)), 
+      ("title".to_string(), crate::json::Json::String("Code Mode script".to_string())), 
+      ("time".to_string(), crate::json::Json::Object(
           (
 
-          rt_list_append(vec![("started", crate::json::Json::Number(((((((started_at * 1000.0)) as i64))).to_string())))], 
+          rt_list_append(vec![("started".to_string(), crate::json::Json::Number(((((((started_at * 1000.0)) as i64))).to_string())))], 
 
                 match 
                 completed_at { 
             Some(at) => { 
               vec![
-                ("completed", 
-                  crate::json::Json::Number(((((((at * 1000.0)) as i64))).to_string())))] } 
+                ("completed".to_string(), crate::json::Json::Number(((((((at * 1000.0)) as i64))).to_string())))] } 
 
             None => { vec![] }  }))))])
 }
@@ -187,11 +182,10 @@ let id = rt_option_value((rt_list_assoc_opt("id", params)), ""); match
       json(Some(400), 
         (crate::json::Json::Object(
            vec![
-             ("_tag", crate::json::Json::String("InvalidRequestError")), 
-             ("message", 
-               crate::json::Json::String("Expected \"true\" | \"false\"\n  at [\"quiet\"]")), 
+             ("_tag".to_string(), crate::json::Json::String("InvalidRequestError".to_string())), 
+             ("message".to_string(), crate::json::Json::String("Expected \"true\" | \"false\"\n  at [\"quiet\"]")), 
 
-             ("kind", crate::json::Json::String("Query"))]))) }  }
+             ("kind".to_string(), crate::json::Json::String("Query".to_string()))]))) }  }
 }
 
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:5118)
@@ -257,11 +251,11 @@ rt_string_index_opt(value, b':') {
             let first = rt_byte_at(&(scheme), 0); 
 
         (((((first >= b'a') && (first <= b'z')) || ((first >= b'A') && (first <= b'Z')))) && rt_string_for_all(
-             (std::sync::Arc::new(move |c| { 
+             (move |c| { 
 
                                 (
 
-                          ((((((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'+')) || (c == b'-')) || (c == b'.')) })), 
+                          ((((((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'+')) || (c == b'-')) || (c == b'.')) }), 
              scheme)) } 
       _ => { false }  }; 
 
@@ -277,14 +271,14 @@ rt_string_index_opt(value, b':') {
   ((((((((value != "") && !((has(b'\\')))) && !((has(b'\x00')))) && !((has(b'?')))) && !((has(b'#')))) && !(url_parseable)) && !((((rt_string_length(value) > 0) && (rt_byte_at(&(value), 0) == b'/'))))) && 
      !(win_absolute)) && 
      rt_list_for_all(
-       (std::sync::Arc::new(move |segment| { match 
+       (move |segment| { match 
                decode_uri_component(segment) { 
            None => { false } 
            Some(decoded) => { 
 
              (
              (((((decoded != "") && (decoded != ".")) && (decoded != "..")) && !((rt_string_contains(decoded, b'/')))) && !((rt_string_contains(decoded, b'\\')))) && 
-                !((rt_string_contains(decoded, b'\x00')))) }  } })), 
+                !((rt_string_contains(decoded, b'\x00')))) }  } }), 
        (rt_split_on_char(b'/', value))))
 }
 
@@ -308,7 +302,7 @@ let skill_id =
         (crate::http_server::header(request, "x-raw-path")), 
                  request.path); 
 
-        let path = rt_string_map((std::sync::Arc::new(move |c| { if (c == b'\\') { b'/' } else { c } })), path); 
+        let path = rt_string_map((move |c| { if (c == b'\\') { b'/' } else { c } }), path); 
         let is_dot = std::sync::Arc::new(move |segment| { 
           let lower = rt_lowercase_ascii(segment); 
                   ((lower == ".") || (lower == "%2e")) }); 
@@ -355,13 +349,13 @@ crate::http_server::Response { status: 404, headers: vec![], body: "" } }
             let skills = skill_rows(state, request); 
             let skill = 
           rt_list_find_opt(
-            (std::sync::Arc::new(move |item| { (item_id(item) == Some(skill_id)) })), 
+            (move |item| { (item_id(item) == Some(skill_id)) }), 
             skills); 
 
         (match skill { 
           None => { 
             error("SkillNotFoundError", 
-              vec![("skill", crate::json::Json::String(skill_id))], 
+              vec![("skill".to_string(), crate::json::Json::String(skill_id))], 
               (rt_concat(&("Skill not found: "), &(skill_id)))) } 
           Some(skill) => { 
             // Skill.read serves only the manifest (SKILL.md body,
@@ -371,7 +365,7 @@ crate::http_server::Response { status: 404, headers: vec![], body: "" } }
 // success is plain application/octet-stream: no ETag,
 // range, or disposition handling.
 if (relative == "SKILL.md") { match 
-                    string_field(skill, "content") { 
+                    string_field(&skill, "content") { 
                 Some(body) => { 
                   crate::http_server::Response { 
                                 status: 200, 
@@ -398,6 +392,7 @@ if (relative == "SKILL.md") { match
 // schema/push.ts, held in process and never echoing callback
 // URLs or keys.
 
+#[derive(Drop)]
 pub struct ConnectAttempt {
     pub integration_id: String,
     pub kind: String,
@@ -416,21 +411,21 @@ pub static connect_attempts: std::sync::LazyLock<std::sync::Mutex<std::collectio
 
 pub fn integration_not_found(id: String) -> crate::http_server::Response {
 error("IntegrationNotFoundError", 
-    vec![("integrationID", crate::json::Json::String(id))], 
+    vec![("integrationID".to_string(), crate::json::Json::String(id))], 
     (rt_concat(&("Integration not found: "), &(id))))
 }
 
 pub fn find_integration(state: &mut State, id: String) -> RtValue {
 rt_list_find_opt(
-    (std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(id)) })), 
+    (move |item| { (string_field(&item, "id") == Some(id)) }), 
     (*((collection(state, "integration"))).lock()).clone())
 }
 
 pub fn attempt_time_json(attempt: &ConnectAttempt) -> crate::json::Json {
 crate::json::Json::Object(
     vec![
-      ("created", crate::json::Json::Number(((attempt.created).to_string()))), 
-      ("expires", crate::json::Json::Number(((attempt.expires).to_string())))])
+      ("created".to_string(), crate::json::Json::Number(((attempt.created).to_string()))), 
+      ("expires".to_string(), crate::json::Json::Number(((attempt.expires).to_string())))])
 }
 
 pub fn new_attempt(state: &mut State, integration_id: String, kind: String, url: String, instructions: RtValue, mode: RtValue) -> RtValue {
@@ -461,9 +456,9 @@ let status =
 
   crate::json::Json::Object(
     (
-    rt_list_append(vec![("status", crate::json::Json::String(status))], 
+    rt_list_append(vec![("status".to_string(), crate::json::Json::String(status))], 
 
-    rt_list_append((match (status, attempt.message) { ("failed", Some(message)) => { vec![("message", crate::json::Json::String(message))] } _ => { vec![] }  }), 
+    rt_list_append((match (status, attempt.message) { ("failed", Some(message)) => { vec![("message".to_string(), crate::json::Json::String(message))] } _ => { vec![] }  }), 
       vec![("time", attempt_time_json(attempt))]))))
 }
 
@@ -486,7 +481,7 @@ match rt_try(|| {
     rt_unix_close(err_w); 
         let writer = 
       rt_thread_create(
-        (std::sync::Arc::new(move |_rt_unit| { 
+        (move |_rt_unit| { 
           (match rt_try(|| { 
                      fn loop_(pos: i64) -> RtValue { 
                if (pos < rt_string_length(stdin_text)) { 
@@ -497,7 +492,7 @@ match rt_try(|| {
 
              loop_(0) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { 
                                 () }  } }); 
-          match rt_try(|| { rt_unix_close(in_w) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { () }  } } })), 
+          match rt_try(|| { rt_unix_close(in_w) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { () }  } } }), 
         ()); 
 
         let read_all = std::sync::Arc::new(move |fd| { 
@@ -516,7 +511,7 @@ match rt_try(|| {
 
         let mut stderr_ref = std::sync::Arc::new(std::sync::Mutex::new("")); 
         let err_thread = 
-      rt_thread_create((std::sync::Arc::new(move |_rt_unit| { *stderr_ref.lock() = read_all(err_r) })), ()); 
+      rt_thread_create((move |_rt_unit| { *stderr_ref.lock() = read_all(err_r) }), ()); 
 
         let stdout = read_all(out_r); 
     rt_thread_join(writer); 
@@ -531,7 +526,7 @@ match rt_try(|| {
 // --- real integration executor over this state's credentials ---
 
 pub fn oauth_answer(payload: crate::json::Json) -> RtValue {
-match crate::json::find("answer", payload) { 
+match crate::json::find("answer", &payload) { 
     Some(crate::json::Json::Object(fields)) => { Some(fields) } 
     _ => { None }  }
 }
@@ -569,30 +564,30 @@ let storage = (*oauth_storage.lock()).clone();
                  std::sync::Arc::new(move |rt_arg| match (rt_arg).as_slice() { 
 
                      [item, ..] => { 
-                  rt_option_bind((crate::json::find("value", item)), (std::sync::Arc::new(move |value| { 
+                  rt_option_bind((crate::json::find("value", &item)), (std::sync::Arc::new(move |value| { 
                       crate::result::to_option((crate::credential::value_of_json(value))) }))) } 
-                [] => { None }  }))(rt_list_filter((std::sync::Arc::new(move |item| { ((string_field(item, "integrationID") == Some(integration_id)) && (crate::json::find("active", item) == Some((crate::json::Json::Bool(true))))) })), (*((collection(state, "credential"))).lock()).clone())) })), 
+                [] => { None }  }))(rt_list_filter((move |item| { ((string_field(&item, "integrationID") == Some(integration_id)) && (crate::json::find("active", &item) == Some((crate::json::Json::Bool(true))))) }), (*((collection(state, "credential"))).lock()).clone())) })), 
 
             command_of: (std::sync::Arc::new(move |integration_id, method_id| { match 
                     find_integration(state, integration_id) { 
                 None => { None } 
                 Some(item) => { (match 
-                        crate::json::find("methods", item) { 
+                        crate::json::find("methods", &item) { 
                     Some(crate::json::Json::Array(methods)) => { 
                       rt_list_find_map(
-                        (std::sync::Arc::new(move |method_| { 
+                        (move |method_| { 
                           if 
 
-                            ((string_field(method_, "type") == Some("command")) && (string_field(method_, "id") == Some(method_id))) { match 
+                            ((string_field(&method_, "type") == Some("command")) && (string_field(&method_, "id") == Some(method_id))) { match 
 
-                                crate::json::find("command", method_) { 
+                                crate::json::find("command", &method_) { 
                               Some(crate::json::Json::Array(parts)) => { 
                                 let argv = 
                                 rt_list_filter_map(crate::json::as_string, parts); 
 
                                 if (argv == vec![]) { None } else { Some(argv) } } 
                               _ => { None }  } } else { 
-                               None } })), 
+                               None } }), 
                         methods) } 
                     _ => { None }  }) }  } })), 
                        litellm_base_url: None }
@@ -621,7 +616,7 @@ pub fn remember_attempt(integration_id: String, kind: String, attempt_id: RtValu
 
 pub fn push_level(state: &mut State, device: PushDevice, session_id: String) -> RtValue {
 let bell_level = std::sync::Arc::new(move |bell| { 
-    rt_option_bind(bell, (std::sync::Arc::new(move |bell| { string_field(bell, "level") }))) }); match 
+    rt_option_bind(bell, (std::sync::Arc::new(move |bell| { string_field(&bell, "level") }))) }); match 
 
         bell_level((rt_list_assoc_opt(session_id, device.sessions))) { 
     Some(level) => { level } 
@@ -663,23 +658,23 @@ let curl_argv = std::sync::Arc::new(move |_config| {
                 ((rt_gettimeofday(()) + 10.0)), 
       ()) { 
 
-    Error(_) => { Error("push post failed") } 
+    Err(_) => { Err("push post failed") } 
     Ok(collected) => { (
                      match collected.engine { 
         crate::sqrequest::Curl => { 
           if (crate::http_engine::exit_code(collected.status) != 0) { 
-            Error("push post failed") } else { 
+            Err("push post failed") } else { 
 
             (match (rt_list_rev((rt_split_on_char(b'\n', collected.raw)))).as_slice() { 
                       [status, ..] => { (match 
                        rt_int_of_string_opt((crate::http_server::trim(status))) { 
                    Some(status) => { Ok(status) } 
-                   None => { Error("push post failed") }  }) } 
-               [] => { Error("push post failed") }  }) } } 
+                   None => { Err("push post failed") }  }) } 
+               [] => { Err("push post failed") }  }) } } 
         crate::sqrequest::Sqrequest(_) => { (match 
                 crate::http_engine::split_head(collected.raw) { 
             Some((status, _headers, _body)) => { Ok(status) } 
-            None => { Error("push post failed") }  }) }  }) }  }
+            None => { Err("push post failed") }  }) }  }) }  }
 }
 
 // RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:5571)
@@ -691,12 +686,12 @@ crate::push_sender::RtRecord {
 
       targets: (std::sync::Arc::new(move |session_id| { 
         rt_hashtbl_fold(
-          (std::sync::Arc::new(move |_, device, acc| { rt_cons(push_target(state, session_id, device), acc) })), &(
+          (move |_, device, acc| { rt_cons(push_target(state, session_id, device), acc) }), &(
           state.push_devices), vec![]) })), 
 
       device: (std::sync::Arc::new(move |device_id| { 
         rt_option_map(
-          (std::sync::Arc::new(move |rt_a0| push_target(state, "", rt_a0))), 
+          (move |rt_a0| push_target(state, "", rt_a0)), 
           (rt_hashtbl_find_opt(&(state.push_devices), device_id))) })), 
 
       kv_get: (std::sync::Arc::new(move |key| { 
@@ -718,15 +713,15 @@ crate::push_sender::RtRecord {
                    match state.db { 
           Some(db) => { 
 
-               rt_list_map((std::sync::Arc::new(move |entry| { (entry.key, entry.value) })), crate::kv::scan_all(db, 1000.0, prefix)) } 
+               rt_list_map((move |entry| { (entry.key, entry.value) }), crate::kv::scan_all(db, 1000.0, prefix)) } 
           None => { 
             rt_hashtbl_fold(
-              (std::sync::Arc::new(move |key, value, acc| { 
+              (move |key, value, acc| { 
                 if 
 
                   ((rt_string_length(key) >= rt_string_length(prefix)) && (rt_string_sub(key, 0, (rt_string_length(prefix))) == prefix)) { 
                                 rt_cons((key, value), acc) } else { 
-                     acc } })), &(
+                     acc } }), &(
               state.push_sent), vec![]) }  } })), 
            post: std::sync::Arc::new(move |rt_a0, rt_a1| push_post(rt_a0, rt_a1)), 
 
@@ -852,24 +847,24 @@ pub fn asset_publish_diff(state: &mut State, session_id: String, shown_before: R
         record_event(state, type_, 
           (crate::json::Json::Object(
              vec![
-               ("sessionID", crate::json::Json::String(session_id)), 
-               ("assetID", crate::json::Json::String(row.asset_id))]))) }  } }); 
+               ("sessionID".to_string(), crate::json::Json::String(session_id)), 
+               ("assetID".to_string(), crate::json::Json::String(row.asset_id))]))) }  } }); 
 
   rt_list_iter(
 
-    (std::sync::Arc::new(move |row| { 
+    (move |row| { 
       if rt_list_mem(row.asset_id, shown_after) { 
-        publish("session.asset.added", row) } })), 
+        publish("session.asset.added", row) } }), 
     diff.added); 
   rt_list_iter(
-    (std::sync::Arc::new(move |row| { 
+    (move |row| { 
       if rt_list_mem(row.asset_id, shown_after) { 
-        publish("session.asset.updated", row) } })), 
+        publish("session.asset.updated", row) } }), 
     diff.updated); 
   rt_list_iter(
-    (std::sync::Arc::new(move |row| { 
+    (move |row| { 
       if rt_list_mem(row.asset_id, shown_before) { 
-        publish("session.asset.removed", row) } })), 
+        publish("session.asset.removed", row) } }), 
     diff.removed)
 }
 

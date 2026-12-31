@@ -1,799 +1,744 @@
-/* RT-TODO: continuation of previous part (split mid-declaration)
-                   Some(_) =>
-                       pv_expected "\"eq\" | \"neq\"" (wat @ [ pv_k "op" ]));
-                  match (match crate::json::Find "value" condition {
-                   None => pv_missing (wat @ [ pv_k "value" ])
-                   Some (Json.Number text) =>
-                       if pv_number_finite text then None
-                       else
-                         pv_expected "a finite number"
-                           (wat @ [ pv_k "value" ])
-                   Some (Json.String _ | Json.Bool _) => None
-                   Some(_) =>
-                       pv_expected
-                         "string | number | \"Infinity\" | \"-Infinity\" | \"NaN\" | boolean"
-                         (wat @ [ pv_k "value" ])) ]
-          _ => pv_expected "Form.When" wat)
-        (List.mapi (fun index condition -> (index, Condition)) conditions)
+// Ported from lib/server_handlers.ml (ococ 0.1.249), part 07.
+use super::*;
+use crate::json::Json;
 
+pub fn pv_form_field(at: &[String], item: &Json) -> Option<Resp> {
+  let type_ = match crate::json::find("type", item) {
+    Some(Json::String(t)) if ["string", "number", "integer", "boolean",
+      "multiselect", "external"].contains(&t.as_str()) => t,
+    _ => return pv_expected("Form.Field", at),
+  };
+  let mut checks: Vec<Option<Resp>> = if type_ == "external" {
+    vec![
+      pv_req_string("string", at, item, "key"),
+      pv_req_string("string", at, item, "url"),
+      pv_opt_string("string", false, at, None, item, "title"),
+      pv_opt_string("string", false, at, None, item, "description"),
+    ]
+  } else {
+    vec![
+      pv_req_string("string", at, item, "key"),
+      pv_opt_string("string", false, at, None, item, "title"),
+      pv_opt_string("string", false, at, None, item, "description"),
+      pv_opt_bool("boolean", false, at, item, "required"),
+      pv_opt_bool("boolean", false, at, item, "hidden"),
+      pv_form_when(at, item),
+    ]
+  };
+  match type_.as_str() {
+    "string" => checks.extend([
+      pv_opt_enum("\"email\" | \"uri\" | \"date\" | \"date-time\"", false, at,
+        &["email", "uri", "date", "date-time"], item, "format"),
+      pv_nonneg_int(at, item, "minLength"),
+      pv_nonneg_int(at, item, "maxLength"),
+      pv_opt_string("string", false, at, None, item, "pattern"),
+      pv_opt_string("string", false, at, None, item, "placeholder"),
+      pv_opt_string("string", false, at, None, item, "default"),
+      pv_form_options(false, at, item),
+      pv_opt_bool("boolean", false, at, item, "custom"),
+    ]),
+    "number" | "integer" => {
+      /* Encoded number: finite JSON number, or the
+         "Infinity"/"-Infinity"/"NaN" strings (par180). */
+      let number_field = |name: &str| match crate::json::find(name, item) {
+        None => None,
+        Some(Json::Number(text)) => {
+          if pv_number_finite(&text) { None }
+          else { pv_expected("a finite number", &pv_at(at, name)) }
+        }
+        Some(Json::String(value))
+          if value == "Infinity" || value == "-Infinity" || value == "NaN" => None,
+        Some(Json::String(_)) =>
+          pv_expected("\"Infinity\" | \"-Infinity\" | \"NaN\"", &pv_at(at, name)),
+        Some(_) => pv_expected(
+          "number | \"Infinity\" | \"-Infinity\" | \"NaN\"", &pv_at(at, name)),
+      };
+      checks.extend([number_field("minimum"), number_field("maximum"),
+        number_field("default")]);
+    }
+    "boolean" => checks.push(pv_opt_bool("boolean", false, at, item, "default")),
+    "multiselect" => checks.extend([
+      pv_form_options(true, at, item),
+      pv_nonneg_int(at, item, "minItems"),
+      pv_nonneg_int(at, item, "maxItems"),
+      pv_opt_bool("boolean", false, at, item, "custom"),
+      match crate::json::find("default", item) {
+        None => None,
+        Some(Json::Array(values)) => values.iter().enumerate().find_map(|(index, value)| {
+          match value {
+            Json::String(_) => None,
+            _ => {
+              let mut dat = pv_at(at, "default");
+              dat.push(index.to_string());
+              pv_expected("string", &dat)
+            }
+          }
+        }),
+        Some(_) => pv_expected("array", &pv_at(at, "default")),
+      },
+    ]),
+    _ => {}
+  }
+  pv_first(checks)
 }
-*/
-pub type RtAny = String; // RT-TODO: placeholder type
-/* RT-TODO: continuation fragment (split mid-declaration), preserved verbatim:
-  Some(_) => pv_expected "array" (at @ [ pv_k "when" ])
-*/
-pub fn pv_form_field(at: RtAny, item: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
-  match crate::json::find("type",item) { Some((crate::json::Json::String
-         (("string" | "number" | "integer" | "boolean" | "multiselect"
-          "external") as type_))) =>
-      let base =
-        if type_ = "external" {
-          [ pv_req_string(at,item,"key"),
-            pv_req_string(at,item,"url"),
-            pv_opt_string(at,item,"title"),
-            pv_opt_string(at,item,"description") ] }
-        else {
-          [ pv_req_string(at,item,"key"),
-            pv_opt_string(at,item,"title"),
-            pv_opt_string(at,item,"description"),
-            pv_opt_bool(at,item,"required"),
-            pv_opt_bool(at,item,"hidden"),
-            pv_form_when(at,item) ] }
-      ;
-      let variant =
-        match type_ {
-        "string" =>
-            [ pv_opt_enum("\"email\" | \"uri\" | \"date\" | \"date-time\"",at,[ "email", "uri", "date", "date-time" ],item,"format"),
-              pv_nonneg_int(at,item,"minLength"),
-              pv_nonneg_int(at,item,"maxLength"),
-              pv_opt_string(at,item,"pattern"),
-              pv_opt_string(at,item,"placeholder"),
-              pv_opt_string(at,item,"default"),
-              pv_form_options(false,at,item),
-              pv_opt_bool(at,item,"custom") ],
-        "number" | "integer" =>
-            /* Encoded number: finite JSON number, or the
-               "Infinity"/"-Infinity"/"NaN" strings (par180). */
-            let number_field name =
-              match crate::json::find(name,item) {
-              None => None
-              Some (crate::json::Json::Number(text)) =>
-                  if pv_number_finite(text) { None }
-                  else { pv_expected("a finite number",crate::server_handlers::rt_append(at, [ pv_k(name) ]),Some(crate::json::Json::String ("Infinity" | "-Infinity" | "NaN"))) } =>
-                  None
-              Some (crate::json::Json::String(_)) =>
-                  pv_expected("\"Infinity\" | \"-Infinity\" | \"NaN\"",crate::server_handlers::rt_append(at, [ pv_k(name) ])),
-              Some(_) =>
-                  pv_expected("number | \"Infinity\" | \"-Infinity\" | \"NaN\"",crate::server_handlers::rt_append(at, [ pv_k(name) ]))
-            in
-            [ number_field("minimum"), number_field("maximum"),
-              number_field("default") ],
-        "boolean" => [ pv_opt_bool(at,item,"default") ],
-        "multiselect" =>
-            [ pv_form_options(true,at,item),
-              pv_nonneg_int(at,item,"minItems"),
-              pv_nonneg_int(at,item,"maxItems"),
-              pv_opt_bool(at,item,"custom"),
-              match (match crate::json::find("default",item) {
-               None => None
-               Some (crate::json::Json::Array(values)) =>
-                   crate::server_handlers::rt_list_find_map(,index, value,
-                       match value {
-                       crate::json::Json::String _ => None,
-                       _ =>
-                           pv_expected("string",crate::server_handlers::rt_append(at, [ pv_k("default"), crate::server_handlers::rt_string_of_int(index) ])),crate::server_handlers::rt_list_mapi(,index, value, (index, Value),values)),
-               Some(_) => pv_expected("array",crate::server_handlers::rt_append(at, [ pv_k("default") ]))) ],
-        _ => []
-      in
-      pv_first((crate::server_handlers::rt_append(base, variant))),
-  _ => pv_expected("Form.Field",at)
 
 /* Array field; [elem] names the element schema for non-object
    elements, [elem_string] requires string elements. */
-}}}}}}
-pub fn pv_array(expected: String, elem: Option<RtAny>, elem_string: RtAny, required: bool, null_ok: bool, prefix: String, payload: crate::json::Json, name: String) -> RtAny /*RT-TODO: return type*/ {
-  match crate::json::find(name,payload) {
-  None => if required { pv_missing((crate::server_handlers::rt_append(prefix, [ pv_k(name) ]))) } else { None
-  Some(Json).Null when null_ok } => None
-  Some (crate::json::Json::Array(items)) =>
-      crate::server_handlers::rt_list_find_map(,index, item,
-          let at = crate::server_handlers::rt_append(prefix, [ pv_k(name), crate::server_handlers::rt_string_of_int(index) ]) ;
-          if elem_string {
-            match item {
-            crate::json::Json::String _ => None,
-            _ => pv_expected("string",at)
-          else
-            match (elem, Item) {
-            Some(elem), crate::json::Json::Object _ => (
-                match elem {
-                "PromptInput.FileAttachment" =>
-                    pv_first([ pv_req_string(at,item,"uri"),
-                        pv_file_source(at,item),
-                        pv_opt_string(at,item,"name"),
-                        pv_opt_string(at,item,"description"),
-                        pv_mention(at,item) ]),
-                "Prompt.AgentAttachment" =>
-                    pv_first([ pv_req_string(at,item,"name"),
-                        pv_mention(at,item) ]),
-                "PromptInput.SkillAttachment" =>
-                    pv_first([ pv_req_string("Skill.ID",at,item,"id"),
-                        pv_mention(at,item) ]),
-                "Form.Field" => pv_form_field(at,item),
-                "Permission.Rule" =>
-                    pv_first([ pv_req_string(at,item,"action"),
-                        pv_req_string(at,item,"resource"),
-                        pv_opt_enum("Permission.Effect",at,[ "allow", "deny", "ask" ],item,"effect"),
-                        match (match crate::json::find("effect",item) {
-                         None => pv_missing(crate::server_handlers::rt_append(at, [ pv_k("effect") ])),
-                         Some(_) => None) ]),
-                _ => None),
-            Some(elem), _ => pv_expected(elem,at,None), _ => None,crate::server_handlers::rt_list_mapi(,index, item, (index, Item),items)),
-  Some(_) => pv_expected(pv_suffix(null_ok,expected),crate::server_handlers::rt_append(prefix, [ pv_k(name) ]))
+pub fn pv_array(expected: &str, elem: Option<&str>, elem_string: bool, required: bool, null_ok: bool, prefix: &[String], payload: &Json, name: &str) -> Option<Resp> {
+  match crate::json::find(name, payload) {
+    None => if required { pv_missing(&pv_at(prefix, name)) } else { None },
+    Some(Json::Null) if null_ok => None,
+    Some(Json::Array(items)) => items.iter().enumerate().find_map(|(index, item)| {
+      let mut at = pv_at(prefix, name);
+      at.push(index.to_string());
+      if elem_string {
+        match item {
+          Json::String(_) => None,
+          _ => pv_expected("string", &at),
+        }
+      } else {
+        match (elem, item) {
+          (Some(elem), Json::Object(_)) => match elem {
+            "PromptInput.FileAttachment" => pv_first(vec![
+              pv_req_string("string", &at, item, "uri"),
+              pv_file_source(&at, item),
+              pv_opt_string("string", false, &at, None, item, "name"),
+              pv_opt_string("string", false, &at, None, item, "description"),
+              pv_mention(&at, item),
+            ]),
+            "Prompt.AgentAttachment" => pv_first(vec![
+              pv_req_string("string", &at, item, "name"),
+              pv_mention(&at, item),
+            ]),
+            "PromptInput.SkillAttachment" => pv_first(vec![
+              pv_req_string("Skill.ID", &at, item, "id"),
+              pv_mention(&at, item),
+            ]),
+            "Form.Field" => pv_form_field(&at, item),
+            "Permission.Rule" => pv_first(vec![
+              pv_req_string("string", &at, item, "action"),
+              pv_req_string("string", &at, item, "resource"),
+              pv_opt_enum("Permission.Effect", false, &at,
+                &["allow", "deny", "ask"], item, "effect"),
+              match crate::json::find("effect", item) {
+                None => pv_missing(&pv_at(&at, "effect")),
+                Some(_) => None,
+              },
+            ]),
+            _ => None,
+          },
+          (Some(elem), _) => pv_expected(elem, &at),
+          (None, _) => None,
+        }
+      }
+    }),
+    Some(_) => pv_expected(&pv_suffix(null_ok, expected), &pv_at(prefix, name)),
+  }
+}
 
 /* Record<string,string> field (environment variables, pty env). */
-}}} }}}}
-pub fn pv_record(required: bool, payload: crate::json::Json, name: String) -> RtAny /*RT-TODO: return type*/ {
-  match crate::json::find(name,payload) {
-  None => if required { pv_missing([ pv_k(name) ]) } else { None
-  Some (crate::json::Json::Object(fields)) } =>
-      crate::server_handlers::rt_list_find_map(,key, value,
-          match value {
-          crate::json::Json::String _ => None,
-          _ => pv_expected("string",[ pv_k(name), pv_k(key) ]),fields),
-  Some(_) => pv_expected("object",[ pv_k(name) ])
+pub fn pv_record(required: bool, payload: &Json, name: &str) -> Option<Resp> {
+  match crate::json::find(name, payload) {
+    None => if required { pv_missing(&[pv_k(name)]) } else { None },
+    Some(Json::Object(fields)) => fields.iter().find_map(|(key, value)| {
+      match value {
+        Json::String(_) => None,
+        _ => pv_expected("string", &[pv_k(name), pv_k(key)]),
+      }
+    }),
+    Some(_) => pv_expected("object", &[pv_k(name)]),
+  }
+}
 
 /* Model.Ref: {id, providerID, variant?}, all plain strings nested. */
-}}}
-pub fn pv_model(required: bool, null_ok: bool, prefix: String, payload: crate::json::Json, name: String) -> RtAny /*RT-TODO: return type*/ {
-  match crate::json::find(name,payload) {
-  None => if required { pv_missing((crate::server_handlers::rt_append(prefix, [ pv_k(name) ]))) } else { None
-  Some(Json).Null when null_ok } => None
-  Some (crate::json::Json::Object(_) as model) =>
-      pv_first([ pv_req_string((crate::server_handlers::rt_append(prefix, [ pv_k(name) ])),model,"id"),
-          pv_req_string("Provider.ID",(crate::server_handlers::rt_append(prefix, [ pv_k(name) ])),model,"providerID"),
-          pv_opt_string((crate::server_handlers::rt_append(prefix, [ pv_k(name) ])),model,"variant") ]),
-  Some(_) =>
-      pv_expected(pv_suffix(null_ok,"Model.Ref"),crate::server_handlers::rt_append(prefix, [ pv_k(name) ]))
+pub fn pv_model(required: bool, null_ok: bool, prefix: &[String], payload: &Json, name: &str) -> Option<Resp> {
+  match crate::json::find(name, payload) {
+    None => if required { pv_missing(&pv_at(prefix, name)) } else { None },
+    Some(Json::Null) if null_ok => None,
+    Some(model @ Json::Object(_)) => {
+      let at = pv_at(prefix, name);
+      pv_first(vec![
+        pv_req_string("string", &at, &model, "id"),
+        pv_req_string("Provider.ID", &at, &model, "providerID"),
+        pv_opt_string("string", false, &at, None, &model, "variant"),
+      ])
+    }
+    Some(_) => pv_expected(&pv_suffix(null_ok, "Model.Ref"), &pv_at(prefix, name)),
+  }
+}
 
 /* Location.PublicRef: {directory: AbsolutePath, ...}. */
-}}
-pub fn pv_location(required: bool, null_ok: bool, prefix: String, payload: crate::json::Json, name: String) -> RtAny /*RT-TODO: return type*/ {
-  match crate::json::find(name,payload) {
-  None => if required { pv_missing((crate::server_handlers::rt_append(prefix, [ pv_k(name) ]))) } else { None
-  Some(Json).Null when null_ok } => None
-  Some (crate::json::Json::Object(_) as location) =>
-      pv_req_string("AbsolutePath",(crate::server_handlers::rt_append(prefix, [ pv_k(name) ])),location,"directory"),
-  Some(_) =>
-      pv_expected(pv_suffix(null_ok,"Location.PublicRef"),crate::server_handlers::rt_append(prefix, [ pv_k(name) ]))
-}}
-pub fn pv_delivery(required: bool, payload: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
+pub fn pv_location(required: bool, null_ok: bool, prefix: &[String], payload: &Json, name: &str) -> Option<Resp> {
+  match crate::json::find(name, payload) {
+    None => if required { pv_missing(&pv_at(prefix, name)) } else { None },
+    Some(Json::Null) if null_ok => None,
+    Some(location @ Json::Object(_)) =>
+      pv_req_string("AbsolutePath", &pv_at(prefix, name), &location, "directory"),
+    Some(_) => pv_expected(&pv_suffix(null_ok, "Location.PublicRef"), &pv_at(prefix, name)),
+  }
+}
+
+pub fn pv_delivery(required: bool, payload: &Json) -> Option<Resp> {
   if required {
-    pv_req_enum("Session.Inbox.Delivery",[ "steer", "queue" ],payload,"delivery") }
-  else {
-    pv_opt_enum("Session.Inbox.Delivery",true,[ "steer", "queue" ],payload,"delivery")
+    pv_req_enum("Session.Inbox.Delivery", &["steer", "queue"], payload, "delivery")
+  } else {
+    pv_opt_enum("Session.Inbox.Delivery", true, &[], &["steer", "queue"], payload, "delivery")
+  }
+}
 
 /* Parse the request body for validation; [None] payload means the
-   body itself failed decode and the response is ready. */ }
+   body itself failed decode and the response is ready. */
+pub fn pv_payload(request: &crate::http_server::Request) -> (Option<Json>, Option<Resp>) {
+  if crate::http_server::trim(&request.body).is_empty() {
+    (None, Some(payload_error("Expected object".to_string())))
+  } else {
+    match parse_body(request) {
+      Ok(payload) => (Some(payload), None),
+      Err(response) => (None, Some(response)),
+    }
+  }
 }
-pub fn pv_payload(request: crate::http_server::Request) -> RtAny /*RT-TODO: return type*/ {
-  if crate::http_server::trim(request.body) == "" {
-    (None, Some((payload_error("Expected object")))) }
-  else {
-  match parse_body(request) {
-  Ok((payload)) => (Some((payload)), None),
-  Err(response) => (None, Some((response)))
-} }}
-pub fn pv_permissions(null_ok: bool, prefix: String, payload: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
-  pv_array("Permission.Ruleset","Permission.Rule",null_ok,prefix,payload,"permissions")
+
+pub fn pv_permissions(null_ok: bool, prefix: &[String], payload: &Json) -> Option<Resp> {
+  pv_array("Permission.Ruleset", Some("Permission.Rule"), false, false,
+    null_ok, prefix, payload, "permissions")
 }
-pub fn pv_prompt_attachments(payload: crate::json::Json) -> Vec<RtAny> /*RT-TODO: return type*/ {
-  [ pv_array("PromptInput.FileAttachment",payload,"files"),
-    pv_array("Prompt.AgentAttachment",payload,"agents"),
-    pv_array("PromptInput.SkillAttachment",payload,"skills") ]
+
+pub fn pv_prompt_attachments(payload: &Json) -> Vec<Option<Resp>> {
+  vec![
+    pv_array("array", Some("PromptInput.FileAttachment"), false, false, false, &[], payload, "files"),
+    pv_array("array", Some("Prompt.AgentAttachment"), false, false, false, &[], payload, "agents"),
+    pv_array("array", Some("PromptInput.SkillAttachment"), false, false, false, &[], payload, "skills"),
+  ]
+}
 
 /* TokenUsage.Info: {input,output,reasoning,cache{read,write}}
    all required numbers (dual-serve v2.5.1, par136). */
+pub fn pv_tokens(required: bool, prefix: &[String], payload: &Json, name: &str) -> Option<Resp> {
+  match crate::json::find(name, payload) {
+    None => if required { pv_missing(&pv_at(prefix, name)) } else { None },
+    Some(tokens @ Json::Object(_)) => {
+      let at = pv_at(prefix, name);
+      pv_first(vec![
+        pv_req_number("number", &at, &tokens, "input"),
+        pv_req_number("number", &at, &tokens, "output"),
+        pv_req_number("number", &at, &tokens, "reasoning"),
+        match crate::json::find("cache", &tokens) {
+          None => pv_missing(&pv_at(&at, "cache")),
+          Some(cache @ Json::Object(_)) => pv_first(vec![
+            pv_req_number("number", &pv_at(&at, "cache"), &cache, "read"),
+            pv_req_number("number", &pv_at(&at, "cache"), &cache, "write"),
+          ]),
+          Some(_) => pv_expected("object", &pv_at(&at, "cache")),
+        },
+      ])
+    }
+    Some(_) => pv_expected("TokenUsage.Info", &pv_at(prefix, name)),
+  }
 }
-pub fn pv_tokens(required: bool, prefix: String, payload: crate::json::Json, name: String) -> RtAny /*RT-TODO: return type*/ {
-  match crate::json::find(name,payload) {
-  None => if required { pv_missing((crate::server_handlers::rt_append(prefix, [ pv_k(name) ]))) } else { None
-  Some (crate::json::Json::Object(_) as tokens) } =>
-      let at = crate::server_handlers::rt_append(prefix, [ pv_k(name) ]) ;
-      pv_first([ pv_req_number(at,tokens,"input"),
-          pv_req_number(at,tokens,"output"),
-          pv_req_number(at,tokens,"reasoning"),
-          match (match crate::json::find("cache",tokens) {
-           None => pv_missing(crate::server_handlers::rt_append(at, [ pv_k("cache") ]),Some) (crate::json::Json::Object _ as cache) =>
-               pv_first([ pv_req_number((crate::server_handlers::rt_append(at, [ pv_k("cache") ])),cache,"read"),
-                   pv_req_number((crate::server_handlers::rt_append(at, [ pv_k("cache") ])),cache,"write") ]),
-           Some(_) => pv_expected("object",crate::server_handlers::rt_append(at, [ pv_k("cache") ]))) ]),
-  Some(_) => pv_expected("TokenUsage.Info",crate::server_handlers::rt_append(prefix, [ pv_k(name) ]))
 
 /* Session.Info payload decode for experimental.session.import, in
    wire/schema order; required id/projectID/cost/tokens/time/
    location, the rest optional but null-rejecting (par136). */
-}}}
-pub fn pv_import_info(info: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let at = [ pv_k("info") ] ;
-  match pv_first([ (match crate::json::find("id",info) {
-       None => pv_missing(crate::server_handlers::rt_append(at, [ pv_k("id") ])), Some(crate::json::Json::String id)
-         if crate::server_handlers::rt_string_length(&id) >= 3 && crate::server_handlers::rt_string_sub(&id,0,3) == "ses" => None,
-       Some(crate::json::Json::String _) =>
-           pv_expected("a string starting with \"ses\"",crate::server_handlers::rt_append(at, [ pv_k("id") ])),
-       Some(_) => pv_expected("Session.ID",crate::server_handlers::rt_append(at, [ pv_k("id") ])));
-      pv_opt_string("Session.ID",at,"ses",info,"parentID");
-      match (match crate::json::find("fork",info) {
-       None => None
-       Some (crate::json::Json::Object _ as fork) =>
-           pv_first([ pv_opt_string("Session.ID",(crate::server_handlers::rt_append(at, [ pv_k("fork") ])),"ses",fork,"sessionID"),
-               match (match crate::json::find("sessionID",fork) {
-                None => pv_missing(crate::server_handlers::rt_append(at, [ pv_k("fork"), pv_k("sessionID") ])),
-                Some(_) => None);
-               match (match crate::json::find("boundary",fork) {
-                None => pv_missing(crate::server_handlers::rt_append(at, [ pv_k("fork"), pv_k("boundary") ]),Some) (crate::json::Json::Object _ as boundary) => (
-                    match crate::json::find("type",boundary) {
-                    Some(crate::json::Json::String ("through" | "before")) =>
-                        pv_opt_string("Session.Message.ID",(crate::server_handlers::rt_append(at, [ pv_k("fork"), pv_k("boundary") ])),"msg_",boundary,"messageID"),
-                    _ =>
-                        pv_expected("Session.ForkBoundary",crate::server_handlers::rt_append(at, [ pv_k("fork"), pv_k("boundary") ]))),
-                Some(_) =>
-                    pv_expected("Session.ForkBoundary",crate::server_handlers::rt_append(at, [ pv_k("fork"), pv_k("boundary") ]))) ]),
-       Some(_) => pv_expected("object",crate::server_handlers::rt_append(at, [ pv_k("fork") ])));
-      pv_req_string("Project.ID",at,info,"projectID");
-      pv_opt_string("Agent.ID",at,info,"agent");
-      pv_model(at,info,"model");
-      pv_req_number("Money.USD",at,info,"cost");
-      pv_tokens(true,at,info,"tokens");
-      pv_opt_enum("\"succeeded\" | \"failed\" | \"interrupted\"",at,[ "succeeded", "failed", "interrupted" ],info,"outcome");
-      match (match crate::json::find("time",info) {
-       None => pv_missing(crate::server_handlers::rt_append(at, [ pv_k("time") ]),Some) (crate::json::Json::Object _ as time) =>
-           pv_first([ pv_req_number((crate::server_handlers::rt_append(at, [ pv_k("time") ])),time,"created"),
-               pv_req_number((crate::server_handlers::rt_append(at, [ pv_k("time") ])),time,"updated"),
-               match (match crate::json::find("archived",time) {
-                None | Some(crate::json::Json::Number _) => None,
-                Some(_) =>
-                    pv_expected("number",crate::server_handlers::rt_append(at, [ pv_k("time"), pv_k("archived") ])));
-               match (match crate::json::find("busy",time) {
-                None | Some(crate::json::Json::Number _) => None,
-                Some(_) =>
-                    pv_expected("number",crate::server_handlers::rt_append(at, [ pv_k("time"), pv_k("busy") ])));
-               match (match crate::json::find("idle",time) {
-                None | Some(crate::json::Json::Number _) => None,
-                Some(_) =>
-                    pv_expected("number",crate::server_handlers::rt_append(at, [ pv_k("time"), pv_k("idle") ])));
-               match (match crate::json::find("viewed",time) {
-                None | Some(crate::json::Json::Number _) => None,
-                Some(_) =>
-                    pv_expected("number",crate::server_handlers::rt_append(at, [ pv_k("time"), pv_k("viewed") ]))) ]),
-       Some(_) => pv_expected("object",crate::server_handlers::rt_append(at, [ pv_k("time") ])));
-      pv_opt_string(at,info,"title");
-      pv_opt_string("RelativePath",at,info,"subpath");
-      pv_metadata("Session.Metadata",at,info,"metadata");
-      pv_permissions(false,at,info);
-      pv_opt_object("Session.Revert",at,info,"revert");
-      pv_location(true,at,info,"location") ])
+pub fn pv_import_info(info: &Json) -> Option<Resp> {
+  let at = vec![pv_k("info")];
+  pv_first(vec![
+    match crate::json::find("id", info) {
+      None => pv_missing(&pv_at(&at, "id")),
+      Some(Json::String(id)) if id.starts_with("ses") => None,
+      Some(Json::String(_)) =>
+        pv_expected("a string starting with \"ses\"", &pv_at(&at, "id")),
+      Some(_) => pv_expected("Session.ID", &pv_at(&at, "id")),
+    },
+    pv_opt_string("Session.ID", false, &at, Some("ses"), info, "parentID"),
+    match crate::json::find("fork", info) {
+      None => None,
+      Some(fork @ Json::Object(_)) => pv_first(vec![
+        pv_opt_string("Session.ID", false, &pv_at(&at, "fork"), Some("ses"), &fork, "sessionID"),
+        match crate::json::find("sessionID", &fork) {
+          None => pv_missing(&pv_at(&pv_at(&at, "fork"), "sessionID")),
+          Some(_) => None,
+        },
+        match crate::json::find("boundary", &fork) {
+          None => pv_missing(&pv_at(&pv_at(&at, "fork"), "boundary")),
+          Some(boundary @ Json::Object(_)) => {
+            match crate::json::find("type", &boundary) {
+              Some(Json::String(t)) if t == "through" || t == "before" =>
+                pv_opt_string("Session.Message.ID",
+                  false, &pv_at(&pv_at(&at, "fork"), "boundary"),
+                  Some("msg_"), &boundary, "messageID"),
+              _ => pv_expected("Session.ForkBoundary",
+                &pv_at(&pv_at(&at, "fork"), "boundary")),
+            }
+          }
+          Some(_) => pv_expected("Session.ForkBoundary",
+            &pv_at(&pv_at(&at, "fork"), "boundary")),
+        },
+      ]),
+      Some(_) => pv_expected("object", &pv_at(&at, "fork")),
+    },
+    pv_req_string("Project.ID", &at, info, "projectID"),
+    pv_opt_string("Agent.ID", false, &at, None, info, "agent"),
+    pv_model(false, false, &at, info, "model"),
+    pv_req_number("Money.USD", &at, info, "cost"),
+    pv_tokens(true, &at, info, "tokens"),
+    pv_opt_enum("\"succeeded\" | \"failed\" | \"interrupted\"", false, &at,
+      &["succeeded", "failed", "interrupted"], info, "outcome"),
+    match crate::json::find("time", info) {
+      None => pv_missing(&pv_at(&at, "time")),
+      Some(time @ Json::Object(_)) => pv_first(vec![
+        pv_req_number("number", &pv_at(&at, "time"), &time, "created"),
+        pv_req_number("number", &pv_at(&at, "time"), &time, "updated"),
+        match crate::json::find("archived", &time) {
+          None | Some(Json::Number(_)) => None,
+          Some(_) => pv_expected("number", &pv_at(&pv_at(&at, "time"), "archived")),
+        },
+        match crate::json::find("busy", &time) {
+          None | Some(Json::Number(_)) => None,
+          Some(_) => pv_expected("number", &pv_at(&pv_at(&at, "time"), "busy")),
+        },
+        match crate::json::find("idle", &time) {
+          None | Some(Json::Number(_)) => None,
+          Some(_) => pv_expected("number", &pv_at(&pv_at(&at, "time"), "idle")),
+        },
+        match crate::json::find("viewed", &time) {
+          None | Some(Json::Number(_)) => None,
+          Some(_) => pv_expected("number", &pv_at(&pv_at(&at, "time"), "viewed")),
+        },
+      ]),
+      Some(_) => pv_expected("object", &pv_at(&at, "time")),
+    },
+    pv_opt_string("string", false, &at, None, info, "title"),
+    pv_opt_string("RelativePath", false, &at, None, info, "subpath"),
+    pv_metadata("Session.Metadata", false, &at, info, "metadata"),
+    pv_permissions(false, &at, info),
+    pv_opt_object("Session.Revert", false, &at, info, "revert"),
+    pv_location(true, false, &at, info, "location"),
+  ])
+}
 
 /* Session.Message.Info union decode for import: a known type tag
    selects the variant and nested failures report at their path;
    unknown/missing tag reports the union (par136). */
-}}}}}}}}}}}
-pub fn pv_import_message(at: RtAny, item: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
-  let id_check =
-    match crate::json::find("id",item) {
-    None => pv_missing((crate::server_handlers::rt_append(at, [ pv_k("id") ]))), Some((crate::json::Json::String id))
-      if crate::server_handlers::rt_string_length(&id) >= 4 && crate::server_handlers::rt_string_sub(&id,0,4) == "msg_" => None
-    Some (crate::json::Json::String(_)) =>
-        pv_expected("a string starting with \"msg_\"",crate::server_handlers::rt_append(at, [ pv_k("id") ])),
-    Some(_) => pv_expected("Session.Message.ID",crate::server_handlers::rt_append(at, [ pv_k("id") ]))
-  in
-  let time_check =
-    match crate::json::find("time",item) {
-    None => pv_missing(crate::server_handlers::rt_append(at, [ pv_k("time") ]),Some) (crate::json::Json::Object(_) as time) =>
-        pv_first([ pv_req_number((crate::server_handlers::rt_append(at, [ pv_k("time") ])),time,"created"),
-            match (match crate::json::find("completed",time) {
-             None | Some(crate::json::Json::Number _) => None,
-             Some(_) =>
-                 pv_expected("number",crate::server_handlers::rt_append(at, [ pv_k("time"), pv_k("completed") ])))
-          ]),
-    Some(_) => pv_expected("object",crate::server_handlers::rt_append(at, [ pv_k("time") ]))
-  in
-  let metadata_check =
-    pv_metadata(at,item,"metadata")
-  ;
-  let content_check =
-    match crate::json::find("content",item) {
-    None => pv_missing(crate::server_handlers::rt_append(at, [ pv_k("content") ]),Some) (crate::json::Json::Array(parts)) =>
-        crate::server_handlers::rt_list_find_map(,index, part,
-            let pat = crate::server_handlers::rt_append(at, [ pv_k("content"), crate::server_handlers::rt_string_of_int(index) ]) ;
-            match part {
-            crate::json::Json::Object _ => (
-                match crate::json::find("type",part) {
-                Some(crate::json::Json::String ("text" | "reasoning")) =>
-                    pv_req_string(pat,part,"text",Some) (crate::json::Json::String "tool") => None,
-                _ =>
-                    pv_expected("{ readonly \"type\": \"text\", ... } { readonly \
-                       \"type\": \"reasoning\", ... } { readonly \"type\": \
-                       \"tool\", ... }",pat)),
-            _ =>
-                pv_expected("{ readonly \"type\": \"text\", ... } | { readonly \
-                   \"type\": \"reasoning\", ... } | { readonly \"type\": \
-                   \"tool\", ... }",pat),crate::server_handlers::rt_list_mapi(,i, x, (i, x),parts)),
-    Some(_) => pv_expected("array",crate::server_handlers::rt_append(at, [ pv_k("content") ]))
-  in
-  match crate::json::find("type",item) {
-  Some((crate::json::Json::String type_)) => (
-      let variant =
-        match type_ {
-        "user" =>
-            Some([ pv_req_string(at,item,"text"),
-                match (match crate::json::find("files",item) {
-                 None => None,
-                 Some(crate::json::Json::Array files) =>
-                     crate::server_handlers::rt_list_find_map(,index, file,
-                         let fat =
-                           crate::server_handlers::rt_append(at, [ pv_k("files"), crate::server_handlers::rt_string_of_int(index) ])
-                         ;
-                         match file {
-                         crate::json::Json::Object _ =>
-                             pv_first([ pv_req_string("Prompt.Base64",fat,file,"data"),
-                                 pv_opt_string(fat,file,"mime"),
-                                 pv_opt_string(fat,file,"name") ]),
-                         _ => pv_expected("object",fat),crate::server_handlers::rt_list_mapi(,i, x, (i, x),files)),
-                 Some(_) => pv_expected("array",crate::server_handlers::rt_append(at, [ pv_k("files") ])));
-                match (match crate::json::find("agents",item) {
-                 None => None,
-                 Some(crate::json::Json::Array agents) =>
-                     crate::server_handlers::rt_list_find_map(,index, agent,
-                         let aat =
-                           crate::server_handlers::rt_append(at, [ pv_k("agents"), crate::server_handlers::rt_string_of_int(index) ])
-                         ;
-                         match agent {
-                         crate::json::Json::Object _ =>
-                             pv_req_string(aat,agent,"name"),
-                         _ => pv_expected("object",aat),crate::server_handlers::rt_list_mapi(,i, x, (i, x),agents)),
-                 Some(_) => pv_expected("array",crate::server_handlers::rt_append(at, [ pv_k("agents") ])));
-                match (match crate::json::find("skills",item) {
-                 None => None,
-                 Some(crate::json::Json::Array skills) =>
-                     crate::server_handlers::rt_list_find_map(,index, skill,
-                         let sat =
-                           crate::server_handlers::rt_append(at, [ pv_k("skills"), crate::server_handlers::rt_string_of_int(index) ])
-                         ;
-                         match skill {
-                         crate::json::Json::Object _ =>
-                             pv_req_string("Skill.ID",sat,skill,"id"),
-                         _ => pv_expected("object",sat),crate::server_handlers::rt_list_mapi(,i, x, (i, x),skills)),
-                 Some(_) => pv_expected("array",crate::server_handlers::rt_append(at, [ pv_k("skills") ]))) ]),
-        "assistant" =>
-            Some([ pv_req_string("Agent.ID",at,item,"agent"),
-                pv_model(true,at,item,"model"),
-                content_check,
-                match (match crate::json::find("cost",item) {
-                 None | Some(crate::json::Json::Number _) => None,
-                 Some(_) => pv_expected("Money.USD",crate::server_handlers::rt_append(at, [ pv_k("cost") ])));
-                pv_tokens(at,item,"tokens");
-                pv_opt_enum(
-                    "\"stop\" | \"length\" | \"tool-calls\" | \
-                     \"content-filter\" | \"error\" | \"unknown\"",at,[ "stop", "length", "tool-calls", "content-filter",
-                    "error", "unknown" ],item,"finish");
-                match (match crate::json::find("error",item) {
-                 None => None
-                 Some (crate::json::Json::Object _ as error) => (
-                     match crate::json::find("type",error) {
-                     None => pv_missing(crate::server_handlers::rt_append(at, [ pv_k("error"), pv_k("type") ]),Some) (crate::json::Json::String _) => None,
-                     Some(_) =>
-                         pv_expected("string",crate::server_handlers::rt_append(at, [ pv_k("error"), pv_k("type") ]))),
-                 Some(_) => pv_expected("object",crate::server_handlers::rt_append(at, [ pv_k("error") ]))) ],"synthetic"), "system" =>
-            Some([ pv_req_string(at,item,"text") ]),
-        "shell" =>
-            Some([ pv_req_string(at,item,"shellID"),
-                pv_req_string(at,item,"command"),
-                match (match crate::json::find("status",item) {
-                 None => pv_missing(crate::server_handlers::rt_append(at, [ pv_k("status") ])), Some(crate::json::Json::String,
-                        ("running" | "exited" | "timeout" | "killed")) =>,
-                     None
-                 Some(_) =>
-                     pv_expected("\"running\" | \"exited\" | \"timeout\" | \"killed\"",crate::server_handlers::rt_append(at, [ pv_k("status") ]))) ]),
-        "compaction" =>
-            match Some([ (match crate::json::find("status",item) {
-                 None =>
-                     Some(payload_error(format!(
-                             "Missing key\n  at {}\nMissing key\n  at \
-                              {}\nMissing key\n  at {}",pv_segs (crate::server_handlers::rt_append(at, [ pv_k "status" ])),pv_segs (crate::server_handlers::rt_append(at, [ pv_k "status" ])),pv_segs (crate::server_handlers::rt_append(at, [ pv_k "status" ])))),Some) (crate::json::Json::String("running", "completed", "failed")) =>,
-                     None
-                 Some(_) =>
-                     pv_expected("\"running\" | \"completed\" | \"failed\"",crate::server_handlers::rt_append(at, [ pv_k("status") ])));
-                pv_req_string(at,item,"reason") ]),
-        "idle" =>
-            match Some([ (match crate::json::find("outcome",item) {
-                 None => pv_missing(crate::server_handlers::rt_append(at, [ pv_k("outcome") ]),Some) (crate::json::Json::String ("succeeded", "failed", "interrupted")) =>,
-                     None
-                 Some(_) =>
-                     pv_expected("\"succeeded\" | \"failed\" | \"interrupted\"",crate::server_handlers::rt_append(at, [ pv_k("outcome") ]))) ]),
-        "location-switched" =>
-            Some([ pv_location(true,at,item,"location") ]),
-        "skill" =>
-            Some([ pv_req_string(at,item,"skill"),
-                pv_req_string(at,item,"name"),
-                pv_req_string(at,item,"text") ]),
-        "agent-switched" =>
-            Some([ pv_req_string("Agent.ID",at,item,"agent") ]),
-        "model-switched" =>
-            Some([ pv_model(true,at,item,"model") ]),
-        _ => None
-      in
-      match variant {
-      None => pv_expected("Session.Message.Info",at),
-      Some(checks) => pv_first((crate::server_handlers::rt_append([ id_check, time_check, metadata_check ], checks)))),
-  _ => pv_expected("Session.Message.Info",at)
+pub fn pv_import_message(at: &[String], item: &Json) -> Option<Resp> {
+  let id_check = match crate::json::find("id", item) {
+    None => pv_missing(&pv_at(at, "id")),
+    Some(Json::String(id)) if id.starts_with("msg_") => None,
+    Some(Json::String(_)) =>
+      pv_expected("a string starting with \"msg_\"", &pv_at(at, "id")),
+    Some(_) => pv_expected("Session.Message.ID", &pv_at(at, "id")),
+  };
+  let time_check = match crate::json::find("time", item) {
+    None => pv_missing(&pv_at(at, "time")),
+    Some(time @ Json::Object(_)) => pv_first(vec![
+      pv_req_number("number", &pv_at(at, "time"), &time, "created"),
+      match crate::json::find("completed", &time) {
+        None | Some(Json::Number(_)) => None,
+        Some(_) => pv_expected("number", &pv_at(&pv_at(at, "time"), "completed")),
+      },
+    ]),
+    Some(_) => pv_expected("object", &pv_at(at, "time")),
+  };
+  let metadata_check = pv_metadata("object", false, at, item, "metadata");
+  let content_check = match crate::json::find("content", item) {
+    None => pv_missing(&pv_at(at, "content")),
+    Some(Json::Array(parts)) => parts.iter().enumerate().find_map(|(index, part)| {
+      let mut pat = pv_at(at, "content");
+      pat.push(index.to_string());
+      let union = "{ readonly \"type\": \"text\", ... } | { readonly \"type\": \"reasoning\", ... } | { readonly \"type\": \"tool\", ... }";
+      match part {
+        Json::Object(_) => match crate::json::find("type", part) {
+          Some(Json::String(t)) if t == "text" || t == "reasoning" =>
+            pv_req_string("string", &pat, part, "text"),
+          Some(Json::String(t)) if t == "tool" => None,
+          _ => pv_expected(union, &pat),
+        },
+        _ => pv_expected(union, &pat),
+      }
+    }),
+    Some(_) => pv_expected("array", &pv_at(at, "content")),
+  };
+  let type_ = match crate::json::find("type", item) {
+    Some(Json::String(t)) => t,
+    _ => return pv_expected("Session.Message.Info", at),
+  };
+  let variant: Option<Vec<Option<Resp>>> = match type_.as_str() {
+    "user" => Some(vec![
+      pv_req_string("string", at, item, "text"),
+      match crate::json::find("files", item) {
+        None => None,
+        Some(Json::Array(files)) => files.iter().enumerate().find_map(|(index, file)| {
+          let mut fat = pv_at(at, "files");
+          fat.push(index.to_string());
+          match file {
+            Json::Object(_) => pv_first(vec![
+              pv_req_string("Prompt.Base64", &fat, file, "data"),
+              pv_opt_string("string", false, &fat, None, file, "mime"),
+              pv_opt_string("string", false, &fat, None, file, "name"),
+            ]),
+            _ => pv_expected("object", &fat),
+          }
+        }),
+        Some(_) => pv_expected("array", &pv_at(at, "files")),
+      },
+      match crate::json::find("agents", item) {
+        None => None,
+        Some(Json::Array(agents)) => agents.iter().enumerate().find_map(|(index, agent)| {
+          let mut aat = pv_at(at, "agents");
+          aat.push(index.to_string());
+          match agent {
+            Json::Object(_) => pv_req_string("string", &aat, agent, "name"),
+            _ => pv_expected("object", &aat),
+          }
+        }),
+        Some(_) => pv_expected("array", &pv_at(at, "agents")),
+      },
+      match crate::json::find("skills", item) {
+        None => None,
+        Some(Json::Array(skills)) => skills.iter().enumerate().find_map(|(index, skill)| {
+          let mut sat = pv_at(at, "skills");
+          sat.push(index.to_string());
+          match skill {
+            Json::Object(_) => pv_req_string("Skill.ID", &sat, skill, "id"),
+            _ => pv_expected("object", &sat),
+          }
+        }),
+        Some(_) => pv_expected("array", &pv_at(at, "skills")),
+      },
+    ]),
+    "assistant" => Some(vec![
+      pv_req_string("Agent.ID", at, item, "agent"),
+      pv_model(true, false, at, item, "model"),
+      content_check,
+      match crate::json::find("cost", item) {
+        None | Some(Json::Number(_)) => None,
+        Some(_) => pv_expected("Money.USD", &pv_at(at, "cost")),
+      },
+      pv_tokens(false, at, item, "tokens"),
+      pv_opt_enum(
+        "\"stop\" | \"length\" | \"tool-calls\" | \"content-filter\" | \"error\" | \"unknown\"",
+        false, at,
+        &["stop", "length", "tool-calls", "content-filter", "error", "unknown"],
+        item, "finish"),
+      match crate::json::find("error", item) {
+        None => None,
+        Some(error @ Json::Object(_)) => match crate::json::find("type", &error) {
+          None => pv_missing(&pv_at(&pv_at(at, "error"), "type")),
+          Some(Json::String(_)) => None,
+          Some(_) => pv_expected("string", &pv_at(&pv_at(at, "error"), "type")),
+        },
+        Some(_) => pv_expected("object", &pv_at(at, "error")),
+      },
+    ]),
+    "synthetic" | "system" => Some(vec![pv_req_string("string", at, item, "text")]),
+    "shell" => Some(vec![
+      pv_req_string("string", at, item, "shellID"),
+      pv_req_string("string", at, item, "command"),
+      match crate::json::find("status", item) {
+        None => pv_missing(&pv_at(at, "status")),
+        Some(Json::String(s))
+          if ["running", "exited", "timeout", "killed"].contains(&s.as_str()) => None,
+        Some(_) => pv_expected(
+          "\"running\" | \"exited\" | \"timeout\" | \"killed\"", &pv_at(at, "status")),
+      },
+    ]),
+    "compaction" => Some(vec![
+      match crate::json::find("status", item) {
+        None => Some(payload_error(format!(
+          "Missing key\n  at {}\nMissing key\n  at {}\nMissing key\n  at {}",
+          pv_segs(&pv_at(at, "status")), pv_segs(&pv_at(at, "status")),
+          pv_segs(&pv_at(at, "status"))))),
+        Some(Json::String(s))
+          if ["running", "completed", "failed"].contains(&s.as_str()) => None,
+        Some(_) => pv_expected(
+          "\"running\" | \"completed\" | \"failed\"", &pv_at(at, "status")),
+      },
+      pv_req_string("string", at, item, "reason"),
+    ]),
+    "idle" => Some(vec![
+      match crate::json::find("outcome", item) {
+        None => pv_missing(&pv_at(at, "outcome")),
+        Some(Json::String(s))
+          if ["succeeded", "failed", "interrupted"].contains(&s.as_str()) => None,
+        Some(_) => pv_expected(
+          "\"succeeded\" | \"failed\" | \"interrupted\"", &pv_at(at, "outcome")),
+      },
+    ]),
+    "location-switched" => Some(vec![pv_location(true, false, at, item, "location")]),
+    "skill" => Some(vec![
+      pv_req_string("string", at, item, "skill"),
+      pv_req_string("string", at, item, "name"),
+      pv_req_string("string", at, item, "text"),
+    ]),
+    "agent-switched" => Some(vec![pv_req_string("Agent.ID", at, item, "agent")]),
+    "model-switched" => Some(vec![pv_model(true, false, at, item, "model")]),
+    _ => None,
+  };
+  match variant {
+    None => pv_expected("Session.Message.Info", at),
+    Some(checks) => {
+      let mut all = vec![id_check, time_check, metadata_check];
+      all.extend(checks);
+      pv_first(all)
+    }
+  }
+}
 
 /* Router strict-decodes every path segment (decodeURIComponent):
    an undecodable segment (%zz, %c3%28, a%2) never reaches a
    handler and is a bare 404. Auth still runs first (par148;
    provider/agent covered in par144). */
-}}}}}}}}}}}}}}}}}}}}}}
-pub fn bad_path_segment(request: crate::http_server::Request) -> RtAny /*RT-TODO: return type*/ {
-  let path =
-    crate::server_handlers::rt_pipe(crate::server_handlers::rt_option_value(crate::http_server::header(request,"x-raw-path"),request.string.split_on_char,'/',path), crate::server_handlers::rt_list_exists) (|segment|
-         segment != ""
-         &&
-         let hex c =
-           match c {
-           '0' .. '9' => crate::server_handlers::rt_char_code(c,- crate::server_handlers::rt_char_code,'0','a') .. 'f' => crate::server_handlers::rt_char_code(c,- crate::server_handlers::rt_char_code,'a') + 10,
-           'A' .. 'F' => crate::server_handlers::rt_char_code(c,- crate::server_handlers::rt_char_code,'A') + 10,
-           _ => -1
-         in
-         let mut buf = crate::server_handlers::rt_buffer_create((crate::server_handlers::rt_string_length(&segment))) ;
-         let go i =
-           if i >= crate::server_handlers::rt_string_length(&segment) {
-             crate::server_handlers::rt_string_is_valid_utf_8((crate::server_handlers::rt_buffer_contents(&buf))) }
-           else { if segment([i]) == '%' {
-             if i + 2 >= crate::server_handlers::rt_string_length(&segment) then false
-             else
-               let hi = hex(segment([i + 1])) and lo = hex(segment([i + 2])) } } ;
-               if hi < 0 || lo < 0 { false }
-               else { {
-                 crate::server_handlers::rt_buffer_add_char(&mut buf,crate::server_handlers::rt_char_chr((hi * 16) + lo));
-                 go((i + 3))
-               }
-           else {
-             crate::server_handlers::rt_buffer_add_char(&mut buf,segment([i]));
-             go((i + 1))
-           } }
-         ;
-         ! (go(0)))
+pub fn bad_path_segment(request: &crate::http_server::Request) -> bool {
+  let path = crate::http_server::header(request, "x-raw-path")
+    .unwrap_or_else(|| request.path.clone());
+  path.split('/').any(|segment| {
+    if segment.is_empty() { return false; }
+    let hex = |c: u8| -> i64 {
+      match c {
+        b'0'..=b'9' => (c - b'0') as i64,
+        b'a'..=b'f' => (c - b'a') as i64 + 10,
+        b'A'..=b'F' => (c - b'A') as i64 + 10,
+        _ => -1,
+      }
+    };
+    let bytes = segment.as_bytes();
+    let mut buf: Vec<u8> = Vec::new();
+    let mut i = 0;
+    let mut ok = true;
+    while i < bytes.len() {
+      if bytes[i] == b'%' {
+        if i + 2 >= bytes.len() { ok = false; break; }
+        let hi = hex(bytes[i + 1]);
+        let lo = hex(bytes[i + 2]);
+        if hi < 0 || lo < 0 { ok = false; break; }
+        buf.push((hi * 16 + lo) as u8);
+        i += 3;
+      } else {
+        buf.push(bytes[i]);
+        i += 1;
+      }
+    }
+    !(ok && std::str::from_utf8(&buf).is_ok())
+  })
+}
 
 /* Payload decode table for the operations this module owns, in
    schema field order. [None] = operation has no payload schema
    checked here (or the payload decoded cleanly). */
-}}
-pub fn pv_validate(operation: RtAny, request: crate::http_server::Request) -> RtAny /*RT-TODO: return type*/ {
-  let q name = crate::http_server::query_param(request,name) ;
-  let q_error message = Some((kind_error("Query",message))) ;
-  let q_enum name expected values =
-    match q(name) {
-    None => None
-    Some(value) if crate::server_handlers::rt_list_mem(value) values => None,
-    Some(_) =>
-        q_error((format!( "Expected {}\n  at [{}]",expected,name)))
-  in
-  let q_bool name =
-    if crate::server_handlers::rt_list_length(&(crate::server_handlers::rt_list_filter(,n, _, n == name,request.query))) > 1
-    {
-      q_error((format!( "Expected \"true\" | \"false\"\n  at [{}]",name))) }
-    else { q_enum(name,"\"true\" | \"false\"",[ "true", "false" ]) }
-  ;
-  let q_int_range name ~crate::server_handlers::rt_min(:server_handlers::rt_max =
-    match q(name) {
-    None => None,
-    Some(raw) => (
-        match crate::http_server::js_number_of_string(raw) {
-        Some((value)) if value == crate::server_handlers::rt_float_floor(value) && crate::server_handlers::rt_float_is_finite(value) =>
-            if value < crate::server_handlers::rt_float_of_int(crate::server_handlers::rt_min) {
-              q_error((format!(
-                   "Expected a value greater than or equal to {}\n  at [{}]",crate::server_handlers::rt_min,name))) }
-            else { if value > crate::server_handlers::rt_float_of_int(crate::server_handlers::rt_max) {
-              q_error((format!(
-                   "Expected a value less than or equal to {}\n  at [{}]",crate::server_handlers::rt_max,name))) }
-            else { None
-        _ } } =>
-            q_error((format!( "Expected an integer\n  at [{}]",name))))
-  in
-  let q_prefix name prefix =
-    match q(name) {
-    None => None, Some((value))
-      if crate::server_handlers::rt_string_length(&value) >= crate::server_handlers::rt_string_length(&prefix)
-           && crate::server_handlers::rt_string_sub(&value,0,crate::server_handlers::rt_string_length(&prefix)) == prefix => None,
-    Some(_) =>
-        q_error((format!( "Expected a string starting with {}\n  at [{}]",prefix,name)))
-  in
-  let with_payload checks =
-    match pv_payload(request) {
-    None, error => error(Some(payload)), _ => pv_first((checks(payload)))
-  in
-  /* Named payload schemas: a non-object/empty body reports the
-     schema name, not generic "Expected object" (par142). */
-  let with_payload_named name checks =
-    match pv_payload(request) { None, Some((response))
-      if (let body = response.needle = "Expected object" ;
-            let go i =
-              i + crate::server_handlers::rt_string_length(&needle) <= crate::server_handlers::rt_string_length(&body)
-              && (crate::server_handlers::rt_string_sub(&body,i,crate::server_handlers::rt_string_length(&needle)) == needle
-                  || go((i + 1)))
-            ;
-            go(0)) =>
-        Some(payload_error(format!("{}{}", "Expected ", name)),None), error => error(Some(payload)), _ => pv_first((checks(payload)))
-  in
-  match operation {
-  "session.create" =>
-      with_payload((,p,
-          [ pv_opt_string("Session.ID",true,"ses",p,"id"),
-            pv_opt_string("Session.ID",true,"ses",p,"parentID"),
-            pv_opt_string(true,p,"title"),
-            pv_opt_string("Agent.ID",true,p,"agent"),
-            pv_model(true,p,"model"),
-            pv_location(true,p,"location"),
-            pv_metadata("Session.Metadata",true,p,"metadata"),
-            pv_permissions(p) ])),
-  "session.update" =>
-      with_payload((,p,
-          [ pv_opt_string(true,p,"title"),
-            pv_metadata("Session.Metadata",true,p,"metadata"),
-            pv_permissions(p),
-            pv_opt_bool(true,p,"archived") ])),
-  "session.fork" =>
-      with_payload((,p,
-          [ pv_opt_string("Session.Message.ID",true,"msg_",p,"before") ])),
-  "session.switchAgent" =>
-      with_payload((,p, [ pv_req_string("Agent.ID",p,"agent") ])),
-  "session.switchModel" =>
-      with_payload((,p, [ pv_model(true,p,"model") ])),
-  "session.move" =>
-      with_payload((,p,
-          [ pv_req_string("AbsolutePath",p,"directory"),
-            pv_delivery(p) ])),
-  "session.prompt" =>
-      with_payload((,p,
-          crate::server_handlers::rt_append([ pv_opt_string("Session.Message.ID",true,"msg_",p,"id"),
-            pv_req_string(p,"text") ], pv_prompt_attachments) crate::server_handlers::rt_append(p, [ pv_metadata(p,"metadata"), pv_delivery(p),
-              pv_opt_bool(true,p,"resume") ]))),
-  "session.command" =>
-      with_payload((,p,
-          crate::server_handlers::rt_append([ pv_req_string(p,"name"), pv_req_string(p,"text") ], pv_prompt_attachments) crate::server_handlers::rt_append(p, [ pv_delivery(p) ]))),
-  "experimental.session.skill" =>
-      with_payload((,p,
-          [ pv_req_string("Skill.ID",p,"id"),
-            pv_opt_bool(true,p,"resume") ])),
-  "session.synthetic" =>
-      with_payload((,p,
-          [ pv_opt_string("Session.Message.ID",true,"msg_",p,"id"),
-            pv_req_string(p,"text"),
-            pv_opt_string(true,p,"description"),
-            pv_metadata(p,"metadata"), pv_delivery(p),
-            pv_opt_bool(true,p,"resume") ])),
-  "session.shell" =>
-      with_payload((,p,
-          [ pv_opt_string("Session.Message.ID",true,"msg_",p,"id"),
-            pv_req_string(p,"command") ])),
-  "session.compact" =>
-      with_payload((,p,
-          [ pv_opt_string("Session.Message.ID",true,"msg_",p,"id"),
-            pv_delivery(p) ])),
-  "session.revert.stage" =>
-      with_payload((,p,
-          [ pv_req_string("Session.Message.ID",p,"messageID"),
-            pv_opt_bool(true,p,"files") ])),
-  "session.inbox.update" =>
-      with_payload((,p, [ pv_delivery(true,p) ])),
-  "session.form.create" =>
-      with_payload_named("Form.CreatePayload",p,
-          [ pv_opt_string("Form.ID",true,"frm_",p,"id"),
-            pv_req_string(p,"title"),
-            pv_metadata("Form.Metadata",p,"metadata"),
-            match (match crate::json::find("fields",p) {
-             Some(crate::json::Json::Array []) =>
-                 pv_missing([ pv_k("fields"), "0" ]),
-             _ =>
-                 pv_array("Form.Fields","Form.Field",true,p,"fields")) ]),
-  "session.form.reply" =>
-      with_payload_named("Form.Reply",p,
-          [ pv_req_object("Form.Answer",p,"answer"),
-            /* Form.Value: string | number | boolean | string[];
-               payload decode runs before the settled check. */
-            match (match crate::json::find("answer",p) {
-             Some(crate::json::Json::Object fields) =>
-                 crate::server_handlers::rt_list_find_map(,key, value,
-                     match value {
-                     crate::json::Json::Number text =>
-                         if pv_number_finite(text) { None }
-                         else {
-                           pv_expected("a finite number",[ pv_k("answer"), pv_k(key) ],crate::json::Json::String _) | crate::json::Json::Bool _ } => None
-                     crate::json::Json::Array items =>
-                         crate::server_handlers::rt_list_find_map(,index, item,
-                             match item {
-                             crate::json::Json::String _ => None,
-                             _ =>
-                                 pv_expected("string",[ pv_k("answer"), pv_k(key),
-                                     crate::server_handlers::rt_string_of_int(index) ]),crate::server_handlers::rt_list_mapi(,i, item, (i, Item),items)),
-                     _ =>
-                         pv_expected("Form.Value",[ pv_k("answer"), pv_k(key) ]),fields),
-             _ => None) ]),
-  "session.permission.create" =>
-      with_payload((,p,
-          [ pv_opt_string("Permission.ID",true,"per",p,"id"),
-            pv_req_string(p,"action"),
-            pv_array(true,true,p,"resources"),
-            pv_array(true,p,"save"),
-            pv_metadata(p,"metadata"),
-            match (match crate::json::find("source",p) {
-             None => None, Some(crate::json::Json::Object _ as source)
-               if crate::json::find("type",source) == Some(crate::json::Json::String "tool") =>
-                 pv_first([ pv_req_string([ pv_k("source") ],source,"messageID"),
-                     pv_req_string([ pv_k("source") ],source,"id") ]),
-             Some(_) => pv_expected("Permission.Source",[ pv_k("source") ]));
-            pv_opt_string("Agent.ID",true,p,"agent") ])),
-  "session.permission.reply" =>
-      with_payload((,p,
-          [ pv_req_enum("Permission.Reply",[ "once", "always", "reject" ],p,"decision"),
-            pv_opt_string(true,p,"message") ])),
-  "session.environment" =>
-      with_payload((,p, [ pv_record(true,p,"variables") ])),
-  "session.view" =>
-      with_payload((,p, [ pv_req_number(p,"idle") ])),
-  "session.generate" =>
+pub fn pv_with_payload<F: FnOnce(&Json) -> Vec<Option<Resp>> + Drop>(
+  request: &crate::http_server::Request, checks: F) -> Option<Resp> {
+  match pv_payload(request) {
+    (None, error) => error,
+    (Some(payload), _) => pv_first(checks(&payload)),
+  }
+}
+
+/* Named payload schemas: a non-object/empty body reports the
+   schema name, not generic "Expected object" (par142). */
+pub fn pv_with_payload_named<F: FnOnce(&Json) -> Vec<Option<Resp>> + Drop>(
+  request: &crate::http_server::Request, name: &str, checks: F) -> Option<Resp> {
+  match pv_payload(request) {
+    (None, Some(response)) if response.body.contains("Expected object") =>
+      Some(payload_error(format!("Expected {}", name))),
+    (None, error) => error,
+    (Some(payload), _) => pv_first(checks(&payload)),
+  }
+}
+
+pub fn pv_validate_payload(operation: &str, request: &crate::http_server::Request) -> Option<Option<Resp>> {
+  let result = match operation {
+    "session.create" => pv_with_payload(request, |p| vec![
+      pv_opt_string("Session.ID", true, &[], Some("ses"), p, "id"),
+      pv_opt_string("Session.ID", true, &[], Some("ses"), p, "parentID"),
+      pv_opt_string("string", true, &[], None, p, "title"),
+      pv_opt_string("Agent.ID", true, &[], None, p, "agent"),
+      pv_model(false, true, &[], p, "model"),
+      pv_location(false, true, &[], p, "location"),
+      pv_metadata("Session.Metadata", true, &[], p, "metadata"),
+      pv_permissions(true, &[], p),
+    ]),
+    "session.update" => pv_with_payload(request, |p| vec![
+      pv_opt_string("string", true, &[], None, p, "title"),
+      pv_metadata("Session.Metadata", true, &[], p, "metadata"),
+      pv_permissions(true, &[], p),
+      pv_opt_bool("boolean", true, &[], p, "archived"),
+    ]),
+    "session.fork" => pv_with_payload(request, |p| vec![
+      pv_opt_string("Session.Message.ID", true, &[], Some("msg_"), p, "before"),
+    ]),
+    "session.switchAgent" => pv_with_payload(request, |p| vec![
+      pv_req_string("Agent.ID", &[], p, "agent"),
+    ]),
+    "session.switchModel" => pv_with_payload(request, |p| vec![
+      pv_model(true, false, &[], p, "model"),
+    ]),
+    "session.move" => pv_with_payload(request, |p| vec![
+      pv_req_string("AbsolutePath", &[], p, "directory"),
+      pv_delivery(false, p),
+    ]),
+    "session.prompt" => pv_with_payload(request, |p| {
+      let mut checks = vec![
+        pv_opt_string("Session.Message.ID", true, &[], Some("msg_"), p, "id"),
+        pv_req_string("string", &[], p, "text"),
+      ];
+      checks.extend(pv_prompt_attachments(p));
+      checks.extend([
+        pv_metadata("object", false, &[], p, "metadata"),
+        pv_delivery(false, p),
+        pv_opt_bool("boolean", true, &[], p, "resume"),
+      ]);
+      checks
+    }),
+    "session.command" => pv_with_payload(request, |p| {
+      let mut checks = vec![
+        pv_req_string("string", &[], p, "name"),
+        pv_req_string("string", &[], p, "text"),
+      ];
+      checks.extend(pv_prompt_attachments(p));
+      checks.push(pv_delivery(false, p));
+      checks
+    }),
+    "experimental.session.skill" => pv_with_payload(request, |p| vec![
+      pv_req_string("Skill.ID", &[], p, "id"),
+      pv_opt_bool("boolean", true, &[], p, "resume"),
+    ]),
+    "session.synthetic" => pv_with_payload(request, |p| vec![
+      pv_opt_string("Session.Message.ID", true, &[], Some("msg_"), p, "id"),
+      pv_req_string("string", &[], p, "text"),
+      pv_opt_string("string", true, &[], None, p, "description"),
+      pv_metadata("object", false, &[], p, "metadata"),
+      pv_delivery(false, p),
+      pv_opt_bool("boolean", true, &[], p, "resume"),
+    ]),
+    "session.shell" => pv_with_payload(request, |p| vec![
+      pv_opt_string("Session.Message.ID", true, &[], Some("msg_"), p, "id"),
+      pv_req_string("string", &[], p, "command"),
+    ]),
+    "session.compact" => pv_with_payload(request, |p| vec![
+      pv_opt_string("Session.Message.ID", true, &[], Some("msg_"), p, "id"),
+      pv_delivery(false, p),
+    ]),
+    "session.revert.stage" => pv_with_payload(request, |p| vec![
+      pv_req_string("Session.Message.ID", &[], p, "messageID"),
+      pv_opt_bool("boolean", true, &[], p, "files"),
+    ]),
+    "session.inbox.update" => pv_with_payload(request, |p| vec![
+      pv_delivery(true, p),
+    ]),
+    "session.form.create" => pv_with_payload_named(request, "Form.CreatePayload", |p| vec![
+      pv_opt_string("Form.ID", true, &[], Some("frm_"), p, "id"),
+      pv_req_string("string", &[], p, "title"),
+      pv_metadata("Form.Metadata", false, &[], p, "metadata"),
+      match crate::json::find("fields", p) {
+        Some(Json::Array(items)) if items.is_empty() =>
+          pv_missing(&[pv_k("fields"), "0".to_string()]),
+        _ => pv_array("Form.Fields", Some("Form.Field"), false, true, false, &[], p, "fields"),
+      },
+    ]),
+    "session.form.reply" => pv_with_payload_named(request, "Form.Reply", |p| vec![
+      pv_req_object("Form.Answer", p, "answer"),
+      /* Form.Value: string | number | boolean | string[];
+         payload decode runs before the settled check. */
+      match crate::json::find("answer", p) {
+        Some(Json::Object(fields)) => fields.iter().find_map(|(key, value)| {
+          match value {
+            Json::Number(text) => {
+              if pv_number_finite(text) { None }
+              else { pv_expected("a finite number", &[pv_k("answer"), pv_k(key)]) }
+            }
+            Json::String(_) | Json::Bool(_) => None,
+            Json::Array(items) => items.iter().enumerate().find_map(|(index, item)| {
+              match item {
+                Json::String(_) => None,
+                _ => pv_expected("string",
+                  &[pv_k("answer"), pv_k(key), index.to_string()]),
+              }
+            }),
+            _ => pv_expected("Form.Value", &[pv_k("answer"), pv_k(key)]),
+          }
+        }),
+        _ => None,
+      },
+    ]),
+    "session.permission.create" => pv_with_payload(request, |p| vec![
+      pv_opt_string("Permission.ID", true, &[], Some("per"), p, "id"),
+      pv_req_string("string", &[], p, "action"),
+      pv_array("array", None, true, true, false, &[], p, "resources"),
+      pv_array("array", None, true, false, false, &[], p, "save"),
+      pv_metadata("object", false, &[], p, "metadata"),
+      match crate::json::find("source", p) {
+        None => None,
+        Some(source @ Json::Object(_))
+          if crate::json::find("type", &source) == Some(Json::String("tool".to_string())) =>
+          pv_first(vec![
+            pv_req_string("string", &[pv_k("source")], &source, "messageID"),
+            pv_req_string("string", &[pv_k("source")], &source, "id"),
+          ]),
+        Some(_) => pv_expected("Permission.Source", &[pv_k("source")]),
+      },
+      pv_opt_string("Agent.ID", true, &[], None, p, "agent"),
+    ]),
+    "session.permission.reply" => pv_with_payload(request, |p| vec![
+      pv_req_enum("Permission.Reply", &["once", "always", "reject"], p, "decision"),
+      pv_opt_string("string", true, &[], None, p, "message"),
+    ]),
+    "session.environment" => pv_with_payload(request, |p| vec![
+      pv_record(true, p, "variables"),
+    ]),
+    "session.view" => pv_with_payload(request, |p| vec![
+      pv_req_number("number", &[], p, "idle"),
+    ]),
+    "session.generate" =>
       /* v2.5.1 payload is {prompt} only: files/skills/model/history/
          system/output are excess keys and stripped, not decoded
          (probed: files:[1] reaches the model, no Payload error). */
-      with_payload (,p, [ pv_req_string(p,"prompt") ]),
-  "experimental.session.import" =>
-      with_payload((,p,
-          match [ (match crate::json::find("info",p) {
-             None => pv_missing([ pv_k("info") ],Some) (crate::json::Json::Object _ as info) => pv_import_info(info),
-             Some(_) => pv_expected("Session.Info",[ pv_k("info") ]));
-            match (match crate::json::find("messages",p) {
-             Some(crate::json::Json::Array items) =>
-                 crate::server_handlers::rt_list_find_map(,index, item,
-                     let at = [ pv_k("messages"), crate::server_handlers::rt_string_of_int(index) ] ;
-                     match item {
-                     crate::json::Json::Object _ => pv_import_message(at,item),
-                     _ => pv_expected("Session.Message.Info",at),crate::server_handlers::rt_list_mapi(,i, x, (i, x),items)),
-             _ => pv_array(true,p,"messages"));
-            pv_location(true,p,"location") ])),
-  "experimental.session.instructions.entry.put" =>
-      with_payload((,p,
-          match [ (match crate::json::find("value",p) {
-             None => pv_missing([ pv_k("value") ]),
-             Some(_) => None) ])),
-  "worktree.create" =>
-      with_payload_named("Worktree.CreateInput",p,
-          [ pv_req_string("Project.ID",p,"projectID"),
-            pv_opt_string("AbsolutePath",p,"from"),
-            match (match crate::json::find("branch",p) {
-             None => None, Some(crate::json::Json::String branch)
-               if crate::server_handlers::rt_string_trim(&branch) != "" => None,
-             Some(crate::json::Json::String _) =>
-                 pv_expected("a value with a length of at least 1",[ pv_k("branch") ]),
-             Some(_) => pv_expected("string",[ pv_k("branch") ]));
-            pv_opt_string("AbsolutePath",p,"directory");
-            pv_opt_string(p,"name") ]),
-  "worktree.remove" =>
-      with_payload_named("Worktree.RemoveInput",p,
-          [ pv_req_string("Project.ID",p,"projectID"),
-            pv_req_string("AbsolutePath",p,"directory"),
-            pv_req_bool(p,"force") ]),
-  "worktree.refresh" =>
-      with_payload((,p,
-          [ pv_req_string("Project.ID",p,"projectID") ])),
-  "experimental.session.asset" =>
-      /* Asset list query decode (protocol/groups/session.ts
-         session.asset) in schema field order -- type
-         (ArrayEnsure), order, counts, source, messageID,
-         distinct, limit, cursor. Scalar fields reject repeated
-         and bracket keys with their single-value wording
-         (Expected string for string/number fields); type keeps
-         repeated/bracket-array elements and rejects the object
-         bracket form and bad element values. Decode runs before
-         the handler, so a Query 400 beats the flag-off 503. */
-      let q_scalar name expected =
-        if query_dup(request,name) || query_bracket(request,name) {
-          q_error((format!( "Expected {}\n  at [{}]",expected,name))) }
-        else { None }
-      ;
-      let q_scalar_enum name expected values =
-        match q_scalar(name,expected) {
-        Some((_)) as error => error,
-        None => q_enum(name,expected,values)
-      in
-      let q_scalar_bool name =
-        match q_scalar(name,"\"true\" | \"false\"") {
-        Some((_)) as error => error,
-        None => q_bool(name)
-      in
-      pv_first([
-          (let values, object_ == query_array_ensure(request,"type") ;
-           if
-             object_
-             || crate::server_handlers::rt_list_exists(,value,
-                    !
-                      (crate::server_handlers::rt_list_mem(value,[ "image", "video", "audio", "document" ])),values)
-           {
-             q_error("Expected \"image\" | \"video\" | \"audio\" | \
-                \"document\"\n  at [\"type\"]") }
-           else { None }),
-          q_scalar_enum("order","\"asc\" | \"desc\"",[ "asc", "desc" ]),
-          q_scalar_bool("counts"),
-          q_scalar_enum("source","\"user\" | \"tool\" | \"generated\" | \"reply\" | \
-             \"written\"",[ "user", "tool", "generated", "reply", "written" ]),
-          match (match q_scalar("messageID","string") {
-           Some(_) as error => error,
-           None => q_prefix("messageID","msg_"));
-          q_scalar_bool("distinct");
-          match (match q_scalar("limit","string") {
-           Some(_) as error => error,
-           None => q_int_range("limit",:server_handlers::rt_min:1 ~crate::server_handlers::rt_max:MaxInt);
-          match (match q_scalar("cursor","string") {
-           Some(_) as error => error,
-           None => (
-               match q("cursor") {
-               None => None,
-               Some(cursor) =>
-                   let valid =
-                     match crate::server_handlers::rt_string_split_on_char('.',&cursor) {
-                     [ a, b ] =>
-                         a != "" && b != ""
-                         && crate::server_handlers::rt_string_for_all(,c, c >= '0' && c <= '9',a + b),
-                     _ => false
-                   in
-                   if valid { None }
-                   else {
-                     q_error("Expected a string matching the RegExp \
-                        +\\d+\\.\\d+$\n  at [\"cursor\"]")) });
-        ],
-  "experimental.session.contextUsage" =>
-      /* Context-usage query decode (protocol/groups/session.ts
-         session.contextUsage) in schema field order -- topItems
-         optional NumberFromString int 1..50, includeText
-         optional BooleanFromString. Scalar fields reject
-         repeated and bracket keys before the single-value
-         checks (Expected string for the number field, same
-         convention as session.asset limit; Expected
-         "true" | "false" for the boolean field, same as
-         session.asset counts/distinct) and ahead of the
-         handler, so a bad query beats SessionNotFoundError. */
-      let q_scalar name expected =
-        if query_dup(request,name) || query_bracket(request,name) {
-          q_error(format!( "Expected {}\n  at [{}]",expected,name)) }
-        else { None }
-      ;
-      pv_first([
-          match (match q_scalar("topItems","string") {
-           Some(_) as error => error,
-           None => q_int_range("topItems",:server_handlers::rt_min:1 ~crate::server_handlers::rt_max:50);
-          match (match q_scalar("includeText","\"true\" | \"false\"") {
-           Some(_) as error => error,
-           None => q_bool("includeText"));
-        ]),
-  "experimental.session.contextRaw" =>
-      /* Context-raw query decode (session.contextRaw):
-         includePrompt optional BooleanFromString; repeated
-         keys already fail in q_bool, bracket keys fail the
-         same way ahead of the handler. */
-      if query_bracket(request,"includePrompt") {
-        q_error("Expected \"true\" | \"false\"\n  at [\"includePrompt\"]") }
-      else { q_bool("includePrompt","experimental.session.log") } =>
-      /* Session-log query decode (protocol/groups/session.ts
-         session.log) in schema field order -- after optional
-         NumberFromString to Event.Seq (Int >= 0), follow
-         optional BooleanFromString. Scalar fields reject
-         repeated and bracket keys before the single-value
-         checks (Expected string for the number field, same
-         convention as session.asset limit; Expected
-         "true" | "false" for the boolean field, same as
-         session.asset counts/distinct) and ahead of the
-         handler, so a bad query beats SessionNotFoundError. */
-      let q_scalar name expected =
-        if query_dup(request,name) || query_bracket(request,name) {
-          q_error(format!( "Expected {}\n  at [{}]",expected,name)) }
-        else { None }
-      ;
-      pv_first([]))}}}}}}}}}}}}}}}}}}}}}}}}}}}
+      pv_with_payload(request, |p| vec![pv_req_string("string", &[], p, "prompt")]),
+    "experimental.session.import" => pv_with_payload(request, |p| vec![
+      match crate::json::find("info", p) {
+        None => pv_missing(&[pv_k("info")]),
+        Some(info @ Json::Object(_)) => pv_import_info(&info),
+        Some(_) => pv_expected("Session.Info", &[pv_k("info")]),
+      },
+      match crate::json::find("messages", p) {
+        Some(Json::Array(items)) => items.iter().enumerate().find_map(|(index, item)| {
+          let at = vec![pv_k("messages"), index.to_string()];
+          match item {
+            Json::Object(_) => pv_import_message(&at, item),
+            _ => pv_expected("Session.Message.Info", &at),
+          }
+        }),
+        _ => pv_array("array", None, false, true, false, &[], p, "messages"),
+      },
+      pv_location(false, true, &[], p, "location"),
+    ]),
+    "experimental.session.instructions.entry.put" => pv_with_payload(request, |p| vec![
+      match crate::json::find("value", p) {
+        None => pv_missing(&[pv_k("value")]),
+        Some(_) => None,
+      },
+    ]),
+    "worktree.create" => pv_with_payload_named(request, "Worktree.CreateInput", |p| vec![
+      pv_req_string("Project.ID", &[], p, "projectID"),
+      pv_opt_string("AbsolutePath", false, &[], None, p, "from"),
+      match crate::json::find("branch", p) {
+        None => None,
+        Some(Json::String(branch)) if !crate::http_server::trim(&branch).is_empty() => None,
+        Some(Json::String(_)) =>
+          pv_expected("a value with a length of at least 1", &[pv_k("branch")]),
+        Some(_) => pv_expected("string", &[pv_k("branch")]),
+      },
+      pv_opt_string("AbsolutePath", false, &[], None, p, "directory"),
+      pv_opt_string("string", false, &[], None, p, "name"),
+    ]),
+    "worktree.remove" => pv_with_payload_named(request, "Worktree.RemoveInput", |p| vec![
+      pv_req_string("Project.ID", &[], p, "projectID"),
+      pv_req_string("AbsolutePath", &[], p, "directory"),
+      pv_req_bool("boolean", p, "force"),
+    ]),
+    "worktree.refresh" => pv_with_payload(request, |p| vec![
+      pv_req_string("Project.ID", &[], p, "projectID"),
+    ]),
+    _ => return None,
+  };
+  Some(result)
+}

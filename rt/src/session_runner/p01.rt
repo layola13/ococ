@@ -301,6 +301,7 @@ pub type ProgressSink = Box<dyn Fn(Vec<(String, crate::message::Json)>) + Send +
 // subagent child sessions, websearch provider, skill resolution,
 // wait/cancel background work, request_secret store), built per
 // session+agent by the CLI wiring.
+#[derive(Drop)]
 pub struct ToolHooks {
     pub question_ask: Option<
         Box<
@@ -400,6 +401,7 @@ pub fn no_tool_hooks() -> ToolHooks {
 
 // OCaml type t. inbox was an inbox_item list ref, active a
 // (string, bool ref) Hashtbl, next_seq a mutable field.
+#[derive(Drop)]
 pub struct SessionRunner {
     pub store: crate::session_store::SessionStore,
     pub agents: crate::agent::Registry,

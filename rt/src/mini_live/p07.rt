@@ -1,0 +1,829 @@
+// Ported from lib/mini_live.ml (ococ 0.1.249)
+use super::*;
+pub fn step_form_view_inner(state: State, key: crate::mini::Key) -> (State, Action) {
+    match state.form_view.clone() {
+        None => (state, Action::Continue),
+        Some(view) => {
+            if key == crate::mini::Key::Escape {
+                (
+                    State {
+                        form_view: None,
+                        form_scroll: 0,
+                        ..state
+                    },
+                    Action::Form_outcome(
+                        crate::form_present::Outcome::Cancelled,
+                    ),
+                )
+            } else if mini_form_unsupported(view.clone()).is_some() {
+                (state, Action::Continue)
+            } else {
+                let current =
+                    crate::form_present::current_field(view.clone());
+                let is_textual = match current.clone() {
+                    Some(field) => crate::form_present::textual(field),
+                    None => false,
+                };
+                let multi_commit_problem =
+                    if key == crate::mini::Key::Enter && view.editing {
+                        match current.clone() {
+                            Some(field) if field.type_ == "multiselect" => {
+                                let candidate =
+                                    crate::form_present::set_multiselect_custom(
+                                        view.clone(),
+                                        field.clone(),
+                                        crate::form_present::rust_trim(
+                                            view.text.clone(),
+                                        ),
+                                    );
+                                let candidate = match crate::form_present::answer_of(
+                                    candidate.clone(),
+                                    field.key.clone(),
+                                ) {
+                                    Some(_) => candidate,
+                                    None => {
+                                        let mut answers = vec![(
+                                            field.key.clone(),
+                                            crate::json::Json::Array(
+                                                Vec::new(),
+                                            ),
+                                        )];
+                                        answers
+                                            .extend(candidate.answers.clone());
+                                        crate::form_present::View {
+                                            answers: answers,
+                                            ..candidate
+                                        }
+                                    }
+                                };
+                                crate::form_present::validate_field(
+                                    candidate,
+                                    field,
+                                )
+                            }
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                let review_problem = if key == crate::mini::Key::Enter
+                    && !view.editing
+                    && current.is_none()
+                {
+                    list_find_map(
+                        |field: crate::form_present::Field| {
+                            if field.type_ == "external" {
+                                if crate::form_present::answer_of(
+                                    view.clone(),
+                                    field.key.clone(),
+                                ) == Some(crate::json::Json::Bool(true))
+                                {
+                                    None
+                                } else {
+                                    Some(
+                                        "Acknowledge ".to_string()
+                                            + &crate::form_present::field_label(
+                                                field,
+                                            ),
+                                    )
+                                }
+                            } else {
+                                match crate::form_present::validate_field(
+                                    view.clone(),
+                                    field.clone(),
+                                ) {
+                                    Some(problem) => Some(
+                                        crate::form_present::field_label(
+                                            field,
+                                        ) + ": "
+                                            + &problem,
+                                    ),
+                                    None => None,
+                                }
+                            }
+                        },
+                        view.view_fields.clone(),
+                    )
+                } else {
+                    None
+                };
+                if (key == crate::mini::Key::Tab
+                    || key == crate::mini::Key::Shift_tab)
+                    && (view.editing || is_textual)
+                {
+                    (state, Action::Continue)
+                } else if review_problem.is_some() {
+                    (
+                        State {
+                            form_view: Some(crate::form_present::View {
+                                error: review_problem.unwrap_or_default(),
+                                ..view.clone()
+                            }),
+                            ..state
+                        },
+                        Action::Continue,
+                    )
+                } else if multi_commit_problem.is_some() {
+                    (
+                        State {
+                            form_view: Some(crate::form_present::View {
+                                error: multi_commit_problem
+                                    .unwrap_or_default(),
+                                ..view.clone()
+                            }),
+                            ..state
+                        },
+                        Action::Continue,
+                    )
+                } else if key == crate::mini::Key::Enter
+                    && view.editing
+                    && match current.clone() {
+                        Some(field) => field.type_ == "multiselect",
+                        None => false,
+                    }
+                {
+                    let field = current.clone().unwrap_or_else(|| {
+                        panic!("Invalid_argument(\"option is None\")")
+                    });
+                    let (state, action) =
+                        step_form_view_step(state, view.clone(), key.clone());
+                    match state.form_view.clone() {
+                        Some(committed)
+                            if !committed.editing && committed.error == "" =>
+                        {
+                            let committed = match crate::form_present::answer_of(
+                                committed.clone(),
+                                field.key.clone(),
+                            ) {
+                                Some(_) => committed,
+                                None => {
+                                    let mut answers = vec![(
+                                        field.key.clone(),
+                                        crate::json::Json::Array(Vec::new()),
+                                    )];
+                                    answers.extend(committed.answers.clone());
+                                    crate::form_present::View {
+                                        answers: answers,
+                                        ..committed
+                                    }
+                                }
+                            };
+                            let committed = if mini_form_single(
+                                committed.clone(),
+                            ) {
+                                committed
+                            } else {
+                                crate::form_present::focus_tab(
+                                    committed.clone(),
+                                    committed.tab + 1,
+                                )
+                            };
+                            (
+                                State {
+                                    form_view: Some(committed),
+                                    ..state
+                                },
+                                action,
+                            )
+                        }
+                        _ => (state, action),
+                    }
+                } else if key == crate::mini::Key::Char("c".to_string())
+                    && match current.clone() {
+                        Some(field) => field.type_ == "external",
+                        None => false,
+                    }
+                {
+                    (state, Action::Continue)
+                } else if (key == crate::mini::Key::Tab
+                    || key == crate::mini::Key::Right
+                    || key == crate::mini::Key::Char("l".to_string()))
+                    && !view.editing
+                    && !is_textual
+                    && current.is_some()
+                {
+                    let problem = match current.clone() {
+                        Some(field) if field.type_ == "external" => {
+                            if crate::form_present::answer_of(
+                                view.clone(),
+                                field.key.clone(),
+                            ) == Some(crate::json::Json::Bool(true))
+                            {
+                                None
+                            } else {
+                                Some(
+                                    "Acknowledge ".to_string()
+                                        + &crate::form_present::field_label(
+                                            field,
+                                        ),
+                                )
+                            }
+                        }
+                        Some(field) => {
+                            crate::form_present::validate_field(
+                                view.clone(),
+                                field,
+                            )
+                        }
+                        None => None,
+                    };
+                    match problem {
+                        Some(problem) => (
+                            State {
+                                form_view: Some(crate::form_present::View {
+                                    error: problem,
+                                    ..view.clone()
+                                }),
+                                ..state
+                            },
+                            Action::Continue,
+                        ),
+                        None => {
+                            if mini_form_single(view.clone())
+                                && crate::form_present::single(view.clone())
+                            {
+                                (
+                                    State {
+                                        form_view: Some(
+                                            crate::form_present::View {
+                                                tab: 1,
+                                                error: "".to_string(),
+                                                ..view.clone()
+                                            },
+                                        ),
+                                        ..state
+                                    },
+                                    Action::Continue,
+                                )
+                            } else {
+                                step_form_view_step(state, view.clone(), key)
+                            }
+                        }
+                    }
+                } else if (key == crate::mini::Key::Shift_tab
+                    || key == crate::mini::Key::Left
+                    || key == crate::mini::Key::Char("h".to_string()))
+                    && !view.editing
+                    && !is_textual
+                    && mini_form_single(view.clone())
+                    && crate::form_present::single(view.clone())
+                {
+                    (
+                        State {
+                            form_view: Some(crate::form_present::View {
+                                tab: if view.tab == 0 { 1 } else { 0 },
+                                error: "".to_string(),
+                                ..view.clone()
+                            }),
+                            ..state
+                        },
+                        Action::Continue,
+                    )
+                } else if !view.editing && !is_textual {
+                    let stay = |view: crate::form_present::View| {
+                        (
+                            State {
+                                form_view: Some(view),
+                                ..state.clone()
+                            },
+                            Action::Continue,
+                        )
+                    };
+                    let pick = |field: crate::form_present::Field,
+                                selected: i64| {
+                        let rows =
+                            crate::form_present::rows(field.clone());
+                        if selected == rows.len() as i64
+                            && crate::form_present::has_custom(field.clone())
+                        {
+                            stay(crate::form_present::View {
+                                selected: selected,
+                                editing: true,
+                                text: crate::form_present::custom_input(
+                                    view.clone(),
+                                    field.clone(),
+                                ),
+                                error: "".to_string(),
+                                ..view.clone()
+                            })
+                        } else {
+                            match list_nth_opt(rows, selected) {
+                                None => stay(crate::form_present::View {
+                                    selected: selected,
+                                    error: "".to_string(),
+                                    ..view.clone()
+                                }),
+                                Some((value, _label, _description)) => {
+                                    if field.type_ == "multiselect" {
+                                        let toggled =
+                                            crate::form_present::toggle_multi(
+                                                crate::form_present::View {
+                                                    selected: selected,
+                                                    ..view.clone()
+                                                },
+                                                field.clone(),
+                                                value,
+                                            );
+                                        stay(
+                                            match crate::form_present::answer_of(
+                                                toggled.clone(),
+                                                field.key.clone(),
+                                            ) {
+                                                Some(_) => toggled,
+                                                None => {
+                                                    let mut answers = vec![(
+                                                        field.key.clone(),
+                                                        crate::json::Json::Array(
+                                                            Vec::new(),
+                                                        ),
+                                                    )];
+                                                    answers.extend(
+                                                        toggled
+                                                            .answers
+                                                            .clone(),
+                                                    );
+                                                    crate::form_present::View {
+                                                        answers: answers,
+                                                        ..toggled
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    } else {
+                                        let candidate =
+                                            crate::form_present::set_answer(
+                                                crate::form_present::View {
+                                                    selected: selected,
+                                                    ..view.clone()
+                                                },
+                                                field.key.clone(),
+                                                value,
+                                            );
+                                        if mini_form_single(view.clone()) {
+                                            match crate::form_present::validate(
+                                                candidate.clone(),
+                                            ) {
+                                                Some(problem) => stay(
+                                                    crate::form_present::View {
+                                                        error: crate::form_present::field_label(
+                                                            field.clone(),
+                                                        ) + ": "
+                                                            + &problem,
+                                                        ..candidate
+                                                    },
+                                                ),
+                                                None => (
+                                                    State {
+                                                        form_view: None,
+                                                        form_scroll: 0,
+                                                        ..state.clone()
+                                                    },
+                                                    Action::Form_outcome(
+                                                        crate::form_present::Outcome::Answered(
+                                                            crate::form_present::reply_answers(
+                                                                candidate,
+                                                            ),
+                                                        ),
+                                                    ),
+                                                ),
+                                            }
+                                        } else {
+                                            stay(
+                                                crate::form_present::focus_tab(
+                                                    candidate,
+                                                    view.tab + 1,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    match (key.clone(), current.clone()) {
+                        (crate::mini::Key::Up, None)
+                        | (crate::mini::Key::Down, None) => {
+                            (state, Action::Continue)
+                        }
+                        (crate::mini::Key::Char(text), None)
+                            if text == "j" || text == "k" =>
+                        {
+                            (state, Action::Continue)
+                        }
+                        (crate::mini::Key::Up, Some(field))
+                        | (crate::mini::Key::Down, Some(field))
+                            if field.type_ != "external" =>
+                        {
+                            let total = crate::form_present::rows(
+                                field.clone(),
+                            )
+                            .len() as i64
+                                + if crate::form_present::has_custom(
+                                    field.clone(),
+                                ) {
+                                    1
+                                } else {
+                                    0
+                                };
+                            if total == 0 {
+                                (state, Action::Continue)
+                            } else {
+                                let delta =
+                                    if key == crate::mini::Key::Up {
+                                        -1
+                                    } else {
+                                        1
+                                    };
+                                stay(crate::form_present::View {
+                                    selected: ((view.selected + delta)
+                                        % total
+                                        + total)
+                                        % total,
+                                    error: "".to_string(),
+                                    ..view.clone()
+                                })
+                            }
+                        }
+                        (crate::mini::Key::Char(text), Some(field))
+                            if (text == "j" || text == "k")
+                                && field.type_ != "external" =>
+                        {
+                            let total = crate::form_present::rows(
+                                field.clone(),
+                            )
+                            .len() as i64
+                                + if crate::form_present::has_custom(
+                                    field.clone(),
+                                ) {
+                                    1
+                                } else {
+                                    0
+                                };
+                            if total == 0 {
+                                (state, Action::Continue)
+                            } else {
+                                let delta = if text == "k" { -1 } else { 1 };
+                                stay(crate::form_present::View {
+                                    selected: ((view.selected + delta)
+                                        % total
+                                        + total)
+                                        % total,
+                                    error: "".to_string(),
+                                    ..view.clone()
+                                })
+                            }
+                        }
+                        (crate::mini::Key::Enter, Some(field))
+                            if field.type_ != "external" =>
+                        {
+                            pick(field, view.selected)
+                        }
+                        (crate::mini::Key::Char(digit), Some(field))
+                            if field.type_ != "external"
+                                && string_length(digit.clone()) == 1
+                                && digit.as_bytes()[0] >= b'1'
+                                && digit.as_bytes()[0] <= b'9' =>
+                        {
+                            let index =
+                                (digit.as_bytes()[0] - b'1') as i64;
+                            let total = crate::form_present::rows(
+                                field.clone(),
+                            )
+                            .len() as i64
+                                + if crate::form_present::has_custom(
+                                    field.clone(),
+                                ) {
+                                    1
+                                } else {
+                                    0
+                                };
+                            if index < total {
+                                pick(field, index)
+                            } else {
+                                (state, Action::Continue)
+                            }
+                        }
+                        (crate::mini::Key::Char(text), Some(field))
+                            if field.type_ != "external"
+                                && text != "l"
+                                && text != "h" =>
+                        {
+                            (state, Action::Continue)
+                        }
+                        (crate::mini::Key::Char(text), None)
+                            if text != "l" && text != "h" =>
+                        {
+                            (state, Action::Continue)
+                        }
+                        (crate::mini::Key::Paste(_), _) => {
+                            (state, Action::Continue)
+                        }
+                        _ => step_form_view_step(state, view.clone(), key),
+                    }
+                } else {
+                    step_form_view_step(state, view.clone(), key)
+                }
+            }
+        }
+    }
+}
+pub fn step_form_view_step(
+    state: State,
+    view: crate::form_present::View,
+    key: crate::mini::Key,
+) -> (State, Action) {
+    let key = if view.editing {
+        key
+    } else {
+        match crate::form_present::current_field(view.clone()) {
+            Some(field) if crate::form_present::textual(field.clone()) => key,
+            _ => match key {
+                crate::mini::Key::Char(text) if text == "h" => {
+                    crate::mini::Key::Left
+                }
+                crate::mini::Key::Char(text) if text == "l" => {
+                    crate::mini::Key::Right
+                }
+                k => k,
+            },
+        }
+    };
+    let view_key = match key.clone() {
+        crate::mini::Key::Tab => Some(crate::form_present::ViewKey::Tab_key),
+        crate::mini::Key::Shift_tab => {
+            Some(crate::form_present::ViewKey::Shift_tab_key)
+        }
+        crate::mini::Key::Up => Some(crate::form_present::ViewKey::Up_key),
+        crate::mini::Key::Down => {
+            Some(crate::form_present::ViewKey::Down_key)
+        }
+        crate::mini::Key::Enter => {
+            Some(crate::form_present::ViewKey::Enter_key)
+        }
+        crate::mini::Key::Escape => {
+            Some(crate::form_present::ViewKey::Escape_key)
+        }
+        crate::mini::Key::Ctrl_c => {
+            Some(crate::form_present::ViewKey::Ctrl_c_key)
+        }
+        crate::mini::Key::Ctrl_d => {
+            Some(crate::form_present::ViewKey::Ctrl_d_key)
+        }
+        crate::mini::Key::Left => {
+            Some(crate::form_present::ViewKey::Left_key)
+        }
+        crate::mini::Key::Right => {
+            Some(crate::form_present::ViewKey::Right_key)
+        }
+        crate::mini::Key::Backspace => {
+            Some(crate::form_present::ViewKey::Backspace_key)
+        }
+        crate::mini::Key::Char(text) if text == " " => {
+            Some(crate::form_present::ViewKey::Space_key)
+        }
+        crate::mini::Key::Char(text) => {
+            Some(crate::form_present::ViewKey::Char_key(text))
+        }
+        crate::mini::Key::Paste(text) => {
+            Some(crate::form_present::ViewKey::Char_key(text))
+        }
+        _ => None,
+    };
+    match view_key {
+        None => (state, Action::Continue),
+        Some(view_key) => {
+            let (view, outcome) =
+                crate::form_present::step_view(view, view_key);
+            let view = match view.effect.clone() {
+                None => view,
+                Some(crate::form_present::Effect::Open_external(url)) => {
+                    let key = match crate::form_present::external_field(
+                        view.clone(),
+                    ) {
+                        Some(field) => field.key,
+                        None => "".to_string(),
+                    };
+                    if crate::tui_effects::open_url(&url) {
+                        crate::form_present::external_opened(view, key)
+                    } else {
+                        crate::form_present::View {
+                            error: "Could not open the URL. Open it manually, then press enter."
+                                .to_string(),
+                            ..crate::form_present::external_opened(view, key)
+                        }
+                    }
+                }
+                Some(crate::form_present::Effect::Copy_external(url)) => {
+                    let key = match crate::form_present::external_field(
+                        view.clone(),
+                    ) {
+                        Some(field) => field.key,
+                        None => "".to_string(),
+                    };
+                    if crate::tui_effects::copy_to_clipboard(None, None, None, None, &url) {
+                        crate::form_present::external_copied(view, key)
+                    } else {
+                        crate::form_present::View {
+                            effect: None,
+                            ..view
+                        }
+                    }
+                }
+            };
+            let outcome = match outcome {
+                Some(outcome) => Some(outcome),
+                None
+                    if key == crate::mini::Key::Enter
+                        && mini_form_single(view.clone())
+                        && view.tab >= 1
+                        && view.error == "" =>
+                {
+                    match crate::form_present::validate(view.clone()) {
+                        Some(_) => None,
+                        None => Some(
+                            crate::form_present::Outcome::Answered(
+                                crate::form_present::reply_answers(
+                                    view.clone(),
+                                ),
+                            ),
+                        ),
+                    }
+                }
+                None => None,
+            };
+            match outcome {
+                Some(outcome) => (
+                    State {
+                        form_view: None,
+                        form_scroll: 0,
+                        ..state
+                    },
+                    Action::Form_outcome(outcome),
+                ),
+                None => (
+                    State {
+                        form_view: Some(view),
+                        ..state
+                    },
+                    Action::Continue,
+                ),
+            }
+        }
+    }
+}
+pub fn step_form_view(
+    width: i64,
+    height: i64,
+    state: State,
+    key: crate::mini::Key,
+) -> (State, Action) {
+    match state.form_view.clone() {
+        None => step_form_view_inner(state, key),
+        Some(view) => {
+            let mono = state.mini.options.mono;
+            let paint = |view: crate::form_present::View| {
+                form_view_paint(state.form_scroll, width, height, mono, view)
+            };
+            let clamp_scroll = |viewport: i64, content_len: i64, scroll: i64| {
+                max(0, min(scroll, max(0, content_len - viewport)))
+            };
+            let reveal = |state: State, view: crate::form_present::View| {
+                if view.editing {
+                    state
+                } else {
+                    let (_lines, viewport, content_len, range) = paint(view);
+                    match range {
+                        None => state,
+                        Some((start, row_height)) => {
+                            let scroll = if start < state.form_scroll {
+                                start
+                            } else {
+                                state.form_scroll
+                            };
+                            let shown = min(row_height, viewport);
+                            let scroll = if viewport > 0
+                                && start + shown > scroll + viewport
+                            {
+                                start + shown - viewport
+                            } else {
+                                scroll
+                            };
+                            State {
+                                form_scroll: clamp_scroll(
+                                    viewport,
+                                    content_len,
+                                    scroll,
+                                ),
+                                ..state
+                            }
+                        }
+                    }
+                }
+            };
+            if key == crate::mini::Key::Page_up
+                || key == crate::mini::Key::Page_down
+            {
+                let (_lines, viewport, content_len, _range) =
+                    paint(view.clone());
+                let delta = if key == crate::mini::Key::Page_up {
+                    -viewport
+                } else {
+                    viewport
+                };
+                (
+                    State {
+                        form_scroll: clamp_scroll(
+                            viewport,
+                            content_len,
+                            state.form_scroll + delta,
+                        ),
+                        ..state
+                    },
+                    Action::Continue,
+                )
+            } else {
+                let digit_index = match key.clone() {
+                    crate::mini::Key::Char(digit)
+                        if string_length(digit.clone()) == 1
+                            && digit.as_bytes()[0] >= b'1'
+                            && digit.as_bytes()[0] <= b'9' =>
+                    {
+                        Some((digit.as_bytes()[0] - b'1') as i64)
+                    }
+                    _ => None,
+                };
+                let offscreen_digit = match (
+                    digit_index,
+                    crate::form_present::current_field(view.clone()),
+                ) {
+                    (Some(index), Some(field))
+                        if !view.editing
+                            && mini_form_unsupported(view.clone()).is_none()
+                            && field.type_ != "external"
+                            && !crate::form_present::textual(field.clone()) =>
+                    {
+                        let total = crate::form_present::rows(field.clone())
+                            .len() as i64
+                            + if crate::form_present::has_custom(field) {
+                                1
+                            } else {
+                                0
+                            };
+                        if index >= total {
+                            None
+                        } else {
+                            let (_lines, viewport, _content_len, range) =
+                                paint(crate::form_present::View {
+                                    selected: index,
+                                    ..view.clone()
+                                });
+                            match range {
+                                Some((start, _height))
+                                    if start < state.form_scroll
+                                        || start
+                                            >= state.form_scroll + viewport =>
+                                {
+                                    Some(index)
+                                }
+                                _ => None,
+                            }
+                        }
+                    }
+                    _ => None,
+                };
+                match offscreen_digit {
+                    Some(index) => {
+                        let view = crate::form_present::View {
+                            selected: index,
+                            error: "".to_string(),
+                            ..view.clone()
+                        };
+                        (
+                            reveal(
+                                State {
+                                    form_view: Some(view.clone()),
+                                    ..state.clone()
+                                },
+                                view,
+                            ),
+                            Action::Continue,
+                        )
+                    }
+                    None => {
+                        let (state, action) =
+                            step_form_view_inner(state.clone(), key);
+                        match state.form_view.clone() {
+                            Some(next)
+                                if next.tab != view.tab
+                                    || next.selected != view.selected =>
+                            {
+                                (reveal(state, next), action)
+                            }
+                            _ => (state, action),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

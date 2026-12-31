@@ -1,0 +1,652 @@
+// Ported from lib/mini_live.ml (ococ 0.1.249)
+use super::*;
+pub fn form_view_paint(
+    scroll: i64,
+    width: i64,
+    height: i64,
+    mono: bool,
+    view: crate::form_present::View,
+) -> (Vec<String>, i64, i64, Option<(i64, i64)>) {
+    let unsupported = mini_form_unsupported(view.clone());
+    let single = mini_form_single(view.clone());
+    let field = crate::form_present::current_field(view.clone());
+    let confirm = unsupported.is_none() && field.is_none();
+    let body_height = max(0, min(17, height) - 1);
+    let compact = width < 56 || body_height < 12;
+    let blank = crate::mini::pad(width, "");
+    let gap = if compact {
+        Vec::new()
+    } else {
+        vec![blank.clone()]
+    };
+    let left = if compact {
+        "".to_string()
+    } else {
+        "  ".to_string()
+    };
+    let pad_line = |line: String| {
+        crate::mini::pad(
+            width,
+            &crate::mini::truncate(width, &(left.clone() + &line)),
+        )
+    };
+    let join_blocks = |blocks: Vec<Vec<String>>| {
+        fn go(gap: Vec<String>, blocks: Vec<Vec<String>>) -> Vec<String> {
+            match blocks.split_first() {
+                None => Vec::new(),
+                Some((block, rest)) if rest.is_empty() => block.clone(),
+                Some((block, rest)) => {
+                    let mut result = block.clone();
+                    result.extend(gap.clone());
+                    result.extend(go(gap, rest.to_vec()));
+                    result
+                }
+            }
+        }
+        go(
+            gap.clone(),
+            list_filter(|block: Vec<String>| !block.is_empty(), blocks),
+        )
+    };
+    let mut selected_range: Option<(i64, i64)> = None;
+    let title_line = {
+        let counter = if unsupported.is_some() || single {
+            None
+        } else if confirm {
+            Some("Review".to_string())
+        } else {
+            Some(format!(
+                "{}/{}",
+                min(view.tab + 1, view.view_fields.len() as i64),
+                view.view_fields.len()
+            ))
+        };
+        let marker = if mono {
+            "*".to_string()
+        } else {
+            "\u{25c6}".to_string()
+        };
+        let suffix = match counter {
+            Some(counter) => " ".to_string() + &counter,
+            None => "".to_string(),
+        };
+        if view.view_title == "" {
+            pad_line(marker + &suffix)
+        } else {
+            let available = max(
+                0,
+                width
+                    - crate::mini::text_width(&left)
+                    - crate::mini::text_width(&marker)
+                    - 1
+                    - crate::mini::text_width(&suffix),
+            );
+            let title = crate::mini::truncate(available, &view.view_title);
+            pad_line(if title == "" {
+                marker + &suffix
+            } else {
+                marker + " " + &title + &suffix
+            })
+        }
+    };
+    let acknowledged = |field: crate::form_present::Field| {
+        crate::form_present::answer_of(view.clone(), field.key.clone())
+            == Some(crate::json::Json::Bool(true))
+    };
+    let action = if confirm {
+        "submit".to_string()
+    } else {
+        match field.clone() {
+            Some(field)
+                if crate::form_present::textual(field.clone())
+                    || view.editing =>
+            {
+                "save".to_string()
+            }
+            Some(field) if field.type_ == "external" => {
+                if acknowledged(field.clone()) {
+                    if single {
+                        "submit".to_string()
+                    } else {
+                        "next".to_string()
+                    }
+                } else if list_mem(field.key.clone(), view.external_ready.clone())
+                {
+                    if width < 24 {
+                        "done".to_string()
+                    } else {
+                        "acknowledge".to_string()
+                    }
+                } else {
+                    "open URL".to_string()
+                }
+            }
+            _ => "choose".to_string(),
+        }
+    };
+    let choices = match field.clone() {
+        Some(field) => crate::form_present::rows(field),
+        None => Vec::new(),
+    };
+    let editing = unsupported.is_none()
+        && !confirm
+        && match field.clone() {
+            Some(field) => {
+                field.type_ != "external"
+                    && (crate::form_present::textual(field) || view.editing)
+            }
+            None => false,
+        };
+    let message_block = match view.view_message.clone() {
+        Some(message) => vec![pad_line(message)],
+        None => Vec::new(),
+    };
+    let body_block = match unsupported.clone() {
+        Some(reason) => join_blocks(vec![
+            vec![pad_line(reason)],
+            vec![pad_line(
+                "This request remains pending until you dismiss it."
+                    .to_string(),
+            )],
+        ]),
+        None => match field.clone() {
+            None => list_map(
+                |field: crate::form_present::Field| {
+                    let value = if field.type_ == "external" {
+                        if acknowledged(field.clone()) {
+                            "acknowledged".to_string()
+                        } else {
+                            "required".to_string()
+                        }
+                    } else {
+                        let shown = match crate::form_present::answer_of(
+                            view.clone(),
+                            field.key.clone(),
+                        ) {
+                            None => "".to_string(),
+                            Some(crate::json::Json::Array(values))
+                                if values.is_empty() =>
+                            {
+                                "".to_string()
+                            }
+                            Some(crate::json::Json::Array(values)) => {
+                                string_concat(
+                                    ", ".to_string(),
+                                    list_map(
+                                        |value: crate::json::Json| {
+                                            match list_find_opt(
+                                                |row: (
+                                                    crate::json::Json,
+                                                    String,
+                                                    Option<String>,
+                                                )| {
+                                                    row.0 == value.clone()
+                                                },
+                                                crate::form_present::rows(
+                                                    field.clone(),
+                                                ),
+                                            ) {
+                                                Some(row) => row.1,
+                                                None => {
+                                                    crate::form_present::scalar_text(
+                                                        value,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        values,
+                                    ),
+                                )
+                            }
+                            Some(value) => match list_find_opt(
+                                |row: (
+                                    crate::json::Json,
+                                    String,
+                                    Option<String>,
+                                )| row.0 == value.clone(),
+                                crate::form_present::rows(field.clone()),
+                            ) {
+                                Some(row) => row.1,
+                                None => crate::form_present::scalar_text(value),
+                            },
+                        };
+                        if shown == "" {
+                            "(not answered)".to_string()
+                        } else {
+                            shown
+                        }
+                    };
+                    pad_line(
+                        crate::form_present::field_label(field) + ": " + &value,
+                    )
+                },
+                view.view_fields.clone(),
+            ),
+            Some(field) => {
+                if field.type_ == "external" {
+                    join_blocks(vec![
+                        vec![pad_line(match field.description.clone() {
+                            Some(description) => description,
+                            None => {
+                                crate::form_present::field_label(field.clone())
+                            }
+                        })],
+                        vec![pad_line(field.url.clone().unwrap_or_default())],
+                        vec![pad_line(
+                            if acknowledged(field.clone()) {
+                                "Acknowledged".to_string()
+                            } else if list_mem(
+                                field.key.clone(),
+                                view.external_ready.clone(),
+                            ) {
+                                "Press enter to acknowledge completion"
+                                    .to_string()
+                            } else {
+                                "Press enter to open the URL".to_string()
+                            },
+                        )],
+                    ])
+                } else {
+                    let question = (match field.description.clone() {
+                        Some(description) => description,
+                        None => crate::form_present::field_label(field.clone()),
+                    }) + if field.required {
+                        " (required)"
+                    } else {
+                        ""
+                    } + if field.type_ == "multiselect" {
+                        " (select all that apply)"
+                    } else {
+                        ""
+                    };
+                    if editing {
+                        vec![pad_line(question)]
+                    } else {
+                        let checked = |value: crate::json::Json| {
+                            match crate::form_present::answer_of(
+                                view.clone(),
+                                field.key.clone(),
+                            ) {
+                                Some(crate::json::Json::Array(values)) => {
+                                    list_mem(value, values)
+                                }
+                                Some(answer) => answer == value,
+                                None => false,
+                            }
+                        };
+                        let marker = |index: i64| {
+                            if mono {
+                                if index == view.selected {
+                                    ">".to_string()
+                                } else {
+                                    " ".to_string()
+                                }
+                            } else if index == view.selected {
+                                "\u{203a} ".to_string()
+                            } else {
+                                "  ".to_string()
+                            }
+                        };
+                        let rows_lines: Vec<Vec<String>> = list_mapi(
+                            |index: i64,
+                             row: (
+                                crate::json::Json,
+                                String,
+                                Option<String>,
+                            )| {
+                                let (value, row_label, description) = row;
+                                let multiple = field.type_ == "multiselect";
+                                let picked = checked(value);
+                                let ordinal = format!("{}.", index + 1);
+                                let box_text = if multiple {
+                                    if picked {
+                                        "[x] ".to_string()
+                                    } else {
+                                        "[ ] ".to_string()
+                                    }
+                                } else {
+                                    "".to_string()
+                                };
+                                let head = marker(index)
+                                    + &ordinal
+                                    + " "
+                                    + &box_text
+                                    + &row_label
+                                    + if !multiple && picked {
+                                        " *"
+                                    } else {
+                                        ""
+                                    };
+                                match description {
+                                    Some(description) => {
+                                        let fits = crate::mini::text_width(
+                                            &ordinal,
+                                        ) + if mono { 1 } else { 0 }
+                                            + 2
+                                            + crate::mini::text_width(
+                                                &row_label,
+                                            )
+                                            + if multiple {
+                                                4
+                                            } else if picked {
+                                                2
+                                            } else {
+                                                0
+                                            }
+                                            + crate::mini::text_width(
+                                                &description,
+                                            )
+                                            <= width
+                                                - if compact { 0 } else { 5 }
+                                                - if mono { 0 } else { 1 };
+                                        if fits {
+                                            vec![pad_line(
+                                                head + " " + &description,
+                                            )]
+                                        } else {
+                                            vec![
+                                                pad_line(head),
+                                                pad_line(
+                                                    string_make(
+                                                        (if mono {
+                                                            1
+                                                        } else {
+                                                            2
+                                                        }) + crate::mini::text_width(
+                                                            &ordinal,
+                                                        ) + 1,
+                                                        b' ',
+                                                    ) + &description,
+                                                ),
+                                            ]
+                                        }
+                                    }
+                                    None => vec![pad_line(head)],
+                                }
+                            },
+                            choices.clone(),
+                        );
+                        let row_lines = list_concat(rows_lines.clone());
+                        let content_offset = message_block.len() as i64
+                            + if message_block.is_empty() {
+                                0
+                            } else {
+                                gap.len() as i64
+                            }
+                            + 1
+                            + gap.len() as i64;
+                        let before_selected = list_fold_left(
+                            |acc: i64, pair: (i64, Vec<String>)| {
+                                if pair.0 < view.selected {
+                                    acc + pair.1.len() as i64
+                                } else {
+                                    acc
+                                }
+                            },
+                            0,
+                            list_mapi(
+                                |i: i64, lines: Vec<String>| (i, lines),
+                                rows_lines.clone(),
+                            ),
+                        );
+                        match list_nth_opt(rows_lines.clone(), view.selected) {
+                            Some(lines) => {
+                                selected_range = Some((
+                                    content_offset + before_selected,
+                                    lines.len() as i64,
+                                ))
+                            }
+                            None => {
+                                if view.selected == choices.len() as i64
+                                    && crate::form_present::has_custom(
+                                        field.clone(),
+                                    )
+                                {
+                                    selected_range = Some((
+                                        content_offset
+                                            + row_lines.len() as i64,
+                                        1,
+                                    ))
+                                }
+                            }
+                        }
+                        let custom = if !crate::form_present::has_custom(
+                            field.clone(),
+                        ) {
+                            Vec::new()
+                        } else {
+                            vec![pad_line(
+                                marker(choices.len() as i64)
+                                    + &format!(
+                                        "{}. Type your own answer",
+                                        choices.len() + 1
+                                    ),
+                            )]
+                        };
+                        let mut rows_and_custom = row_lines;
+                        rows_and_custom.extend(custom);
+                        join_blocks(vec![
+                            vec![pad_line(question)],
+                            rows_and_custom,
+                        ])
+                    }
+                }
+            }
+        },
+    };
+    let error_long = view.error != ""
+        && (view.error.contains('\n')
+            || crate::mini::text_width(&view.error) > width);
+    let content = join_blocks(vec![
+        message_block,
+        body_block,
+        if error_long {
+            list_map(
+                |line: String| pad_line(line),
+                string_split_on_char(b'\n', view.error.clone()),
+            )
+        } else {
+            Vec::new()
+        },
+    ]);
+    let textarea = if !editing {
+        Vec::new()
+    } else {
+        match field.clone() {
+            None => Vec::new(),
+            Some(field) => {
+                let placeholder = if field.type_ == "string" {
+                    field
+                        .placeholder
+                        .clone()
+                        .unwrap_or("Type your answer".to_string())
+                } else {
+                    "Enter a number".to_string()
+                };
+                let mut result = gap.clone();
+                result.push(pad_line(
+                    "\u{2503} ".to_string()
+                        + if view.text == "" {
+                            &placeholder
+                        } else {
+                            &view.text
+                        },
+                ));
+                result
+            }
+        }
+    };
+    let hints = if compact {
+        let mut items: Vec<String> = Vec::new();
+        if unsupported.is_none() {
+            items.push("enter ".to_string() + &action);
+        }
+        items.push("esc dismiss".to_string());
+        if body_height >= 10 {
+            let select =
+                width >= 56 && !choices.is_empty() && !view.editing;
+            items.push(
+                (if select {
+                    "up/down select  tab next  ".to_string()
+                } else {
+                    "".to_string()
+                }) + "pgup/pgdn scroll",
+            );
+        }
+        let limit = max(1, width - crate::mini::text_width(&left));
+        fn wrap(
+            limit: i64,
+            lines: Vec<String>,
+            current: String,
+            rest: Vec<String>,
+        ) -> Vec<String> {
+            match rest.split_first() {
+                None => list_rev(if current == "" {
+                    lines
+                } else {
+                    list_append(vec![current], lines)
+                }),
+                Some((item, tail)) => {
+                    if current == "" {
+                        if crate::mini::text_width(item) <= limit {
+                            wrap(limit, lines, item.clone(), tail.to_vec())
+                        } else {
+                            let head = crate::mini::truncate(limit, item);
+                            let tail_text = string_trim(string_sub(
+                                item.clone(),
+                                string_length(head.clone()),
+                                string_length(item.clone())
+                                    - string_length(head.clone()),
+                            ));
+                            wrap(
+                                limit,
+                                list_append(vec![head], lines),
+                                "".to_string(),
+                                if tail_text == "" {
+                                    tail.to_vec()
+                                } else {
+                                    list_append(vec![tail_text], tail.to_vec())
+                                },
+                            )
+                        }
+                    } else if crate::mini::text_width(&current)
+                        + 1
+                        + crate::mini::text_width(item)
+                        <= limit
+                    {
+                        wrap(
+                            limit,
+                            lines,
+                            current + " " + item,
+                            tail.to_vec(),
+                        )
+                    } else {
+                        wrap(
+                            limit,
+                            list_append(vec![current], lines),
+                            "".to_string(),
+                            list_append(vec![item.clone()], tail.to_vec()),
+                        )
+                    }
+                }
+            }
+        }
+        list_map(
+            |line: String| pad_line(line),
+            wrap(limit, Vec::new(), "".to_string(), items),
+        )
+    } else {
+        let hint = if unsupported.is_some() {
+            "esc dismiss".to_string()
+        } else if confirm {
+            "enter submit   esc dismiss".to_string()
+        } else if editing {
+            "enter save   esc dismiss".to_string()
+        } else {
+            match field.clone() {
+                Some(field) if field.type_ == "external" => {
+                    "enter ".to_string() + &action + "   esc dismiss"
+                }
+                _ => {
+                    if mono {
+                        "up/down select   enter choose   tab next   esc dismiss"
+                            .to_string()
+                    } else {
+                        "\u{2191}\u{2193} select   enter choose   tab next   esc dismiss"
+                            .to_string()
+                    }
+                }
+            }
+        };
+        if view.error == "" {
+            vec![pad_line(hint)]
+        } else {
+            let available = width
+                - crate::mini::text_width(&left)
+                - crate::mini::text_width(&hint)
+                - 1;
+            if available <= 0 {
+                vec![pad_line(hint), pad_line(view.error.clone())]
+            } else {
+                let error = crate::mini::truncate(available, &view.error);
+                vec![pad_line(
+                    hint.clone()
+                        + &string_make(
+                            max(
+                                1,
+                                width
+                                    - crate::mini::text_width(&left)
+                                    - crate::mini::text_width(&hint)
+                                    - crate::mini::text_width(&error),
+                            ),
+                            b' ',
+                        )
+                        + &error,
+                )]
+            }
+        }
+    };
+    let compact_error = if compact && view.error != "" {
+        vec![pad_line(view.error.clone())]
+    } else {
+        Vec::new()
+    };
+    let fixed = gap.len() as i64
+        + 1
+        + gap.len() as i64
+        + textarea.len() as i64
+        + compact_error.len() as i64
+        + hints.len() as i64
+        + gap.len() as i64;
+    let viewport = max(0, body_height - fixed);
+    let content_len = content.len() as i64;
+    let content = if content_len <= viewport {
+        content
+    } else {
+        let offset = max(0, min(scroll, content_len - viewport));
+        list_filteri(
+            |i: i64, _line: String| i >= offset && i < offset + viewport,
+            content,
+        )
+    };
+    let mut result = gap.clone();
+    result.push(title_line);
+    result.extend(gap.clone());
+    result.extend(content);
+    result.extend(textarea);
+    result.extend(compact_error);
+    result.extend(hints);
+    result.extend(gap);
+    (result, viewport, content_len, selected_range)
+}
+pub fn form_view_lines(
+    scroll: i64,
+    width: i64,
+    height: i64,
+    mono: bool,
+    view: crate::form_present::View,
+) -> Vec<String> {
+    let (lines, _viewport, _content_len, _selected) =
+        form_view_paint(scroll, width, height, mono, view);
+    lines
+}

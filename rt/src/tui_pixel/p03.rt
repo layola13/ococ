@@ -23,13 +23,13 @@ pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_t
         None => "".to_string(),
     };
     let right = format!("{} of {}  esc", index + 1, count);
-    let name_w = std::cmp::max(0, width - 4 - crate::tui::text_width(right.clone()) - 2);
-    let shown_name_w = std::cmp::min(name_w, crate::tui::text_width(name.clone()));
+    let name_w = std::cmp::max(0, width - 4 - crate::tui::text_width(&right) - 2);
+    let shown_name_w = std::cmp::min(name_w, crate::tui::text_width(&name));
     let header = row(Some(bg.clone()), width, notty_image::hcat(vec![
         fill(2, 1, bg.clone()),
-        text(Some(theme.text_base.clone()), Some(bg.clone()), Some(!new_designs), shown_name_w, crate::tui::truncate(name_w, name.clone())),
-        fill(std::cmp::max(0, width - 4 - shown_name_w - crate::tui::text_width(right.clone())), 1, bg.clone()),
-        text(Some(theme.text_muted.clone()), Some(bg.clone()), None, crate::tui::text_width(right.clone()), right),
+        text(Some(theme.text_base.clone()), Some(bg.clone()), Some(!new_designs), shown_name_w, crate::tui::truncate(name_w, &name)),
+        fill(std::cmp::max(0, width - 4 - shown_name_w - crate::tui::text_width(&right)), 1, bg.clone()),
+        text(Some(theme.text_muted.clone()), Some(bg.clone()), None, crate::tui::text_width(&right), right),
         fill(2, 1, bg.clone()),
     ]));
     let playable: bool = match item.clone() {
@@ -80,12 +80,12 @@ pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_t
     let stage = match osd {
         None => stage,
         Some(message) => {
-            let w = crate::tui::text_width(message.clone()) + 4;
+            let w = crate::tui::text_width(&message) + 4;
             let raised = theme.background_raised_high.clone();
             overlay(std::cmp::max(0, (width - w) / 2), 1,
                 row(Some(raised.clone()), w, notty_image::hcat(vec![
                     fill(2, 1, raised.clone()),
-                    text(Some(theme.text_base.clone()), Some(raised.clone()), None, crate::tui::text_width(message.clone()), message),
+                    text(Some(theme.text_base.clone()), Some(raised.clone()), None, crate::tui::text_width(&message), message),
                     fill(2, 1, raised.clone()),
                 ])),
                 stage)
@@ -99,12 +99,12 @@ pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_t
             Some(item) => {
                 let dims: Option<(i64, i64)> = match media_image_source(item.clone()) {
                     Some(source) => match image_bytes_of_uri(source) {
-                        Some(bytes) => crate::image_resize::dimensions(bytes),
+                        Some(bytes) => crate::image_resize::dimensions(bytes.as_bytes()),
                         None => None,
                     },
                     None => None,
                 };
-                let name_trunc: String = crate::tui_util::truncate_middle(name.clone(), 40);
+                let name_trunc: String = crate::tui_util::truncate_middle(&name, 40);
                 let mut rows: Vec<(String, String)> = vec![
                     ("Name".to_string(), name_trunc),
                     ("Type".to_string(), if item.mime == "".to_string() {
@@ -147,7 +147,7 @@ pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_t
                     let trunc: String = crate::tui_util::truncate_middle(path, 40);
                     rows.push(("Path".to_string(), trunc));
                 }
-                let inner0 = rows.iter().fold(0, |acc, (_, v)| std::cmp::max(acc, 12 + crate::tui::text_width(v.clone())));
+                let inner0 = rows.iter().fold(0, |acc, (_, v)| std::cmp::max(acc, 12 + crate::tui::text_width(&v)));
                 let inner = std::cmp::min(inner0, std::cmp::max(4, width - 8));
                 let box_w = inner + 4;
                 let raised = theme.background_raised_base.clone();
@@ -163,7 +163,7 @@ pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_t
                     ])
                 };
                 let title = " Details ";
-                let top = format!("\u{256d}\u{2500}{}{}\u{256e}", title, repeat_str("\u{2500}".to_string(), std::cmp::max(0, box_w - 3 - crate::tui::text_width(title.to_string()))));
+                let top = format!("\u{256d}\u{2500}{}{}\u{256e}", title, repeat_str("\u{2500}".to_string(), std::cmp::max(0, box_w - 3 - crate::tui::text_width(title))));
                 let mut box_rows = vec![text(Some(theme.border_base.clone()), Some(raised.clone()), None, box_w, top)];
                 box_rows.extend(rows.into_iter().map(|kv| line(kv)));
                 box_rows.push(text(Some(theme.border_base.clone()), Some(raised.clone()), None, box_w, format!("\u{2570}{}\u{256f}", repeat_str("\u{2500}".to_string(), box_w - 2))));
@@ -230,7 +230,7 @@ pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_t
                 text(Some(border.clone()), Some(bg.clone()), None, card_w, format!("{}{}{}", bl, repeat_str(hz.to_string(), inner_w), br)),
                 exact(Some(bg.clone()), card_w, 1, notty_image::hsnap(Middle, card_w,
                     text(Some(if current { theme.text_base.clone() } else { theme.text_muted.clone() }), Some(bg.clone()), None,
-                        std::cmp::min(card_w, crate::tui::text_width(trunc_name.clone())), trunc_name))),
+                        std::cmp::min(card_w, crate::tui::text_width(&trunc_name)), trunc_name))),
             ])
         }).collect::<Vec<_>>();
         let total_w = shown * card_w + (shown - 1) * 2;
@@ -266,12 +266,12 @@ pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_t
     let raised = theme.background_raised_base.clone();
     let groups_raw: Vec<(String, Vec<(String, String)>)> = crate::tui_screens::media_keys_groups();
     let groups: Vec<(i64, notty_image::Image)> = groups_raw.into_iter().map(|(title, entries)| {
-        let w = entries.iter().fold(crate::tui::text_width(title.clone()), |acc, (_, v)| std::cmp::max(acc, 7 + crate::tui::text_width(v.clone())));
+        let w = entries.iter().fold(crate::tui::text_width(title.clone()), |acc, (_, v)| std::cmp::max(acc, 7 + crate::tui::text_width(&v)));
         let mut rows = vec![text(Some(theme.text_base.clone()), Some(raised.clone()), Some(true), w, title)];
         rows.extend(entries.into_iter().map(|(k, v)| {
             notty_image::hcat(vec![
                 exact(Some(raised.clone()), 7, 1, text(Some(theme.text_base.clone()), Some(raised.clone()), None, 7, k)),
-                text(Some(theme.text_muted.clone()), Some(raised.clone()), None, crate::tui::text_width(v.clone()), v),
+                text(Some(theme.text_muted.clone()), Some(raised.clone()), None, crate::tui::text_width(&v), v),
             ])
         }));
         rows.push(fill(w, 1, raised.clone()));
@@ -302,7 +302,7 @@ pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_t
         ])
     };
     let mut box_rows = vec![text(Some(theme.border_base.clone()), Some(raised.clone()), None, box_w,
-        format!("\u{256d}\u{2500}{}{}\u{256e}", title, repeat_str("\u{2500}".to_string(), std::cmp::max(0, box_w - 3 - crate::tui::text_width(title.to_string())))))];
+        format!("\u{256d}\u{2500}{}{}\u{256e}", title, repeat_str("\u{2500}".to_string(), std::cmp::max(0, box_w - 3 - crate::tui::text_width(title)))))];
     if pad_top == 1 {
         box_rows.push(side(fill(inner, 1, raised.clone())));
     }
@@ -327,12 +327,12 @@ pub fn media_pip_image(mut theme: crate::tui_theme::T, mut width: i64, mut heigh
     let title_bg = theme.background_raised_high.clone();
     let name: String = crate::tui_screens::media_name(item.clone());
     let name_w = std::cmp::max(0, pip_w - 2 - 1 - 1 - 1 - 1 - 2);
-    let shown_name_w = std::cmp::min(name_w, crate::tui::text_width(name.clone()));
+    let shown_name_w = std::cmp::min(name_w, crate::tui::text_width(&name));
     let title = row(Some(title_bg.clone()), pip_w, notty_image::hcat(vec![
         fill(1, 1, title_bg.clone()),
         text(Some(theme.text_muted.clone()), Some(title_bg.clone()), None, 1, "\u{283f}".to_string()),
         fill(1, 1, title_bg.clone()),
-        text(Some(theme.text_base.clone()), Some(title_bg.clone()), None, shown_name_w, crate::tui::truncate(name_w, name)),
+        text(Some(theme.text_base.clone()), Some(title_bg.clone()), None, shown_name_w, crate::tui::truncate(name_w, &name)),
         fill(std::cmp::max(0, name_w - shown_name_w), 1, title_bg.clone()),
         fill(1, 1, title_bg.clone()),
         text(Some(theme.text_action_secondary.base.clone()), Some(title_bg.clone()), None, 1, "\u{2922}".to_string()),
@@ -402,7 +402,7 @@ pub fn span_tokens(mut spans: Vec<Span>) -> Vec<(String, bool, Span)> {
 }
 
 pub fn span_image(mut bg: crate::tui_theme::Color, mut sp: Span, mut s: String) -> notty_image::Image {
-    text(Some(sp.span_fg.clone()), Some(bg.clone()), Some(sp.span_bold), crate::tui::text_width(s.clone()), s)
+    text(Some(sp.span_fg.clone()), Some(bg.clone()), Some(sp.span_bold), crate::tui::text_width(&s), s)
 }
 
 pub fn styled_paragraph(mut bg: crate::tui_theme::Color, mut width: i64, mut spans: Vec<Span>) -> notty_image::Image {
@@ -415,11 +415,11 @@ pub fn styled_paragraph(mut bg: crate::tui_theme::Color, mut width: i64, mut spa
         let mut acc: Vec<String> = vec![];
         let mut rest = text;
         loop {
-            if crate::tui::text_width(rest.clone()) <= width {
+            if crate::tui::text_width(&rest) <= width {
                 acc.push(rest);
                 break;
             }
-            let mut head = crate::tui::truncate(width, rest.clone());
+            let mut head = crate::tui::truncate(width, &rest);
             if head == "".to_string() {
                 head = rest[..std::cmp::min(1, rest.len())].to_string();
             }
@@ -434,13 +434,13 @@ pub fn styled_paragraph(mut bg: crate::tui_theme::Color, mut width: i64, mut spa
     let mut current_w = 0i64;
     for (text, space, sp) in tokens {
         if space {
-            if !current.is_empty() && current_w + crate::tui::text_width(text.clone()) <= width {
-                current_w += crate::tui::text_width(text.clone());
+            if !current.is_empty() && current_w + crate::tui::text_width(&text) <= width {
+                current_w += crate::tui::text_width(&text);
                 current.push((text, sp));
             }
         } else {
             for chunk in chunks(text) {
-                let w = crate::tui::text_width(chunk.clone());
+                let w = crate::tui::text_width(&chunk);
                 if !current.is_empty() && current_w + w > width {
                     /* drop trailing spaces at the wrap point */
                     while matches!(current.last(), Some((t, _)) if t.trim() == "") {
@@ -540,7 +540,7 @@ pub fn status_image(mut base: Option<notty_image::Image>, mut new_designs: Optio
                 _ => theme.text_muted.clone(),
             };
             /* dialog-status.tsx detail Switch, shared with the panel rendering: a failed server shows its error text (empty when absent), never an invented "failed" */
-            let detail: String = crate::tui_dialogs::status_detail(server.clone());
+            let detail: String = crate::tui_dialogs::status_detail(&server);
             let text_col = std::cmp::max(1, inner - 2);
             let wrapped = styled_paragraph(bg.clone(), text_col, vec![
                 span(Some(true), theme.text_base.clone(), server.name.clone()),
@@ -594,7 +594,7 @@ pub fn debug_image(mut base: Option<notty_image::Image>, mut new_designs: Option
         let description: String = crate::tui_dialogs::debug_description.to_string();
         let note = format!("{}.", description);
         let right = legacy_footer_actions_image(theme.clone(), inner, None, None, Some(vec![copy_action.clone()]));
-        let right_w = crate::tui::text_width(copy_action.action_title.clone()) + 1 + crate::tui::text_width(copy_action.action_key.clone());
+        let right_w = crate::tui::text_width(&copy_action.action_title) + 1 + crate::tui::text_width(&copy_action.action_key);
         if width < 60 {
             notty_image::vcat(vec![
                 row(Some(bg.clone()), inner, text(Some(theme.text_muted.clone()), Some(bg.clone()), None, inner, note)),
@@ -602,8 +602,8 @@ pub fn debug_image(mut base: Option<notty_image::Image>, mut new_designs: Option
             ])
         } else {
             row(Some(bg.clone()), inner, notty_image::hcat(vec![
-                text(Some(theme.text_muted.clone()), Some(bg.clone()), None, crate::tui::text_width(note.clone()), note.clone()),
-                fill(std::cmp::max(2, inner - crate::tui::text_width(note) - right_w), 1, bg.clone()),
+                text(Some(theme.text_muted.clone()), Some(bg.clone()), None, crate::tui::text_width(&note), note.clone()),
+                fill(std::cmp::max(2, inner - crate::tui::text_width(&note) - right_w), 1, bg.clone()),
                 exact(Some(bg.clone()), right_w, 1, notty_image::hsnap(Right, right_w, right)),
             ]))
         }

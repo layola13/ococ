@@ -1,6 +1,4 @@
 // Ported from lib/form_elicitation.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
-pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
 
 /* ACP form elicitation, mirroring opencode v2.6.6
    packages/cli-rs/crates/acp/src/elicitation.rs: a Form becomes an ACP
@@ -8,53 +6,38 @@ pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
    kinds (question, websearch.provider), never collecting secrets;
    answers map back through the custom-answer fields. The TUI
    dialog and the terminal prompt are the other form surfaces.  */
+
 pub const unshown_question_message: &str = "The question couldn't be shown to the user in this client. Continue without an answer: make reasonable assumptions and state them, or ask the user in your reply if you can't proceed.";
 
 // password|passphrase|secret|token|api[_ -]?key|credential|private[_ -]?key
-pub fn credential_like_text(text: RtTodo) {
-    {
-        /* elicitation.rs CREDENTIAL is a Rust regex with (?i), whose
+pub fn credential_like_text(text: &str) -> bool {
+    /* elicitation.rs CREDENTIAL is a Rust regex with (?i), whose
      unicode simple case folding also matches U+017F (long s,
      folds to s) and U+212A (Kelvin, folds to k): "ſecret" and
      "toKen" are credential-like there, so fold every code point
      instead of ASCII-lowercasing the bytes  */
-        let folded = crate::fuzzy::codepoints(text).iter().cloned().map(|cp| crate::unicode_norm::case_fold(cp)).collect::<Vec<_>>();
-        {
-            fn contains(needle: RtTodo) {
-                {
-                    let needle = crate::fuzzy::codepoints(needle);
-                    {
-                        fn starts_at(haystack: RtTodo, needle: RtTodo) {
-                            match (haystack, needle) {
-                                (_, []) => true,
-                                ([], _) => false,
-                                (/* RT-TODO: cons pattern head/tail */ [h, ..] /* tail: hs */, /* RT-TODO: cons pattern head/tail */ [n, ..] /* tail: ns */) => ((h == n) && (starts_at)(hs, ns)),
-                            }
-                        }
-                        {
-                            fn go(__arg: RtTodo) {
-                                match __arg {
-                                    [] => (needle == Vec::new()),
-                                    haystack @ /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: rest */ => ((starts_at)(haystack, needle) || (go)(rest)),
-                                }
-                            }
-                            (go)(folded)
-                        }
-                    }
-                }
-            }
-            vec!["password", "passphrase", "secret", "token", "api_key", "api-key", "api key", "apikey", "credential", "private_key", "private-key", "private key", "privatekey"].iter().cloned().any(contains)
-        }
-    }
+    let folded: Vec<i64> = crate::fuzzy::codepoints(text.to_string())
+        .into_iter().map(crate::unicode_norm::case_fold).collect();
+    let contains = |needle: &str| -> bool {
+        let needle = crate::fuzzy::codepoints(needle.to_string());
+        if needle.is_empty() { return true; }
+        folded.windows(needle.len()).any(|window| window == needle.as_slice())
+    };
+    [
+        "password", "passphrase", "secret", "token", "api_key",
+        "api-key", "api key", "apikey", "credential", "private_key",
+        "private-key", "private key", "privatekey",
+    ].iter().any(|needle| contains(needle))
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Field {
-    pub key: String,
-    pub key_raw: Option<crate::json::Json>,
-    pub type_: String,
+    pub key: String, // text(field, "key"): "" unless a string
+    pub key_raw: Option<crate::json::Json>, // the raw key member, for required[]
+    pub type_: String, // kind_of: "" unless a string
     pub title: Option<String>,
     pub description: Option<String>,
+    // title/description copied into the schema verbatim, any type
     pub title_raw: Option<crate::json::Json>,
     pub description_raw: Option<crate::json::Json>,
     pub required: bool,
@@ -62,434 +45,475 @@ pub struct Field {
     pub hidden: bool,
     pub default: Option<crate::json::Json>,
     pub options: Vec<(String, String, Option<String>)>,
+    // has_options: multiselect, or an options member present at all
+    // (even null / non-array / empty)
     pub has_options: bool,
     pub options_raw: Vec<crate::json::Json>,
     pub format_raw: Option<crate::json::Json>,
-    pub min_length: Option<f64>,
+    pub min_length: Option<f64>, // as_f64
     pub max_length_raw: Option<crate::json::Json>,
     pub pattern_raw: Option<crate::json::Json>,
     pub minimum_raw: Option<crate::json::Json>,
     pub maximum_raw: Option<crate::json::Json>,
-    pub min_items: Option<f64>,
-    pub has_min_items: bool,
+    pub min_items: Option<f64>, // as_f64
+    pub has_min_items: bool, // member present, even null
     pub has_max_items: bool,
     pub max_items_raw: Option<crate::json::Json>,
     pub when_: Option<crate::json::Json>,
 }
 
-// text(field, "key"): "" unless a string
-// the raw key member, for required[]
-// kind_of: "" unless a string
-// title/description copied into the schema verbatim, any type
-/* has_options: multiselect, or an options member present at all
-     (even null / non-array / empty)  */
-// as_f64
-// as_f64
-// member present, even null
 /* elicitation.rs reads members off the raw field JSON with
    defaults (kind_of/text/flag/options), so a field missing its
    key or type, or not an object at all, still takes part: its
    kind and key read "", flags false, options empty.  */
-pub fn field_of_json(json: RtTodo) {
-    {
-        let fields = match json {
-            crate::json::Json::Object(fields) => fields,
-            _ => Vec::new(),
-        };
-        {
-            fn raw(name: RtTodo) {
-                fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone())
-            }
-            {
-                fn string(name: RtTodo) {
-                    match (raw)(name) {
-                        Some(crate::json::Json::String(value)) => Some(value),
-                        _ => None,
-                    }
-                }
-                {
-                    fn bool(name: RtTodo) {
-                        ((raw)(name) == Some(crate::json::Json::Bool(true)))
-                    }
-                    {
-                        fn float(name: RtTodo) {
-                            match (raw)(name) {
-                                Some(crate::json::Json::Number(text)) => (float_of_string_opt)(text),
-                                _ => None,
-                            }
-                        }
-                        {
-                            let options_raw = match (raw)("options") {
-                                Some(crate::json::Json::Array(items)) => items,
-                                _ => Vec::new(),
-                            };
-                            {
-                                let type_ = (string)("type").unwrap_or("");
-                                Field { key: (string)("key").unwrap_or(""), key_raw: (raw)("key"), type_, title: (string)("title"), description: (string)("description"), title_raw: (raw)("title"), description_raw: (raw)("description"), required: (bool)("required"), custom: (bool)("custom"), hidden: (bool)("hidden"), default: (raw)("default"), options: options_raw.iter().cloned().filter_map(|__arg| match __arg {
-                                    crate::json::Json::Object(option_fields) => match (option_fields.iter().find(|(k, _)| *k == "value").map(|(_, v)| v.clone()), option_fields.iter().find(|(k, _)| *k == "label").map(|(_, v)| v.clone())) {
-                                        (Some(crate::json::Json::String(value)), Some(crate::json::Json::String(label))) => Some(value, label, match option_fields.iter().find(|(k, _)| *k == "description").map(|(_, v)| v.clone()) {
-                                            Some(crate::json::Json::String(description)) => Some(description),
-                                            _ => None,
-                                        }),
-                                        _ => None,
-                                    },
-                                    _ => None,
-                                }).collect::<Vec<_>>(), has_options: ((type_ == "multiselect") || ((raw)("options") != None)), options_raw, format_raw: (raw)("format"), min_length: (float)("minLength"), max_length_raw: (raw)("maxLength"), pattern_raw: (raw)("pattern"), minimum_raw: (raw)("minimum"), maximum_raw: (raw)("maximum"), min_items: (float)("minItems"), has_min_items: ((raw)("minItems") != None), has_max_items: ((raw)("maxItems") != None), max_items_raw: (raw)("maxItems"), when_: (raw)("when") }
-                            }
-                        }
-                    }
-                }
-            }
+pub fn field_of_json(json: &crate::json::Json) -> Field {
+    let fields: Vec<(String, crate::json::Json)> = match json {
+        crate::json::Json::Object(fields) => fields.clone(),
+        _ => Vec::new(),
+    };
+    let raw = |name: &str| -> Option<crate::json::Json> {
+        fields.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+    };
+    let string = |name: &str| -> Option<String> {
+        match raw(name) {
+            Some(crate::json::Json::String(value)) => Some(value),
+            _ => None,
         }
-    }
-}
-
-pub fn is_select(field: RtTodo) {
-    (((field.type_ == "string") || (field.type_ == "multiselect")) && field.has_options)
-}
-
-pub fn credential_like(field: RtTodo) {
-    {
-        let labels = if ((field.type_ == "string") || (field.type_ == "multiselect")) {
-            field.options_raw.iter().cloned().filter_map(|__arg| match __arg {
-                crate::json::Json::Object(option_fields) => match option_fields.iter().find(|(k, _)| *k == "label").map(|(_, v)| v.clone()) {
-                    Some(crate::json::Json::String(label)) => Some(label),
+    };
+    let bool_ = |name: &str| raw(name) == Some(crate::json::Json::Bool(true));
+    let float = |name: &str| -> Option<f64> {
+        match raw(name) {
+            Some(crate::json::Json::Number(text)) => text.parse::<f64>().ok(),
+            _ => None,
+        }
+    };
+    let options_raw = match raw("options") {
+        Some(crate::json::Json::Array(items)) => items,
+        _ => Vec::new(),
+    };
+    let type_ = string("type").unwrap_or_default();
+    let options = options_raw.iter().filter_map(|option| {
+        let option_fields = match option {
+            crate::json::Json::Object(fields) => fields,
+            _ => return None,
+        };
+        let member = |name: &str| {
+            option_fields.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+        };
+        match (member("value"), member("label")) {
+            (Some(crate::json::Json::String(value)),
+             Some(crate::json::Json::String(label))) => Some((
+                value, label,
+                match member("description") {
+                    Some(crate::json::Json::String(description)) => Some(description),
                     _ => None,
                 },
-                _ => None,
-            }).collect::<Vec<_>>()
-        } else {
-            Vec::new()
-        };
-        {
-            /* key/title/description count only as strings: a missing key
-     contributes nothing, not ""  */
-            let texts = { let mut v = match field.key_raw {
-                Some(crate::json::Json::String(key)) => vec![key],
-                _ => Vec::new(),
-            }.clone(); v.extend({ let mut v = field.title.into_iter().collect::<Vec<_>>().clone(); v.extend({ let mut v = field.description.into_iter().collect::<Vec<_>>().clone(); v.extend(labels); v }); v }); v };
-            texts.iter().cloned().any(credential_like_text)
+            )),
+            _ => None,
         }
+    }).collect();
+    Field {
+        key: string("key").unwrap_or_default(),
+        key_raw: raw("key"),
+        has_options: type_ == "multiselect" || raw("options").is_some(),
+        type_,
+        title: string("title"),
+        description: string("description"),
+        title_raw: raw("title"),
+        description_raw: raw("description"),
+        required: bool_("required"),
+        custom: bool_("custom"),
+        hidden: bool_("hidden"),
+        default: raw("default"),
+        options,
+        options_raw,
+        format_raw: raw("format"),
+        min_length: float("minLength"),
+        max_length_raw: raw("maxLength"),
+        pattern_raw: raw("pattern"),
+        minimum_raw: raw("minimum"),
+        maximum_raw: raw("maximum"),
+        min_items: float("minItems"),
+        has_min_items: raw("minItems").is_some(),
+        has_max_items: raw("maxItems").is_some(),
+        max_items_raw: raw("maxItems"),
+        when_: raw("when"),
     }
+}
+
+pub fn is_select(field: &Field) -> bool {
+    (field.type_ == "string" || field.type_ == "multiselect") && field.has_options
+}
+
+pub fn credential_like(field: &Field) -> bool {
+    let labels: Vec<String> = if field.type_ == "string" || field.type_ == "multiselect" {
+        field.options_raw.iter().filter_map(|option| {
+            let option_fields = match option {
+                crate::json::Json::Object(fields) => fields,
+                _ => return None,
+            };
+            match option_fields.iter().find(|(k, _)| k == "label") {
+                Some((_, crate::json::Json::String(label))) => Some(label.clone()),
+                _ => None,
+            }
+        }).collect()
+    } else {
+        Vec::new()
+    };
+    // key/title/description count only as strings: a missing key
+    // contributes nothing, not ""
+    let mut texts: Vec<String> = Vec::new();
+    if let Some(crate::json::Json::String(key)) = &field.key_raw {
+        texts.push(key.clone());
+    }
+    if let Some(title) = &field.title { texts.push(title.clone()); }
+    if let Some(description) = &field.description { texts.push(description.clone()); }
+    texts.extend(labels);
+    texts.iter().any(|text| credential_like_text(text))
 }
 
 /* A choice can't carry a secret, so a choice worded like one is
-   still asked, without its typed answer.  */
-pub fn elicited(field: RtTodo) {
-    if (((is_select)(field) && field.custom) && (credential_like)(field)) {
-        { custom: false, ..field.clone() }
-    } else {
-        field
+   still asked, without its typed answer. */
+pub fn elicited(mut field: Field) -> Field {
+    if is_select(&field) && field.custom && credential_like(&field) {
+        field.custom = false;
     }
+    field
 }
 
-pub fn collects_secret(field: RtTodo) {
-    if (field.type_ == "boolean") {
+pub fn collects_secret(field: &Field) -> bool {
+    if field.type_ == "boolean" {
+        false
+    } else if is_select(field) && !field.custom {
         false
     } else {
-        if ((is_select)(field) && (!field.custom)) {
-            false
-        } else {
-            (credential_like)(field)
-        }
+        credential_like(field)
     }
 }
 
-pub fn custom_key(field: RtTodo) {
-    format!("{}{}", field.key, "_custom")
+pub fn custom_key(field: &Field) -> String {
+    format!("{}_custom", field.key)
 }
 
-pub fn representable(field: RtTodo, keys: RtTodo) {
-    if ((field.type_ != "string") && (field.type_ != "multiselect")) {
+pub fn representable(field: &Field, keys: &[String]) -> bool {
+    if field.type_ != "string" && field.type_ != "multiselect" {
+        true
+    } else if !is_select(field) {
         true
     } else {
-        if (!(is_select)(field)) {
-            true
-        } else {
-            {
-                let values = field.options_raw.iter().cloned().filter_map(|__arg| match __arg {
-                    crate::json::Json::Object(option_fields) => match option_fields.iter().find(|(k, _)| *k == "value").map(|(_, v)| v.clone()) {
-                        Some(crate::json::Json::String(value)) => Some(value),
-                        _ => None,
-                    },
-                    _ => None,
-                }).collect::<Vec<_>>();
-                {
-                    let defaults = match field.default {
-                        None => Vec::new(),
-                        Some(crate::json::Json::String(value)) => vec![value],
-                        Some(crate::json::Json::Array(items)) => items.iter().cloned().filter_map(|__arg| match __arg {
-                            crate::json::Json::String(value) => Some(value),
-                            _ => None,
-                        }).collect::<Vec<_>>(),
-                        Some(_) => Vec::new(),
-                    };
-                    if defaults.iter().cloned().any(|value| (!values.contains(&value))) {
-                        false
-                    } else {
-                        if (!field.custom) {
-                            true
-                        } else {
-                            if (field.required || keys.contains(&(custom_key)(field))) {
-                                false
-                            } else {
-                                ((field.type_ == "string") || ((!field.has_min_items) && (!field.has_max_items)))
-                            }
-                        }
-                    }
-                }
+        let values: Vec<String> = field.options_raw.iter().filter_map(|option| {
+            let option_fields = match option {
+                crate::json::Json::Object(fields) => fields,
+                _ => return None,
+            };
+            match option_fields.iter().find(|(k, _)| k == "value") {
+                Some((_, crate::json::Json::String(value))) => Some(value.clone()),
+                _ => None,
             }
+        }).collect();
+        let defaults: Vec<String> = match &field.default {
+            None => Vec::new(),
+            Some(crate::json::Json::String(value)) => vec![value.clone()],
+            Some(crate::json::Json::Array(items)) => items.iter().filter_map(|item| {
+                match item {
+                    crate::json::Json::String(value) => Some(value.clone()),
+                    _ => None,
+                }
+            }).collect(),
+            Some(_) => Vec::new(),
+        };
+        if defaults.iter().any(|value| !values.contains(value)) {
+            false
+        } else if !field.custom {
+            true
+        } else if field.required || keys.contains(&custom_key(field)) {
+            false
+        } else {
+            field.type_ == "string" || (!field.has_min_items && !field.has_max_items)
         }
     }
 }
 
 /* elicitation.rs number(): an integral f64 under 9e15 as i64,
    else the f64 itself (serde prints a trailing .0 on integral
-   values); a non-finite f64 serializes as null  */
-pub fn number_json(value: RtTodo) {
-    if (!(value).is_finite()) {
+   values); a non-finite f64 serializes as null */
+pub fn number_json(value: f64) -> crate::json::Json {
+    if !value.is_finite() {
         crate::json::Json::Null
+    } else if value.fract() == 0.0 && value.abs() < 9e15 {
+        crate::json::Json::Number((value as i64).to_string())
     } else {
-        if ((value).fract() == 0.0 && ((value).abs() < 9e15)) {
-            crate::json::Json::Number(((value as i64)).to_string())
-        } else {
-            {
-                let text = crate::json::js_number_text(value);
-                crate::json::Json::Number(if ((text.contains(b'.' as char) || text.contains(b'e' as char)) || text.contains(b'E' as char)) {
-                    text
-                } else {
-                    format!("{}{}", text, ".0")
-                })
-            }
-        }
+        let text = crate::json::js_number_text(value);
+        crate::json::Json::Number(
+            if text.contains('.') || text.contains('e') || text.contains('E') {
+                text
+            } else {
+                format!("{}.0", text)
+            })
     }
 }
 
 /* Core rejects an empty string for a required field.
    format/maxLength/pattern copy verbatim, whatever their type;
-   minLength is the as_f64 value, raised to 1 when required.  */
-pub fn string_constraints(field: RtTodo) {
-    { let mut v = match field.format_raw {
-        Some(format) => vec![("format", format)],
-        None => Vec::new(),
-    }.clone(); v.extend({ let mut v = {
-        let min_length = if field.required {
-            Some(std::cmp::max(field.min_length.unwrap_or(0.0), 1.0))
-        } else {
-            field.min_length
-        };
-        match min_length {
-            Some(value) => vec![("minLength", (number_json)(value))],
-            None => Vec::new(),
-        }
-    }.clone(); v.extend({ let mut v = match field.max_length_raw {
-        Some(value) => vec![("maxLength", value)],
-        None => Vec::new(),
-    }.clone(); v.extend(match field.pattern_raw {
-        Some(pattern) => vec![("pattern", pattern)],
-        None => Vec::new(),
-    }); v }); v }); v }
+   minLength is the as_f64 value, raised to 1 when required. */
+pub fn string_constraints(field: &Field) -> Vec<(String, crate::json::Json)> {
+    let mut out: Vec<(String, crate::json::Json)> = Vec::new();
+    if let Some(format) = &field.format_raw {
+        out.push(("format".to_string(), format.clone()));
+    }
+    let min_length = if field.required {
+        Some(field.min_length.unwrap_or(0.0).max(1.0))
+    } else {
+        field.min_length
+    };
+    if let Some(value) = min_length {
+        out.push(("minLength".to_string(), number_json(value)));
+    }
+    if let Some(value) = &field.max_length_raw {
+        out.push(("maxLength".to_string(), value.clone()));
+    }
+    if let Some(pattern) = &field.pattern_raw {
+        out.push(("pattern".to_string(), pattern.clone()));
+    }
+    out
 }
 
 /* enum_options: const/title/description copied when present,
-   whatever their type; a non-object option yields {}  */
-pub fn options_json(field: RtTodo) {
-    crate::json::Json::Array(field.options_raw.iter().cloned().map(|option| {
-        fn member(name: RtTodo) {
+   whatever their type; a non-object option yields {} */
+pub fn options_json(field: &Field) -> crate::json::Json {
+    crate::json::Json::Array(field.options_raw.iter().map(|option| {
+        let member = |name: &str| -> Option<crate::json::Json> {
             match option {
-                crate::json::Json::Object(option_fields) => option_fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()),
+                crate::json::Json::Object(fields) => fields.iter()
+                    .find(|(k, _)| k == name).map(|(_, v)| v.clone()),
                 _ => None,
             }
-        }
-        crate::json::Json::Object(vec![("const", "value"), ("title", "label"), ("description", "description")].iter().cloned().filter_map(|__p0| {
-            let (out, name) = __p0;
-            (member)(name).map(|value| (out, value))
-        }).collect::<Vec<_>>())
-    }).collect::<Vec<_>>())
+        };
+        crate::json::Json::Object(
+            [("const", "value"), ("title", "label"), ("description", "description")]
+                .iter().filter_map(|(out, name)| {
+                    member(name).map(|value| (out.to_string(), value))
+                }).collect())
+    }).collect())
 }
 
-pub fn base_properties(field: RtTodo) {
-    { let mut v = match field.title_raw {
-        Some(title) => vec![("title", title)],
-        None => Vec::new(),
-    }.clone(); v.extend(match field.description_raw {
-        Some(description) => vec![("description", description)],
-        None => Vec::new(),
-    }); v }
+pub fn base_properties(field: &Field) -> Vec<(String, crate::json::Json)> {
+    let mut out: Vec<(String, crate::json::Json)> = Vec::new();
+    if let Some(title) = &field.title_raw {
+        out.push(("title".to_string(), title.clone()));
+    }
+    if let Some(description) = &field.description_raw {
+        out.push(("description".to_string(), description.clone()));
+    }
+    out
 }
 
-pub fn default_property(field: RtTodo) {
-    match field.default {
-        Some(default) => vec![("default", default)],
+pub fn default_property(field: &Field) -> Vec<(String, crate::json::Json)> {
+    match &field.default {
+        Some(default) => vec![("default".to_string(), default.clone())],
         None => Vec::new(),
     }
 }
 
-pub fn other_property(field: RtTodo, description: RtTodo) {
-    ((custom_key)(field), crate::json::Json::Object({ let mut v = vec![("type", crate::json::Json::String("string")), ("title", crate::json::Json::String(format!("{}{}", field.title.unwrap_or(field.key), " (other)"))), ("description", crate::json::Json::String(description))].clone(); v.extend(if (field.type_ == "string") {
-        (string_constraints)(field)
-    } else {
-        Vec::new()
-    }); v }))
+pub fn other_property(field: &Field, description: &str) -> (String, crate::json::Json) {
+    let mut members = vec![
+        ("type".to_string(), crate::json::Json::String("string".to_string())),
+        ("title".to_string(), crate::json::Json::String(format!(
+            "{} (other)", field.title.clone().unwrap_or_else(|| field.key.clone())))),
+        ("description".to_string(),
+         crate::json::Json::String(description.to_string())),
+    ];
+    if field.type_ == "string" {
+        members.extend(string_constraints(field));
+    }
+    (custom_key(field), crate::json::Json::Object(members))
 }
 
-pub fn properties(field: RtTodo) {
-    match field.type_ {
-        "string" => if (!(is_select)(field)) {
-            vec![(field.key, crate::json::Json::Object({ let mut v = vec![("type", crate::json::Json::String("string"))].clone(); v.extend({ let mut v = (base_properties)(field).clone(); v.extend({ let mut v = (string_constraints)(field).clone(); v.extend((default_property)(field)); v }); v }); v }))]
-        } else {
-            {
-                let select = (field.key, crate::json::Json::Object({ let mut v = vec![("type", crate::json::Json::String("string"))].clone(); v.extend({ let mut v = (base_properties)(field).clone(); v.extend({ let mut v = vec![("oneOf", (options_json)(field))].clone(); v.extend((default_property)(field)); v }); v }); v }));
+pub fn properties(field: &Field) -> Vec<(String, crate::json::Json)> {
+    match field.type_.as_str() {
+        "string" => {
+            if !is_select(field) {
+                let mut members = vec![("type".to_string(),
+                    crate::json::Json::String("string".to_string()))];
+                members.extend(base_properties(field));
+                members.extend(string_constraints(field));
+                members.extend(default_property(field));
+                vec![(field.key.clone(), crate::json::Json::Object(members))]
+            } else {
+                let mut members = vec![("type".to_string(),
+                    crate::json::Json::String("string".to_string()))];
+                members.extend(base_properties(field));
+                members.push(("oneOf".to_string(), options_json(field)));
+                members.extend(default_property(field));
+                let select = (field.key.clone(), crate::json::Json::Object(members));
                 if field.custom {
-                    vec![select, (other_property)(field, "Type your own answer")]
+                    vec![select, other_property(field, "Type your own answer")]
                 } else {
                     vec![select]
                 }
             }
-        },
+        }
         "multiselect" => {
             let min_items = if field.required {
-                Some(std::cmp::max(field.min_items.unwrap_or(0.0), 1.0))
+                Some(field.min_items.unwrap_or(0.0).max(1.0))
             } else {
                 field.min_items
             };
-            {
-                let select = (field.key, crate::json::Json::Object({ let mut v = vec![("type", crate::json::Json::String("array"))].clone(); v.extend({ let mut v = (base_properties)(field).clone(); v.extend({ let mut v = vec![("items", crate::json::Json::Object(vec![("anyOf", (options_json)(field))]))].clone(); v.extend({ let mut v = match min_items {
-                    Some(value) => vec![("minItems", (number_json)(value))],
-                    None => Vec::new(),
-                }.clone(); v.extend({ let mut v = match field.max_items_raw {
-                    Some(value) => vec![("maxItems", value)],
-                    None => Vec::new(),
-                }.clone(); v.extend((default_property)(field)); v }); v }); v }); v }); v }));
-                if field.custom {
-                    vec![select, (other_property)(field, "Add your own answer")]
-                } else {
-                    vec![select]
-                }
+            let mut members = vec![("type".to_string(),
+                crate::json::Json::String("array".to_string()))];
+            members.extend(base_properties(field));
+            members.push(("items".to_string(), crate::json::Json::Object(vec![
+                ("anyOf".to_string(), options_json(field))])));
+            if let Some(value) = min_items {
+                members.push(("minItems".to_string(), number_json(value)));
             }
-        },
-        "number" | "integer" => vec![(field.key, crate::json::Json::Object({ let mut v = vec![("type", crate::json::Json::String(field.type_))].clone(); v.extend({ let mut v = (base_properties)(field).clone(); v.extend({ let mut v = match field.minimum_raw {
-            Some(value) => vec![("minimum", value)],
-            None => Vec::new(),
-        }.clone(); v.extend({ let mut v = match field.maximum_raw {
-            Some(value) => vec![("maximum", value)],
-            None => Vec::new(),
-        }.clone(); v.extend((default_property)(field)); v }); v }); v }); v }))],
-        _ => vec![(field.key, crate::json::Json::Object({ let mut v = vec![("type", crate::json::Json::String(field.type_))].clone(); v.extend({ let mut v = (base_properties)(field).clone(); v.extend((default_property)(field)); v }); v }))],
+            if let Some(value) = &field.max_items_raw {
+                members.push(("maxItems".to_string(), value.clone()));
+            }
+            members.extend(default_property(field));
+            let select = (field.key.clone(), crate::json::Json::Object(members));
+            if field.custom {
+                vec![select, other_property(field, "Add your own answer")]
+            } else {
+                vec![select]
+            }
+        }
+        "number" | "integer" => {
+            let mut members = vec![("type".to_string(),
+                crate::json::Json::String(field.type_.clone()))];
+            members.extend(base_properties(field));
+            if let Some(value) = &field.minimum_raw {
+                members.push(("minimum".to_string(), value.clone()));
+            }
+            if let Some(value) = &field.maximum_raw {
+                members.push(("maximum".to_string(), value.clone()));
+            }
+            members.extend(default_property(field));
+            vec![(field.key.clone(), crate::json::Json::Object(members))]
+        }
+        _ => {
+            // boolean and every other kind: type is the kind itself,
+            // title/description/default copied
+            let mut members = vec![("type".to_string(),
+                crate::json::Json::String(field.type_.clone()))];
+            members.extend(base_properties(field));
+            members.extend(default_property(field));
+            vec![(field.key.clone(), crate::json::Json::Object(members))]
+        }
     }
 }
 
-/* boolean and every other kind: type is the kind itself,
-         title/description/default copied  */
 /* IndexMap insert (serde_json preserve_order): a repeated key
-   takes the last value at its first position  */
-pub fn insert_all(entries: RtTodo) {
-    entries.iter().cloned().fold(Vec::new(), |acc, x| (|acc, __p1| {
-        let (key, value) = __p1;
-        if acc.iter().any(|(k, _)| *k == key) {
-            acc.iter().cloned().map(|__p0| {
-                let (other, existing) = __p0;
-                if (other == key) {
-                    (other, value)
-                } else {
-                    (other, existing)
-                }
-            }).collect::<Vec<_>>()
+   takes the last value at its first position */
+pub fn insert_all(entries: Vec<(String, crate::json::Json)>)
+    -> Vec<(String, crate::json::Json)> {
+    let mut acc: Vec<(String, crate::json::Json)> = Vec::new();
+    for (key, value) in entries {
+        if let Some(slot) = acc.iter_mut().find(|(other, _)| *other == key) {
+            slot.1 = value;
         } else {
-            { let mut v = acc.clone(); v.extend(vec![(key, value)]); v }
+            acc.push((key, value));
         }
-    })(acc, x))
+    }
+    acc
 }
 
 /* requestedSchema: only credential-free kinds, no external fields,
    no conditional fields (a non-empty when array; an empty or
    non-array when does not block), hidden required needs a
-   default, every visible field representable.  */
-pub fn requested_schema(form_elicitation: RtTodo, metadata: RtTodo, fields: RtTodo) {
-    if (!form_elicitation) {
-        None
-    } else {
-        {
-            let kind = match metadata {
-                Some(crate::json::Json::Object(fields)) => match fields.iter().find(|(k, _)| *k == "kind").map(|(_, v)| v.clone()) {
-                    Some(crate::json::Json::String(kind)) => Some(kind),
-                    _ => None,
-                },
+   default, every visible field representable. */
+pub fn requested_schema(form_elicitation: bool, metadata: Option<crate::json::Json>,
+                        fields: Vec<crate::json::Json>) -> Option<crate::json::Json> {
+    if !form_elicitation {
+        return None;
+    }
+    let kind = match &metadata {
+        Some(crate::json::Json::Object(fields)) => {
+            match fields.iter().find(|(k, _)| k == "kind") {
+                Some((_, crate::json::Json::String(kind))) => Some(kind.clone()),
                 _ => None,
-            };
-            if ((kind != Some("question")) && (kind != Some("websearch.provider"))) {
-                None
-            } else {
-                {
-                    let elicited_fields = fields.iter().cloned().map(|f| (elicited)((field_of_json)(f))).collect::<Vec<_>>();
-                    if elicited_fields.iter().cloned().any(collects_secret) {
-                        None
-                    } else {
-                        if elicited_fields.iter().cloned().any(|field| ((field.type_ == "external") || match field.when_ {
-                            Some(crate::json::Json::Array(/* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: _ */)) => true,
-                            _ => false,
-                        })) {
-                            None
-                        } else {
-                            if elicited_fields.iter().cloned().any(|field| ((field.hidden && field.required) && (field.default == None))) {
-                                None
-                            } else {
-                                {
-                                    let keys = elicited_fields.iter().cloned().filter_map(|field| match field.key_raw {
-                                        Some(crate::json::Json::String(key)) => Some(key),
-                                        _ => None,
-                                    }).collect::<Vec<_>>();
-                                    {
-                                        let visible = elicited_fields.iter().cloned().filter(|x| (|field| (!field.hidden))(x.clone())).collect::<Vec<_>>();
-                                        if (!visible.iter().cloned().all(|field| (representable)(field, keys))) {
-                                            None
-                                        } else {
-                                            Some(crate::json::Json::Object(vec![("type", crate::json::Json::String("object")), ("properties", crate::json::Json::Object((insert_all)(visible.iter().cloned().flat_map(properties).collect::<Vec<_>>()))), ("required", crate::json::Json::Array(visible.iter().cloned().filter(|x| (|field| field.required)(x.clone())).collect::<Vec<_>>().iter().cloned().filter_map(|field| field.key_raw).collect::<Vec<_>>()))]))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
+        _ => None,
+    };
+    if kind.as_deref() != Some("question") && kind.as_deref() != Some("websearch.provider") {
+        return None;
+    }
+    let elicited_fields: Vec<Field> = fields.iter()
+        .map(|f| elicited(field_of_json(f))).collect();
+    if elicited_fields.iter().any(collects_secret) {
+        return None;
+    }
+    if elicited_fields.iter().any(|field| {
+        field.type_ == "external"
+            || matches!(&field.when_, Some(crate::json::Json::Array(items)) if !items.is_empty())
+    }) {
+        return None;
+    }
+    if elicited_fields.iter().any(|field| {
+        field.hidden && field.required && field.default.is_none()
+    }) {
+        return None;
+    }
+    let keys: Vec<String> = elicited_fields.iter().filter_map(|field| {
+        match &field.key_raw {
+            Some(crate::json::Json::String(key)) => Some(key.clone()),
+            _ => None,
+        }
+    }).collect();
+    let visible: Vec<&Field> = elicited_fields.iter().filter(|f| !f.hidden).collect();
+    if !visible.iter().all(|field| representable(field, &keys)) {
+        return None;
+    }
+    Some(crate::json::Json::Object(vec![
+        ("type".to_string(), crate::json::Json::String("object".to_string())),
+        ("properties".to_string(), crate::json::Json::Object(insert_all(
+            visible.iter().flat_map(|field| properties(field)).collect()))),
+        ("required".to_string(), crate::json::Json::Array(
+            visible.iter().filter(|field| field.required)
+                .filter_map(|field| field.key_raw.clone()).collect())),
+    ]))
+}
+
+pub fn field_answer(field: &Field, content: &[(String, crate::json::Json)])
+    -> Option<crate::json::Json> {
+    if field.type_ != "external" && field.hidden {
+        return field.default.clone();
+    }
+    let value = content.iter().find(|(k, _)| *k == field.key)
+        .map(|(_, v)| v.clone());
+    if (field.type_ != "string" && field.type_ != "multiselect")
+        || !field.custom || !is_select(field) {
+        return value;
+    }
+    let custom = content.iter().find(|(k, _)| *k == custom_key(field))
+        .map(|(_, v)| v.clone());
+    match custom {
+        Some(crate::json::Json::String(custom))
+            if !crate::fuzzy::codepoints(custom.clone()).into_iter()
+                .all(crate::fuzzy::is_js_whitespace) => {
+            if field.type_ == "string" {
+                Some(crate::json::Json::String(custom))
+            } else {
+                let mut items = match value {
+                    Some(crate::json::Json::Array(items)) => items,
+                    _ => Vec::new(),
+                };
+                items.push(crate::json::Json::String(custom));
+                Some(crate::json::Json::Array(items))
+            }
+        }
+        _ => value,
     }
 }
 
-pub fn field_answer(field: RtTodo, content: RtTodo) {
-    if ((field.type_ != "external") && field.hidden) {
-        field.default
-    } else {
-        {
-            let value = content.iter().find(|(k, _)| *k == field.key).map(|(_, v)| v.clone());
-            if ((((field.type_ != "string") && (field.type_ != "multiselect")) || (!field.custom)) || (!(is_select)(field))) {
-                value
-            } else {
-                match content.iter().find(|(k, _)| *k == (custom_key)(field)).map(|(_, v)| v.clone()) {
-                    Some(crate::json::Json::String(custom)) if (!crate::fuzzy::codepoints(custom).iter().cloned().all(crate::fuzzy::is_js_whitespace)) => if (field.type_ == "string") {
-                        Some(crate::json::Json::String(custom))
-                    } else {
-                        Some(crate::json::Json::Array({ let mut v = match value {
-                            Some(crate::json::Json::Array(items)) => items,
-                            _ => Vec::new(),
-                        }.clone(); v.extend(vec![crate::json::Json::String(custom)]); v }))
-                    },
-                    _ => value,
-                }
-            }
-        }
-    }
-}
-
-// Form.Value: a string, number, boolean, or array of strings
-pub fn form_value(__arg: RtTodo) {
-    match __arg {
-        crate::json::Json::String(_) | crate::json::Json::Number(_) | crate::json::Json::Bool(_) => true,
-        crate::json::Json::Array(items) => items.iter().cloned().all(|__arg| match __arg {
-            crate::json::Json::String(_) => true,
-            _ => false,
-        }),
+/* Form.Value: a string, number, boolean, or array of strings */
+pub fn form_value(value: &crate::json::Json) -> bool {
+    match value {
+        crate::json::Json::String(_) | crate::json::Json::Number(_)
+        | crate::json::Json::Bool(_) => true,
+        crate::json::Json::Array(items) => items.iter()
+            .all(|item| matches!(item, crate::json::Json::String(_))),
         crate::json::Json::Null | crate::json::Json::Object(_) => false,
     }
 }
@@ -497,42 +521,48 @@ pub fn form_value(__arg: RtTodo) {
 /* answer(): accept maps content through the fields; anything else
    cancels. Content must be an object (or null/absent) whose every
    value is a Form.Value, and a field without a string key is
-   skipped.  */
-pub fn answer(fields: RtTodo, action: RtTodo, content: RtTodo) {
-    if (action != "accept") {
-        None
-    } else {
-        {
-            let content = match content {
-                None | Some(crate::json::Json::Null) => Some(Vec::new()),
-                Some(crate::json::Json::Object(fields)) => if fields.iter().cloned().all(|__p0| {
-                    let (_, value) = __p0;
-                    (form_value)(value)
-                }) {
-                    Some(fields)
-                } else {
-                    None
-                },
-                Some(_) => None,
-            };
-            match content {
-                None => None,
-                Some(content) => Some((insert_all)(fields.iter().cloned().filter_map(|json| {
-                    let field = (elicited)((field_of_json)(json));
-                    match field.key_raw {
-                        Some(crate::json::Json::String(key)) => (field_answer)(field, content).map(|value| (key, value)),
-                        _ => None,
-                    }
-                }).collect::<Vec<_>>())),
+   skipped. */
+pub fn answer(fields: Vec<crate::json::Json>, action: String,
+              content: Option<crate::json::Json>)
+    -> Option<Vec<(String, crate::json::Json)>> {
+    if action != "accept" {
+        return None;
+    }
+    let content: Vec<(String, crate::json::Json)> = match content {
+        None | Some(crate::json::Json::Null) => Vec::new(),
+        Some(crate::json::Json::Object(fields)) => {
+            if fields.iter().all(|(_, value)| form_value(value)) {
+                fields
+            } else {
+                return None;
             }
         }
-    }
+        Some(_) => return None,
+    };
+    Some(insert_all(fields.iter().filter_map(|json| {
+        let field = elicited(field_of_json(json));
+        match &field.key_raw {
+            Some(crate::json::Json::String(key)) => {
+                field_answer(&field, &content).map(|value| (key.clone(), value))
+            }
+            _ => None,
+        }
+    }).collect()))
 }
 
-// The elicitation/create params (ask()).
-pub fn create_params(session_id: RtTodo, message: RtTodo, requested_schema: RtTodo, _unit: (), tool_call_id: RtTodo) {
-    crate::json::Json::Object({ let mut v = vec![("mode", crate::json::Json::String("form")), ("sessionId", crate::json::Json::String(session_id))].clone(); v.extend({ let mut v = match tool_call_id {
-        Some(id) => vec![("toolCallId", crate::json::Json::String(id))],
-        None => Vec::new(),
-    }.clone(); v.extend(vec![("message", crate::json::Json::String(message)), ("requestedSchema", requested_schema)]); v }); v })
+/* The elicitation/create params (ask()). Caller order (cli):
+   create_params(session_id, tool_call_id, message, schema, ()). */
+pub fn create_params(session_id: String, tool_call_id: Option<String>,
+                     message: String, requested_schema: crate::json::Json,
+                     _unit: ()) -> crate::json::Json {
+    let mut members = vec![
+        ("mode".to_string(), crate::json::Json::String("form".to_string())),
+        ("sessionId".to_string(), crate::json::Json::String(session_id)),
+    ];
+    if let Some(id) = tool_call_id {
+        members.push(("toolCallId".to_string(), crate::json::Json::String(id)));
+    }
+    members.push(("message".to_string(), crate::json::Json::String(message)));
+    members.push(("requestedSchema".to_string(), requested_schema));
+    crate::json::Json::Object(members)
 }

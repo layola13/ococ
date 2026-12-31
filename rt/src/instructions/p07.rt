@@ -162,7 +162,7 @@ pub fn available(policy: &crate::permission::Policy, skills: &[Skill]) -> Vec<Sk
     skills
         .iter()
         .filter(|skill| {
-            crate::permission::evaluate(policy, "skill", &skill.id).effect
+            crate::permission::evaluate(None, policy, "skill", &skill.id).effect
                 != crate::permission::Effect::Deny
         })
         .cloned()

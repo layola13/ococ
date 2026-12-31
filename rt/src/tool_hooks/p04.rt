@@ -20,7 +20,7 @@ pub type Transport = Rc<
         &str,
         &[(String, String)],
         &Json,
-    ) -> Result<(i64, Vec<(String, String)>, String), String>,
+    ) -> Result<(i64, Vec<(String, String)>, String), String> + Drop,
 >;
 
 pub fn max_response_bytes() -> i64 {
@@ -67,7 +67,7 @@ pub fn extract_result(
         if payload == "" || !payload.starts_with('{') {
             None
         } else {
-            match crate::json::parse(payload.clone()) {
+            match crate::json::parse(&payload) {
                 Err(_) => None,
                 Ok(Json::Object(fields)) => {
                     if !fields.iter().any(|(k, _)| k == "id")
@@ -179,18 +179,16 @@ pub fn mcp_call(
                     }
                     Some(Ok(result)) => {
                         let is_error = matches!(
-                            crate::json::find("isError".to_string(), result.clone()),
+                            crate::json::find("isError", &result),
                             Some(Json::Bool(true)));
                         if is_error {
                             let texts: Vec<String> =
-                                match crate::json::find("content".to_string(), result.clone())
+                                match crate::json::find("content", &result)
                                 {
                                     Some(Json::Array(items)) => items
                                         .iter()
                                         .filter_map(|item| {
-                                            match crate::json::find(
-                                                "text".to_string(), item.clone(),
-                                            ) {
+                                            match crate::json::find("text", &item) {
                                                 Some(Json::String(text))
                                                     if text != "" =>
                                                 {
@@ -224,9 +222,9 @@ pub fn mcp_call(
 }
 
 pub fn text_content(result: &Json) -> Option<String> {
-    match crate::json::find("content".to_string(), result.clone()) {
+    match crate::json::find("content", &result) {
         Some(Json::Array(items)) => items.iter().find_map(|item| {
-            match crate::json::find("text".to_string(), item.clone()) {
+            match crate::json::find("text", &item) {
                 Some(Json::String(text)) if text != "" => Some(text),
                 _ => None,
             }
@@ -372,7 +370,7 @@ pub fn strict_optional_string(
 // WebSearchMcp.TextOutput: content is an array of
 // {type: "text", text: string}.
 pub fn strict_text_content(result: &Json) -> Option<Option<String>> {
-    match crate::json::find("content".to_string(), result.clone()) {
+    match crate::json::find("content", &result) {
         Some(Json::Array(items)) => {
             let valid = items.iter().all(|item| match item {
                 Json::Object(fields) => {

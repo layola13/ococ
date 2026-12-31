@@ -116,7 +116,7 @@ pub struct ToolCall {
 // type part = Ai_core.Content_part.t
 pub type Part = crate::ai_core::content_part::ContentPart;
 
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub enum Message {
     // chronological system update, wrapped as user text
     System(String),
@@ -173,7 +173,7 @@ pub fn default_options() -> Options {
     }
 }
 
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub struct Request {
     pub provider: String,
     pub model: String,

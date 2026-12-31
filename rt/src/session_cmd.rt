@@ -1,11 +1,7 @@
 // Ported from lib/session_cmd.ml (ococ 0.1.249)
-// Copy phase: no compile/run/proof. OCaml-inferred types are
-// marked RtTodo; compile phase replaces them with real types.
-// Labelled/optional OCaml args are positionalised in OCaml order;
-// cross-module call sites may need None padding for omitted optionals.
-// RT-TODO categories in this module (counts): cons-pattern x4, ctor-owning-type x149, nested-fn-capture x20, param-type x75, partial-application x10, pipe-complex x2, polyvariant x7, record-type-ambiguous x6, reserved-name x3, return-type x53, value-as-fn x1
-// RT-STUBs in this module: unix_localtime
-pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
+// Labelled/optional OCaml args positionalised in OCaml order;
+// optionals with defaults are plain values (see p01 header).
+// RT-STUB: Unix.localtime (format_updated) is loud, not faked.
 pub mod p01;
 pub use p01::*;
 pub mod p02;

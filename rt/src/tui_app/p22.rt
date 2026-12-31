@@ -10,27 +10,31 @@
 pub type RtUnknown = String;
 pub type RtRef<T> = std::sync::Arc<std::sync::Mutex<T>>;
 
-pub fn rt_ref<T>(value: T) -> RtRef<T> {
+pub fn rt_ref<T: Drop>(value: T) -> RtRef<T> {
     std::sync::Arc::new(std::sync::Mutex::new(value))
 }
 
 // OCaml exception propagation: stubs and stdlib equivalents panic loud;
 // rt_try turns a panic back into the Result<_, String> the contract pins
 // for try/with sites.
-pub fn rt_try<T, F: FnOnce() -> T>(f: F) -> Result<T, String> {
+pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
         .map_err(|_| "OCaml exception".to_string())
 }
 
-pub fn rt_cons<T>(head: T, mut tail: Vec<T>) -> Vec<T> {
+pub fn rt_cons<T: Drop>(head: T, mut tail: Vec<T>) -> Vec<T> {
     tail.insert(0, head);
     tail
 }
 
-pub fn rt_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> {
+pub fn rt_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> {
     a.extend(b);
     a
 }
+
+pub fn rt_max(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
+
+pub fn rt_min(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
 
 pub fn rt_now_secs() -> f64 {
     std::time::SystemTime::now()
@@ -79,10 +83,10 @@ pub fn rt_stub_sys_set_signal<F: Fn(i64)>(_handler: F) {
     panic!("RT-STUB: Sys.set_signal not implemented");
 }
 
-pub fn drive<Ask, PollInterrupt, PollEvent, OnPending, OnSettle, Transport>(shared_state: Option<super::RtRef<super::State>>, on_render: impl Fn(super::State), ask: Option<Ask>, poll_interrupt: Option<PollInterrupt>, poll_event: Option<PollEvent>, on_pending_action: Option<OnPending>, on_settle: Option<OnSettle>, transport: Transport, state: super::State, prompt: String) -> (super::State, Result<(), String>) where Ask: Fn(crate::permission::Request) -> (crate::permission::Reply, Option<String>), PollInterrupt: Fn(crate::tui_live::State) -> bool, PollEvent: Fn(super::State) -> (super::State, super::Action), OnPending: Fn(super::Action, super::State) -> super::State, OnSettle: Fn(crate::session::Session) {
-    let shared_state = match shared_state { Some(ref_) => ref_, None => super::rt_ref(state) };
+pub fn drive<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_state: Option<super::RtRef<super::State>>, on_render: impl Fn(super::State) + Send + Sync + Drop + 'static, ask: Option<Ask>, poll_interrupt: Option<PollInterrupt>, poll_event: Option<PollEvent>, on_pending_action: Option<OnPending>, on_settle: Option<OnSettle>, transport: crate::tui_live::Transport, state: super::State, prompt: String) -> (super::State, Result<(), String>) where Ask: Fn(crate::permission::Request) -> (crate::permission::Reply, Option<String>) + Send + Sync + Drop + 'static, PollInterrupt: Fn(crate::tui_live::State) -> bool + Send + Sync + Drop + 'static, PollEvent: Fn(super::State) -> (super::State, super::Action) + Send + Sync + Drop + 'static, OnPending: Fn(super::Action, super::State) -> super::State + Send + Sync + Drop + 'static, OnSettle: Fn(crate::session::Session) + Send + Sync + Drop + 'static {
+    let shared_state = match shared_state.clone() { Some(ref_) => ref_.clone(), None => super::rt_ref(state.clone()) };
     let (session, live) = super::with_state_lock(
-        |_| (super::tui((*shared_state.lock()).clone()).session, ((*shared_state.lock()).clone()).live),
+        || (super::tui((*shared_state.lock()).clone()).session.clone(), ((*shared_state.lock()).clone()).live.clone()),
     );
     let result = super::drive_impl(
         shared_state,
@@ -101,42 +105,68 @@ pub fn drive<Ask, PollInterrupt, PollEvent, OnPending, OnSettle, Transport>(shar
 }
 
 // --- notty event -> prompt key ---
+pub fn has_mod(mods: &[crate::tui_app::notty::Mod], m: crate::tui_app::notty::Mod) -> bool {
+    mods.contains(&m)
+}
+
+pub fn is_ctrl(letter: u8, event: &crate::tui_app::notty::Event) -> bool {
+    match event.clone() {
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(c), mods)) =>
+            (c == letter || c == letter.to_ascii_uppercase())
+                && super::has_mod(&mods, crate::tui_app::notty::Mod::Ctrl),
+        _ => false,
+    }
+}
+
+pub fn text_of_event(event: &crate::tui_app::notty::Event) -> Option<String> {
+    match event.clone() {
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(c), mods))
+            if !super::has_mod(&mods, crate::tui_app::notty::Mod::Ctrl)
+                && !super::has_mod(&mods, crate::tui_app::notty::Mod::Meta) =>
+            Some(std::iter::repeat(c as char).take(1 as usize).collect::<String>()),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Uchar(u), mods))
+            if !super::has_mod(&mods, crate::tui_app::notty::Mod::Ctrl)
+                && !super::has_mod(&mods, crate::tui_app::notty::Mod::Meta) =>
+            Some(std::iter::repeat(u).take(1 as usize).collect::<String>()),
+        _ => None,
+    }
+}
 // Session-tab bindings (config/keybind.ts): ctrl+tab/alt+down
 //   next, ctrl+shift+tab/alt+up previous, alt+shift+down/up unread,
 //   ctrl+shift+t reopen, ctrl+i history forward.
-pub fn tab_key_of_event(event: crate::tui_app::notty::unescape::Event) -> Option<crate::tui_sidebar::Key> {
-    match event {
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Tab, mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl) =>
+pub fn tab_key_of_event(event: crate::tui_app::notty::Event) -> Option<crate::tui_sidebar::Key> {
+    match event.clone() {
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Tab, mods)) if super::has_mod(&mods, crate::tui_app::notty::Mod::Ctrl) =>
             Some(
-                if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift) {
+                if super::has_mod(&mods, crate::tui_app::notty::Mod::Shift) {
                 crate::tui_sidebar::Key::Ctrl_shift_tab
             } else {
                 crate::tui_sidebar::Key::Ctrl_tab
             },
             ),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Down), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta) =>
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Down), mods)) if super::has_mod(&mods, crate::tui_app::notty::Mod::Meta) =>
             Some(
-                if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift) {
+                if super::has_mod(&mods, crate::tui_app::notty::Mod::Shift) {
                 crate::tui_sidebar::Key::Alt_shift_down
             } else {
                 crate::tui_sidebar::Key::Alt_down
             },
             ),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Up), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta) =>
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Up), mods)) if super::has_mod(&mods, crate::tui_app::notty::Mod::Meta) =>
             Some(
-                if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift) {
+                if super::has_mod(&mods, crate::tui_app::notty::Mod::Shift) {
                 crate::tui_sidebar::Key::Alt_shift_up
             } else {
                 crate::tui_sidebar::Key::Alt_up
             },
             ),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(c), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl) && c >= b'0' && c <= b'9' => Some(crate::tui_sidebar::Key::Leader_digit(if c == b'0' { 10 } else { (c as i64) - (b'0' as i64) })),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'i' | b'I'), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl)
-            && !crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta) => Some(crate::tui_sidebar::Key::Ctrl_i),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(c), mods)) if super::has_mod(&mods, crate::tui_app::notty::Mod::Ctrl) && c >= b'0' && c <= b'9' => Some(crate::tui_sidebar::Key::Leader_digit(if c == b'0' { 10 } else { (c as i64) - (b'0' as i64) })),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'i' | b'I'), mods)) if super::has_mod(&mods, crate::tui_app::notty::Mod::Ctrl)
+            && !super::has_mod(&mods, crate::tui_app::notty::Mod::Meta) => Some(crate::tui_sidebar::Key::Ctrl_i),
         _ =>
-            if crate::tui_notty::is_ctrl(b't', event) {
-                match event {
-                    crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(_), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift) => Some(crate::tui_sidebar::Key::Ctrl_shift_t),
+            if super::is_ctrl(b't', &event) {
+                match event.clone() {
+                    crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(_), mods)) if super::has_mod(&mods, crate::tui_app::notty::Mod::Shift) => Some(crate::tui_sidebar::Key::Ctrl_shift_t),
                     _ => None,
                 }
             } else {
@@ -148,47 +178,47 @@ pub fn tab_key_of_event(event: crate::tui_app::notty::unescape::Event) -> Option
 // Canonical keybind key string for a terminal event
 //   (config/keybind.ts notation: ctrl+p, shift+tab, alt+down,
 //   return, escape, pageup, plain characters).
-pub fn event_key_string(event: crate::tui_app::notty::unescape::Event) -> Option<String> {
-    let mods_prefix = |mods| format!("{}{}{}", if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl) { "ctrl+".to_string() } else { "".to_string() }, if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta) { "alt+".to_string() } else { "".to_string() }, if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift) { "shift+".to_string() } else { "".to_string() });
-    match event {
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'M' | b'm'), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl)
-            && !crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta)
-            && !crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift) => Some("return".to_string()),
+pub fn event_key_string(event: crate::tui_app::notty::Event) -> Option<String> {
+    let mods_prefix = |mods: Vec<crate::tui_app::notty::Mod>| format!("{}{}{}", if super::has_mod(&mods, crate::tui_app::notty::Mod::Ctrl) { "ctrl+".to_string() } else { "".to_string() }, if super::has_mod(&mods, crate::tui_app::notty::Mod::Meta) { "alt+".to_string() } else { "".to_string() }, if super::has_mod(&mods, crate::tui_app::notty::Mod::Shift) { "shift+".to_string() } else { "".to_string() });
+    match event.clone() {
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'M' | b'm'), mods)) if super::has_mod(&mods, crate::tui_app::notty::Mod::Ctrl)
+            && !super::has_mod(&mods, crate::tui_app::notty::Mod::Meta)
+            && !super::has_mod(&mods, crate::tui_app::notty::Mod::Shift) => Some("return".to_string()),
         crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(c), mods)) => {
             let base = if c == b' ' {
                 "space".to_string()
-            } else if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl)
-                || crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta) {
+            } else if super::has_mod(&mods, crate::tui_app::notty::Mod::Ctrl)
+                || super::has_mod(&mods, crate::tui_app::notty::Mod::Meta) {
                 std::iter::repeat(c.to_ascii_lowercase() as char).take(1 as usize).collect::<String>()
             } else {
                 std::iter::repeat(c as char).take(1 as usize).collect::<String>()
             };
             // shift is carried by the character itself for plain text
-            let mods = if !crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl)
-                && !crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta) {
+            let mods = if !super::has_mod(&mods, crate::tui_app::notty::Mod::Ctrl)
+                && !super::has_mod(&mods, crate::tui_app::notty::Mod::Meta) {
                 mods.clone()
         .into_iter().filter(|__rt_x| { let m = __rt_x.clone(); m != crate::tui_app::notty::Mod::Shift })
             .collect::<Vec<_>>()
             } else {
                 mods
             };
-            Some(format!("{}{}", mods_prefix(mods), base))
+            Some(format!("{}{}", mods_prefix(mods.clone()), base))
         }
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Uchar(u), mods)) => Some(format!("{}{}", mods_prefix(mods), crate::tui_notty::utf8_of_uchar(u))),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Enter, mods)) => Some(format!("{}{}", mods_prefix(mods), "return")),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, mods)) => Some(format!("{}{}", mods_prefix(mods), "escape")),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Tab, mods)) => Some(format!("{}{}", mods_prefix(mods), "tab")),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Backspace, mods)) => Some(format!("{}{}", mods_prefix(mods), "backspace")),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Delete, mods)) => Some(format!("{}{}", mods_prefix(mods), "delete")),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Home, mods)) => Some(format!("{}{}", mods_prefix(mods), "home")),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::End, mods)) => Some(format!("{}{}", mods_prefix(mods), "end")),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Page(crate::tui_app::notty::Direction::Up), mods)) => Some(format!("{}{}", mods_prefix(mods), "pageup")),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Page(crate::tui_app::notty::Direction::Down), mods)) => Some(format!("{}{}", mods_prefix(mods), "pagedown")),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Up), mods)) => Some(format!("{}{}", mods_prefix(mods), "up")),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Down), mods)) => Some(format!("{}{}", mods_prefix(mods), "down")),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Left), mods)) => Some(format!("{}{}", mods_prefix(mods), "left")),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Right), mods)) => Some(format!("{}{}", mods_prefix(mods), "right")),
-        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Function(n), mods)) => Some(format!("{}{}{}", mods_prefix(mods), "f", n.to_string())),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Uchar(u), mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), std::iter::repeat(u).take(1 as usize).collect::<String>())),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Enter, mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), "return")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), "escape")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Tab, mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), "tab")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Backspace, mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), "backspace")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Delete, mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), "delete")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Home, mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), "home")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::End, mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), "end")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Page(crate::tui_app::notty::Direction::Up), mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), "pageup")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Page(crate::tui_app::notty::Direction::Down), mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), "pagedown")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Up), mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), "up")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Down), mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), "down")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Left), mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), "left")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Right), mods)) => Some(format!("{}{}", mods_prefix(mods.clone()), "right")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Function(n), mods)) => Some(format!("{}{}{}", mods_prefix(mods.clone()), "f", n.to_string())),
         _ => None,
     }
 }
@@ -295,19 +325,19 @@ pub static global_bound_commands: std::sync::LazyLock<Vec<String>> =
 // bound() runs dozens of times per keypress against the same
 //   event value; memoize its key string on physical identity so
 //   each press pays event_key_string once.
-pub static bound_event_key_cache: std::sync::LazyLock<super::RtRef<Option<(crate::tui_app::notty::unescape::Event, Option<String>)>>> =
+pub static bound_event_key_cache: std::sync::LazyLock<super::RtRef<Option<(crate::tui_app::notty::Event, Option<String>)>>> =
     std::sync::LazyLock::new(|| super::rt_ref(None));
 
-pub fn bound(state: super::State, name: String, event: crate::tui_app::notty::unescape::Event) -> bool {
+pub fn bound(state: super::State, name: String, event: crate::tui_app::notty::Event) -> bool {
     let key = match (*super::bound_event_key_cache.lock()).clone() {
-        Some((cached_event, key)) if cached_event == event => key,
+        Some((cached_event, key)) if cached_event == event => key.clone(),
         _ => {
-            let key = super::event_key_string(event);
-            *super::bound_event_key_cache.lock() = Some((event, key));
+            let key = super::event_key_string(event.clone());
+            *super::bound_event_key_cache.lock() = Some((event.clone(), key.clone()));
             key
         }
     };
-    match key { Some(key) => crate::tui_keybind::matches(state.screens.keybinds, name, key), None => false }
+    match key { Some(key) => crate::tui_keybind::matches(state.screens.keybinds.clone(), name.clone(), key.clone()), None => false }
 }
 
 // app.tsx sessionTabBindingCommands in registration order:
@@ -339,22 +369,22 @@ pub static tab_binding_commands: std::sync::LazyLock<Vec<String>> =
         "session.tab.history.forward".to_string(),
     ]);
 
-pub fn tab_command_of_event(state: super::State, event: crate::tui_app::notty::unescape::Event) -> Option<crate::tui_sidebar::TabAction> {
+pub fn tab_command_of_event(state: super::State, event: crate::tui_app::notty::Event) -> Option<String> {
     if !state.session_tabs_enabled {
         None
     } else {
         super::tab_binding_commands.clone()
-        .into_iter().find(|__rt_x| { let name = __rt_x.clone(); super::bound(state, name, event) })
+        .into_iter().find(|__rt_x| { let name = __rt_x.clone(); super::bound(state.clone(), name.clone(), event.clone()) })
     }
 }
 
 // Is [key] still the leader sequence bound to [name]?
-pub fn leader_bound(state: super::State, name: String, key: crate::tui_input::Key) -> bool {
-    crate::tui_keybind::keys_for(state.screens.keybinds, name)
+pub fn leader_bound(state: super::State, name: String, key: String) -> bool {
+    crate::tui_keybind::keys_for(state.screens.keybinds.clone(), name.clone())
         .into_iter().any(|__rt_x| { let bound_key = __rt_x.clone(); (bound_key.len() as i64) > 8 && bound_key[0 as usize..(0 + 8) as usize].to_string() == "<leader>"
             && crate::tui_keybind::key_equal(
             bound_key[8 as usize..(8 + (bound_key.len() as i64) - 8) as usize].to_string(),
-            key,
+            key.clone(),
         ) })
 }
 
@@ -363,8 +393,8 @@ pub fn leader_bound(state: super::State, name: String, key: crate::tui_input::Ke
 //   binds in the tab components; up/down/select/interrupt resolve
 //   through the composer.* keybinds for the active tab, so a user
 //   override rebinds or disables ("none") them.
-pub fn composer_key_of_event(state: super::State, event: crate::tui_app::notty::unescape::Event) -> Option<crate::tui_input::Key> {
-    let tab = state.composer.active_tab;
+pub fn composer_key_of_event(state: super::State, event: crate::tui_app::notty::Event) -> crate::tui_sidebar::ComposerKey {
+    let tab = state.composer.active_tab.clone();
     let (up, down, select, interrupt) = match tab {
         crate::tui_sidebar::ComposerTabId::Subagents =>
             (
@@ -395,23 +425,23 @@ pub fn composer_key_of_event(state: super::State, event: crate::tui_app::notty::
                 None,
             ),
     };
-    if super::bound(state, up, event) {
+    if super::bound(state.clone(), up.clone(), event.clone()) {
         crate::tui_sidebar::ComposerKey::Up
-    } else if super::bound(state, down, event) {
+    } else if super::bound(state.clone(), down.clone(), event.clone()) {
         crate::tui_sidebar::ComposerKey::Down
-    } else if match select { Some(id) => super::bound(state, id, event), None => false } {
+    } else if match select.clone() { Some(id) => super::bound(state.clone(), id.clone(), event.clone()), None => false } {
         crate::tui_sidebar::ComposerKey::Return
-    } else if match interrupt { Some(id) => super::bound(state, id, event), None => false } {
+    } else if match interrupt.clone() { Some(id) => super::bound(state.clone(), id.clone(), event.clone()), None => false } {
         crate::tui_sidebar::ComposerKey::Ctrl_d
-    } else if crate::tui_notty::is_ctrl(b'a', event) {
+    } else if super::is_ctrl(b'a', &event) {
         crate::tui_sidebar::ComposerKey::Ctrl_a
-    } else if crate::tui_notty::is_ctrl(b'c', event) {
+    } else if super::is_ctrl(b'c', &event) {
         crate::tui_sidebar::ComposerKey::Composer_ctrl_c
     } else {
-        match event {
-            crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, [])) => crate::tui_sidebar::ComposerKey::Composer_escape,
-            crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Left), [])) => crate::tui_sidebar::ComposerKey::Left,
-            crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Right), [])) => crate::tui_sidebar::ComposerKey::Right,
+        match event.clone() {
+            crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, mods)) if mods.is_empty() => crate::tui_sidebar::ComposerKey::Composer_escape,
+            crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Left), mods)) if mods.is_empty() => crate::tui_sidebar::ComposerKey::Left,
+            crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Right), mods)) if mods.is_empty() => crate::tui_sidebar::ComposerKey::Right,
             _ => crate::tui_sidebar::ComposerKey::Other_composer_key,
         }
     }
@@ -429,62 +459,64 @@ pub fn composer_key_of_event(state: super::State, event: crate::tui_app::notty::
 //   component/prompt/index.tsx (escape and empty-prompt ctrl+c exit
 //   shell mode, backspace at offset 0 exits shell mode) are not
 //   keybind-configurable and stay as fallbacks.
-pub fn input_key_of_event_with(bindings: Vec<(String, Vec<String>)>, input: crate::tui_input::State, event: crate::tui_app::notty::unescape::Event) -> Option<crate::tui_input::Key> {
-    let matches = |name| match super::event_key_string(event) {
-            Some(key) => crate::tui_keybind::matches(bindings, name, key),
+pub fn input_key_of_event_with(bindings: Vec<(String, Vec<String>)>, input: crate::tui_input::State, event: crate::tui_app::notty::Event) -> crate::tui_input::Key {
+    let bindings_c = bindings.clone();
+    let event_c = event.clone();
+    let matches = move |name: String| match super::event_key_string(event_c.clone()) {
+            Some(key) => crate::tui_keybind::matches(bindings_c.clone(), name.clone(), key.clone()),
             None => false,
         };
     let table = super::rt_append(if input.autocomplete != None {
         vec![
-            ("prompt.autocomplete.prev".to_string(), crate::tui_input::Ctrl_p),
-            ("prompt.autocomplete.next".to_string(), crate::tui_input::Ctrl_n),
-            ("prompt.autocomplete.hide".to_string(), crate::tui_input::Escape),
-            ("prompt.autocomplete.select".to_string(), crate::tui_input::Enter),
-            ("prompt.autocomplete.complete".to_string(), crate::tui_input::Tab),
+            ("prompt.autocomplete.prev".to_string(), crate::tui_input::Key::Ctrl_p),
+            ("prompt.autocomplete.next".to_string(), crate::tui_input::Key::Ctrl_n),
+            ("prompt.autocomplete.hide".to_string(), crate::tui_input::Key::Escape),
+            ("prompt.autocomplete.select".to_string(), crate::tui_input::Key::Enter),
+            ("prompt.autocomplete.complete".to_string(), crate::tui_input::Key::Tab),
         ]
     } else {
         vec![]
     }, vec![
-        ("prompt.history.previous".to_string(), crate::tui_input::Up),
-        ("prompt.history.next".to_string(), crate::tui_input::Down),
-        ("prompt.clear".to_string(), crate::tui_input::Ctrl_c),
-        ("prompt.submit".to_string(), crate::tui_input::Enter),
-        ("input.move.left".to_string(), crate::tui_input::Left),
-        ("input.move.right".to_string(), crate::tui_input::Right),
-        ("input.move.up".to_string(), crate::tui_input::Move_up),
-        ("input.move.down".to_string(), crate::tui_input::Move_down),
+        ("prompt.history.previous".to_string(), crate::tui_input::Key::Up),
+        ("prompt.history.next".to_string(), crate::tui_input::Key::Down),
+        ("prompt.clear".to_string(), crate::tui_input::Key::Ctrl_c),
+        ("prompt.submit".to_string(), crate::tui_input::Key::Enter),
+        ("input.move.left".to_string(), crate::tui_input::Key::Left),
+        ("input.move.right".to_string(), crate::tui_input::Key::Right),
+        ("input.move.up".to_string(), crate::tui_input::Key::Move_up),
+        ("input.move.down".to_string(), crate::tui_input::Key::Move_down),
         ("input.select.left".to_string(), crate::tui_input::Key::Select_left),
         ("input.select.right".to_string(), crate::tui_input::Key::Select_right),
         ("input.select.up".to_string(), crate::tui_input::Key::Select_up),
         ("input.select.down".to_string(), crate::tui_input::Key::Select_down),
-        ("input.line.home".to_string(), crate::tui_input::Line_home),
-        ("input.line.end".to_string(), crate::tui_input::Line_end),
+        ("input.line.home".to_string(), crate::tui_input::Key::Line_home),
+        ("input.line.end".to_string(), crate::tui_input::Key::Line_end),
         ("input.select.line.home".to_string(), crate::tui_input::Key::Select_line_home),
         ("input.select.line.end".to_string(), crate::tui_input::Key::Select_line_end),
-        ("input.visual.line.home".to_string(), crate::tui_input::Visual_line_home),
-        ("input.visual.line.end".to_string(), crate::tui_input::Visual_line_end),
-        ("input.select.visual.line.home".to_string(), crate::tui_input::Select_visual_line_home),
-        ("input.select.visual.line.end".to_string(), crate::tui_input::Select_visual_line_end),
+        ("input.visual.line.home".to_string(), crate::tui_input::Key::Visual_line_home),
+        ("input.visual.line.end".to_string(), crate::tui_input::Key::Visual_line_end),
+        ("input.select.visual.line.home".to_string(), crate::tui_input::Key::Select_visual_line_home),
+        ("input.select.visual.line.end".to_string(), crate::tui_input::Key::Select_visual_line_end),
         ("input.buffer.home".to_string(), crate::tui_input::Key::Buffer_home),
         ("input.buffer.end".to_string(), crate::tui_input::Key::Buffer_end),
-        ("input.select.buffer.home".to_string(), crate::tui_input::Select_buffer_home),
-        ("input.select.buffer.end".to_string(), crate::tui_input::Select_buffer_end),
-        ("input.delete.line".to_string(), crate::tui_input::Delete_line),
-        ("input.delete.to.line.end".to_string(), crate::tui_input::Delete_to_line_end),
-        ("input.delete.to.line.start".to_string(), crate::tui_input::Delete_to_line_start),
-        ("input.backspace".to_string(), crate::tui_input::Backspace),
-        ("input.delete".to_string(), crate::tui_input::Delete),
-        ("input.newline".to_string(), crate::tui_input::Newline),
-        ("input.undo".to_string(), crate::tui_input::Undo),
-        ("input.redo".to_string(), crate::tui_input::Redo),
-        ("input.word.forward".to_string(), crate::tui_input::Word_forward),
-        ("input.word.backward".to_string(), crate::tui_input::Word_backward),
+        ("input.select.buffer.home".to_string(), crate::tui_input::Key::Select_buffer_home),
+        ("input.select.buffer.end".to_string(), crate::tui_input::Key::Select_buffer_end),
+        ("input.delete.line".to_string(), crate::tui_input::Key::Delete_line),
+        ("input.delete.to.line.end".to_string(), crate::tui_input::Key::Delete_to_line_end),
+        ("input.delete.to.line.start".to_string(), crate::tui_input::Key::Delete_to_line_start),
+        ("input.backspace".to_string(), crate::tui_input::Key::Backspace),
+        ("input.delete".to_string(), crate::tui_input::Key::Delete),
+        ("input.newline".to_string(), crate::tui_input::Key::Newline),
+        ("input.undo".to_string(), crate::tui_input::Key::Undo),
+        ("input.redo".to_string(), crate::tui_input::Key::Redo),
+        ("input.word.forward".to_string(), crate::tui_input::Key::Word_forward),
+        ("input.word.backward".to_string(), crate::tui_input::Key::Word_backward),
         ("input.select.word.forward".to_string(), crate::tui_input::Key::Select_word_forward),
         ("input.select.word.backward".to_string(), crate::tui_input::Key::Select_word_backward),
-        ("input.delete.word.forward".to_string(), crate::tui_input::Delete_word_forward),
-        ("input.delete.word.backward".to_string(), crate::tui_input::Delete_word_backward),
-        ("input.select.all".to_string(), crate::tui_input::Select_all),
-        ("input.submit".to_string(), crate::tui_input::Enter),
+        ("input.delete.word.forward".to_string(), crate::tui_input::Key::Delete_word_forward),
+        ("input.delete.word.backward".to_string(), crate::tui_input::Key::Delete_word_backward),
+        ("input.select.all".to_string(), crate::tui_input::Key::Select_all),
+        ("input.submit".to_string(), crate::tui_input::Key::Enter),
     ]);
     let table = if input.autocomplete == None {
         table
@@ -500,20 +532,20 @@ pub fn input_key_of_event_with(bindings: Vec<(String, Vec<String>)>, input: crat
             ].contains(&name))
             .collect::<Vec<_>>()
     };
-    if crate::tui_input::autocomplete_destructive_selected(input)
-        && super::event_key_string(event) == Some("ctrl+d".to_string()) {
+    if crate::tui_input::autocomplete_destructive_selected(&input)
+        && super::event_key_string(event.clone()) == Some("ctrl+d".to_string()) {
         crate::tui_input::Key::Ctrl_d
     } else {
         match table.clone()
-        .into_iter().find(|(name, _)| matches(name)) {
+        .into_iter().find(|(name, _)| matches(name.clone())) {
             Some((_, key)) => key,
             None =>
-                match event {
-                    crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, [])) if input.mode == crate::tui_input::Mode::Shell => crate::tui_input::Escape,
-                    crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Backspace, [])) if input.mode == crate::tui_input::Mode::Shell && input.cursor == 0 => crate::tui_input::Backspace,
-                    _ if crate::tui_notty::is_ctrl(b'c', event) && input.mode == crate::tui_input::Mode::Shell && input.text == "" => crate::tui_input::Ctrl_c,
+                match event.clone() {
+                    crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, mods)) if mods.is_empty() && input.mode == crate::tui_input::Mode::Shell => crate::tui_input::Key::Escape,
+                    crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Backspace, mods)) if mods.is_empty() && input.mode == crate::tui_input::Mode::Shell && input.cursor == 0 => crate::tui_input::Key::Backspace,
+                    _ if super::is_ctrl(b'c', &event) && input.mode == crate::tui_input::Mode::Shell && input.text == "" => crate::tui_input::Key::Ctrl_c,
                     _ =>
-                        match crate::tui_notty::text_of_event(event) {
+                        match super::text_of_event(&event) {
                             Some(text) => crate::tui_input::Key::Char(text),
                             None => crate::tui_input::Key::Other,
                         },
@@ -523,10 +555,10 @@ pub fn input_key_of_event_with(bindings: Vec<(String, Vec<String>)>, input: crat
 }
 
 // Default-bindings form (tests / callers without a config).
-pub fn input_key_of_event(event: crate::tui_app::notty::unescape::Event) -> crate::tui_input::Key {
+pub fn input_key_of_event(event: crate::tui_app::notty::Event) -> crate::tui_input::Key {
     super::input_key_of_event_with(
-        crate::tui_keybind::resolve(crate::json::Json::Object(vec![])),
-        crate::tui_input::create(()),
+        crate::tui_keybind::resolve(false, &crate::json::Json::Object(vec![])),
+        crate::tui_input::create(None, None, None),
         event,
     )
 }
@@ -536,8 +568,8 @@ pub fn input_key_of_event(event: crate::tui_app::notty::unescape::Event) -> crat
 //   per session, tabs/dialogs stay reachable and returning
 //   re-shows it). Leader sequences open dialogs / switch
 //   tabs; tab-cycle bindings switch directly.
-pub fn form_navigation_key(state: super::State, event: crate::tui_app::notty::unescape::Event) -> bool {
-    super::leader_pending(state) || super::bound(state, "leader".to_string(), event)
+pub fn form_navigation_key(state: super::State, event: crate::tui_app::notty::Event) -> bool {
+    super::leader_pending(state.clone()) || super::bound(state.clone(), "leader".to_string(), event.clone())
         || (vec![
         "command.palette.show".to_string(),
         "session.list".to_string(),
@@ -556,7 +588,7 @@ pub fn form_navigation_key(state: super::State, event: crate::tui_app::notty::un
         "model.cycle_favorite".to_string(),
         "model.cycle_favorite_reverse".to_string(),
     ])
-        .into_iter().any(|__rt_x| { let name = __rt_x.clone(); super::bound(state, name, event) })
+        .into_iter().any(|__rt_x| { let name = __rt_x.clone(); super::bound(state.clone(), name.clone(), event.clone()) })
         || (vec![
         "session.tab.next".to_string(),
         "session.tab.previous".to_string(),
@@ -575,7 +607,7 @@ pub fn form_navigation_key(state: super::State, event: crate::tui_app::notty::un
         "session.tab.select.9".to_string(),
         "session.tab.select.10".to_string(),
     ])
-            .into_iter().any(|__rt_x| { let name = __rt_x.clone(); super::bound(state, name, event) })
+            .into_iter().any(|__rt_x| { let name = __rt_x.clone(); super::bound(state.clone(), name.clone(), event.clone()) })
 }
 
 // Plugin keymap layers (context/keymap.tsx createLayer): a layer
@@ -592,30 +624,33 @@ pub fn current_input_mode(state: super::State) -> String {
     } else if state.input.autocomplete != None { "autocomplete".to_string() } else { "base".to_string() }
 }
 
-pub fn plugin_command_for_key(state: super::State, event: crate::tui_app::notty::unescape::Event) -> Option<String> {
-    match super::event_key_string(event) {
+pub fn plugin_command_for_key(state: super::State, event: crate::tui_app::notty::Event) -> Option<String> {
+    match super::event_key_string(event.clone()) {
         None => None,
         Some(key) => {
-            let mode = super::current_input_mode(state);
-            let matches = |c: crate::tui_dialog::Command| c.enabled && c.layer_enabled && c.layer_target_active
-                    && (c.layer_mode == "global" || c.layer_mode == mode)
-                    && !crate::tui_dialog::default_commands
+            let mode = super::current_input_mode(state.clone());
+            let mode_c = mode.clone();
+            let state_c = state.clone();
+            let key_c = key.clone();
+            let matches = move |c: crate::tui_dialog::Command| c.enabled && c.layer_enabled && c.layer_target_active
+                    && (c.layer_mode == "global" || c.layer_mode == mode_c)
+                    && !crate::tui_dialog::default_commands()
         .into_iter().any(|d: crate::tui_dialog::Command| d.id == c.id && !d.key_only)
                     && ({
-                let configured = crate::tui_keybind::keys_for(state.screens.keybinds, c.id);
+                let configured = crate::tui_keybind::keys_for(state_c.screens.keybinds.clone(), c.id.clone());
                 if c.key_only {
                     configured.clone()
-            .into_iter().any(|__rt_x| { let bound = __rt_x.clone(); crate::tui_keybind::key_equal(bound, key) })
+            .into_iter().any(|__rt_x| { let bound = __rt_x.clone(); crate::tui_keybind::key_equal(bound.clone(), key_c.clone()) })
                 } else if c.bind_disabled {
                     false
                 } else if configured != vec![] {
                     configured.clone()
-                .into_iter().any(|__rt_x| { let bound = __rt_x.clone(); crate::tui_keybind::key_equal(bound, key) })
+                .into_iter().any(|__rt_x| { let bound = __rt_x.clone(); crate::tui_keybind::key_equal(bound.clone(), key_c.clone()) })
                 } else {
-                    c.shortcut != "" && crate::tui_keybind::key_equal(c.shortcut, key)
+                    c.shortcut != "" && crate::tui_keybind::key_equal(c.shortcut.clone(), key_c.clone())
                 }
             });
-            (|__rt_arg| match __rt_arg.clone().as_slice() { [] => None, [command, ..] => Some(command) })(
+            (|__rt_arg: Vec<crate::tui_dialog::Command>| match __rt_arg.clone().as_slice() { [] => None, [command, ..] => Some(command.id.clone()) })(
                 { let mut __rt_v = state.commands.clone()
                     .into_iter().filter(|__rt_x| matches(__rt_x.clone()))
                         .collect::<Vec<_>>(); __rt_v.sort_by(|__a, __b| match (|a: crate::tui_dialog::Command, b: crate::tui_dialog::Command| super::rt_compare(b.layer_priority, a.layer_priority))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v },
@@ -624,55 +659,55 @@ pub fn plugin_command_for_key(state: super::State, event: crate::tui_app::notty:
     }
 }
 
-pub fn step_tabs_key(state: super::State, key: crate::tui_input::Key) -> (super::State, super::Action) {
+pub fn step_tabs_key(state: super::State, key: crate::tui_sidebar::Key) -> (super::State, super::Action) {
     if !state.session_tabs_enabled {
-        (state, super::Action::Continue)
+        (state.clone(), super::Action::Continue)
     } else {
         // cycleUnread reads live status (unread/attention), which the
         //       stored tabs do not carry: overlay it for the step, then
         //       strip it back off so stored tabs stay status-free
-        let overlaid = crate::tui_sidebar::TuiSidebar {
+        let overlaid = crate::tui_sidebar::TabsState {
             tabs: state.tabs.tabs.clone()
-        .into_iter().map(|__rt_a0| super::tab_status_of(state, __rt_a0))
+        .into_iter().map(|__rt_a0| super::tab_status_of(state.clone(), __rt_a0.clone()))
             .collect::<Vec<_>>(),
-            ..state.tabs
+            ..state.tabs.clone()
         };
-        let (tabs, action) = crate::tui_sidebar::step_tabs(overlaid, key);
-        let tabs = crate::tui_sidebar::TuiSidebar {
+        let (tabs, action) = crate::tui_sidebar::step_tabs(overlaid.clone(), key.clone());
+        let tabs = crate::tui_sidebar::TabsState {
             tabs: tabs.tabs.clone()
-                .into_iter().map(|tab: crate::tui_sidebar::Tab| crate::tui_sidebar::TuiSidebar { busy: false, attention: None, unread: None, ..tab })
+                .into_iter().map(|tab: crate::tui_sidebar::Tab| crate::tui_sidebar::Tab { busy: false, attention: None, unread: None, ..tab.clone() })
                     .collect::<Vec<_>>(),
-            ..tabs
+            ..tabs.clone()
         };
-        let state = super::sync_tab_window(crate::tui_sidebar::TabsState { tabs: tabs, ..state });
+        let state = super::sync_tab_window(super::State { tabs: tabs.clone(), ..state.clone() });
         match action {
-            crate::tui_sidebar::TabAction::Activate(session_id) => (state, super::Action::Activate_session(session_id)),
-            crate::tui_sidebar::TabAction::Reopened(session_id) => (state, super::Action::Activate_session(session_id)),
-            crate::tui_sidebar::TabAction::Closed(session_id) => super::after_tab_close(state, session_id),
-            crate::tui_sidebar::TabAction::No_tab_action => (state, super::Action::Continue),
+            crate::tui_sidebar::TabAction::Activate(session_id) => (state.clone(), super::Action::Activate_session(session_id.clone())),
+            crate::tui_sidebar::TabAction::Reopened(session_id) => (state.clone(), super::Action::Activate_session(session_id.clone())),
+            crate::tui_sidebar::TabAction::Closed(session_id) => super::after_tab_close(state.clone(), session_id.clone()),
+            crate::tui_sidebar::TabAction::No_tab_action => (state.clone(), super::Action::Continue),
         }
     }
 }
 
 // session-tabs.tsx TabContextMenu onSelect
 pub fn run_tab_menu_action(state: super::State, index: i64) -> (super::State, super::Action) {
-    match state.tab_menu {
-        None => (state, super::Action::Continue),
+    match state.tab_menu.clone() {
+        None => (state.clone(), super::Action::Continue),
         Some((_, _, session_id, title, _)) => {
-            let state = super::State { tab_menu: None, ..state };
-            match session_id {
+            let state = super::State { tab_menu: None, ..state.clone() };
+            match session_id.clone() {
                 Some(id) =>
                     match index {
-                        0 => super::dispatch_command(state, "session.new".to_string()),
+                        0 => super::dispatch_command(state.clone(), "session.new".to_string()),
                         1 => {
                             let text = title.clone().unwrap_or("".to_string());
                             (
                                 super::open_panel(
                                     super::State {
-                                    rename_target: Some(id),
-                                    rename_text: text,
+                                    rename_target: Some(id.clone()),
+                                    rename_text: text.clone(),
                                     rename_cursor: (text.len() as i64),
-                                    ..state
+                                    ..state.clone()
                                 },
                                     super::PanelKind::Rename,
                                 ),
@@ -681,64 +716,61 @@ pub fn run_tab_menu_action(state: super::State, index: i64) -> (super::State, su
                         }
                         2 =>
                             (
-                                super::show_toast(None, state,
-                                    crate::tui_screens::toast_make(
-                                    crate::tui_screens::ToastVariant::Toast_info,
-                                    "Session ID copied to clipboard".to_string(),
+                                super::show_toast(None, state.clone(),
+                                    crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_info, "Session ID copied to clipboard".to_string()),
                                 ),
-                                ),
-                                super::Action::Copy_selection(id),
+                                super::Action::Copy_selection(id.clone()),
                             ),
                         3 => {
-                            let (tabs, _) = crate::tui_sidebar::close_tab_by_id(state.tabs, id);
-                            super::after_tab_close(super::State { tabs: tabs, tab_hovered: None, ..state }, id)
+                            let (tabs, _) = crate::tui_sidebar::close_tab_by_id(state.tabs.clone(), id.clone());
+                            super::after_tab_close(super::State { tabs: tabs, tab_hovered: None, ..state.clone() }, id.clone())
                         }
                         index =>
-                            match state.plugin_menu_items.get(index - 4 as usize).cloned() {
+                            match state.plugin_menu_items.get((index - 4) as usize).cloned() {
                                 Some((_, command_id)) =>
                                     (
-                                        state,
-                                        super::Action::Command(format!("{}{}{}{}", "plugin.command:", command_id, "\n", id)),
+                                        state.clone(),
+                                        super::Action::Command(format!("{}{}{}{}", "plugin.command:", command_id.clone(), "\n", id.clone())),
                                     ),
-                                None => (state, super::Action::Continue),
+                                None => (state.clone(), super::Action::Continue),
                             },
                     },
                 None =>
                     if index <= 0 {
-                        (state, super::Action::Continue)
+                        (state.clone(), super::Action::Continue)
                     } else {
                         let closed =
                             state.tabs.closed.clone()
-        .into_iter().filter(|entry: crate::tui_sidebar::ClosedTab| !state.tabs.tabs.clone()
+        .into_iter().filter(|entry: &crate::tui_sidebar::ClosedTab| !state.tabs.tabs.clone()
             .into_iter().any(|tab: crate::tui_sidebar::Tab| tab.session_id == entry.tab.session_id))
                 .collect::<Vec<_>>().into_iter().rev()
                     .collect::<Vec<_>>().into_iter()
                         .enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i < 10)(*__rt_i as i64, __rt_x.clone()))
                             .map(|(_, __rt_x)| __rt_x)
                                 .collect::<Vec<_>>();
-                        match closed.get(index - 1 as usize).cloned() {
-                            None => (state, super::Action::Continue),
+                        match closed.get((index - 1) as usize).cloned() {
+                            None => (state.clone(), super::Action::Continue),
                             Some(entry) => {
                                 let (stack, tabs, reopened) = crate::tui_sidebar::reopen_tab_by_id(
-                                    state.tabs.closed,
-                                    state.tabs.tabs,
-                                    entry.tab.session_id,
+                                    state.tabs.closed.clone(),
+                                    state.tabs.tabs.clone(),
+                                    entry.tab.session_id.clone(),
                                 );
                                 match (tabs, reopened) {
                                     (Some(tabs), Some(id)) => {
                                         let tabs_state =
-                                            crate::tui_sidebar::TuiSidebar { tabs: tabs, closed: stack, ..state.tabs };
-                                        let (tabs_state, _) = crate::tui_sidebar::activate(tabs_state, id);
+                                            crate::tui_sidebar::TabsState { tabs: tabs.clone(), closed: stack.clone(), ..state.tabs.clone() };
+                                        let (tabs_state, _) = crate::tui_sidebar::activate(tabs_state.clone(), id.clone());
                                         (
-                                            crate::tui_sidebar::TabsState { tabs: tabs_state, ..state },
-                                            super::Action::Activate_session(id),
+                                            super::State { tabs: tabs_state.clone(), ..state.clone() },
+                                            super::Action::Activate_session(id.clone()),
                                         )
                                     }
                                     _ =>
                                         (
-                                            crate::tui_sidebar::TabsState {
-                                                tabs: crate::tui_sidebar::TuiSidebar { closed: stack, ..state.tabs },
-                                                ..state
+                                            super::State {
+                                                tabs: crate::tui_sidebar::TabsState { closed: stack.clone(), ..state.tabs.clone() },
+                                                ..state.clone()
                                             },
                                             super::Action::Continue,
                                         ),

@@ -15,11 +15,12 @@ use super::*;
    unless turned off, so search-in-title is the default look). */
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Kind {
-    Commands, model,
+    Commands,
+    Model,
     Agent,
     Sessions,
 }
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Default, Drop)]
 pub struct Item {
     pub value: String,
     pub title: String,
@@ -116,51 +117,99 @@ pub struct Item {
          value, whose line breaks never count for the row height
          (settings/export rows) */
 }
-pub fn make_item<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop, T6: Clone + Drop, T7: Clone + Drop, T8: Clone + Drop, T9: Clone + Drop, T10: Clone + Drop, T11: Clone + Drop, T12: Clone + Drop, T13: Clone + Drop, T14: Clone + Drop, T15: Clone + Drop, T16: Clone + Drop, T17: Clone + Drop, T18: Clone + Drop, T19: Clone + Drop, T20: Clone + Drop, T21: Clone + Drop, T22: Clone + Drop, T23: Clone + Drop, T24: Clone + Drop, T25: Clone + Drop, T26: Clone + Drop, T27: Clone + Drop, T28: Clone + Drop, T29: Clone + Drop, T30: Clone + Drop, T31: Clone + Drop, T32: Clone + Drop, T33: Clone + Drop, T34: Clone + Drop, T35: Clone + Drop, T36: Clone + Drop, T37: Clone + Drop, T38: Clone + Drop, T39: Clone + Drop, T40: Clone + Drop, T41: Clone + Drop, T42: Clone + Drop>(description: T0, description_spans: T1, no_truncate: T2, false_arg3: T3, search_description: T4, footer: T5, search_footer: T6, category: T7, search_text: T8, current: T9, disabled: T10, suggested: T11, footer_fg: T12, footer_danger: T13, footer_selected_only: T14, details: T15, detail: T16, gutter: T17, footer_warning: T18, footer_success: T19, footer_bold: T20, footer_info: T21, footer_overhang: T22, row_bg: T23, row_fg: T24, search_category: T25, free: T26, favorite_priority: T27, recent_rank: T28, order_rank: T29, model_variants: T30, picked_variant: T31, model_hidden: T32, model_more: T33, model_pinned: T34, model_identity: T35, title_muted: T36, title_width: T37, truncate_left: T38, title_spans: T39, choice_footer: T40, value: T41, title: T42) /* RT-TODO: labelled/optional params */ {
-{
-    value;
-    title;
-    description;
-    description_spans;
-    no_truncate;
-    search_description;
-    footer;
-    search_footer;
-    category;
-    search_text;
-    current;
-    disabled;
-    suggested;
-    footer_fg;
-    footer_danger;
-    footer_selected_only;
-    details;
-    detail;
-    gutter;
-    footer_warning;
-    footer_success;
-    footer_info;
-    footer_bold;
-    footer_overhang;
-    row_bg;
-    row_fg;
-    search_category;
-    free;
-    favorite_priority;
-    recent_rank;
-    order_rank;
-    model_variants;
-    picked_variant;
-    model_hidden;
-    model_more;
-    model_pinned;
-    model_identity;
-    title_muted;
-    title_width;
-    truncate_left;
-    title_spans;
-    choice_footer;
-}}
+// Argument bundle for make_item (OCaml labelled/optional args;
+// field names/types aligned with tui_dialogs::MakeItem, superset).
+#[derive(Default, Drop)]
+pub struct MakeItem {
+    pub value: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub description_spans: Option<Vec<(String, Option<crate::tui_theme::Color>)>>,
+    pub no_truncate: bool,
+    pub search_description: Option<String>,
+    pub footer: Option<String>,
+    pub search_footer: Option<String>,
+    pub category: Option<String>,
+    pub search_text: Option<String>,
+    pub current: bool,
+    pub disabled: bool,
+    pub suggested: bool,
+    pub footer_fg: Option<crate::tui_theme::Color>,
+    pub footer_danger: bool,
+    pub footer_selected_only: bool,
+    pub details: Vec<String>,
+    pub detail: Option<String>,
+    pub gutter: Option<String>,
+    pub footer_warning: bool,
+    pub footer_success: bool,
+    pub footer_bold: bool,
+    pub footer_info: bool,
+    pub footer_overhang: i64,
+    pub row_bg: Option<crate::tui_theme::Color>,
+    pub row_fg: Option<crate::tui_theme::Color>,
+    pub search_category: Option<String>,
+    pub free: bool,
+    pub favorite_priority: bool,
+    pub recent_rank: Option<i64>,
+    pub order_rank: Option<i64>,
+    pub model_variants: Vec<String>,
+    pub picked_variant: Option<String>,
+    pub model_hidden: Option<String>,
+    pub model_more: Option<String>,
+    pub model_pinned: bool,
+    pub model_identity: Option<(String, String)>,
+    pub title_muted: bool,
+    pub title_width: Option<i64>,
+    pub truncate_left: bool,
+    pub title_spans: Option<Vec<(String, Option<crate::tui_theme::Color>)>>,
+    pub choice_footer: bool,
+}
+pub fn make_item(args: MakeItem) -> Item {
+    Item {
+        value: args.value,
+        title: args.title,
+        description: args.description,
+        description_spans: args.description_spans,
+        no_truncate: args.no_truncate,
+        search_description: args.search_description,
+        footer: args.footer,
+        search_footer: args.search_footer,
+        category: args.category,
+        search_text: args.search_text.unwrap_or_default(),
+        current: args.current,
+        disabled: args.disabled,
+        suggested: args.suggested,
+        footer_fg: args.footer_fg,
+        footer_danger: args.footer_danger,
+        footer_selected_only: args.footer_selected_only,
+        details: args.details,
+        detail: args.detail,
+        gutter: args.gutter,
+        footer_warning: args.footer_warning,
+        footer_success: args.footer_success,
+        footer_bold: args.footer_bold,
+        footer_info: args.footer_info,
+        footer_overhang: args.footer_overhang,
+        row_bg: args.row_bg,
+        row_fg: args.row_fg,
+        search_category: args.search_category,
+        free: args.free,
+        favorite_priority: args.favorite_priority,
+        recent_rank: args.recent_rank,
+        order_rank: args.order_rank,
+        model_variants: args.model_variants,
+        picked_variant: args.picked_variant,
+        model_hidden: args.model_hidden,
+        model_more: args.model_more,
+        model_pinned: args.model_pinned,
+        model_identity: args.model_identity,
+        title_muted: args.title_muted,
+        title_width: args.title_width,
+        truncate_left: args.truncate_left,
+        title_spans: args.title_spans.unwrap_or_default(),
+        choice_footer: args.choice_footer,
+    }
+}
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Size {
     Medium,
@@ -168,9 +217,9 @@ pub enum Size {
     Xlarge,
 }
 /* ui/dialog.tsx dialogWidth */
-pub fn dialog_width<T0: Clone + Drop>(_arg: T0) -> i64 {
-match _arg { /* RT-TODO: function arms/close */ Medium => 60 , Large => 88 , Xlarge => 116
-}}
+pub fn dialog_width(size: Size) -> i64 {
+    match size { Size::Medium => 60, Size::Large => 88, Size::Xlarge => 116 }
+}
 pub fn dialog_inset() -> i64 {
 3
 }
@@ -277,7 +326,7 @@ pub struct State {
          while it stands and reopens when it changes; the rows'
          current markers cannot stand in for it, since a
          duplicate row carrying an active id is marked too.
-         */ pub theme: crate::tui_theme::TuiTheme,
+         */ pub theme: crate::tui_theme::T,
     pub color_enabled: bool,
 }/* dialog-select.tsx: flat is the grouped order (categories in
    first-seen order, items keep order within a category); the
@@ -318,50 +367,167 @@ pub fn model_collapsed_visible(expanded: Vec<String>, items: Vec<Item>) -> Vec<I
         items,
     )
 }
-pub fn create<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop, T6: Clone + Drop, T7: Clone + Drop, T8: Clone + Drop, T9: Clone + Drop, T10: Clone + Drop, T11: Clone + Drop, T12: Clone + Drop, T13: Clone + Drop, T14: Clone + Drop, T15: Clone + Drop, T16: Clone + Drop, T18: Clone + Drop, T19: Clone + Drop, T20: Clone + Drop, T21: Clone + Drop, T22: Clone + Drop, T23: Clone + Drop, T24: Clone + Drop, T25: Clone + Drop, T26: Clone + Drop, T27: Clone + Drop, T28: Clone + Drop, T29: Clone + Drop, T30: Clone + Drop, T31: Clone + Drop, T32: Clone + Drop, T33: Clone + Drop, T34: Clone + Drop, T35: Clone + Drop, T36: Clone + Drop, T37: Clone + Drop, T38: Clone + Drop, T39: Clone + Drop, T40: Clone + Drop, T41: Clone + Drop, T42: Clone + Drop, T43: Clone + Drop>(flat: T0, false_arg1: T1, filter_threshold: T2, current: T3, current_identity: T4, size: T5, edium: T6, footer_actions: T7, footer_secondary: T8, description: T9, search_in_title: T10, render_filter: T11, true_arg12: T12, empty_view: T13, no_match_view: T14, empty_error: T15, skip_filter: T16, focus_current: bool, focus_target: T18, preserve_selection: T19, section_navigation: T20, locked: T21, mask_filter: T22, multiline_filter: T23, buttons: T24, footer_text: T25, hide_list: T26, centered: T27, fit: T28, clipped_description_detail: T29, new_designs: T30, model_expanded: T31, free_models: T32, model_favorites_at_open: T33, model_recent_at_open: T34, empty_spinner: T35, connect_active_accounts: T36, theme: T37, ui_theme: T38, default: T39, color_enabled: T40, kind: T41, title: T42, title_placeholder: T43, options: crate::mini::Options) {
-let selected =
-    if !focus_current { 0
+// Argument bundle for create (OCaml labelled/optional args;
+// field names/types aligned with tui_dialogs::CreateDialog, superset).
+#[derive(Default, Drop)]
+pub struct CreateDialog {
+    pub flat: bool,
+    pub filter_threshold: Option<f64>,
+    pub current: Option<String>,
+    pub current_identity: Option<(String, String)>,
+    pub size: Option<Size>,
+    pub footer_actions: Vec<(String, String)>,
+    pub footer_secondary: i64,
+    pub description: Option<String>,
+    pub search_in_title: bool,
+    pub render_filter: Option<bool>,
+    pub empty_view: Option<String>,
+    pub no_match_view: Option<String>,
+    pub empty_error: bool,
+    pub skip_filter: bool,
+    pub focus_current: Option<bool>,
+    pub focus_target: Option<String>,
+    pub preserve_selection: bool,
+    pub section_navigation: bool,
+    pub locked: bool,
+    pub mask_filter: bool,
+    pub multiline_filter: bool,
+    pub buttons: Vec<String>,
+    pub footer_text: Option<String>,
+    pub hide_list: bool,
+    pub centered: bool,
+    pub fit: bool,
+    pub clipped_description_detail: bool,
+    pub new_designs: Option<bool>,
+    pub model_expanded: Vec<String>,
+    pub free_models: bool,
+    pub model_favorites_at_open: Option<Vec<(String, String)>>,
+    pub model_recent_at_open: Option<Vec<(String, String)>>,
+    pub empty_spinner: bool,
+    pub connect_active_accounts: Vec<String>,
+    pub theme: Option<crate::tui_theme::T>,
+    pub color_enabled: Option<bool>,
+    pub kind: Option<Kind>,
+    pub title: String,
+    pub title_placeholder: Option<String>,
+    pub options: Vec<Item>,
+}
+pub fn create(args: CreateDialog) -> State {
+    let focus_current = args.focus_current.unwrap_or(true);
+    let selected = if !focus_current {
+        0
     } else {
-      let visible =
-        group_order
-          (model_collapsed_visible( model_expanded
-             (list_filter( (|item| !item.disabled),  options))));
-      fn find<T0: Clone + Drop, T2: Clone + Drop>(matches: T0, index: i64, _arg: T2) { match _arg { /* RT-TODO: function arms/close */
-        [] => 0,
-        [item, rest @ ..] =>             if matches(item) { index  } else { find(matches, (index + 1),  rest);
-      match focus_target { /* RT-TODO: match arms/close */
-      Some(value) => find( (|item| item.value == value),  0,  visible),
-      None => (
-          match current_identity { /* RT-TODO: match arms/close */
-          Some(identity) =>               find( (|item| item.model_identity == Some(identity)),  0, 
-                visible, 
-          None) => (
-              match current { /* RT-TODO: match arms/close */
-              None => 0,
-              Some(value) =>                   find( (|item| item.value == value),  0,  visible)})});
-  State State State State State { kind: kind, title: title, title_placeholder: title_placeholder, options: options, filter: "".to_string(), selected: selected, current: current, current_identity: current_identity, flat: flat, filter_threshold: filter_threshold, size: size, footer_actions: footer_actions, footer_secondary: footer_secondary, navigated: false, move_fired: false, scroll_offset: 0, scroll_reveal: true, scroll_center: false, selection_memory: None, description: description, search_in_title: search_in_title, render_filter: render_filter, mask_filter: mask_filter, multiline_filter: multiline_filter, filter_cursor: 0, body_scroll: 0, locked: locked, empty_view: empty_view, no_match_view: no_match_view, empty_error: empty_error, skip_filter: skip_filter, focus_current: focus_current, focus_target: focus_target, preserve_selection: preserve_selection, section_navigation: section_navigation, buttons: buttons, footer_text: footer_text, hide_list: hide_list, centered: centered, fit: fit, clipped_description_detail: clipped_description_detail, new_designs: new_designs, model_expanded: model_expanded, free_models: free_models, model_favorites_at_open: model_favorites_at_open, model_recent_at_open: model_recent_at_open, empty_spinner: empty_spinner, connect_active_accounts: connect_active_accounts, theme: theme, color_enabled: color_enabled }
+        let visible = group_order(model_collapsed_visible(
+            args.model_expanded.clone(),
+            list_filter(|item: Item| !item.disabled, args.options.clone()),
+        ));
+        fn find<F: Fn(Item) -> bool + Drop>(matches: F, index: i64, items: Vec<Item>) -> i64 {
+            match items.split_first() {
+                None => 0,
+                Some((item, rest)) => {
+                    if matches(item.clone()) {
+                        index
+                    } else {
+                        find(matches, index + 1, rest.to_vec())
+                    }
+                }
+            }
+        }
+        match args.focus_target.clone() {
+            Some(value) => find(|item: Item| item.value == value, 0, visible),
+            None => match args.current_identity.clone() {
+                Some(identity) => find(
+                    |item: Item| item.model_identity == Some(identity.clone()),
+                    0,
+                    visible,
+                ),
+                None => match args.current.clone() {
+                    None => 0,
+                    Some(value) => find(|item: Item| item.value == value, 0, visible),
+                },
+            },
+        }
+    };
+    State {
+        kind: args.kind.unwrap_or(Kind::Commands),
+        title: args.title,
+        title_placeholder: args.title_placeholder.unwrap_or_default(),
+        options: args.options,
+        filter: "".to_string(),
+        selected: selected,
+        current: args.current,
+        current_identity: args.current_identity,
+        flat: args.flat,
+        filter_threshold: args.filter_threshold.unwrap_or(0.0),
+        size: args.size.unwrap_or(Size::Medium),
+        footer_actions: args.footer_actions,
+        footer_secondary: args.footer_secondary,
+        navigated: false,
+        move_fired: false,
+        scroll_offset: 0,
+        scroll_reveal: true,
+        scroll_center: false,
+        selection_memory: None,
+        description: args.description,
+        search_in_title: args.search_in_title,
+        render_filter: args.render_filter.unwrap_or(true),
+        mask_filter: args.mask_filter,
+        multiline_filter: args.multiline_filter,
+        filter_cursor: 0,
+        body_scroll: 0,
+        locked: args.locked,
+        empty_view: args.empty_view,
+        no_match_view: args.no_match_view,
+        empty_error: args.empty_error,
+        skip_filter: args.skip_filter,
+        focus_current: focus_current,
+        focus_target: args.focus_target,
+        preserve_selection: args.preserve_selection,
+        section_navigation: args.section_navigation,
+        buttons: args.buttons,
+        footer_text: args.footer_text,
+        hide_list: args.hide_list,
+        centered: args.centered,
+        clipped_description_detail: args.clipped_description_detail,
+        fit: args.fit,
+        new_designs: args.new_designs.unwrap_or(true),
+        model_expanded: args.model_expanded,
+        free_models: args.free_models,
+        model_favorites_at_open: args.model_favorites_at_open,
+        model_recent_at_open: args.model_recent_at_open,
+        empty_spinner: args.empty_spinner,
+        connect_active_accounts: args.connect_active_accounts,
+        theme: args.theme.unwrap_or_else(|| crate::tui_theme::default()),
+        color_enabled: args.color_enabled.unwrap_or(true),
+    }
+}
 
 /* --- fuzzy filtering (dialog-select.tsx: fuzzysort.go over
    title/category/searchText, scoreFn title*2 + category +
    searchText, threshold filterThreshold; needle lowercased). --- */
-}}} }}}
-pub fn fuzzy_score<T0: Clone + Drop, T1: Clone + Drop>(needle: T0, haystack: T1) {
-crate::fuzzy::single_score( needle, haystack)
+pub fn fuzzy_score(needle: String, haystack: String) -> Option<f64> {
+    crate::fuzzy::single_score(needle, haystack)
 }
-pub fn visible_scored<T1: Clone + Drop>(needle: String, threshold: T1, items: Vec<String>) {
-let arr = array_of_list( items);
-  crate::fuzzy::go( Threshold(
-    (|item: Item|       vec![ item.title, item.category, item.search_text ]), 
-    (|scores, _combined, _index|       match scores { /* RT-TODO: match arms/close */
-      vec![ title, category, search ] => (title( * 2.0)) + category + search, _ => 0.0}), 
-    (string_lowercase_ascii( needle)),  items, 
-  list_map (|i| arr[i]))
-
+pub fn visible_scored(needle: String, threshold: Option<f64>, items: Vec<Item>) -> Vec<Item> {
+    let arr = items.clone();
+    let indices = crate::fuzzy::go(
+        threshold,
+        None,
+        |item: Item| vec![Some(item.title.clone()), item.category.clone(), Some(item.search_text.clone())],
+        |scores: Vec<f64>, _combined: f64, _index: i64| match scores.as_slice() {
+            [title, category, search] => title * 2.0 + category + search,
+            _ => 0.0,
+        },
+        string_lowercase_ascii(needle),
+        items,
+    );
+    list_map(|i: i64| arr[i as usize].clone(), indices)
+}
 /* command-palette.tsx: no filter shows Suggested first (duplicated),
    then all commands grouped; filtering flattens. */
-)}
 pub fn is_setting_option(item: Item) -> bool {
-string_length(item.value.clone()) > 8 && string_sub(item.value, 0, 8) ==  "setting:"
+    string_length(item.value.clone()) > 8 && string_sub(item.value.clone(), 0, 8) == "setting:"
+}
 
 /* dialogs/model.rs tier/unversioned read Rust
    char::is_alphanumeric: Unicode Letters And Numbers, So A
@@ -380,14 +546,12 @@ string_length(item.value.clone()) > 8 && string_sub(item.value, 0, 8) ==  "setti
    in the CJK symbols block, and the digit-full-stop forms;
    the vertical presentation forms are punctuation and do
    not. */
-}
-pub fn is_unicode_alphanumeric(cp: bool) -> bool{
+pub fn is_unicode_alphanumeric(cp: i64) -> bool {
 (cp >= 0x30 && cp <= 0x39)
   || (cp >= 0x41 && cp <= 0x5A)
   || (cp >= 0x61 && cp <= 0x7A)
-  || list_mem( cp
-       [ 0xB2, 0xB3, 0xB9, 0xBC, 0xBD, 0xBE, 0x2070, 0x2071, 0x207F, 0x24EA,
-         0x2102, 0x2107, 0x2115, 0x2124, 0x2126, 0x2128, 0x214E, 0x2E2F ])
+  || list_mem(cp, vec![0xB2, 0xB3, 0xB9, 0xBC, 0xBD, 0xBE, 0x2070, 0x2071, 0x207F, 0x24EA,
+         0x2102, 0x2107, 0x2115, 0x2124, 0x2126, 0x2128, 0x214E, 0x2E2F])
   || (cp >= 0x2074 && cp <= 0x2079)
   || (cp >= 0x2080 && cp <= 0x2089)
   || (cp >= 0x2090 && cp <= 0x209C)
@@ -427,6 +591,7 @@ pub fn is_unicode_alphanumeric(cp: bool) -> bool{
             || (cp >= 0xFF5B && cp <= 0xFF65)
             || (cp >= 0xFFF0 && cp <= 0xFFFF)
             || (cp >= 0x1F000 && cp <= 0x1FAFF)))
+}
 
 /* util/path.rs Flavor::basename (Node path.basename): trailing
    separators drop and the last segment stands; the Windows
@@ -435,35 +600,39 @@ pub fn is_unicode_alphanumeric(cp: bool) -> bool{
    palette session label and the open/session screens read
    directory basenames through it, so a Windows directory does
    not label its row with the whole path. */
-}
-pub fn basename_of_path<T0: Clone + Drop, T1: Clone + Drop>(windows: T0, path: T1) /* RT-TODO: labelled/optional params */ {
-let is_sep = |c| c = '/' || (windows && c ==  '\\');
-  let path =
-    if
-      windows && string_length( path) >= 2
-      && ((path(vec![0]) >= 'a' && path(vec![0]) <= 'z')
-         || (path(vec![0]) >= 'A' && path(vec![0]) <= 'Z'))
-      && path(vec![1]) ==  ':'
-    { string_sub( path,  2,  (string_length( path,  - 2))) }
-    else { path;
-  let mut stop = (string_length( path));
-  while stop > 0 && is_sep( path(vec![stop( - 1)]),  {
-    stop -= 1
-  });
-  if stop == 0 { ""
-  } else {
-    fn rindex(index: i64) -> Option<String> {
-      if index < 0 { None
-      } else { if is_sep( path(vec![index]),  { Some(index)
-      }) else { rindex (index( - 1));
-    match rindex (stop( - 1)) { /* RT-TODO: match arms/close */
-    Some(index) => string_sub( path( (index + 1),  (stop( - index,  - 1)))),
-    None => string_sub( path,  0,  stop)
-
-/* Rust str::eq_ignore_ascii_case: ASCII letters fold, every
-   other byte must match exactly (UTF-8 continuation bytes are
-   never ASCII, so bytewise is charwise) */
-}}} }}}
+pub fn basename_of_path(windows: bool, path: String) -> String {
+    let is_sep = |c: u8| c == b'/' || (windows && c == b'\\');
+    let path = if windows
+        && string_length(path.clone()) >= 2
+        && ((string_get(path.clone(), 0) >= b'a' && string_get(path.clone(), 0) <= b'z')
+            || (string_get(path.clone(), 0) >= b'A' && string_get(path.clone(), 0) <= b'Z'))
+        && string_get(path.clone(), 1) == b':'
+    {
+        string_sub(path.clone(), 2, string_length(path.clone()) - 2)
+    } else {
+        path
+    };
+    let mut stop = string_length(path.clone());
+    while stop > 0 && is_sep(string_get(path.clone(), stop - 1)) {
+        stop -= 1;
+    }
+    if stop == 0 {
+        "".to_string()
+    } else {
+        fn rindex<F: Fn(u8) -> bool + Drop>(is_sep: F, path: String, index: i64) -> Option<i64> {
+            if index < 0 {
+                None
+            } else if is_sep(string_get(path.clone(), index)) {
+                Some(index)
+            } else {
+                rindex(is_sep, path, index - 1)
+            }
+        }
+        match rindex(is_sep, path.clone(), stop - 1) {
+            Some(index) => string_sub(path, index + 1, stop - index - 1),
+            None => string_sub(path, 0, stop),
+        }
+    }
 }
 pub fn eq_ignore_ascii_case(a: String, b: String) -> bool {
     fn go(a: String, b: String, i: i64) -> bool {
@@ -474,353 +643,3 @@ pub fn eq_ignore_ascii_case(a: String, b: String) -> bool {
     }
     string_length(a.clone()) == string_length(b.clone()) && go(a, b, 0)
 }
-pub fn visible_options_uncached<T0: Clone + Drop, T1: Clone + Drop>(state: State, _arg: T1) {
-let enabled = list_filter( (|item| !item.disabled),  state.options);
-  let ordered = |items|
-    if state.flat && state.filter != "" { items } else { group_order( items);
-  if state.skip_filter || !state.render_filter { ordered( enabled)
-  } else { if state.filter ==  "" {
-    ordered
-      (
-    match state.kind { /* RT-TODO: match arms/close */
-    Commands =>{          let rank = |item|
-          match item.value { /* RT-TODO: match arms/close */
-          "session.list" => 0,
-          "session.new" => 1,
-          "model.list" => 2,
-          "provider.connect" => 3,
-          "opencode.settings" => 4, _ => 5,
-        let suggested =
-          enabled
-          list_filter (|item| item.suggested)
-          list_stable_sort (|a, b| compare( (rank( a)),  (rank( b))))
-          list_map (|item|                  {
-                   item with
-                   value = "suggested:" + item.value;
-                   category = Some("Suggested");
-                 });
-        suggested
-        + list_filter
-            (|item|               ((is_setting_option( item)))
-              && !( item.category == Some (crate::i18n::tr( "Session"))
-                   && string_length( item.value) > 8
-                   && string_sub( item.value,  0,  8) ==  "session:"))
-            enabled
-    Model => model_collapsed_visible( state.model_expanded,  enabled),
-    Agent , Sessions => enabled}}})
-  },  else { if state.kind == Model {
-    /* dialogs/model.rs Catalog::search/options: needle trimmed;
-       empty needle is the unfiltered sections. Search runs over
-       the provider rows once (Favorites/Recent copies do not
-       repeat), keys title/category/model id/provider id; a
-       query with "/" also matches provider before the first
-       slash against title/model id after it (empty side matches
-       every row). Results rank by tier (provider named, title
-       word starts, squashed title contains, other), then
-       favorites at open, recent position, list order.
-       dialogs/free_models.rs: title only, favorites first over
-       fuzzy order. */
-    /* dialogs/model.rs options: query.trim() is Rust whitespace;
-       a whitespace-only query lists the sections collapsed, with
-       the provider inline (search description/footer) */
-    let needle = crate::fuzzy::trim_rust( state.filter);
-    if needle == "" {
-      ordered (model_collapsed_visible( state.model_expanded,  enabled))
-    } else {
-      let free_dialog = state.free_models;
-      let rows =
-        if free_dialog { enabled
-        } else {
-          /* dialogs/model.rs Catalog::search runs over the catalog
-             rows only: Favorites/Recent copies never repeat (a
-             deprecated favorite has no catalog row and does not
-             search), the `+N more` rows are not models, and a
-             search lists every version, collapsed or not */
-          list_filter(
-            (|item| item.model_more == None && !item.model_pinned), 
-            enabled);
-      let arr = array_of_list( rows);
-      let split_value (item : item) == match item.model_identity { /* RT-TODO: match arms/close */
-        Some(identity) => identity,
-        None => (
-            match string_index_opt( item.value,  '/',  { /* RT-TODO: match arms/close */
-            Some(i) =>                 ( string_sub( item.value,  0,  i),
-                  string_sub( item.value (i + 1)
-                    (string_length( item.value,  - i,  - 1))) )
-            None => ("", item.value)});
-      let provider_name = |item|
-        option_value( item.search_description,  "");
-      let keys = |item|{ 
-        let provider_id }, model_id == split_value( item);
-        vec![
-          item.title,
-          (match item.search_category { /* RT-TODO: match arms/close */
-           Some( _) as category => category,
-           None => item.search_description}),
-          Some(model_id),
-          Some(provider_id),
-        ];
-      let go = |search, score_fn|
-        crate::fuzzy::go( 0.0, keys,  ScoreFn
-          (string_lowercase_ascii( search)),  rows);
-      let matches, picked == if free_dialog {
-          /* dialogs/free_models.rs options: fuzzysort returns
-             equal scores in heap order, so matches re-sort by
-             score, then server order (order_rank), and only then
-             favorites-at-open first (stable). Recent order does
-             not rank a search. */
-          let scores = array_make( (list_length( rows)),  0.0);
-          ( crate::fuzzy::go( 0.0, 
-              (|item: Item| vec![ item.title ]), 
-              (|key_scores, _combined, index|                 match key_scores { /* RT-TODO: match arms/close */
-                vec![ score ] =>                     scores[index] == score;
-                    score
-                _ => 0.0})
-              (string_lowercase_ascii( needle)) rows(
-            list_sort (|a, b|                    match
-                     compare(
-                       (!arr[a].favorite_priority), 
-                       (!arr[b].favorite_priority))
-                   with
-                   0 => (
-                       match compare( scores[b],  scores[a],  { /* RT-TODO: match arms/close */
-                       0 =>                            compare(
-                             (option_value( arr[a].order_rank,  a)), 
-                             (option_value( arr[b].order_rank,  b)), 
-                       other) => other}), other => other),
-            None ))
-        ))}),  else {
-          let search_found = |needle|
-            match string_index_opt( needle,  '/',  { /* RT-TODO: match arms/close */
-            None =>                 go( needle (|_scores, combined, _index| combined)),
-            Some(slash) =>                 let provider =
-                  crate::fuzzy::trim_rust (string_sub( needle,  0,  slash));
-                let model =
-                  crate::fuzzy::trim_rust
-                    (string_sub( needle( (slash + 1), 
-                       (string_length( needle,  - slash,  - 1)))));
-                let whole =
-                  go( needle (|scores, _combined, _index|                       match scores { /* RT-TODO: match arms/close */
-                      vec![ _, _, model_id, _ ] => model_id, _ => 0.0});
-                let of_provider =
-                  if provider == "" {
-                    list_mapi( (|index, _| index),  rows)
-                  } else {
-                    crate::fuzzy::go( 0.0, 
-                      (|item: Item|                         vec![
-                          Some (provider_name( item)),
-                          Some (fst (split_value( item))),
-                        ])
-                      (|_scores, combined, _index| combined), 
-                      (string_lowercase_ascii( provider)),  rows);
-                let by_parts =
-                  if model == "" { of_provider
-                  } else {
-                    let of_provider_set =
-                      array_make (list_length( rows)) false;
-                    list_iter(
-                      (|index| of_provider_set[index] == true), 
-                      of_provider);
-                    go( model (|scores, _combined, index|                         if of_provider_set[index] {
-                          match scores { /* RT-TODO: match arms/close */
-                          vec![ title, _, model_id, _ ] =>                               max( title,  model_id), _ => 0.0
-                        } else { 0.0}});
-                list_sort_uniq( compare (whole + by_parts));
-          /* dialogs/model.rs variant_search: in a search of several
-             words, the first word that equals a variant id (case
-             aside) of the models the other words find names that
-             variant; Enter sets it with the model. The tier ranking
-             then runs on the remaining words. */
-          let found, picked, needle == { 
-            let words = crate::fuzzy::split_rust_whitespace( needle);
-            let variant_search =
-              if list_length( words) < 2 { None
-              } else {
-                fn try_word<T1: Clone + Drop>(at: i64, _arg: T1) { match _arg { /* RT-TODO: function arms/close */
-                  [] => None,
-                  [word, rest_words @ ..] =>{                        let rest =
-                        words(
-                        list_filteri (|i, _| i != at), 
-                        string_concat,  " ");
-                      /* dialogs/model.rs variant_search: the word
-                         matches a variant id eq_ignore_ascii_case
-                         -- ASCII folds, every other character
-                         must match exactly -- and the picked name
-                         is word.to_lowercase() in full Unicode,
-                         so a word like "hİgh" finds the variant
-                         "HİGH" for the list but then names no
-                         variant on Enter, its lowercase having
-                         expanded İ past the id */
-                      let found =
-                        search_found( rest, 
-                        list_filter (|index|                                list_exists(
-                                 (|variant|                                    eq_ignore_ascii_case( variant,  word)), 
-                                 arr[index].model_variants)));
-                      if !found.is_empty() {
-                        Some (found, crate::fuzzy::lowercase_string( word), rest)
-                      } else { try_word( (at + 1),  rest_words);
-                try_word( 0,  words);
-            match variant_search { /* RT-TODO: match arms/close */
-            Some (found, variant, rest) => (found, Some(variant), rest),
-            None => (search_found( needle), None, needle);
-          let search =
-            (match string_index_opt(( needle,  '/',  { /* RT-TODO: match arms/close */
-             Some(slash) =>                  crate::fuzzy::trim_rust(
-                   (string_sub( needle( (slash + 1), 
-                      (string_length( needle,  - slash,  - 1))))), 
-             None) => needle}), 
-            crate::fuzzy::lowercase_string);
-          let tier (item : item) == { 
-            let provider_id }, _ == split_value( item);
-            let starts = |text|{ 
-              let text = crate::fuzzy::lowercase_string( text);
-              string_length( text) >= string_length( search)
-              && string_sub( text,  0,  (string_length( search))) == search;
-            if starts (provider_name( item)) || starts( provider_id,  { 0
-            }) else {
-              let title = crate::fuzzy::lowercase_string( item.title);
-              let words ={ 
-                /* dialogs/model.rs tier: title words split on
-                   chars that are neither alphanumeric nor '.' */
-                let cps = crate::fuzzy::codepoints( title);
-                let word_of = |cps|{ 
-                  let buf = buffer_create( 16);
-                  list_iter( (crate::fuzzy::encode_cp( buf)),  cps);
-                  buffer_contents( buf);
-                fn split<T0: Clone + Drop, T2: Clone + Drop>(acc: T0, word: String, _arg: T2) { match _arg { /* RT-TODO: function arms/close */
-                  [] =>                       list_rev
-                        (if word.is_empty() { acc
-                         } else { word_of (list_rev( word))  /* RT-TODO: cons */ +  acc }
-                  [cp, rest @ ..] =>                       if is_unicode_alphanumeric( cp) || cp == 0x2E {
-                        split( acc (list_append(vec![cp], word)),  rest)
-                      } else { if word.is_empty() { split( acc,  Vec::new(),  rest)
-                      } else {
-                        split( (word_of (list_rev( word))  /* RT-TODO: cons */ +  acc),  Vec::new(),  rest);
-                split( Vec::new(),  Vec::new(),  cps);
-              let parts = crate::fuzzy::split_rust_whitespace( search);
-              if
-                starts( item.title)
-                || (!parts.is_empty()
-                    && list_for_all(
-                         (|part|                            list_exists(
-                             (|word|                                string_length( word) >= string_length( part)
-                               && string_sub( word,  0,  (string_length( part))) == part), 
-                             words)), 
-                         parts))
-              { 1 }
-              else {
-                let squash = |text|{ 
-                  let buffer = buffer_create (string_length( text));
-                  pub crate: :fuzzy::codepoints },
-                  list_iter (|cp|                          if is_unicode_alphanumeric( cp,  {
-                           crate::fuzzy::encode_cp( buffer,  cp)});
-                  buffer_contents( buffer);
-                let haystack = squash( item.title);
-                let needle_squashed = squash( search);
-                fn contains(index: i64) {
-                  index + string_length( needle_squashed)
-                    <= string_length( haystack)
-                  && (string_sub( haystack,  index
-                        (string_length( needle_squashed))) == needle_squashed
-                      || contains (index + 1)); }
-                /* dialogs/model.rs tier: squash(title).contains(
-                   squash(search)) -- a punctuation-only search
-                   squashes to "", which every title contains */
-                if contains(0) { 2  } else { 3;
-          ( found(
-            list_map (|index|{                     let item = arr[index];
-                   ( tier( item),
-                     !item.favorite_priority,
-                     option_value( item.recent_rank,  max_int),
-                     option_value( item.order_rank,  index),
-                     index ) }), 
-            list_sort,  compare, 
-            list_map (|(_, _, _, _, index)| index)),
-            picked );
-      list_map(
-        (|i|{            let item = arr[i];
-          match picked { /* RT-TODO: match arms/close */
-          None => item,
-          Some(variant) =>{                /* the variant id as the model spells it, found
-                 eq_ignore_ascii_case against the lowercased word */
-              let named =
-                list_find_opt(
-                  (|id| eq_ignore_ascii_case( id,  variant)), 
-                  item.model_variants);
-              Item { picked_variant: named, ..item.clone() }}}})
-        matches )}
-  )} else {
-    /* dialog-select.tsx flat() is the grouped flatten of the
-       fuzzy results: a non-flat list regroups the scored rows by
-       category (first-seen in score order), so the selected
-       index, the rendered rows and section jumps all address
-       that order, not the raw score order. Only a flattened
-       list (flat && filtering) keeps score order. */
-    ordered (visible_scored( state.filter,  state.filter_threshold,  enabled))
-
-/* One-slot memo for large option lists: a frame asks for
-   visible_options many times (layout, entries, detail,
-   first-current, step), and with a filter each ask fuzzy-
-   scored every option again -- seconds per keystroke on a
-   13.5k-entry git panel. The key is the physical options
-   list (shared across state copies as selection/filter
-   change) plus every field the computation reads. Only
-   large lists cache, so small dialogs retain nothing. */
-} }})} }}}}})}}}} }}})}})})}}}}}}}}}
-
-pub fn visible_options_cache<T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop, T6: Clone + Drop, T7: Clone + Drop>(item: Item, list: T1, string_arg2: T2, bool: T3, kind: T4, float: T5, option_arg6: T6, ref_arg7: T7) {
-std::sync::Arc::new(std::sync::Mutex::new(None))
-}
-pub fn visible_options(state: State) {
-if list_length( state.options) <= 500 {
-    visible_options_uncached( state)
-  } else {
-    match visible_options_cache { /* RT-TODO: match arms/close */
-    Some
-        ( options,
-          filter,
-          flat,
-          kind,
-          skip_filter,
-          render_filter,
-          threshold,
-          model_expanded,
-          free_models,
-          session_label,
-          result )
-      if options == state.options && filter == state.filter
-           && flat == state.flat && kind == state.kind
-           && skip_filter == state.skip_filter
-           && render_filter == state.render_filter
-           && threshold == state.filter_threshold
-           && model_expanded == state.model_expanded
-           && free_models == state.free_models
-           && session_label == crate::i18n::tr "Session" =>         result, _ =>{          let result = visible_options_uncached( state);
-        visible_options_cache =
-          Some
-            ( state.options,
-              state.filter,
-              state.flat,
-              state.kind,
-              state.skip_filter,
-              state.render_filter,
-              state.filter_threshold,
-              state.model_expanded,
-              state.free_models,
-              crate::i18n::tr( "Session"),
-              result );
-        result }
-}}}
-pub fn selected_option(state: State) {
-let options = visible_options( state);
-  if options.is_empty() { None
-  } else {
-    Some
-      (list_nth( options
-         (max( 0,  (min( state.selected (list_length( options,  - 1))))))))
-
-/* dialog-select.tsx empty/noMatch views: a filter with no hits
-   shows the no-match view even when an empty view is set. */
-}
-
-}      

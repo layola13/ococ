@@ -172,14 +172,14 @@ pub fn preferred_variant(state: State, provider_id: String, model_id: String, va
         crate::model_preference::load(),
         agent_model,
         state.config_model.clone(),
-        crate::model_preference::ModelPreference { provider_id: provider_id, model_id: model_id }) {
+        crate::model_preference::Model { provider_id: provider_id, model_id: model_id }) {
         Some(variant) if list_mem(variant.clone(), variants) => Some(variant),
         _ => None,
     }
 }
 
 
-pub fn set_context_catalog(mut state: State, context_limits: Vec<(String, i64)>, cache_support_models: Vec<String>) -> State {
+pub fn set_context_catalog(mut state: State, context_limits: Vec<(String, i64)>, cache_support_models: Vec<(String, bool)>) -> State {
     state.live.app.tui.context_limits = context_limits;
     state.live.app.tui.cache_support_models = cache_support_models;
     state

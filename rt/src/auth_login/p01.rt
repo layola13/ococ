@@ -371,7 +371,7 @@ pub fn field_active(field: FormField, answer: Answer) -> bool {
             }
             crate::json::Json::String(_)
             | crate::json::Json::Number(_)
-            | crate::json::Json::Bool(_) => crate::json::equal(value, expected),
+            | crate::json::Json::Bool(_) => crate::json::equal(&value, &expected),
             _ => false, // auth.rs: other shapes never match
         };
         if op == "eq" {
@@ -402,7 +402,7 @@ pub fn valid_email(text: String) -> bool {
                     (0..bytes.len().saturating_sub(1))
                         .any(|i| bytes[i] == b'.' && i > 0)
                 }
-                && !crate::tui_util::codepoints(text.clone())
+                && !crate::tui_util::codepoints(&text)
                     .into_iter()
                     .any(|(cp, _)| crate::fuzzy::is_rust_whitespace(cp))
         }

@@ -552,7 +552,7 @@ fn resolve_explicit<F: Fn(&str) -> Option<String> + Drop>(
                         headline("MalformedResponse")
                     ))
                 } else {
-                    match crate::json::parse(body.clone()) {
+                    match crate::json::parse(&body) {
                         Ok(json) => Ok(json),
                         Err(_) => Err(format!(
                             "{}\x00ClientError: MalformedResponse",

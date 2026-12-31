@@ -140,7 +140,7 @@ pub fn token_decision(
             if !refresh.is_empty()
                 && Some(refresh.as_str()) != spent
                 && discovery_from_credential(value).is_some()
-                && crate::credential::expiring(REFRESH_AHEAD_MS, now_ms, value)
+                && crate::credential::expiring(Some(REFRESH_AHEAD_MS), now_ms, value)
             {
                 RefreshDecision::RefreshAhead
             } else {
@@ -431,17 +431,17 @@ pub fn http_request(
         }
     };
     let collected = match crate::http_engine::request(
-        crate::http_engine::RequestOptions {
-            curl_path: curl_path.to_string(),
-            method_: method_name.to_string(),
-            url: url.to_string(),
-            headers: headers.to_vec(),
-            body: Some(body.to_string()),
-            redirects: 0,
-            curl_argv: Box::new(curl_argv),
-            deadline: Some(now_secs() + timeout_ms as f64 / 1000.0),
-            ..Default::default()
-        },
+        Some(curl_path),
+        None,
+        Some(now_secs() + timeout_ms as f64 / 1000.0),
+        None,
+        None,
+        method_name,
+        url,
+        headers,
+        Some(body),
+        0,
+        &curl_argv,
     ) {
         Err(message) => return Err(McpRemoteError::Transport(message)),
         Ok(collected) => collected,
@@ -450,7 +450,7 @@ pub fn http_request(
         return Err(McpRemoteError::Transport("Request timed out".to_string()));
     }
     match collected.status {
-        crate::http_engine::ProcessStatus::Exited(0) => {
+        crate::http_engine::ProcessStatus::WEXITED(0) => {
             // Skip interim 1xx header blocks.
             fn split(raw: &str) -> Option<HttpResponse> {
                 raw.find('\n')?;
@@ -484,14 +484,14 @@ pub fn http_request(
                     body: body.to_string(),
                 })
             }
-            match split(&collected.raw) {
+            match split(collected.raw.as_str()) {
                 Some(response) => Ok(response),
                 None => Err(McpRemoteError::Transport(
                     "Invalid HTTP response from MCP server".to_string(),
                 )),
             }
         }
-        crate::http_engine::ProcessStatus::Exited(code) => {
+        crate::http_engine::ProcessStatus::WEXITED(code) => {
             let detail = collected.stderr.trim();
             Err(McpRemoteError::Transport(if detail.is_empty() {
                 format!("curl exited with code {}", code)
@@ -499,8 +499,8 @@ pub fn http_request(
                 detail.to_string()
             }))
         }
-        crate::http_engine::ProcessStatus::Signaled(_)
-        | crate::http_engine::ProcessStatus::Stopped(_) => Err(
+        crate::http_engine::ProcessStatus::WSIGNALED(_)
+        | crate::http_engine::ProcessStatus::WSTOPPED(_) => Err(
             McpRemoteError::Transport(
                 "Connection lost while reading the response".to_string(),
             ),
@@ -668,8 +668,8 @@ pub fn messages_of_response(response: &HttpResponse) -> Vec<Json> {
     if contains(&content_type, "text/event-stream") {
         // RT-TODO: crate::stream parser shape assumed
         // (create/feed/finish over payload strings).
-        let mut parser = crate::stream::create();
-        let mut payloads = crate::stream::feed(&mut parser, &response.body);
+        let mut parser = crate::stream::create(false, None, None);
+        let mut payloads = crate::stream::feed(&mut parser, &response.body).unwrap_or_default();
         payloads.extend(crate::stream::finish(&mut parser));
         payloads
             .iter()

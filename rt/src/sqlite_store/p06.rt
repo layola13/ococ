@@ -17,7 +17,7 @@ pub fn credential_of_row(mut row: Vec<Option<String>>) -> Result<Option<crate::c
     }
     match (row[0].clone(), row[1].clone(), row[2].clone(), row[3].clone()) {
         (Some(id), Some(integration_id), Some(label), Some(value)) => {
-            let value: Result<crate::credential::Value, String> = crate::credential::value_of_string(value);
+            let value: Result<crate::credential::Value, String> = crate::credential::value_of_string(&value);
             match value {
                 Ok(value) => Ok(Some(crate::credential::Entry {
                     id,
@@ -109,7 +109,7 @@ pub fn credential_create(mut store: SqliteStore, mut id: Option<String>, mut lab
             _ => "".to_string(),
         }
     };
-    let value_text: String = crate::credential::value_to_string(value);
+    let value_text: String = crate::credential::value_to_string(&value);
     let script = format!("BEGIN IMMEDIATE;\n{}INSERT INTO credential (id, integration_id, label, value, active, time_created, time_updated) VALUES ({});\nCOMMIT;",
         deactivate,
         vec![sql_text(id), sql_text(integration_id), sql_text(entry.label.clone()), sql_text(value_text), sql_bool(activate), sql_int64(now), sql_int64(now)].join(", "));
@@ -153,7 +153,7 @@ pub fn credential_update(mut store: SqliteStore, mut id: String, mut label: Opti
                 sets.push(format!("label = {}", sql_text(label)));
             }
             if let Some(value) = value {
-                let value_text: String = crate::credential::value_to_string(value);
+                let value_text: String = crate::credential::value_to_string(&value);
                 sets.push(format!("value = {}", sql_text(value_text)));
             }
             sets.push(format!("time_updated = {}", sql_int64(now_ms())));
@@ -365,7 +365,7 @@ pub fn event_append(mut store: SqliteStore, mut aggregate_id: String, mut type_:
     let script = format!(
         "INSERT INTO event_sequence (aggregate_id, seq) VALUES ({}, {}) ON CONFLICT(aggregate_id) DO UPDATE SET seq = excluded.seq;\nINSERT INTO event (id, aggregate_id, seq, created, type, data) VALUES ({});",
         sql_text(aggregate_id.clone()), sql_int(seq),
-        vec![sql_text(id.clone()), sql_text(aggregate_id.clone()), sql_int(seq), sql_int64(created), sql_text(type_.clone()), sql_text(crate::json::to_string(data.clone()))].join(", "));
+        vec![sql_text(id.clone()), sql_text(aggregate_id.clone()), sql_int(seq), sql_int64(created), sql_text(type_.clone()), sql_text(crate::json::to_string(&data))].join(", "));
     exec(store, script)?;
     Ok(DurableEvent { event_id: id, aggregate_id, seq, created, type_, data })
 }
@@ -382,7 +382,7 @@ pub fn event_log_read(mut store: SqliteStore, mut aggregate_id: String, mut afte
             }
             let (id, seq, created, type_, raw) = (row[0].clone()?, row[1].clone()?, row[2].clone()?, row[3].clone()?, row[4].clone()?);
             let seq = seq.parse::<i64>().ok()?;
-            let data = crate::json::parse(raw).ok()?;
+            let data = crate::json::parse(&raw).ok()?;
             Some(DurableEvent {
                 event_id: id,
                 aggregate_id: aggregate_id.clone(),
@@ -405,7 +405,7 @@ pub fn event_scan_type(mut store: SqliteStore, mut type_: String) -> Vec<Durable
             }
             let (id, aggregate_id, seq, created, raw) = (row[0].clone()?, row[1].clone()?, row[2].clone()?, row[3].clone()?, row[4].clone()?);
             let seq = seq.parse::<i64>().ok()?;
-            let data = crate::json::parse(raw).ok()?;
+            let data = crate::json::parse(&raw).ok()?;
             Some(DurableEvent {
                 event_id: id,
                 aggregate_id,
@@ -432,7 +432,7 @@ pub fn instruction_values_load(mut store: SqliteStore, mut session_id: String) -
         },
         _ => return vec![],
     };
-    let fields = match crate::json::parse(raw) {
+    let fields = match crate::json::parse(&raw) {
         Ok(crate::json::Json::Object(fields)) => fields,
         _ => return vec![],
     };
@@ -444,7 +444,7 @@ pub fn instruction_values_load(mut store: SqliteStore, mut session_id: String) -
         match query_one(store.clone(), vec!["value".to_string()],
             format!("FROM instruction_blob WHERE hash = {}", sql_text(hash))) {
             Ok(Some(row)) => match row.as_slice() {
-                [Some(value)] => match crate::json::parse(value.clone()) {
+                [Some(value)] => match crate::json::parse(value) {
                     Ok(json) => Some((key, json)),
                     Err(_) => None,
                 },
@@ -457,14 +457,14 @@ pub fn instruction_values_load(mut store: SqliteStore, mut session_id: String) -
 
 pub fn instruction_values_save(mut store: SqliteStore, mut session_id: String, mut values: Vec<(String, crate::json::Json)>) {
     let hashes: Vec<(String, String)> = values.iter().map(|(key, value)| {
-        let hash: String = crate::instructions::instruction_hash(&value);
+        let hash: String = crate::instructions::instruction_hash(value);
         (key.clone(), hash)
     }).collect::<Vec<_>>();
-    let current = crate::json::to_string(crate::json::Json::Object(
+    let current = crate::json::to_string(&crate::json::Json::Object(
         hashes.iter().map(|(key, hash)| (key.clone(), crate::json::Json::String(hash.clone()))).collect::<Vec<_>>()));
     let mut statements: Vec<String> = values.iter().zip(hashes.iter()).map(|((_, value), (_, hash))| {
         format!("INSERT OR REPLACE INTO instruction_blob (hash, value) VALUES ({}, {});",
-            sql_text(hash.clone()), sql_text(crate::json::to_string(value.clone())))
+            sql_text(hash.clone()), sql_text(crate::json::to_string(value)))
     }).collect::<Vec<_>>();
     statements.push(format!(
         "INSERT INTO instruction_state (session_id, epoch_start, through_seq, initial_values, current_values) VALUES ({}, 0, 0, {}, {}) ON CONFLICT(session_id) DO UPDATE SET current_values = excluded.current_values;",

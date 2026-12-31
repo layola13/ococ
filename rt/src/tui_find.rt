@@ -19,7 +19,7 @@
 // shown callback is &dyn Fn(&Part) -> Option<i64> for OCaml ?shown.
 use crate::message::T as Message;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Part {
     pub message_id: String,
     pub part_id: String,
@@ -27,7 +27,7 @@ pub struct Part {
     pub markdown: bool, // rendered through markdown (assistant/compaction)
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Match {
     pub message_id: String,
     pub part_id: String,
@@ -221,7 +221,7 @@ pub fn pattern(query: &str) -> Option<String> {
         None
     } else {
         let mut buf = String::with_capacity(text.len());
-        for cp in crate::fuzzy::codepoints(&text) {
+        for cp in crate::fuzzy::codepoints(text.clone()) {
             crate::fuzzy::encode_cp(
                 &mut buf,
                 crate::unicode_norm::lowercase_simple(cp),
@@ -239,7 +239,7 @@ pub fn ranges(text: &str, needle: &Option<String>) -> Vec<(i64, i64)> {
     match needle {
         None => Vec::new(),
         Some(needle) => {
-            let needle: Vec<i64> = crate::fuzzy::codepoints(needle)
+            let needle: Vec<i64> = crate::fuzzy::codepoints(needle.clone())
                 .into_iter()
                 .map(crate::unicode_norm::case_fold)
                 .collect();
@@ -334,7 +334,9 @@ pub fn matches(
         Some(f) => f,
         None => &default_shown,
     };
-    matches_of_parts(shown, &parts_of_messages(messages), &pattern(query))
+    let parts = parts_of_messages(messages);
+    let needle = pattern(query);
+    matches_of_parts(shown, &parts, &needle)
 }
 
 pub fn same_match(a: &Option<Match>, b: &Option<Match>) -> bool {

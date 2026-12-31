@@ -4,172 +4,174 @@ use super::*;
 pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn wizard_field_clear(message: RtAny, field: RtAny, columns: RtAny) -> RtAny {
-      let output =
-        wizard_render_prompt((wizard_field_text(field)), message, "?", "›") plain: true
-      ;
-      match field.werror {
-       None => ( wizard_clear_of(output, columns)
-      ),  Some(error) => (
-          let error_text = wizard_render_error((Some(error))) true ;
-          let lines =
-            if columns == 0 {
-              rt_list_length((rt_string_split_on_char(b'\n', error_text)))
-            } else {
-              rt_list_fold_left((|acc, line|
-                     acc
-                     + max 1
-                         ((wizard_utf16_length(line) + columns - 1)
-                         / columns)), 0, rt_string_split_on_char(b'\n', error_text))
-           } ;
-          format!("\027[{}B", lines)
-          + wizard_erase_text((rt_cat("\n", error_text)), columns)
-          + rt_cat(wizard_erase_text(output, columns), "\027[2K\027[G")
-) } }
+pub fn wizard_field_clear(_message: &str, _field: RtAny, _columns: i64) -> String {
+    panic!("RT-STUB: wizard_field_clear body stitch")
+}
+// RT-STUB-BODY: pub fn wizard_field_clear(message: RtAny, field: RtAny, columns: RtAny) -> RtAny {
+// RT-STUB-BODY:       let output =
+// RT-STUB-BODY:         wizard_render_prompt((wizard_field_text(field)), message, "?", "›") plain: true
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       match field.werror {
+// RT-STUB-BODY:        None => ( wizard_clear_of(output, columns)
+// RT-STUB-BODY:       ),  Some(error) => (
+// RT-STUB-BODY:           let error_text = wizard_render_error((Some(error))) true ;
+// RT-STUB-BODY:           let lines =
+// RT-STUB-BODY:             if columns == 0 {
+// RT-STUB-BODY:               rt_list_length((rt_string_split_on_char(b'\n', error_text)))
+// RT-STUB-BODY:             } else {
+// RT-STUB-BODY:               rt_list_fold_left((|acc, line|
+// RT-STUB-BODY:                      acc
+// RT-STUB-BODY:                      + max 1
+// RT-STUB-BODY:                          ((wizard_utf16_length(line) + columns - 1)
+// RT-STUB-BODY:                          / columns)), 0, rt_string_split_on_char(b'\n', error_text))
+// RT-STUB-BODY:            } ;
+// RT-STUB-BODY:           format!("\027[{}B", lines)
+// RT-STUB-BODY:           + wizard_erase_text((rt_cat("\n", error_text)), columns)
+// RT-STUB-BODY:           + rt_cat(wizard_erase_text(output, columns), "\027[2K\027[G")
+// RT-STUB-BODY: ) } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn wizard_text(message: RtAny) -> RtAny {
-      wizard_run_prompt((wizard_field_of_string("")), (|field| wizard_field_frame(message, field) submitted: false), (|field, _|
-            wizard_field_frame(message, field) submitted: true), (wizard_field_clear(message)), (|key, field|
-            let length = rt_list_length(field.wvalue) ;
-            let at = |cursor| { field with wcursor = cursor; werror = None } ;
-            match key {
-             WCtrl_u => ( WNext (wizard_field_of_string(""))
-            ),  WCtrl_a => ( WNext (at 0)
-            ),  WCtrl_e => ( WNext (at length)
-            ),  WBackspace => (
-                if field.wcursor == 0 { WBeep
-                } else {
-                  let remove = |i| |__rt_match| match __rt_match { )  }  vec![] => ( vec![]
-                    ) )  _ :: rest if i == 0 => ( rest
-                    ) ),  [head, rest @ ..] => ( head :: remove (i - 1) rest
-                  ) } ;
-                  WNext
-                    {
-                      wcursor = field.wcursor - 1;
-                      wvalue = remove (field.wcursor - 1) field.wvalue;
-                      werror = None;
-                    }
-            ),  WLeft => (
-                if field.wcursor == 0 { WBeep
-                } else { WNext (at (field.wcursor - 1))
-            )  }  WRight => (
-                if field.wcursor >= length { WBeep
-                } else { WNext (at (field.wcursor + 1))
-            )  }  WHome => ( WNext (at 0)
-            ),  WEnd => ( WNext (at length)
-            ),  WEnter => ( WSubmit (wizard_field_text(field))
-            ),  WTab => (
-                if field.wvalue == vec![] { WBeep } else { WNext (at length)
-            )  }  WChar text => (
-                let (before, after ) =
-                  let split = |i, acc| |__rt_match| match __rt_match { ),  rest if i == 0 => ( (rt_list_rev(acc), rest)
-                    ) ),  [head, rest @ ..] => ( split (i - 1) (head :: acc), rest
-                    ) ),  vec![] => ( (rt_list_rev(acc), vec![])
-                  ) } ;
-                  split field.wcursor vec![] field.wvalue
-                ;
-                WNext
-                  {
-                    wcursor = field.wcursor + 1;
-                    wvalue = rt_append(rt_append(before, [ text ]), after);
-                    werror = None;
-                  }
-            ),  _ => ( WBeep) } ))
+pub fn wizard_text(_message: &str) -> Option<String> {
+    panic!("RT-STUB: wizard_text body stitch")
+}
+// RT-STUB-BODY: pub fn wizard_text(message: RtAny) -> RtAny {
+// RT-STUB-BODY:       wizard_run_prompt((wizard_field_of_string("")), (|field| wizard_field_frame(message, field) submitted: false), (|field, _|
+// RT-STUB-BODY:             wizard_field_frame(message, field) submitted: true), (wizard_field_clear(message)), (|key, field|
+// RT-STUB-BODY:             let length = rt_list_length(field.wvalue) ;
+// RT-STUB-BODY:             let at = |cursor| { field with wcursor = cursor; werror = None } ;
+// RT-STUB-BODY:             match key {
+// RT-STUB-BODY:              WCtrl_u => ( WNext (wizard_field_of_string(""))
+// RT-STUB-BODY:             ),  WCtrl_a => ( WNext (at 0)
+// RT-STUB-BODY:             ),  WCtrl_e => ( WNext (at length)
+// RT-STUB-BODY:             ),  WBackspace => (
+// RT-STUB-BODY:                 if field.wcursor == 0 { WBeep
+// RT-STUB-BODY:                 } else {
+// RT-STUB-BODY:                   let remove = |i| |__rt_match| match __rt_match { )  }  vec![] => ( vec![]
+// RT-STUB-BODY:                     ) )  _ :: rest if i == 0 => ( rest
+// RT-STUB-BODY:                     ) ),  [head, rest @ ..] => ( head :: remove (i - 1) rest
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   WNext
+// RT-STUB-BODY:                     {
+// RT-STUB-BODY:                       wcursor = field.wcursor - 1;
+// RT-STUB-BODY:                       wvalue = remove (field.wcursor - 1) field.wvalue;
+// RT-STUB-BODY:                       werror = None;
+// RT-STUB-BODY:                     }
+// RT-STUB-BODY:             ),  WLeft => (
+// RT-STUB-BODY:                 if field.wcursor == 0 { WBeep
+// RT-STUB-BODY:                 } else { WNext (at (field.wcursor - 1))
+// RT-STUB-BODY:             )  }  WRight => (
+// RT-STUB-BODY:                 if field.wcursor >= length { WBeep
+// RT-STUB-BODY:                 } else { WNext (at (field.wcursor + 1))
+// RT-STUB-BODY:             )  }  WHome => ( WNext (at 0)
+// RT-STUB-BODY:             ),  WEnd => ( WNext (at length)
+// RT-STUB-BODY:             ),  WEnter => ( WSubmit (wizard_field_text(field))
+// RT-STUB-BODY:             ),  WTab => (
+// RT-STUB-BODY:                 if field.wvalue == vec![] { WBeep } else { WNext (at length)
+// RT-STUB-BODY:             )  }  WChar text => (
+// RT-STUB-BODY:                 let (before, after ) =
+// RT-STUB-BODY:                   let split = |i, acc| |__rt_match| match __rt_match { ),  rest if i == 0 => ( (rt_list_rev(acc), rest)
+// RT-STUB-BODY:                     ) ),  [head, rest @ ..] => ( split (i - 1) (head :: acc), rest
+// RT-STUB-BODY:                     ) ),  vec![] => ( (rt_list_rev(acc), vec![])
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   split field.wcursor vec![] field.wvalue
+// RT-STUB-BODY:                 ;
+// RT-STUB-BODY:                 WNext
+// RT-STUB-BODY:                   {
+// RT-STUB-BODY:                     wcursor = field.wcursor + 1;
+// RT-STUB-BODY:                     wvalue = rt_append(rt_append(before, [ text ]), after);
+// RT-STUB-BODY:                     werror = None;
+// RT-STUB-BODY:                   }
+// RT-STUB-BODY:             ),  _ => ( WBeep) } ))
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: /* JavaScript parseInt: optional sign, then leading digits. */
+
+pub fn wizard_parse_int(text: &str) -> Option<i64> {
+    let text = text.trim_start_matches(' ');
+    let (sign, rest) = if let Some(rest) = text.strip_prefix('-') {
+        ("-", rest)
+    } else if let Some(rest) = text.strip_prefix('+') {
+        ("", rest)
+    } else {
+        ("", text)
+    };
+    let count = rest.bytes().take_while(|c| c.is_ascii_digit()).count();
+    if count == 0 {
+        None
+    } else {
+        rt_int_of_string_opt(&format!("{}{}", sign, &rest[..count]))
+    }
 }
 
-/* JavaScript parseInt: optional sign, then leading digits. */
-pub fn wizard_parse_int(text: &str) -> RtAny {
-      let text =
-        let trim = |i|
-          if i < rt_string_length(text) && text[i] == b' ' { trim (i + 1)
-          } else { rt_string_sub(text, i, (rt_string_length(text, - i)))
-         } ;
-        trim 0
-      ;
-      let (sign, rest ) =
-        if rt_string_length(text) > 0 && rt_string_get(&text, 0) == b'-' {
-          ("-", rt_string_sub(text, 1, (rt_string_length(text) - 1)))
-        } else { if rt_string_length(text) > 0 && rt_string_get(&text, 0) == b'+' {
-          ("", rt_string_sub(text, 1, (rt_string_length(text) - 1)))
-        } else { ("", text)
-       }  } ;
-      let digits = |i|
-        if i < rt_string_length(rest) && rest[i] >= b'0' && rest[i] <= b'9'
-        { digits (i + 1)
-        } else { i
-       } ;
-      let count = digits 0 ;
-      if count == 0 { None
-      } else { rt_int_of_string_opt((sign + rt_string_sub(rest, 0, count)))
- } }
-
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn wizard_int(message: RtAny, default: RtAny, min_value: RtAny, max_value: RtAny) -> RtAny {
-      wizard_run_prompt((wizard_field_of_string((rt_string_of_int(default)))), (|field| wizard_field_frame(message, field) submitted: false), (|field, _|
-            wizard_field_frame(message, field) submitted: true), (wizard_field_clear(message)), (|key, field|
-            let text = wizard_field_text(field) ;
-            let with_text = |value|
-              { (wizard_field_of_string(value)) with werror = None }
-            ;
-            match key {
-             WCtrl_u => ( WNext (wizard_field_of_string(""))
-            ),  WBackspace => (
-                if text == "" { WBeep
-                } else {
-                  WNext
-                    (with_text
-                       (rt_string_sub(text, 0, (rt_string_length(text) - 1))))
-            )  }  WChar "k" | WUp => (
-                WNext
-                  (with_text
-                     (rt_string_of_int((match text {
-                         "" | "-" => ( 1
-                        ),  _ => (
-                            rt_option_value((wizard_parse_int(text)), 0)
-                            + 1) } ))))
-            ),  WChar "j" | WDown => (
-                WNext
-                  (with_text
-                     (rt_string_of_int((match text {
-                         "" | "-" => ( -1
-                        ),  _ => (
-                            rt_option_value((wizard_parse_int(text)), 0)
-                            - 1) } ))))
-            ),  WEnter => ( (
-                match wizard_parse_int(text) {
-                 None => (
-                    WNext
-                      { field with werror = Some("Must provide an integer value") }
-                )  Some(value) if value < min_value => (
-                    WNext
-                      {
-                        field with
-                        werror =
-                          Some((format!("{} must be greater than or equal to {}", value, min_value)));
-                      }
-                )  Some(value)
-                  if rt_option_value(max_value, max_int) < value => (
-                    WNext
-                      {
-                        field with
-                        werror =
-                          Some((format!
-                               "%d must be less than or equal to %d" value
-                               (rt_option_value(max_value, 0))));
-                      }
-                ),  Some(value) => ( WSubmit value) } )
-            ),  WChar input => (
-                if text == "" && input == "-" { WNext (with_text "-")
-                } else { {
-                  match wizard_parse_int((text + input)) {
-                   Some(value) => ( WNext (with_text (rt_string_of_int(value)))
-                  ),  None => ( WBeep
-                ) } }
-            )  }  WLeft | WRight | WHome | WEnd | WDelete | WTab | WCtrl_a
-            | WCtrl_e | WOther => (
-                WBeep) } ))
+pub fn wizard_int(_message: &str, _default: i64, _min_value: i64, _max_value: i64) -> Option<i64> {
+    panic!("RT-STUB: wizard_int body stitch")
 }
+// RT-STUB-BODY: pub fn wizard_int(message: RtAny, default: RtAny, min_value: RtAny, max_value: RtAny) -> RtAny {
+// RT-STUB-BODY:       wizard_run_prompt((wizard_field_of_string((rt_string_of_int(default)))), (|field| wizard_field_frame(message, field) submitted: false), (|field, _|
+// RT-STUB-BODY:             wizard_field_frame(message, field) submitted: true), (wizard_field_clear(message)), (|key, field|
+// RT-STUB-BODY:             let text = wizard_field_text(field) ;
+// RT-STUB-BODY:             let with_text = |value|
+// RT-STUB-BODY:               { (wizard_field_of_string(value)) with werror = None }
+// RT-STUB-BODY:             ;
+// RT-STUB-BODY:             match key {
+// RT-STUB-BODY:              WCtrl_u => ( WNext (wizard_field_of_string(""))
+// RT-STUB-BODY:             ),  WBackspace => (
+// RT-STUB-BODY:                 if text == "" { WBeep
+// RT-STUB-BODY:                 } else {
+// RT-STUB-BODY:                   WNext
+// RT-STUB-BODY:                     (with_text
+// RT-STUB-BODY:                        (rt_string_sub(text, 0, (rt_string_length(text) - 1))))
+// RT-STUB-BODY:             )  }  WChar "k" | WUp => (
+// RT-STUB-BODY:                 WNext
+// RT-STUB-BODY:                   (with_text
+// RT-STUB-BODY:                      (rt_string_of_int((match text {
+// RT-STUB-BODY:                          "" | "-" => ( 1
+// RT-STUB-BODY:                         ),  _ => (
+// RT-STUB-BODY:                             rt_option_value((wizard_parse_int(text)), 0)
+// RT-STUB-BODY:                             + 1) } ))))
+// RT-STUB-BODY:             ),  WChar "j" | WDown => (
+// RT-STUB-BODY:                 WNext
+// RT-STUB-BODY:                   (with_text
+// RT-STUB-BODY:                      (rt_string_of_int((match text {
+// RT-STUB-BODY:                          "" | "-" => ( -1
+// RT-STUB-BODY:                         ),  _ => (
+// RT-STUB-BODY:                             rt_option_value((wizard_parse_int(text)), 0)
+// RT-STUB-BODY:                             - 1) } ))))
+// RT-STUB-BODY:             ),  WEnter => ( (
+// RT-STUB-BODY:                 match wizard_parse_int(text) {
+// RT-STUB-BODY:                  None => (
+// RT-STUB-BODY:                     WNext
+// RT-STUB-BODY:                       { field with werror = Some("Must provide an integer value") }
+// RT-STUB-BODY:                 )  Some(value) if value < min_value => (
+// RT-STUB-BODY:                     WNext
+// RT-STUB-BODY:                       {
+// RT-STUB-BODY:                         field with
+// RT-STUB-BODY:                         werror =
+// RT-STUB-BODY:                           Some((format!("{} must be greater than or equal to {}", value, min_value)));
+// RT-STUB-BODY:                       }
+// RT-STUB-BODY:                 )  Some(value)
+// RT-STUB-BODY:                   if rt_option_value(max_value, max_int) < value => (
+// RT-STUB-BODY:                     WNext
+// RT-STUB-BODY:                       {
+// RT-STUB-BODY:                         field with
+// RT-STUB-BODY:                         werror =
+// RT-STUB-BODY:                           Some((format!
+// RT-STUB-BODY:                                "%d must be less than or equal to %d" value
+// RT-STUB-BODY:                                (rt_option_value(max_value, 0))));
+// RT-STUB-BODY:                       }
+// RT-STUB-BODY:                 ),  Some(value) => ( WSubmit value) } )
+// RT-STUB-BODY:             ),  WChar input => (
+// RT-STUB-BODY:                 if text == "" && input == "-" { WNext (with_text "-")
+// RT-STUB-BODY:                 } else { {
+// RT-STUB-BODY:                   match wizard_parse_int((text + input)) {
+// RT-STUB-BODY:                    Some(value) => ( WNext (with_text (rt_string_of_int(value)))
+// RT-STUB-BODY:                   ),  None => ( WBeep
+// RT-STUB-BODY:                 ) } }
+// RT-STUB-BODY:             )  }  WLeft | WRight | WHome | WEnd | WDelete | WTab | WCtrl_a
+// RT-STUB-BODY:             | WCtrl_e | WOther => (
+// RT-STUB-BODY:                 WBeep) } ))
+// RT-STUB-BODY: }
 
 pub struct WizardParam {
     pub wname: String,
@@ -182,702 +184,741 @@ pub struct WizardParam {
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, match arms/application
-pub fn wizard_parse_help(help: RtAny) -> RtAny {
-      let section = rt_ref("") ;
-      let flags = rt_ref(vec![]) ;
-      let args = rt_ref(vec![]) ;
-      let subs = rt_ref(vec![]) ;
-      let description = rt_ref("") ;
-      let lines = rt_string_split_on_char(b'\n', help) ;
-      let starts = |s, prefix|
-        rt_string_length(s) >= rt_string_length(prefix)
-        && rt_string_sub(s, 0, (rt_string_length(prefix))) = prefix
-      ;
-      let contains = |s, sub|
-        let n = rt_string_length(s) and m = rt_string_length(sub) ;
-        let go = |i| i + m <= n && (rt_string_sub(s, i, m) = sub || go (i + 1)) ;
-        m = 0 || go 0
-      ;
-      let choices_of = |desc, typ|
-        let from_choices =
-          match rt_string_index_opt(desc, b'(') {
-           Some(i) if contains desc "(choices:" => (
-              let j = i + rt_string_length("(choices:") ;
-              let k =
-                match rt_string_index_from_opt(desc, j, b')') {
-                ),  Some(k) => ( k
-                ) ),  None => ( rt_string_length(desc)
-              ) } ;
-              rt_string_split_on_char(b',', (rt_string_sub(desc, j, (k - j)))),
-              |> rt_list_map(rt_string_trim)
-          ),  _ => ( vec![]
-        ) } ;
-        if from_choices != vec![] { from_choices
-        } else {
-          match typ {
-           }  Some(t) if starts t "<" => (
-              rt_string_split_on_char(b'|', rt_string_sub(t, 1, (rt_string_length(t) - 2))), |> rt_list_map(rt_string_trim)
-          ),  _ => ( vec![]
-      ) } ;
-      rt_list_iter((|line|
-          let trimmed = rt_string_trim(line) ;
-          if
-            rt_list_mem(trimmed, vec![ "DESCRIPTION", "USAGE", "ARGUMENTS", "FLAGS", "GLOBAL FLAGS",
-                "SUBCOMMANDS" ])
-          { section = trimmed
-          } else { if starts line "  " && trimmed != "" { {
-            /* split name part / description on 2+ spaces */
-            let find_gap = |i|
-              if i + 1 >= rt_string_length(line) { None
-              } else { if line[i] == b' ' && line[i + 1] == b' ' && i > 2 { Some(i)
-              } else { find_gap (i + 1)
-             }  } ;
-            let (name_part, desc ) =
-              match find_gap 2 {
-               Some(i) => (
-                  ( rt_string_trim((rt_string_sub(line, 0, i))),
-                    rt_string_trim((rt_string_sub(line, i, (rt_string_length(line, - i))))) )
-              ),  None => ( (trimmed, "")
-            ) } ;
-            match *section {
-             "DESCRIPTION" => ( if *description == "" { description = trimmed
-            )  }  "FLAGS" if starts name_part "--" => (
-                let tokens = rt_string_split_on_char(b' ', name_part) ;
-                let flag =
-                  match tokens {
-                  ),  [first, _ @ ..] => (
-                      let first =
-                        match rt_string_index_opt(first, b',') {
-                        ) ),  Some(i) => ( rt_string_sub(first, 0, i)
-                        ) ) ),  None => ( first
-                      ) } ;
-                      rt_string_sub(first, 2, (rt_string_length(first) - 2))
-                  ) ),  vec![] => ( ""
-                ) } ;
-                let typ =
-                  (function vec![] -> None | rt_cons(t, _) -> Some(t), rt_list_filter((|t|
-                         not (starts t "--") && not (starts t "-")
-                         && t != ","), tokens))
-                ;
-                flags =
-                  rt_cons({
-                    wname = flag;
-                    wdesc = desc;
-                    wflag = true;
-                    wtype = typ;
-                    wchoices = choices_of desc typ;
-                    woptional = true;
-                    wvariadic = contains name_part "...";
-                  }, *flags)
-            ),  "ARGUMENTS" => (
-                let tokens = rt_string_split_on_char(b' ', name_part) ;
-                (match tokens {
-                 [name, rest @ ..] => (
-                    let typ = match rest { t :: _ -> Some(t) ),  vec![] => ( None ) } ;
-                    args =
-                      rt_cons({
-                        wname = name;
-                        wdesc = desc;
-                        wflag = false;
-                        wtype = typ;
-                        wchoices = choices_of desc typ;
-                        woptional =
-                          contains desc "(optional)" || contains name "...";
-                        wvariadic = contains name "...";
-                      }, *args)
-                ),  vec![] => ( ()) } )
-            ),  "SUBCOMMANDS" => (
-                let name =
-                  match rt_string_split_on_char(b' ', name_part) {
-                  ),  [first, _ @ ..] => ( (
-                      match rt_string_index_opt(first, b',') {
-                       Some(i) => ( rt_string_sub(first, 0, i)
-                      ),  None => ( first) } )
-                  ) ),  vec![] => ( ""
-                ) } ;
-                if name != "" { subs = rt_cons((name, desc), *subs)
-            )  }  _ => ( ()
-          ) } } }  } ), lines);
-      ( *description,
-        rt_list_rev(*flags),
-        rt_list_rev(*args),
-        rt_list_rev(*subs) )
+pub fn wizard_parse_help(_help: &str) -> RtAny {
+    panic!("RT-STUB: wizard_parse_help body stitch")
 }
+// RT-STUB-BODY: pub fn wizard_parse_help(help: RtAny) -> RtAny {
+// RT-STUB-BODY:       let section = rt_ref("") ;
+// RT-STUB-BODY:       let flags = rt_ref(vec![]) ;
+// RT-STUB-BODY:       let args = rt_ref(vec![]) ;
+// RT-STUB-BODY:       let subs = rt_ref(vec![]) ;
+// RT-STUB-BODY:       let description = rt_ref("") ;
+// RT-STUB-BODY:       let lines = rt_string_split_on_char(b'\n', help) ;
+// RT-STUB-BODY:       let starts = |s, prefix|
+// RT-STUB-BODY:         rt_string_length(s) >= rt_string_length(prefix)
+// RT-STUB-BODY:         && rt_string_sub(s, 0, (rt_string_length(prefix))) = prefix
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let contains = |s, sub|
+// RT-STUB-BODY:         let n = rt_string_length(s) and m = rt_string_length(sub) ;
+// RT-STUB-BODY:         let go = |i| i + m <= n && (rt_string_sub(s, i, m) = sub || go (i + 1)) ;
+// RT-STUB-BODY:         m = 0 || go 0
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let choices_of = |desc, typ|
+// RT-STUB-BODY:         let from_choices =
+// RT-STUB-BODY:           match rt_string_index_opt(desc, b'(') {
+// RT-STUB-BODY:            Some(i) if contains desc "(choices:" => (
+// RT-STUB-BODY:               let j = i + rt_string_length("(choices:") ;
+// RT-STUB-BODY:               let k =
+// RT-STUB-BODY:                 match rt_string_index_from_opt(desc, j, b')') {
+// RT-STUB-BODY:                 ),  Some(k) => ( k
+// RT-STUB-BODY:                 ) ),  None => ( rt_string_length(desc)
+// RT-STUB-BODY:               ) } ;
+// RT-STUB-BODY:               rt_string_split_on_char(b',', (rt_string_sub(desc, j, (k - j)))),
+// RT-STUB-BODY:               |> rt_list_map(rt_string_trim)
+// RT-STUB-BODY:           ),  _ => ( vec![]
+// RT-STUB-BODY:         ) } ;
+// RT-STUB-BODY:         if from_choices != vec![] { from_choices
+// RT-STUB-BODY:         } else {
+// RT-STUB-BODY:           match typ {
+// RT-STUB-BODY:            }  Some(t) if starts t "<" => (
+// RT-STUB-BODY:               rt_string_split_on_char(b'|', rt_string_sub(t, 1, (rt_string_length(t) - 2))), |> rt_list_map(rt_string_trim)
+// RT-STUB-BODY:           ),  _ => ( vec![]
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       rt_list_iter((|line|
+// RT-STUB-BODY:           let trimmed = rt_string_trim(line) ;
+// RT-STUB-BODY:           if
+// RT-STUB-BODY:             rt_list_mem(trimmed, vec![ "DESCRIPTION", "USAGE", "ARGUMENTS", "FLAGS", "GLOBAL FLAGS",
+// RT-STUB-BODY:                 "SUBCOMMANDS" ])
+// RT-STUB-BODY:           { section = trimmed
+// RT-STUB-BODY:           } else { if starts line "  " && trimmed != "" { {
+// RT-STUB-BODY:             /* split name part / description on 2+ spaces */
+// RT-STUB-BODY:             let find_gap = |i|
+// RT-STUB-BODY:               if i + 1 >= rt_string_length(line) { None
+// RT-STUB-BODY:               } else { if line[i] == b' ' && line[i + 1] == b' ' && i > 2 { Some(i)
+// RT-STUB-BODY:               } else { find_gap (i + 1)
+// RT-STUB-BODY:              }  } ;
+// RT-STUB-BODY:             let (name_part, desc ) =
+// RT-STUB-BODY:               match find_gap 2 {
+// RT-STUB-BODY:                Some(i) => (
+// RT-STUB-BODY:                   ( rt_string_trim((rt_string_sub(line, 0, i))),
+// RT-STUB-BODY:                     rt_string_trim((rt_string_sub(line, i, (rt_string_length(line, - i))))) )
+// RT-STUB-BODY:               ),  None => ( (trimmed, "")
+// RT-STUB-BODY:             ) } ;
+// RT-STUB-BODY:             match *section {
+// RT-STUB-BODY:              "DESCRIPTION" => ( if *description == "" { description = trimmed
+// RT-STUB-BODY:             )  }  "FLAGS" if starts name_part "--" => (
+// RT-STUB-BODY:                 let tokens = rt_string_split_on_char(b' ', name_part) ;
+// RT-STUB-BODY:                 let flag =
+// RT-STUB-BODY:                   match tokens {
+// RT-STUB-BODY:                   ),  [first, _ @ ..] => (
+// RT-STUB-BODY:                       let first =
+// RT-STUB-BODY:                         match rt_string_index_opt(first, b',') {
+// RT-STUB-BODY:                         ) ),  Some(i) => ( rt_string_sub(first, 0, i)
+// RT-STUB-BODY:                         ) ) ),  None => ( first
+// RT-STUB-BODY:                       ) } ;
+// RT-STUB-BODY:                       rt_string_sub(first, 2, (rt_string_length(first) - 2))
+// RT-STUB-BODY:                   ) ),  vec![] => ( ""
+// RT-STUB-BODY:                 ) } ;
+// RT-STUB-BODY:                 let typ =
+// RT-STUB-BODY:                   (function vec![] -> None | rt_cons(t, _) -> Some(t), rt_list_filter((|t|
+// RT-STUB-BODY:                          !(starts t "--") && !(starts t "-")
+// RT-STUB-BODY:                          && t != ","), tokens))
+// RT-STUB-BODY:                 ;
+// RT-STUB-BODY:                 flags =
+// RT-STUB-BODY:                   rt_cons({
+// RT-STUB-BODY:                     wname = flag;
+// RT-STUB-BODY:                     wdesc = desc;
+// RT-STUB-BODY:                     wflag = true;
+// RT-STUB-BODY:                     wtype = typ;
+// RT-STUB-BODY:                     wchoices = choices_of desc typ;
+// RT-STUB-BODY:                     woptional = true;
+// RT-STUB-BODY:                     wvariadic = contains name_part "...";
+// RT-STUB-BODY:                   }, *flags)
+// RT-STUB-BODY:             ),  "ARGUMENTS" => (
+// RT-STUB-BODY:                 let tokens = rt_string_split_on_char(b' ', name_part) ;
+// RT-STUB-BODY:                 (match tokens {
+// RT-STUB-BODY:                  [name, rest @ ..] => (
+// RT-STUB-BODY:                     let typ = match rest { t :: _ -> Some(t) ),  vec![] => ( None ) } ;
+// RT-STUB-BODY:                     args =
+// RT-STUB-BODY:                       rt_cons({
+// RT-STUB-BODY:                         wname = name;
+// RT-STUB-BODY:                         wdesc = desc;
+// RT-STUB-BODY:                         wflag = false;
+// RT-STUB-BODY:                         wtype = typ;
+// RT-STUB-BODY:                         wchoices = choices_of desc typ;
+// RT-STUB-BODY:                         woptional =
+// RT-STUB-BODY:                           contains desc "(optional)" || contains name "...";
+// RT-STUB-BODY:                         wvariadic = contains name "...";
+// RT-STUB-BODY:                       }, *args)
+// RT-STUB-BODY:                 ),  vec![] => ( ()) } )
+// RT-STUB-BODY:             ),  "SUBCOMMANDS" => (
+// RT-STUB-BODY:                 let name =
+// RT-STUB-BODY:                   match rt_string_split_on_char(b' ', name_part) {
+// RT-STUB-BODY:                   ),  [first, _ @ ..] => ( (
+// RT-STUB-BODY:                       match rt_string_index_opt(first, b',') {
+// RT-STUB-BODY:                        Some(i) => ( rt_string_sub(first, 0, i)
+// RT-STUB-BODY:                       ),  None => ( first) } )
+// RT-STUB-BODY:                   ) ),  vec![] => ( ""
+// RT-STUB-BODY:                 ) } ;
+// RT-STUB-BODY:                 if name != "" { subs = rt_cons((name, desc), *subs)
+// RT-STUB-BODY:             )  }  _ => ( ()
+// RT-STUB-BODY:           ) } } }  } ), lines);
+// RT-STUB-BODY:       ( *description,
+// RT-STUB-BODY:         rt_list_rev(*flags),
+// RT-STUB-BODY:         rt_list_rev(*args),
+// RT-STUB-BODY:         rt_list_rev(*subs) )
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
-pub fn wizard_label(param: RtAny) -> RtAny {
-      let desc =
-        let desc = rt_string_trim(param.wdesc) ;
-        let strip_suffix_marker = |marker, desc|
-          let find = |i|
-            if i + rt_string_length(marker) > rt_string_length(desc) { None
-            } else { if rt_string_sub(desc, i, (rt_string_length(marker))) == marker {
-              Some(i)
-            } else { find (i + 1)
-           }  } ;
-          match find 0 {
-           Some(i) => ( rt_string_trim((rt_string_sub(desc, 0, i)))
-          ),  None => ( desc
-        ) } ;
-        strip_suffix_marker(desc) strip_suffix_marker(" (choices:") " (optional)"
-      ;
-      let base =
-        if param.wflag && desc != "" && rt_string_length(desc) <= 32 { desc
-        } else {
-          let words =
-            rt_list_filter((|w| w != ""), rt_list_concat_map((rt_string_split_on_char(RtAny)'), rt_string_split_on_char(b'-', param.wname)))
-          ;
-          match words {
-           }  vec![] => ( param.wname
-          ),  [first, rest @ ..] => (
-              rt_cat(rt_string_capitalize_ascii(first), (if rest == vec![] { "" } else { rt_cat(" ", rt_string_concat(" ", rest)) } ))
-      ) } ;
-      if param.wflag { format!("{} (--{})", base, param.wname, } else {, base)
- } }
+pub fn wizard_label(_param: RtAny) -> String {
+    panic!("RT-STUB: wizard_label body stitch")
+}
+// RT-STUB-BODY: pub fn wizard_label(param: RtAny) -> RtAny {
+// RT-STUB-BODY:       let desc =
+// RT-STUB-BODY:         let desc = rt_string_trim(param.wdesc) ;
+// RT-STUB-BODY:         let strip_suffix_marker = |marker, desc|
+// RT-STUB-BODY:           let find = |i|
+// RT-STUB-BODY:             if i + rt_string_length(marker) > rt_string_length(desc) { None
+// RT-STUB-BODY:             } else { if rt_string_sub(desc, i, (rt_string_length(marker))) == marker {
+// RT-STUB-BODY:               Some(i)
+// RT-STUB-BODY:             } else { find (i + 1)
+// RT-STUB-BODY:            }  } ;
+// RT-STUB-BODY:           match find 0 {
+// RT-STUB-BODY:            Some(i) => ( rt_string_trim((rt_string_sub(desc, 0, i)))
+// RT-STUB-BODY:           ),  None => ( desc
+// RT-STUB-BODY:         ) } ;
+// RT-STUB-BODY:         strip_suffix_marker(desc) strip_suffix_marker(" (choices:") " (optional)"
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let base =
+// RT-STUB-BODY:         if param.wflag && desc != "" && rt_string_length(desc) <= 32 { desc
+// RT-STUB-BODY:         } else {
+// RT-STUB-BODY:           let words =
+// RT-STUB-BODY:             rt_list_filter((|w| w != ""), rt_list_concat_map((rt_string_split_on_char(RtAny)'), rt_string_split_on_char(b'-', param.wname)))
+// RT-STUB-BODY:           ;
+// RT-STUB-BODY:           match words {
+// RT-STUB-BODY:            }  vec![] => ( param.wname
+// RT-STUB-BODY:           ),  [first, rest @ ..] => (
+// RT-STUB-BODY:               rt_cat(rt_string_capitalize_ascii(first), (if rest == vec![] { "" } else { rt_cat(" ", rt_string_concat(" ", rest)) } ))
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       if param.wflag { format!("{} (--{})", base, param.wname, } else {, base)
+// RT-STUB-BODY:  } }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure
 
-// RT-TODO: compile-loop fix: closure
-pub fn wizard_shell_word(arg: RtAny) -> RtAny {
-      let plain =
-        arg != ""
-        && rt_string_for_all((|c|
-               (c >= b'a' && c <= b'z')
-               || (c >= b'A' && c <= b'Z')
-               || (c >= b'0' && c <= b'9')
-               || rt_string_contains("_./:@%+=,-", c)), arg)
-      ;
-      if plain { arg
-      } else { rt_cat(rt_cat("'", rt_string_concat("'\"'\"'", (rt_string_split_on_char(b'\'', arg)))), "'")
- } }
+pub fn wizard_shell_word(arg: &str) -> String {
+    let plain = !arg.is_empty()
+        && arg.bytes().all(|c| {
+            c.is_ascii_alphanumeric()
+                || b"_./:@%+=,-".contains(&c)
+        });
+    if plain {
+        arg.to_string()
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
+}
 
 /* wrapCommand: shell words on lines of at most 88 columns,
    continued with a backslash. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern
-pub fn wizard_wrap_command(line: RtAny) -> RtAny {
-      let width = 88 ;
-      let first = "  $ " ;
-      let continuation = "    " ;
-      let lines = rt_ref(vec![]) ;
-      let current = ref first ;
-      rt_list_iter((|arg|
-          let arg = wizard_shell_word(arg) ;
-          let separator =
-            if *current == first || *current == continuation { "" } else { " "
-           } ;
-          if
-            wizard_utf16_length(*current) + rt_string_length(separator)
-            + wizard_utf16_length(arg)
+pub fn wizard_wrap_command(line: Vec<String>) -> Vec<String> {
+    let width = 88;
+    let first = "  $ ";
+    let continuation = "    ";
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = first.to_string();
+    for arg in &line {
+        let arg = wizard_shell_word(arg);
+        let separator =
+            if current == first || current == continuation {
+                ""
+            } else {
+                " "
+            };
+        if wizard_utf16_length(&current)
+            + separator.len() as i64
+            + wizard_utf16_length(&arg)
             > width
-            && *current != first
-          { {
-            lines = rt_cons((*rt_cat(current, " \\")), *lines);
-            current = continuation + arg
-          }
-          } else { current = *current + separator + arg } ), line);
-      if *current != first { lines = *rt_cons(current, *lines) } ;
-      rt_list_rev(*lines)
-}
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern, list append
-pub fn wizard_log_command(arg0: RtAny /* pattern: color = wizard_magenta */, arg1: RtAny /* pattern: label_color = wizard_white */, label: &str, line: RtAny) -> RtAny {
-      let lines =
-        rt_append(rt_cons(wizard_annotate(label, vec![ wizard_bold(), label_color ]), rt_list_map((|wrapped| wizard_annotate(wrapped, [ color ])), (wizard_wrap_command(line)))), [ "" ])
-      ;
-      print! "%s\n%!" (rt_string_concat("\n", lines))
-}
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
-pub fn wizard_prompt_command(help_for: RtAny, path: &str, line: RtAny) -> RtAny {
-      let help = help_for path ;
-      let (_desc, flags, args, subs ) = wizard_parse_help(help) ;
-      let section =
-        match rt_list_rev(path) { vec![] -> "ROOT"  [name, _ @ ..] => ( rt_string_uppercase_ascii(name)
-      ) } ;
-      let prompt_param = |param|
-        let label = wizard_label(param) ;
-        if param.woptional && not (wizard_confirm((format!("Set {}?", label))))
-        { {
-          print_newline();
-          vec![]
+            && current != first
+        {
+            lines.push(format!("{} \\", current));
+            current = format!("{}{}", continuation, arg);
+        } else {
+            current = format!("{}{}{}", current, separator, arg);
         }
-        } else { {
-          let count =
-            if param.wvariadic {
-              wizard_int((format!("{} count", label), 0, 0) max_value: None)
-            } else { 1
-           } ;
-          let values =
-            rt_list_init(count, (|_|
-                if param.wchoices != vec![] { {
-                  let index =
-                    wizard_select(label, (rt_list_map((|c| (c, None)), param.wchoices)))
-                  ;
-                  rt_list_nth(param.wchoices, index)
-                }
-                } else { if param.wflag && param.wtype == None {
-                  if wizard_confirm_bool(label) { "true" } else { "false"
-                } else { wizard_text(label) }  }  } ))
-          ;
-          print_newline();
-          if not param.wflag { values
-          } else { if param.wtype == None {
-            /* boolean flag: only emit when true */
-            if values == [ "true" ] { [ rt_cat("--", param.wname) ] } else { vec![]
-          } else {
-            rt_list_concat_map((|value|
-                if rt_string_length(value) > 1 && rt_string_get(&value, 0) == b'-' {
-                  [ format!("--{}={}", param.wname, value)]
-                } else { vec![ rt_cat("--", param.wname), value ] } ), values)
-         }  }  } }
-       } ;
-      let line = ref line ;
-      if subs == vec![] && flags != vec![] { {
-        print! "%s %s %s\n%!" (wizard_annotate((rt_string_uppercase_ascii(section)), vec![ wizard_bold(), wizard_primary() ])) (wizard_annotate("·", [ wizard_muted() ])) (wizard_annotate("FLAGS", vec![ wizard_bold(), wizard_white() ]));
-        rt_list_iter((|p| line = *rt_append(line, prompt_param) p), flags);
-        if args != vec![] { wizard_log_command("Current command", *line)
-       } } } ;
-      if subs == vec![] && args != vec![] { {
-        print! "%s %s %s\n%!" (wizard_annotate((rt_string_uppercase_ascii(section)), vec![ wizard_bold(), wizard_primary() ])) (wizard_annotate("·", [ wizard_muted() ])) (wizard_annotate("ARGUMENTS", vec![ wizard_bold(), wizard_white() ]));
-        rt_list_iter((|p| line = *rt_append(line, prompt_param) p), args)
-      } } ;
-      if subs != vec![] { {
-        let index =
-          wizard_select("Command", (rt_list_map((|(name, desc)| (name, Some(desc))), subs)))
-        ;
-        print_newline();
-        let (child, _ ) = rt_list_nth(subs, index) ;
-        line = *rt_append(line, [ child ]);
-        wizard_log_command("Current command", *line);
-        line = wizard_prompt_command(help_for, (rt_append(path, [ child ])), *line)
-      } } ;
-      *line
+    }
+    if current != first {
+        lines.push(current);
+    }
+    lines
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-pub fn wizard_run(help_for: RtAny, args: Vec<String>) -> RtAny {
-      let path =
-        /* Only a known command path selects the wizard spec; extra
-           positionals stay in the built line (run --wizard extra
-           still shows RUN). The update alias canonicalizes to
-           upgrade for the section title. */
-        let positional =
-          rt_list_filter((|arg| not (rt_string_length(arg) > 0 && arg[0] = b'-')), args)
-        ;
-        match positional {
-         vec![] => ( vec![]
-        ),  [first, rest @ ..] => (
-            let first = if first == "update" { "upgrade" } else { first  } ;
-            if not (rt_list_mem(first, known_commands())) { vec![]
-            } else { if
-              rt_list_mem(first, vec![ "auth", "session", "service", "mcp", "plugin", "debug",
-                  "machine" ])
-            {
-              match rest {
-              )  }  }  rt_cons(second, _)
-                if rt_list_mem(second, vec![ "list", "login", "logout", "export", "import",
-                         "switch", "delete", "add", "auth", "check", "update",
-                         "remove", "paths", "agents", "config", "heap-dump",
-                         "start", "restart", "status", "stop", "get", "set",
-                         "unset" ]) => (
-                  vec![ first, second ]
-              ) ),  _ => ( [ first ]
-            else [ first ]
-      ) } ) } ;
-      let base_args =
-        rt_list_filter((|arg|
-            arg != "--wizard"
-            && not
-                 (rt_string_length(arg) >= 9
-                 && rt_string_sub(arg, 0, 9) = "--wizard=")), args)
-      ;
-      /* Header description is always the root commandRtAny, even for
-         a subcommand wizard (verified against the original). */
-      let (description, _, _, _ ) = wizard_parse_help(root_help()) ;
-      print!("{} {} {}\n")
-        (wizard_annotate("opencode", vec![ wizard_bold(), wizard_primary() ]))
-        (wizard_annotate((rt_cat("v", version())), [ wizard_white() ]))
-        (wizard_annotate("· Command wizard", vec![ wizard_bold(), wizard_white() ]));
-      if description != "" { print!("{}\n", description, });
-      print!("{}\n\n")
-        (wizard_annotate("Build a command interactively. Press Ctrl+C to cancel.", [ wizard_muted() ]));
-      try
-        let line = rt_cons("opencode", base_args) ;
-        wizard_log_command("Current command", line);
-        let line = wizard_prompt_command(help_for, path, line) ;
-        wizard_log_command(wizard_primary(), wizard_green(), "Command ready", line);
-        let run = wizard_toggle("Run this command?", "yes", "no") ;
-        print_newline();
-        if not run({ 0
-        }) else { {
-          let argv = rt_array_of_list((rt_cons(rt_sys_executable_name, rt_list_tl(line)))) ;
-          crate::platform::process::exec_self(argv)
-        }
-      with Wizard_quit ->
-        print! "\n%s\n%!" (wizard_annotate("Wizard cancelled.", [ wizard_red() ])) } ;
-        0
+pub fn wizard_log_command(label: &str, line: Vec<String>) {
+    let mut lines = vec![wizard_annotate(
+        label,
+        vec![wizard_bold(), wizard_white()],
+    )];
+    lines.extend(
+        wizard_wrap_command(line)
+            .into_iter()
+            .map(|wrapped| wizard_annotate(&wrapped, vec![wizard_magenta()])),
+    );
+    lines.push(String::new());
+    print!("{}\n", lines.join("\n"));
 }
 
-// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn dispatch_with_precheck(dispatch: RtAny, args: Vec<String>) -> RtAny {
-      let (leading, unknowns, rest ) =
-        scan_leading_flags(vec![ "--server", "--log-level", "--completions", "--session", "-s",
-              "--prompt", "-p" ], vec![ "--auto", "--yolo", "--dangerously-skip-permissions",
-              "--continue", "-c" ], args)
-      ;
-      let (hoisted, effective ) =
-        match rest {
-         command :: command_rest if rt_list_mem(command, known_commands()) => (
-            (true, rt_cons(command, (rt_append(leading, command_rest))))
-        ),  _ => ( (false, args)
-      ) } ;
-      let help = completions_help_for(effective) ;
-      let in_subcommand =
-        hoisted
-        || (match args {
-            [command, _ @ ..] => ( rt_list_mem(command, known_commands())
-           ),  vec![] => ( false) } )
-      ;
-      let is_help_version_token = |arg|
-        help_version_token(Poly::Help, arg) != Poly::No
-        || help_version_token(Poly::Version, arg) != Poly::No
-      ;
-      let missing_slot = |__rt_match| match __rt_match {  vec![] | ["--", _ @ ..] => ( None
-        )  rt_cons(rt_cons(flag, next), _)
-          if rt_list_mem(flag, vec![ "--log-level", "--completions" ]),
-               && is_help_version_token next => (
-            Some(flag)
-        )  rt_cons(rt_cons("--server", next), _),
-          if in_subcommand && is_help_version_token next => (
-            Some("--server")
-        ),  [_, rest @ ..] => ( missing_slot rest
-      ) } ;
-      let (help_valid, help_invalid ) = scan_help_version(Poly::Help, args) ;
-      let (version_valid, version_invalid ) = scan_help_version(Poly::Version, args) ;
-      let duplicate = |flag, count|
-        format!
-          "Invalid value for flag %s: \"%d occurrences\". Expected: at most 1 \
-           value"
-          flag count
-      in
-      match missing_slot args with
-      | Some flag ->
-          error_exit help
-            (if flag = "--completions" then Completions.missing_message
-             else missing_value_message ~command:"opencode" flag)
-      | None ->
-          if help_valid + rt_list_length help_invalid > 1 then
-            error_exit help
-              (duplicate "--help" (help_valid + rt_list_length help_invalid))
-          else if help_invalid != [] then
-            error_exit help (format_errors help_invalid)
-          else if
-            help_valid = 0
-            && version_valid + rt_list_length version_invalid > 1
-          then
-            error_exit help
-              (duplicate "--version"
-                 (version_valid + rt_list_length version_invalid))
-          else if help_valid = 0 && version_invalid != [] then
-            error_exit help (format_errors version_invalid)
-          else
-            match completions_command effective with
-            | Some code -> code
-            | None when help_valid = 0 && version_valid = 0 -> (
-                /* Wizard presence (even --wizard=false / --no-wizard)
-                   starts the builder, but its bool value and
-                   occurrence count are validated first; help/version
-                   above win over both. Tokens after [--] do not
-                   count. */
-                let wizard_tokens =
-                  let rec = |take, acc| function
-                    | [] | "--" :: _ -> rt_list_rev acc
-                    | arg :: rest ->
-                        let name, _ = split_eq arg;
-                        if name = "--wizard" || name = "--no-wizard" then
-                          take (arg :: acc) rest
-                        else take acc rest
-                  in
-                  take [] effective
-                in
-                match wizard_tokens with
-                | [] ->
-                    if help_valid = 0 && version_valid = 1 then
-                      print_version()
-                    else if hoisted && unknowns != [] && help_valid = 0 then
-                      error_exit help
-                        (format_errors
-                           (rt_list_map
-                              (unrecognized_flag command: "opencode"
-                                 candidates: 
-                                   [ "--auto"; "--continue"; "-c";
-                                     "--session"; "-s"; "--prompt"; "-p" ])
-                              unknowns))
-                    else dispatch effective
-                | _ :: _ :: _ ->
-                    error_exit help
-                      (duplicate "--wizard" (rt_list_length wizard_tokens))
-                | [ token ] -> (
-                    let name, inline = split_eq token;
-                    match (name, inline) with
-                    | "--no-wizard", Some value ->
-                        error_exit help
-                          (format!
-                             "Invalid value for flag --wizard: %S. \
-                              Expected: omit the value and use \
-                              --no-wizard=%s by itself to set --wizard to \
-                              false"
-                             value value)
-                    | "--wizard", Some "" ->
-                        error_exit help
-                          (format!
-                             "Missing value for flag --wizard. Expected %s"
-                             bool_expected)
-                    | "--wizard", Some value
-                      when rt_bool_of_string_opt value = None ->
-                        error_exit help
-                          (format!
-                             "Invalid value for flag --wizard: %S. \
-                              Expected %s"
-                             value bool_expected)
-                    | _ -> wizard_run ~help_for:completions_help_for effective))
-            | None ->
-                if help_valid = 0 && version_valid = 1 then print_version()
-                else if hoisted && unknowns != [] && help_valid = 0 then
-                  error_exit help
-                    (format_errors
-                       (rt_list_map
-                          (unrecognized_flag ~command:"opencode"
-                             ~candidates:
-                               [ "--auto"; "--continue"; "-c"; "--session";
-                                 "-s"; "--prompt"; "-p" ])
-                          unknowns))
-                else dispatch effective
+pub fn wizard_prompt_command(_help_for: RtAny, _path: &str, _line: Vec<String>) -> Option<Vec<String>> {
+    panic!("RT-STUB: wizard_prompt_command body stitch")
 }
+// RT-STUB-BODY: pub fn wizard_prompt_command(help_for: RtAny, path: &str, line: RtAny) -> RtAny {
+// RT-STUB-BODY:       let help = help_for path ;
+// RT-STUB-BODY:       let (_desc, flags, args, subs ) = wizard_parse_help(help) ;
+// RT-STUB-BODY:       let section =
+// RT-STUB-BODY:         match rt_list_rev(path) { vec![] -> "ROOT"  [name, _ @ ..] => ( rt_string_uppercase_ascii(name)
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       let prompt_param = |param|
+// RT-STUB-BODY:         let label = wizard_label(param) ;
+// RT-STUB-BODY:         if param.woptional && !(wizard_confirm((format!("Set {}?", label))))
+// RT-STUB-BODY:         { {
+// RT-STUB-BODY:           print_newline();
+// RT-STUB-BODY:           vec![]
+// RT-STUB-BODY:         }
+// RT-STUB-BODY:         } else { {
+// RT-STUB-BODY:           let count =
+// RT-STUB-BODY:             if param.wvariadic {
+// RT-STUB-BODY:               wizard_int((format!("{} count", label), 0, 0) max_value: None)
+// RT-STUB-BODY:             } else { 1
+// RT-STUB-BODY:            } ;
+// RT-STUB-BODY:           let values =
+// RT-STUB-BODY:             rt_list_init(count, (|_|
+// RT-STUB-BODY:                 if param.wchoices != vec![] { {
+// RT-STUB-BODY:                   let index =
+// RT-STUB-BODY:                     wizard_select(label, (rt_list_map((|c| (c, None)), param.wchoices)))
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   rt_list_nth(param.wchoices, index)
+// RT-STUB-BODY:                 }
+// RT-STUB-BODY:                 } else { if param.wflag && param.wtype == None {
+// RT-STUB-BODY:                   if wizard_confirm_bool(label) { "true" } else { "false"
+// RT-STUB-BODY:                 } else { wizard_text(label) }  }  } ))
+// RT-STUB-BODY:           ;
+// RT-STUB-BODY:           print_newline();
+// RT-STUB-BODY:           if !param.wflag { values
+// RT-STUB-BODY:           } else { if param.wtype == None {
+// RT-STUB-BODY:             /* boolean flag: only emit when true */
+// RT-STUB-BODY:             if values == [ "true" ] { [ rt_cat("--", param.wname) ] } else { vec![]
+// RT-STUB-BODY:           } else {
+// RT-STUB-BODY:             rt_list_concat_map((|value|
+// RT-STUB-BODY:                 if rt_string_length(value) > 1 && rt_string_get(&value, 0) == b'-' {
+// RT-STUB-BODY:                   [ format!("--{}={}", param.wname, value)]
+// RT-STUB-BODY:                 } else { vec![ rt_cat("--", param.wname), value ] } ), values)
+// RT-STUB-BODY:          }  }  } }
+// RT-STUB-BODY:        } ;
+// RT-STUB-BODY:       let line = ref line ;
+// RT-STUB-BODY:       if subs == vec![] && flags != vec![] { {
+// RT-STUB-BODY:         print! "%s %s %s\n%!" (wizard_annotate((rt_string_uppercase_ascii(section)), vec![ wizard_bold(), wizard_primary() ])) (wizard_annotate("·", [ wizard_muted() ])) (wizard_annotate("FLAGS", vec![ wizard_bold(), wizard_white() ]));
+// RT-STUB-BODY:         rt_list_iter((|p| line = *rt_append(line, prompt_param) p), flags);
+// RT-STUB-BODY:         if args != vec![] { wizard_log_command("Current command", *line)
+// RT-STUB-BODY:        } } } ;
+// RT-STUB-BODY:       if subs == vec![] && args != vec![] { {
+// RT-STUB-BODY:         print! "%s %s %s\n%!" (wizard_annotate((rt_string_uppercase_ascii(section)), vec![ wizard_bold(), wizard_primary() ])) (wizard_annotate("·", [ wizard_muted() ])) (wizard_annotate("ARGUMENTS", vec![ wizard_bold(), wizard_white() ]));
+// RT-STUB-BODY:         rt_list_iter((|p| line = *rt_append(line, prompt_param) p), args)
+// RT-STUB-BODY:       } } ;
+// RT-STUB-BODY:       if subs != vec![] { {
+// RT-STUB-BODY:         let index =
+// RT-STUB-BODY:           wizard_select("Command", (rt_list_map((|(name, desc)| (name, Some(desc))), subs)))
+// RT-STUB-BODY:         ;
+// RT-STUB-BODY:         print_newline();
+// RT-STUB-BODY:         let (child, _ ) = rt_list_nth(subs, index) ;
+// RT-STUB-BODY:         line = *rt_append(line, [ child ]);
+// RT-STUB-BODY:         wizard_log_command("Current command", *line);
+// RT-STUB-BODY:         line = wizard_prompt_command(help_for, (rt_append(path, [ child ])), *line)
+// RT-STUB-BODY:       } } ;
+// RT-STUB-BODY:       *line
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
 
-/* --proxy (opencode-fast addition; original v2.5.1 has no such
-   flag): stripped from argv before dispatch, like --mem. Help /
-   version / completions never trigger the proxy flow. */
-// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, match arms/application
-pub fn proxy_prepare(argv: RtAny) -> RtAny {
-      match rt_array_to_list argv with
-      | [] -> Ok argv
-      | a0 :: args -> (
-          match crate::proxy_flag::extract args with
-          | Error _ as e -> e
-          | Ok (args, None) -> Ok(rt_array_of_list (a0 :: args))
-          | Ok (args, Some mode) ->
-              let informational = function
-                | [] | "--" :: _ -> false
-                | arg :: _
-                  when rt_list_mem arg
-                         [ "--help"; "-h"; "--version"; "-v";
-                           "--completions" ]
-                       || (rt_string_length arg > 14
-                           && rt_string_sub arg 0 14 = "--completions=") ->
-                    true
-                | _ :: rest -> informational rest
-              ;
-              if informational args then Ok(rt_array_of_list (a0 :: args))
-              else
-                match crate::proxy_flag::apply mode with
-                | Ok() -> Ok(rt_array_of_list (a0 :: args))
-                | Error _ as e -> e)
+pub fn wizard_run(_help_for: RtAny, _args: Vec<String>) -> Option<Vec<String>> {
+    panic!("RT-STUB: wizard_run body stitch")
 }
+// RT-STUB-BODY: pub fn wizard_run(help_for: RtAny, args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       let path =
+// RT-STUB-BODY:         /* Only a known command path selects the wizard spec; extra
+// RT-STUB-BODY:            positionals stay in the built line (run --wizard extra
+// RT-STUB-BODY:            still shows RUN). The update alias canonicalizes to
+// RT-STUB-BODY:            upgrade for the section title. */
+// RT-STUB-BODY:         let positional =
+// RT-STUB-BODY:           rt_list_filter((|arg| !(rt_string_length(arg) > 0 && arg[0] = b'-')), args)
+// RT-STUB-BODY:         ;
+// RT-STUB-BODY:         match positional {
+// RT-STUB-BODY:          vec![] => ( vec![]
+// RT-STUB-BODY:         ),  [first, rest @ ..] => (
+// RT-STUB-BODY:             let first = if first == "update" { "upgrade" } else { first  } ;
+// RT-STUB-BODY:             if !(rt_list_mem(first, known_commands())) { vec![]
+// RT-STUB-BODY:             } else { if
+// RT-STUB-BODY:               rt_list_mem(first, vec![ "auth", "session", "service", "mcp", "plugin", "debug",
+// RT-STUB-BODY:                   "machine" ])
+// RT-STUB-BODY:             {
+// RT-STUB-BODY:               match rest {
+// RT-STUB-BODY:               )  }  }  rt_cons(second, _)
+// RT-STUB-BODY:                 if rt_list_mem(second, vec![ "list", "login", "logout", "export", "import",
+// RT-STUB-BODY:                          "switch", "delete", "add", "auth", "check", "update",
+// RT-STUB-BODY:                          "remove", "paths", "agents", "config", "heap-dump",
+// RT-STUB-BODY:                          "start", "restart", "status", "stop", "get", "set",
+// RT-STUB-BODY:                          "unset" ]) => (
+// RT-STUB-BODY:                   vec![ first, second ]
+// RT-STUB-BODY:               ) ),  _ => ( [ first ]
+// RT-STUB-BODY:             else [ first ]
+// RT-STUB-BODY:       ) } ) } ;
+// RT-STUB-BODY:       let base_args =
+// RT-STUB-BODY:         rt_list_filter((|arg|
+// RT-STUB-BODY:             arg != "--wizard"
+// RT-STUB-BODY:             && not
+// RT-STUB-BODY:                  (rt_string_length(arg) >= 9
+// RT-STUB-BODY:                  && rt_string_sub(arg, 0, 9) = "--wizard=")), args)
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       /* Header description is always the root commandRtAny, even for
+// RT-STUB-BODY:          a subcommand wizard (verified against the original). */
+// RT-STUB-BODY:       let (description, _, _, _ ) = wizard_parse_help(root_help()) ;
+// RT-STUB-BODY:       print!("{} {} {}\n")
+// RT-STUB-BODY:         (wizard_annotate("opencode", vec![ wizard_bold(), wizard_primary() ]))
+// RT-STUB-BODY:         (wizard_annotate((rt_cat("v", version())), [ wizard_white() ]))
+// RT-STUB-BODY:         (wizard_annotate("· Command wizard", vec![ wizard_bold(), wizard_white() ]));
+// RT-STUB-BODY:       if description != "" { print!("{}\n", description, });
+// RT-STUB-BODY:       print!("{}\n\n")
+// RT-STUB-BODY:         (wizard_annotate("Build a command interactively. Press Ctrl+C to cancel.", [ wizard_muted() ]));
+// RT-STUB-BODY:       try
+// RT-STUB-BODY:         let line = rt_cons("opencode", base_args) ;
+// RT-STUB-BODY:         wizard_log_command("Current command", line);
+// RT-STUB-BODY:         let line = wizard_prompt_command(help_for, path, line) ;
+// RT-STUB-BODY:         wizard_log_command(wizard_primary(), wizard_green(), "Command ready", line);
+// RT-STUB-BODY:         let run = wizard_toggle("Run this command?", "yes", "no") ;
+// RT-STUB-BODY:         print_newline();
+// RT-STUB-BODY:         if !run({ 0
+// RT-STUB-BODY:         }) else { {
+// RT-STUB-BODY:           let argv = rt_array_of_list((rt_cons(rt_sys_executable_name, rt_list_tl(line)))) ;
+// RT-STUB-BODY:           crate::platform::process::exec_self(argv)
+// RT-STUB-BODY:         }
+// RT-STUB-BODY:       with Wizard_quit ->
+// RT-STUB-BODY:         print! "\n%s\n%!" (wizard_annotate("Wizard cancelled.", [ wizard_red() ])) } ;
+// RT-STUB-BODY:         0
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, function pattern match, labelled arguments, match arms/application
-pub fn run(argv: RtAny) -> RtAny {
-      crate::printexc::record_backtrace true;
-      /* --clean-codex (opencode-fast addition): back up legacy
-         codex plugin state and exit; never starts the TUI/server. */
-      (match rt_array_to_list argv with
-       | _ :: args
-         when rt_list_exists
-                (fun arg -> arg = "--clean-codex")
-                (let before_dashdash = function
-                   | [] | "--" :: _ -> []
-                   | arg :: rest -> arg :: before_dashdash rest
-                 ;
-                 before_dashdash args) ->
-           rt_list_iter print_endline ( crate::codex_clean::run());
-           exit 0
-       | _ -> ());
-      let argv =
-        match proxy_prepare argv with
-        | Ok argv -> argv
-        | Error message ->
-            prerr_endline message;
-            exit 1
-      ;
-      /* index.ts: keep local-service requests off any proxy (merge
-         both NO_PROXY spellings, force loopback entries) and never
-         leak the OSC 7577 resume token to children. */
-      let no_proxy =
-        let seen = rt_hashtbl_create 16 ;
-        [ rt_sys_getenv_opt "NO_PROXY"; rt_sys_getenv_opt "no_proxy";
-          Some "127.0.0.1,localhost,::1" ]
-        |> rt_list_concat_map (fun value ->
-               rt_string_split_on_char ',' (rt_option_value value default: "")
-               |> rt_list_map rt_string_trim
-               |> rt_list_filter (fun entry ->
-                      entry != "" && not (rt_hashtbl_mem seen entry)
-                      && (rt_hashtbl_add seen entry(); true)))
-        |> rt_string_concat ","
-      ;
-      rt_unix_putenv "NO_PROXY" no_proxy;
-      rt_unix_putenv "no_proxy" no_proxy;
-      (try crate::pty::unsetenv "OSC7577_TOKEN" with _ -> ());
-      /* cli/index.ts: an uncaught handler failure prints Cause.pretty
-         (message + stack) to stderr and exits 1; interrupts only are
-         quiet. Parse errors keep their ERROR block shape above. */
-      let guard = |f|
-        try f()
-        with
-        | Cli_exit code -> code
-        | crate::sys::Break -> 130
-        | Handler_pretty (kind, text) ->
-            print_logs_failed
-              (format!("Cause([{}({})])")
-                 (match kind with Fail -> "Fail" | Die -> "Die")
-                 text);
-            prerr_endline text;
-            1
-        | Handler_error (kind, message, frames) ->
-            print_logs_failed
-              (format!("Cause([{}(Error: {})])")
-                 (match kind with Fail -> "Fail" | Die -> "Die")
-                 message);
-            prerr_endline
-              (rt_string_concat "\n"
-                 (("Error: " + message)
-                  :: rt_list_map (fun frame -> "    " + frame) frames));
-            1
-        | exn ->
-            let message =
-              match exn with
-              | Failure message -> message
-              | Invalid_argument message -> message
-              | _ -> crate::printexc::to_string exn
-            ;
-            print_logs_failed
-              (format!("Cause([Die(Error: {})])", message));
-            prerr_endline
-              ( crate::cli_wire::handler_error_pretty exn
-                 ( crate::printexc::get_backtrace()));
-            1
-      ;
-      /* Arm the startup dependency gate; a real startup command
-         flushes it after argument parsing (flush_deps_gate). */
-      deps_gate_pending = true;
-      (match rt_array_to_list argv with
-       | _ :: args ->
-           /* global.ts acquire creates the global directories on
-              every start, including --help/--version. */
-           crate::platform::paths::ensure_dirs ( crate::platform::paths::current());
-           /* Diagnostic log file (OPENCODE_DEBUG_LOG=1 or
-              --log-level debug|all): path printed to stderr. */
-           crate::debug_log::init ~args ~version();
-           print_logs_start args
-       | [] -> ());
-      match rt_array_to_list argv with
-      | [] -> 1
-      | [ _ ] -> guard (fun () -> frontend_loop (root_command []))
-      | _ :: args -> guard (fun () -> dispatch_with_precheck dispatch args)
-
-    and ocmini_run argv =
-      /* ocmini binary entry: same full core flow as mini (system
-         prompt, tools, network assembly, mcp, plugin, catalog),
-         entered through the installed ocmini plugin frontend.
-         Args are miniRtAny flags. The RtRef<entry> is only ever set
-         here; occ never sets it, so occ mini behavior is
-         unchanged. */
-      plugin_frontend_entry = true;
-      match rt_array_to_list argv with
-      | [] -> 1
-      | a0 :: args -> run (rt_array_of_list (a0 :: "mini" :: args))
-
-    and frontend_loop code =
-      match *pending_frontend with
-      | None -> code
-      | Some (mode, session_id, descriptor) ->
-          pending_frontend = None;
-          let code =
-            let renderer_of_descriptor =
-              match descriptor with
-              | Some(crate::json::Object fields) -> (
-                  match rt_list_assoc_opt "frontendRenderer" fields with
-                  | Some(crate::json::String path) -> Some path
-                  | _ -> None)
-              | _ -> None
-            ;
-            match (mode, descriptor) with
-            | "opencode", _ -> root_command [ "--session"; session_id ]
-            | _, Some descriptor -> (
-                /* Plugin layout mode: waterfall frontend rendered
-                   through the pluginRtAny renderer or layout
-                   descriptor, same session and slash set. */
-                match renderer_of_descriptor with
-                | Some renderer_path ->
-                    mini_command plugin_frontend: true ~renderer_path
-                      [ "--session"; session_id ]
-                | None -> (
-                    match crate::mini::layout_of_json descriptor with
-                    | Some layout ->
-                        mini_command plugin_frontend: true ~layout
-                          [ "--session"; session_id ]
-                    | None -> root_command [ "--session"; session_id ]))
-            | mode, None ->
-                /* Named plugin frontend (mode is the rendererRtAny
-                   hello name): discover the installed renderer.
-                   A global-session frontend ignores the --session
-                   hand-off and resumes its declared conversation. */
-                let renderer_path =
-                  match renderer_of_descriptor with
-                  | Some _ as path -> path
-                  | None -> (
-                      match crate::frontend_plugin::discover name: mode with
-                      | Some (path, renderer) ->
-                          crate::frontend_plugin::close renderer;
-                          Some path
-                      | None -> None)
-                ;
-                (match renderer_path with
-                 | Some renderer_path ->
-                     mini_command plugin_frontend: true ~renderer_path
-                       [ "--session"; session_id ]
-                 | None -> root_command [ "--session"; session_id ])
-          ;
-          frontend_loop code
-
-    and dispatch = function
-      | "run" :: rest -> run_command rest
-      | "mini" :: rest ->
-          frontend_loop
-            (if *plugin_frontend_entry then
-               let renderer_path =
-                 match crate::frontend_plugin::discover name: "mini" with
-                 | Some (path, renderer) ->
-                     crate::frontend_plugin::close renderer;
-                     Some path
-                 | None -> None
-               ;
-               mini_command plugin_frontend: true ?renderer_path rest
-             else mini_command rest)
-      | "auth" :: rest -> auth_command rest
-      | "login" :: rest ->
-          auth_login_command help: login_help command: "opencode login" rest
-      | "models" :: rest -> models_command rest
-      | "session" :: rest -> session_command rest
-      | "debug" :: rest -> debug_command rest
-      | "acp" :: rest -> acp_command rest
-      | "stats" :: rest -> stats_command rest
-      | "service" :: rest -> service_command rest
-      | "serve" :: rest -> serve_command rest
-      | "mcp" :: rest -> mcp_command rest
-      | "plugin" :: rest -> plugin_command rest
-      | ("upgrade" | "update") :: rest -> upgrade_command rest
-      | "uninstall" :: rest -> uninstall_command rest
-      | "api" :: rest -> api_command rest
-      | "reload" :: rest -> reload_command rest
-      | "machine" :: rest -> machine_command rest
-      | "pair" :: rest -> pair_command(rest)
-      | rest -> frontend_loop (root_command(rest))
+pub fn dispatch_with_precheck(_dispatch: fn(Vec<String>) -> i64, _args: Vec<String>) -> i64 {
+    panic!("RT-STUB: dispatch_with_precheck body stitch")
 }
+// RT-STUB-BODY: pub fn dispatch_with_precheck(dispatch: RtAny, args: Vec<String>) -> RtAny {
+// RT-STUB-BODY:       let (leading, unknowns, rest ) =
+// RT-STUB-BODY:         scan_leading_flags(vec![ "--server", "--log-level", "--completions", "--session", "-s",
+// RT-STUB-BODY:               "--prompt", "-p" ], vec![ "--auto", "--yolo", "--dangerously-skip-permissions",
+// RT-STUB-BODY:               "--continue", "-c" ], args)
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let (hoisted, effective ) =
+// RT-STUB-BODY:         match rest {
+// RT-STUB-BODY:          command :: command_rest if rt_list_mem(command, known_commands()) => (
+// RT-STUB-BODY:             (true, rt_cons(command, (rt_append(leading, command_rest))))
+// RT-STUB-BODY:         ),  _ => ( (false, args)
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       let help = completions_help_for(effective) ;
+// RT-STUB-BODY:       let in_subcommand =
+// RT-STUB-BODY:         hoisted
+// RT-STUB-BODY:         || (match args {
+// RT-STUB-BODY:             [command, _ @ ..] => ( rt_list_mem(command, known_commands())
+// RT-STUB-BODY:            ),  vec![] => ( false) } )
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let is_help_version_token = |arg|
+// RT-STUB-BODY:         help_version_token(Poly::Help, arg) != Poly::No
+// RT-STUB-BODY:         || help_version_token(Poly::Version, arg) != Poly::No
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let missing_slot = |__rt_match| match __rt_match {  vec![] | ["--", _ @ ..] => ( None
+// RT-STUB-BODY:         )  rt_cons(rt_cons(flag, next), _)
+// RT-STUB-BODY:           if rt_list_mem(flag, vec![ "--log-level", "--completions" ]),
+// RT-STUB-BODY:                && is_help_version_token next => (
+// RT-STUB-BODY:             Some(flag)
+// RT-STUB-BODY:         )  rt_cons(rt_cons("--server", next), _),
+// RT-STUB-BODY:           if in_subcommand && is_help_version_token next => (
+// RT-STUB-BODY:             Some("--server")
+// RT-STUB-BODY:         ),  [_, rest @ ..] => ( missing_slot rest
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       let (help_valid, help_invalid ) = scan_help_version(Poly::Help, args) ;
+// RT-STUB-BODY:       let (version_valid, version_invalid ) = scan_help_version(Poly::Version, args) ;
+// RT-STUB-BODY:       let duplicate = |flag, count|
+// RT-STUB-BODY:         format!
+// RT-STUB-BODY:           "Invalid value for flag %s: \"%d occurrences\". Expected: at most 1 \
+// RT-STUB-BODY:            value"
+// RT-STUB-BODY:           flag count
+// RT-STUB-BODY:       in
+// RT-STUB-BODY:       match missing_slot args with
+// RT-STUB-BODY:       | Some(flag) ->
+// RT-STUB-BODY:           error_exit help
+// RT-STUB-BODY:             (if flag = "--completions" then Completions.missing_message
+// RT-STUB-BODY:              else missing_value_message "opencode" flag)
+// RT-STUB-BODY:       | None ->
+// RT-STUB-BODY:           if help_valid + rt_list_length help_invalid > 1 then
+// RT-STUB-BODY:             error_exit help
+// RT-STUB-BODY:               (duplicate "--help" (help_valid + rt_list_length help_invalid))
+// RT-STUB-BODY:           else if help_invalid != [] then
+// RT-STUB-BODY:             error_exit help (format_errors help_invalid)
+// RT-STUB-BODY:           else if
+// RT-STUB-BODY:             help_valid = 0
+// RT-STUB-BODY:             && version_valid + rt_list_length version_invalid > 1
+// RT-STUB-BODY:           then
+// RT-STUB-BODY:             error_exit help
+// RT-STUB-BODY:               (duplicate "--version"
+// RT-STUB-BODY:                  (version_valid + rt_list_length version_invalid))
+// RT-STUB-BODY:           else if help_valid = 0 && version_invalid != [] then
+// RT-STUB-BODY:             error_exit help (format_errors version_invalid)
+// RT-STUB-BODY:           else
+// RT-STUB-BODY:             match completions_command effective with
+// RT-STUB-BODY:             | Some(code) -> code
+// RT-STUB-BODY:             | None when help_valid = 0 && version_valid = 0 -> (
+// RT-STUB-BODY:                 /* Wizard presence (even --wizard=false / --no-wizard)
+// RT-STUB-BODY:                    starts the builder, but its bool value and
+// RT-STUB-BODY:                    occurrence count are validated first; help/version
+// RT-STUB-BODY:                    above win over both. Tokens after [--] do not
+// RT-STUB-BODY:                    count. */
+// RT-STUB-BODY:                 let wizard_tokens =
+// RT-STUB-BODY:                   let = |take, acc| function
+// RT-STUB-BODY:                     | [] | "--" :: _ -> rt_list_rev acc
+// RT-STUB-BODY:                     | arg :: rest ->
+// RT-STUB-BODY:                         let name, _ = split_eq arg;
+// RT-STUB-BODY:                         if name = "--wizard" || name = "--no-wizard" then
+// RT-STUB-BODY:                           take (arg :: acc) rest
+// RT-STUB-BODY:                         else take acc rest
+// RT-STUB-BODY:                   in
+// RT-STUB-BODY:                   take [] effective
+// RT-STUB-BODY:                 in
+// RT-STUB-BODY:                 match wizard_tokens with
+// RT-STUB-BODY:                 | [] ->
+// RT-STUB-BODY:                     if help_valid = 0 && version_valid = 1 then
+// RT-STUB-BODY:                       print_version()
+// RT-STUB-BODY:                     else if hoisted && unknowns != [] && help_valid = 0 then
+// RT-STUB-BODY:                       error_exit help
+// RT-STUB-BODY:                         (format_errors
+// RT-STUB-BODY:                            (rt_list_map
+// RT-STUB-BODY:                               (unrecognized_flag command: "opencode"
+// RT-STUB-BODY:                                  candidates: 
+// RT-STUB-BODY:                                    [ "--auto"; "--continue"; "-c";
+// RT-STUB-BODY:                                      "--session"; "-s"; "--prompt"; "-p" ])
+// RT-STUB-BODY:                               unknowns))
+// RT-STUB-BODY:                     else dispatch effective
+// RT-STUB-BODY:                 | _ :: _ :: _ ->
+// RT-STUB-BODY:                     error_exit help
+// RT-STUB-BODY:                       (duplicate "--wizard" (rt_list_length wizard_tokens))
+// RT-STUB-BODY:                 | [ token ] -> (
+// RT-STUB-BODY:                     let name, inline = split_eq token;
+// RT-STUB-BODY:                     match (name, inline) with
+// RT-STUB-BODY:                     | "--no-wizard", Some(value) ->
+// RT-STUB-BODY:                         error_exit help
+// RT-STUB-BODY:                           (format!
+// RT-STUB-BODY:                              "Invalid value for flag --wizard: %S. \
+// RT-STUB-BODY:                               Expected: omit the value and use \
+// RT-STUB-BODY:                               --no-wizard=%s by itself to set --wizard to \
+// RT-STUB-BODY:                               false"
+// RT-STUB-BODY:                              value value)
+// RT-STUB-BODY:                     | "--wizard", Some "" ->
+// RT-STUB-BODY:                         error_exit help
+// RT-STUB-BODY:                           (format!
+// RT-STUB-BODY:                              "Missing value for flag --wizard. Expected %s"
+// RT-STUB-BODY:                              bool_expected)
+// RT-STUB-BODY:                     | "--wizard", Some(value)
+// RT-STUB-BODY:                       when rt_bool_of_string_opt value = None ->
+// RT-STUB-BODY:                         error_exit help
+// RT-STUB-BODY:                           (format!
+// RT-STUB-BODY:                              "Invalid value for flag --wizard: %S. \
+// RT-STUB-BODY:                               Expected %s"
+// RT-STUB-BODY:                              value bool_expected)
+// RT-STUB-BODY:                     | _ -> wizard_run completions_help_for effective))
+// RT-STUB-BODY:             | None ->
+// RT-STUB-BODY:                 if help_valid = 0 && version_valid = 1 then print_version()
+// RT-STUB-BODY:                 else if hoisted && unknowns != [] && help_valid = 0 then
+// RT-STUB-BODY:                   error_exit help
+// RT-STUB-BODY:                     (format_errors
+// RT-STUB-BODY:                        (rt_list_map
+// RT-STUB-BODY:                           (unrecognized_flag "opencode"
+// RT-STUB-BODY:                              
+// RT-STUB-BODY:                                [ "--auto"; "--continue"; "-c"; "--session";
+// RT-STUB-BODY:                                  "-s"; "--prompt"; "-p" ])
+// RT-STUB-BODY:                           unknowns))
+// RT-STUB-BODY:                 else dispatch effective
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: /* --proxy (opencode-fast addition; original v2.5.1 has no such
+// RT-STUB-BODY:    flag): stripped from argv before dispatch, like --mem. Help /
+// RT-STUB-BODY:    version / completions never trigger the proxy flow. */
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: cons/list pattern, function pattern match, match arms/application
+
+pub fn proxy_prepare(_argv: Vec<String>) -> Vec<String> {
+    panic!("RT-STUB: proxy_prepare body stitch")
+}
+// RT-STUB-BODY: pub fn proxy_prepare(argv: RtAny) -> RtAny {
+// RT-STUB-BODY:       match rt_array_to_list argv with
+// RT-STUB-BODY:       | [] -> Ok(argv)
+// RT-STUB-BODY:       | a0 :: args -> (
+// RT-STUB-BODY:           match crate::proxy_flag::extract args with
+// RT-STUB-BODY:           | Error _ as e -> e
+// RT-STUB-BODY:           | Ok (args, None) -> Ok(rt_array_of_list (a0 :: args))
+// RT-STUB-BODY:           | Ok (args, Some(mode)) ->
+// RT-STUB-BODY:               let informational = function
+// RT-STUB-BODY:                 | [] | "--" :: _ -> false
+// RT-STUB-BODY:                 | arg :: _
+// RT-STUB-BODY:                   when rt_list_mem arg
+// RT-STUB-BODY:                          [ "--help"; "-h"; "--version"; "-v";
+// RT-STUB-BODY:                            "--completions" ]
+// RT-STUB-BODY:                        || (rt_string_length arg > 14
+// RT-STUB-BODY:                            && rt_string_sub arg 0 14 = "--completions=") ->
+// RT-STUB-BODY:                     true
+// RT-STUB-BODY:                 | _ :: rest -> informational rest
+// RT-STUB-BODY:               ;
+// RT-STUB-BODY:               if informational args then Ok(rt_array_of_list (a0 :: args))
+// RT-STUB-BODY:               else
+// RT-STUB-BODY:                 match crate::proxy_flag::apply mode with
+// RT-STUB-BODY:                 | Ok() -> Ok(rt_array_of_list (a0 :: args))
+// RT-STUB-BODY:                 | Error _ as e -> e)
+// RT-STUB-BODY: }
+// RT-STUB-BODY: 
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, function pattern match, labelled arguments, match arms/application
+
+pub fn run(_argv: Vec<String>) -> i64 {
+    panic!("RT-STUB: run body stitch")
+}
+// RT-STUB-BODY: pub fn run(argv: RtAny) -> RtAny {
+// RT-STUB-BODY:       crate::printexc::record_backtrace true;
+// RT-STUB-BODY:       /* --clean-codex (opencode-fast addition): back up legacy
+// RT-STUB-BODY:          codex plugin state and exit; never starts the TUI/server. */
+// RT-STUB-BODY:       (match rt_array_to_list argv with
+// RT-STUB-BODY:        | _ :: args
+// RT-STUB-BODY:          when rt_list_exists
+// RT-STUB-BODY:                 (|arg| arg = "--clean-codex")
+// RT-STUB-BODY:                 (let before_dashdash = function
+// RT-STUB-BODY:                    | [] | "--" :: _ -> []
+// RT-STUB-BODY:                    | arg :: rest -> arg :: before_dashdash rest
+// RT-STUB-BODY:                  ;
+// RT-STUB-BODY:                  before_dashdash args) ->
+// RT-STUB-BODY:            rt_list_iter print_endline ( crate::codex_clean::run());
+// RT-STUB-BODY:            exit 0
+// RT-STUB-BODY:        | _ -> ());
+// RT-STUB-BODY:       let argv =
+// RT-STUB-BODY:         match proxy_prepare argv with
+// RT-STUB-BODY:         | Ok(argv) -> argv
+// RT-STUB-BODY:         | Error message ->
+// RT-STUB-BODY:             prerr_endline message;
+// RT-STUB-BODY:             exit 1
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       /* index.ts: keep local-service requests off any proxy (merge
+// RT-STUB-BODY:          both NO_PROXY spellings, force loopback entries) and never
+// RT-STUB-BODY:          leak the OSC 7577 resume token to children. */
+// RT-STUB-BODY:       let no_proxy =
+// RT-STUB-BODY:         let seen = rt_hashtbl_create 16 ;
+// RT-STUB-BODY:         [ rt_sys_getenv_opt "NO_PROXY"; rt_sys_getenv_opt "no_proxy";
+// RT-STUB-BODY:           Some "127.0.0.1,localhost,::1" ]
+// RT-STUB-BODY:         |> rt_list_concat_map (|value|
+// RT-STUB-BODY:                rt_string_split_on_char ',' (rt_option_value value default: "")
+// RT-STUB-BODY:                |> rt_list_map rt_string_trim
+// RT-STUB-BODY:                |> rt_list_filter (|entry|
+// RT-STUB-BODY:                       entry != "" && !(rt_hashtbl_mem seen entry)
+// RT-STUB-BODY:                       && (rt_hashtbl_add seen entry(); true)))
+// RT-STUB-BODY:         |> rt_string_concat ","
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       rt_unix_putenv "NO_PROXY" no_proxy;
+// RT-STUB-BODY:       rt_unix_putenv "no_proxy" no_proxy;
+// RT-STUB-BODY:       (try crate::pty::unsetenv "OSC7577_TOKEN" with _ -> ());
+// RT-STUB-BODY:       /* cli/index.ts: an uncaught handler failure prints Cause.pretty
+// RT-STUB-BODY:          (message + stack) to stderr and exits 1; interrupts only are
+// RT-STUB-BODY:          quiet. Parse errors keep their ERROR block shape above. */
+// RT-STUB-BODY:       let guard = |f|
+// RT-STUB-BODY:         try f()
+// RT-STUB-BODY:         with
+// RT-STUB-BODY:         | Cli_exit code -> code
+// RT-STUB-BODY:         | crate::sys::Break -> 130
+// RT-STUB-BODY:         | Handler_pretty (kind, text) ->
+// RT-STUB-BODY:             print_logs_failed
+// RT-STUB-BODY:               (format!("Cause([{}({})])")
+// RT-STUB-BODY:                  (match kind with Fail -> "Fail" | Die -> "Die")
+// RT-STUB-BODY:                  text);
+// RT-STUB-BODY:             prerr_endline text;
+// RT-STUB-BODY:             1
+// RT-STUB-BODY:         | Handler_error (kind, message, frames) ->
+// RT-STUB-BODY:             print_logs_failed
+// RT-STUB-BODY:               (format!("Cause([{}(Error: {})])")
+// RT-STUB-BODY:                  (match kind with Fail -> "Fail" | Die -> "Die")
+// RT-STUB-BODY:                  message);
+// RT-STUB-BODY:             prerr_endline
+// RT-STUB-BODY:               (rt_string_concat "\n"
+// RT-STUB-BODY:                  (("Error: " + message)
+// RT-STUB-BODY:                   :: rt_list_map (|frame| "    " + frame) frames));
+// RT-STUB-BODY:             1
+// RT-STUB-BODY:         | exn ->
+// RT-STUB-BODY:             let message =
+// RT-STUB-BODY:               match exn with
+// RT-STUB-BODY:               | Failure message -> message
+// RT-STUB-BODY:               | Invalid_argument message -> message
+// RT-STUB-BODY:               | _ -> crate::printexc::to_string exn
+// RT-STUB-BODY:             ;
+// RT-STUB-BODY:             print_logs_failed
+// RT-STUB-BODY:               (format!("Cause([Die(Error: {})])", message));
+// RT-STUB-BODY:             prerr_endline
+// RT-STUB-BODY:               ( crate::cli_wire::handler_error_pretty exn
+// RT-STUB-BODY:                  ( crate::printexc::get_backtrace()));
+// RT-STUB-BODY:             1
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       /* Arm the startup dependency gate; a real startup command
+// RT-STUB-BODY:          flushes it after argument parsing (flush_deps_gate). */
+// RT-STUB-BODY:       deps_gate_pending = true;
+// RT-STUB-BODY:       (match rt_array_to_list argv with
+// RT-STUB-BODY:        | _ :: args ->
+// RT-STUB-BODY:            /* global.ts acquire creates the global directories on
+// RT-STUB-BODY:               every start, including --help/--version. */
+// RT-STUB-BODY:            crate::platform::paths::ensure_dirs ( crate::platform::paths::current());
+// RT-STUB-BODY:            /* Diagnostic log file (OPENCODE_DEBUG_LOG=1 or
+// RT-STUB-BODY:               --log-level debug|all): path printed to stderr. */
+// RT-STUB-BODY:            crate::debug_log::init args ~version();
+// RT-STUB-BODY:            print_logs_start args
+// RT-STUB-BODY:        | [] -> ());
+// RT-STUB-BODY:       match rt_array_to_list argv with
+// RT-STUB-BODY:       | [] -> 1
+// RT-STUB-BODY:       | [ _ ] -> guard (|()| frontend_loop (root_command []))
+// RT-STUB-BODY:       | _ :: args -> guard (|()| dispatch_with_precheck dispatch args)
+// RT-STUB-BODY: 
+// RT-STUB-BODY:     and ocmini_run argv =
+// RT-STUB-BODY:       /* ocmini binary entry: same full core flow as mini (system
+// RT-STUB-BODY:          prompt, tools, network assembly, mcp, plugin, catalog),
+// RT-STUB-BODY:          entered through the installed ocmini plugin frontend.
+// RT-STUB-BODY:          Args are miniRtAny flags. The RtRef<entry> is only ever set
+// RT-STUB-BODY:          here; occ never sets it, so occ mini behavior is
+// RT-STUB-BODY:          unchanged. */
+// RT-STUB-BODY:       plugin_frontend_entry = true;
+// RT-STUB-BODY:       match rt_array_to_list argv with
+// RT-STUB-BODY:       | [] -> 1
+// RT-STUB-BODY:       | a0 :: args -> run (rt_array_of_list (a0 :: "mini" :: args))
+// RT-STUB-BODY: 
+// RT-STUB-BODY:     and frontend_loop code =
+// RT-STUB-BODY:       match *pending_frontend with
+// RT-STUB-BODY:       | None -> code
+// RT-STUB-BODY:       | Some (mode, session_id, descriptor) ->
+// RT-STUB-BODY:           pending_frontend = None;
+// RT-STUB-BODY:           let code =
+// RT-STUB-BODY:             let renderer_of_descriptor =
+// RT-STUB-BODY:               match descriptor with
+// RT-STUB-BODY:               | Some(crate::json::Json::Object fields) -> (
+// RT-STUB-BODY:                   match rt_list_assoc_opt "frontendRenderer" fields with
+// RT-STUB-BODY:                   | Some(crate::json::Json::String path) -> Some(path)
+// RT-STUB-BODY:                   | _ -> None)
+// RT-STUB-BODY:               | _ -> None
+// RT-STUB-BODY:             ;
+// RT-STUB-BODY:             match (mode, descriptor) with
+// RT-STUB-BODY:             | "opencode", _ -> root_command [ "--session"; session_id ]
+// RT-STUB-BODY:             | _, Some(descriptor) -> (
+// RT-STUB-BODY:                 /* Plugin layout mode: waterfall frontend rendered
+// RT-STUB-BODY:                    through the pluginRtAny renderer or layout
+// RT-STUB-BODY:                    descriptor, same session and slash set. */
+// RT-STUB-BODY:                 match renderer_of_descriptor with
+// RT-STUB-BODY:                 | Some(renderer_path) ->
+// RT-STUB-BODY:                     mini_command plugin_frontend: true ~renderer_path
+// RT-STUB-BODY:                       [ "--session"; session_id ]
+// RT-STUB-BODY:                 | None -> (
+// RT-STUB-BODY:                     match crate::mini::layout_of_json descriptor with
+// RT-STUB-BODY:                     | Some(layout) ->
+// RT-STUB-BODY:                         mini_command plugin_frontend: true ~layout
+// RT-STUB-BODY:                           [ "--session"; session_id ]
+// RT-STUB-BODY:                     | None -> root_command [ "--session"; session_id ]))
+// RT-STUB-BODY:             | mode, None ->
+// RT-STUB-BODY:                 /* Named plugin frontend (mode is the rendererRtAny
+// RT-STUB-BODY:                    hello name): discover the installed renderer.
+// RT-STUB-BODY:                    A global-session frontend ignores the --session
+// RT-STUB-BODY:                    hand-off and resumes its declared conversation. */
+// RT-STUB-BODY:                 let renderer_path =
+// RT-STUB-BODY:                   match renderer_of_descriptor with
+// RT-STUB-BODY:                   | Some(_) as path -> path
+// RT-STUB-BODY:                   | None -> (
+// RT-STUB-BODY:                       match crate::frontend_plugin::discover name: mode with
+// RT-STUB-BODY:                       | Some (path, renderer) ->
+// RT-STUB-BODY:                           crate::frontend_plugin::close renderer;
+// RT-STUB-BODY:                           Some(path)
+// RT-STUB-BODY:                       | None -> None)
+// RT-STUB-BODY:                 ;
+// RT-STUB-BODY:                 (match renderer_path with
+// RT-STUB-BODY:                  | Some(renderer_path) ->
+// RT-STUB-BODY:                      mini_command plugin_frontend: true ~renderer_path
+// RT-STUB-BODY:                        [ "--session"; session_id ]
+// RT-STUB-BODY:                  | None -> root_command [ "--session"; session_id ])
+// RT-STUB-BODY:           ;
+// RT-STUB-BODY:           frontend_loop code
+// RT-STUB-BODY: 
+// RT-STUB-BODY:     and dispatch = function
+// RT-STUB-BODY:       | "run" :: rest -> run_command rest
+// RT-STUB-BODY:       | "mini" :: rest ->
+// RT-STUB-BODY:           frontend_loop
+// RT-STUB-BODY:             (if *plugin_frontend_entry then
+// RT-STUB-BODY:                let renderer_path =
+// RT-STUB-BODY:                  match crate::frontend_plugin::discover name: "mini" with
+// RT-STUB-BODY:                  | Some (path, renderer) ->
+// RT-STUB-BODY:                      crate::frontend_plugin::close renderer;
+// RT-STUB-BODY:                      Some(path)
+// RT-STUB-BODY:                  | None -> None
+// RT-STUB-BODY:                ;
+// RT-STUB-BODY:                mini_command plugin_frontend: true renderer_path rest
+// RT-STUB-BODY:              else mini_command rest)
+// RT-STUB-BODY:       | "auth" :: rest -> auth_command rest
+// RT-STUB-BODY:       | "login" :: rest ->
+// RT-STUB-BODY:           auth_login_command help: login_help command: "opencode login" rest
+// RT-STUB-BODY:       | "models" :: rest -> models_command rest
+// RT-STUB-BODY:       | "session" :: rest -> session_command rest
+// RT-STUB-BODY:       | "debug" :: rest -> debug_command rest
+// RT-STUB-BODY:       | "acp" :: rest -> acp_command rest
+// RT-STUB-BODY:       | "stats" :: rest -> stats_command rest
+// RT-STUB-BODY:       | "service" :: rest -> service_command rest
+// RT-STUB-BODY:       | "serve" :: rest -> serve_command rest
+// RT-STUB-BODY:       | "mcp" :: rest -> mcp_command rest
+// RT-STUB-BODY:       | "plugin" :: rest -> plugin_command rest
+// RT-STUB-BODY:       | ("upgrade" | "update") :: rest -> upgrade_command rest
+// RT-STUB-BODY:       | "uninstall" :: rest -> uninstall_command rest
+// RT-STUB-BODY:       | "api" :: rest -> api_command rest
+// RT-STUB-BODY:       | "reload" :: rest -> reload_command rest
+// RT-STUB-BODY:       | "machine" :: rest -> machine_command rest
+// RT-STUB-BODY:       | "pair" :: rest -> pair_command(rest)
+// RT-STUB-BODY:       | rest -> frontend_loop (root_command(rest))
+// RT-STUB-BODY: }
+

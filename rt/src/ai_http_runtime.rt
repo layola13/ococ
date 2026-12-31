@@ -43,15 +43,15 @@ pub fn default_timeouts() -> Timeouts {
 pub fn is_finite_non_negative(value: f64) -> bool { ((value).is_finite() && (value >= 0.0)) }
 
 pub fn parse_duration_object(fields: Vec<(String, crate::json::Json)>) -> Option<f64> { if fields.is_empty() { return None; } let mut total = 0.0f64; for (key, value) in fields {
-        match duration_field_ms(&key) { Some(factor) => match crate::json::as_float(value) { Some(amount) if is_finite_non_negative(amount) => { total += amount * factor; } _ => return None,
+        match duration_field_ms(&key) { Some(factor) => match crate::json::as_float(&value) { Some(amount) if is_finite_non_negative(amount) => { total += amount * factor; } _ => return None,
             }, None => return None, } } Some(total) }
 
 /* [None] input is [undefined] and takes the fallback; [false]
    disables the phase.  */
 pub fn parse_timeout_value(value: Option<crate::json::Json>, fallback: f64) -> Option<f64> { match value { None => Some(fallback),
-        Some(crate::json::Json::Bool(false)) => Some(f64::INFINITY), Some(json @ crate::json::Json::Number(_)) => match crate::json::as_float(json) {
+        Some(crate::json::Json::Bool(false)) => Some(f64::INFINITY), Some(json @ crate::json::Json::Number(_)) => match crate::json::as_float(&json) {
             Some(ms) if is_finite_non_negative(ms) => Some(ms), _ => None, }, Some(crate::json::Json::String(text)) => match parse_duration_string(text) { Some(ms) if ms >= 0.0 => Some(ms),
-            _ => None, }, Some(crate::json::Json::Array(items)) if items.len() == 2 => { match ( crate::json::as_float(items[0].clone()), crate::json::as_float(items[1].clone()), ) {
+            _ => None, }, Some(crate::json::Json::Array(items)) if items.len() == 2 => { match ( crate::json::as_float(&items[0]), crate::json::as_float(&items[1]), ) {
                 (Some(sec), Some(nanos)) if is_finite_non_negative(sec) && is_finite_non_negative(nanos) => { Some(sec * 1000.0 + nanos / 1_000_000.0) } _ => None, } }
         Some(crate::json::Json::Object(fields)) => parse_duration_object(fields), Some(_) => None, } }
 
@@ -82,7 +82,7 @@ pub fn invalid_timeout_error() -> crate::provider_error::Reason { crate::provide
    "Invalid timeout: <value>" otherwise.  */
 pub fn decode_timeout( value: Option<crate::json::Json>, fallback: f64, ) -> Result<f64, String> { match parse_timeout_value(value.clone(), fallback) { Some(ms) => Ok(ms),
         None => Err(format!( "Invalid timeout: {}", match value { None => "undefined".to_string(), Some(crate::json::Json::String(text)) => text,
-                Some(other) => crate::json::to_string(other), } )), } }
+                Some(other) => crate::json::to_string(&other), } )), } }
 
 // toTimeoutMs: ceil, clamped to [0, MAX_SAFE_INTEGER].
 pub fn to_timeout_ms(ms: f64) -> i64 { if (ms).is_infinite() { 9_007_199_254_740_991 } else { { let ceiled = ms.ceil(); if (ceiled <= 0.0) { 0 } else {
@@ -138,10 +138,10 @@ pub fn last_defined( values: Vec<Option<crate::json::Json>>, ) -> Option<crate::
    total). [None] items are skipped; an all-undefined result is
    [None] (the original omits [http]).  */
 pub fn merge_transport(items: Vec<Option<crate::json::Json>>) -> Option<crate::json::Json> { fn http_of(item: Option<crate::json::Json>) -> Option<crate::json::Json> { match item {
-            Some(json) => crate::json::find("http", json), None => None, } } let https: Vec<Option<crate::json::Json>> = items.into_iter().map(http_of).collect();
-    let field = |name: &str| -> Vec<Option<crate::json::Json>> { https .iter() .cloned() .map(|http| http.and_then(|h| crate::json::find(name, h))) .collect() }; let configs: Vec<(
+            Some(json) => crate::json::find("http", &json), None => None, } } let https: Vec<Option<crate::json::Json>> = items.into_iter().map(http_of).collect();
+    let field = |name: &str| -> Vec<Option<crate::json::Json>> { https .iter() .cloned() .map(|http| http.and_then(|h| crate::json::find(name, &h))) .collect() }; let configs: Vec<(
         Option<crate::json::Json>, Option<crate::json::Json>, Option<crate::json::Json>, )> = https .iter() .cloned() .map(|http| {
-            timeout_config(http.and_then(|h| crate::json::find("timeout", h))) }) .collect(); let pick = |index: i64| -> Option<crate::json::Json> { last_defined( configs .iter() .cloned()
+            timeout_config(http.and_then(|h| crate::json::find("timeout", &h))) }) .collect(); let pick = |index: i64| -> Option<crate::json::Json> { last_defined( configs .iter() .cloned()
                 .map(|(total, headers, chunk)| match index { 0 => total, 1 => headers, _ => chunk, }) .collect(), ) }; let timeout_fields: Vec<(String, crate::json::Json)> =
         vec![("total", 0), ("headers", 1), ("chunk", 2)] .into_iter() .filter_map(|(name, index)| { pick(index).map(|value| (name.to_string(), value)) }) .collect();
     let fields: Vec<(String, crate::json::Json)> = vec![ merge_string_records(field("headers")) .map(|value| ("headers".to_string(), value)), if timeout_fields.is_empty() { None } else {
@@ -221,7 +221,7 @@ pub fn invalid_event_reason( route: String, frame: String, ) -> crate::provider_
 /* Anthropic hosted-tool arguments assembled from input_json_delta
    fragments: malformed JSON is InvalidOutput carrying the assembled
    body verbatim.  */
-pub fn hosted_tool_arguments( protocol: String, name: String, assembled: String, ) -> Result<crate::json::Json, crate::provider_error::Reason> { match crate::json::parse(assembled.clone()) {
+pub fn hosted_tool_arguments( protocol: String, name: String, assembled: String, ) -> Result<crate::json::Json, crate::provider_error::Reason> { match crate::json::parse(&assembled) {
         Ok(json) => Ok(json), Err(_) => Err(crate::provider_error::Reason { body: Some(assembled), ..crate::provider_error::make_reason( "InvalidOutput", format!(
                     "Invalid JSON input for {} tool call {}", protocol, name ), ) }), } }
 

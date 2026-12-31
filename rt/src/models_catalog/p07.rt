@@ -1,0 +1,640 @@
+// Ported from lib/models_catalog.ml (ococ 0.1.249), round 4:
+// apply date costs, compiled snapshot/cache entry JSON, streamed
+// member reader.
+use crate::json::Json;
+use super::*;
+
+pub fn apply_date_costs(
+    today: Option<String>,
+    catalog: Catalog,
+    overrides: Vec<DateCost>,
+) -> Catalog {
+    if overrides.is_empty() {
+        return catalog;
+    }
+    let today = today.unwrap_or_else(utc_day);
+    let matched: Vec<(String, String, DateCase)> = overrides
+        .iter()
+        .filter_map(|override_| {
+            override_
+                .cases
+                .iter()
+                .find(|case| match &case.date {
+                    None => true,
+                    Some(date) => matches_date(date, &today),
+                })
+                .map(|case| {
+                    (
+                        override_.provider_id.clone(),
+                        override_.model_id.clone(),
+                        case.clone(),
+                    )
+                })
+        })
+        .collect();
+    let mut by_model: std::collections::HashMap<(String, String), DateCase> =
+        std::collections::HashMap::new();
+    let mut providers: std::collections::HashSet<String> =
+        std::collections::HashSet::new();
+    for (provider_id, model_id, case) in matched {
+        providers.insert(provider_id.clone());
+        if !by_model.contains_key(&(provider_id.clone(), model_id.clone())) {
+            by_model.insert((provider_id, model_id), case);
+        }
+    }
+    catalog
+        .into_iter()
+        .map(|snapshot| {
+            if !providers.contains(&snapshot.provider.id) {
+                snapshot
+            } else {
+                Snapshot {
+                    models: snapshot
+                        .models
+                        .iter()
+                        .map(|model| {
+                            match by_model.get(&(
+                                snapshot.provider.id.clone(),
+                                model.id.clone(),
+                            )) {
+                                Some(case) => ModelInfo {
+                                    cost: case.case_cost.clone(),
+                                    promotion: case
+                                        .case_promotion
+                                        .clone(),
+                                    ..model.clone()
+                                },
+                                None => model.clone(),
+                            }
+                        })
+                        .collect(),
+                    ..snapshot
+                }
+            }
+        })
+        .collect()
+}
+
+pub fn view(promotions: bool, catalog: Catalog) -> Catalog {
+    if promotions {
+        catalog
+    } else {
+        catalog
+            .into_iter()
+            .map(|snapshot| Snapshot {
+                models: snapshot
+                    .models
+                    .into_iter()
+                    .map(|model| {
+                        if model.promotion.is_none() {
+                            model
+                        } else {
+                            ModelInfo {
+                                promotion: None,
+                                ..model
+                            }
+                        }
+                    })
+                    .collect(),
+                ..snapshot
+            })
+            .collect()
+    }
+}
+
+pub fn promotion_to_json(promotion: (f64, String)) -> Json {
+    Json::Object(vec![
+        ("factor".to_string(), json_number(promotion.0)),
+        ("until".to_string(), Json::String(promotion.1)),
+    ])
+}
+
+pub fn promotion_of_json(value: &Json) -> Option<(f64, String)> {
+    match (field_float("factor", value), field_string("until", value)) {
+        (Some(factor), Some(until)) => Some((factor, until)),
+        _ => None,
+    }
+}
+
+pub fn date_case_to_json(case: &DateCase) -> Json {
+    let mut fields = Vec::new();
+    fields.extend(opt_field(
+        "date",
+        |date| date_range_to_json(&date),
+        case.date.clone(),
+    ));
+    fields.push((
+        "cost".to_string(),
+        Json::Array(case.case_cost.iter().map(cost_to_json).collect()),
+    ));
+    fields.extend(opt_field(
+        "promotion",
+        promotion_to_json,
+        case.case_promotion.clone(),
+    ));
+    Json::Object(fields)
+}
+
+pub fn date_case_of_json(value: &Json) -> Option<DateCase> {
+    match field("cost", value) {
+        Some(Json::Array(entries)) => {
+            let costs: Vec<Cost> =
+                entries.iter().filter_map(cost_of_json).collect();
+            if costs.len() != entries.len() {
+                return None;
+            }
+            let date = match field("date", value) {
+                None => Some(None),
+                Some(date) => {
+                    date_range_of_json(&date).map(|date| Some(date))
+                }
+            };
+            let promotion = match field("promotion", value) {
+                None => Some(None),
+                Some(promotion) => {
+                    promotion_of_json(&promotion).map(|p| Some(p))
+                }
+            };
+            match (date, promotion) {
+                (Some(date), Some(case_promotion)) => Some(DateCase {
+                    date,
+                    case_cost: costs,
+                    case_promotion,
+                }),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn date_cost_to_json(override_: &DateCost) -> Json {
+    Json::Object(vec![
+        (
+            "providerID".to_string(),
+            Json::String(override_.provider_id.clone()),
+        ),
+        (
+            "modelID".to_string(),
+            Json::String(override_.model_id.clone()),
+        ),
+        (
+            "cases".to_string(),
+            Json::Array(
+                override_.cases.iter().map(date_case_to_json).collect(),
+            ),
+        ),
+    ])
+}
+
+pub fn date_cost_of_json(value: &Json) -> Option<DateCost> {
+    let provider_id = field_string("providerID", value)?;
+    let model_id = field_string("modelID", value)?;
+    let entries = match field("cases", value) {
+        Some(Json::Array(entries)) => entries,
+        _ => return None,
+    };
+    let cases: Vec<DateCase> =
+        entries.iter().filter_map(date_case_of_json).collect();
+    if cases.len() != entries.len() {
+        None
+    } else {
+        Some(DateCost {
+            provider_id,
+            model_id,
+            cases,
+        })
+    }
+}
+
+pub fn date_costs_to_json(overrides: Vec<DateCost>) -> Json {
+    Json::Array(overrides.iter().map(date_cost_to_json).collect())
+}
+
+pub fn date_costs_of_json(value: &Json) -> Option<Vec<DateCost>> {
+    match value {
+        Json::Array(entries) => {
+            let overrides: Vec<DateCost> =
+                entries.iter().filter_map(date_cost_of_json).collect();
+            if overrides.len() == entries.len() {
+                Some(overrides)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn compiled_snapshot_to_json(compiled: &CompiledSnapshot) -> Json {
+    Json::Object(vec![
+        ("base".to_string(), Json::String(compiled.base.clone())),
+        (
+            "dateCosts".to_string(),
+            date_costs_to_json(compiled.date_costs.clone()),
+        ),
+    ])
+}
+
+pub fn compiled_snapshot_of_json(value: &Json) -> Option<CompiledSnapshot> {
+    let base = field_string("base", value)?;
+    let date_costs = field("dateCosts", value)?;
+    date_costs_of_json(&date_costs)
+        .map(|date_costs| CompiledSnapshot { base, date_costs })
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct CacheMeta {
+    pub updated_at: f64,
+    pub digest: Option<String>,
+    pub etag: Option<String>,
+    pub version: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct CacheEntry {
+    pub meta: CacheMeta,
+    pub version: String,
+    pub base: String,
+    pub date_costs: Json,
+}
+
+pub fn cache_meta_to_json(meta: &CacheMeta) -> Json {
+    let mut fields =
+        vec![("updatedAt".to_string(), json_number(meta.updated_at))];
+    fields.extend(opt_field("digest", Json::String, meta.digest.clone()));
+    fields.extend(opt_field("etag", Json::String, meta.etag.clone()));
+    fields.extend(opt_field(
+        "version",
+        Json::String,
+        meta.version.clone(),
+    ));
+    Json::Object(fields)
+}
+
+pub fn cache_meta_of_json(value: &Json) -> Option<CacheMeta> {
+    field_float("updatedAt", value).map(|updated_at| CacheMeta {
+        updated_at,
+        digest: field_string("digest", value),
+        etag: field_string("etag", value),
+        version: field_string("version", value),
+    })
+}
+
+pub fn cache_entry_to_json(entry: &CacheEntry) -> Json {
+    let mut fields = vec![
+        ("updatedAt".to_string(), json_number(entry.meta.updated_at)),
+        ("version".to_string(), Json::String(entry.version.clone())),
+        ("base".to_string(), Json::String(entry.base.clone())),
+        ("dateCosts".to_string(), entry.date_costs.clone()),
+    ];
+    fields.extend(opt_field(
+        "digest",
+        Json::String,
+        entry.meta.digest.clone(),
+    ));
+    fields.extend(opt_field("etag", Json::String, entry.meta.etag.clone()));
+    Json::Object(fields)
+}
+
+pub fn cache_entry_of_json(value: &Json) -> Option<CacheEntry> {
+    let meta = cache_meta_of_json(value)?;
+    let version = field_string("version", value)?;
+    let base = field_string("base", value)?;
+    let date_costs = match field("dateCosts", value) {
+        Some(Json::Array(_)) => field("dateCosts", value).unwrap(),
+        _ => return None,
+    };
+    Some(CacheEntry {
+        meta: CacheMeta {
+            version: Some(version.clone()),
+            ..meta
+        },
+        version,
+        base,
+        date_costs,
+    })
+}
+
+pub fn make_cache_entry(
+    date_costs: Vec<DateCost>,
+    updated_at: f64,
+    version: String,
+    digest: Option<String>,
+    etag: Option<String>,
+    catalog: &Catalog,
+) -> CacheEntry {
+    CacheEntry {
+        meta: CacheMeta {
+            updated_at,
+            digest,
+            etag,
+            version: Some(version.clone()),
+        },
+        version,
+        base: crate::json::to_string(&catalog_to_json(catalog)),
+        date_costs: date_costs_to_json(date_costs),
+    }
+}
+
+pub fn catalog_of_cache_entry(
+    today: Option<String>,
+    entry: &CacheEntry,
+) -> Option<Catalog> {
+    match crate::json::parse(&entry.base) {
+        Ok(value) => {
+            let catalog = catalog_of_json(&value);
+            match date_costs_of_json(&entry.date_costs) {
+                Some(overrides) => {
+                    Some(apply_date_costs(today, catalog, overrides))
+                }
+                None => Some(catalog),
+            }
+        }
+        Err(_) => None,
+    }
+}
+
+pub fn cache_usable(app_version: &str, entry: &CacheEntry) -> bool {
+    entry.version == app_version
+}
+
+pub fn cache_fresh(now_ms: f64, meta: &CacheMeta) -> bool {
+    now_ms - meta.updated_at < cache_ttl_ms as f64
+}
+
+pub fn write_cache_file(path: &str, entry: &CacheEntry) {
+    let text = crate::json::to_string(&cache_entry_to_json(entry));
+    std::fs::write(path, text)
+        .unwrap_or_else(|_| panic!("Sys_error: write_cache_file {}", path));
+}
+
+pub fn read_cache_file(path: &str) -> Option<CacheEntry> {
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            let text = String::from_utf8_lossy(&bytes).to_string();
+            match crate::json::parse(&text) {
+                Ok(value) => cache_entry_of_json(&value),
+                Err(_) => None,
+            }
+        }
+        Err(_) => None,
+    }
+}
+
+pub fn stream_members(
+    reader: &mut dyn std::io::Read,
+    kind: SpanKind,
+    want: &dyn Fn(Option<String>) -> bool,
+    f: &mut dyn FnMut(Option<String>, String) -> bool,
+) -> bool {
+    // Buffered byte stream over the reader; members are captured
+    // only when [want] keeps them. False on anything unusual.
+    #[derive(Drop)]
+    struct Stream<'a> {
+        reader: &'a mut dyn std::io::Read,
+        buf: Vec<u8>,
+        pos: usize,
+        eof: bool,
+        acc: Vec<u8>,
+        capturing: bool,
+    }
+    impl<'a> Stream<'a> {
+        fn peek(&mut self) -> u8 {
+            if self.pos >= self.buf.len() && !self.eof {
+                let mut chunk = vec![0u8; 65536];
+                match self.reader.read(&mut chunk) {
+                    Ok(0) => self.eof = true,
+                    Ok(count) => {
+                        chunk.truncate(count);
+                        self.buf = chunk;
+                        self.pos = 0;
+                    }
+                    Err(_) => self.eof = true,
+                }
+            }
+            if self.eof || self.pos >= self.buf.len() {
+                0
+            } else {
+                self.buf[self.pos]
+            }
+        }
+        fn next(&mut self) -> Option<u8> {
+            let c = self.peek();
+            if self.eof {
+                return None;
+            }
+            self.pos += 1;
+            if self.capturing {
+                self.acc.push(c);
+            }
+            Some(c)
+        }
+        fn skip_ws(&mut self) -> bool {
+            loop {
+                match self.peek() {
+                    b' ' | b'\t' | b'\n' | b'\r' => {
+                        if self.next().is_none() {
+                            return false;
+                        }
+                    }
+                    b'/' => return false,
+                    _ => return true,
+                }
+            }
+        }
+        fn string_body(&mut self) -> bool {
+            loop {
+                match self.next() {
+                    None => return false,
+                    Some(b'"') => return true,
+                    Some(b'\\') => {
+                        if self.next().is_none() {
+                            return false;
+                        }
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+        fn skip_value(&mut self) -> bool {
+            if !self.skip_ws() {
+                return false;
+            }
+            match self.peek() {
+                b'"' => {
+                    if self.next().is_none() {
+                        return false;
+                    }
+                    self.string_body()
+                }
+                b'{' | b'[' => {
+                    if self.next().is_none() {
+                        return false;
+                    }
+                    let mut depth = 1i64;
+                    while depth > 0 {
+                        match self.next() {
+                            None => return false,
+                            Some(b'"') => {
+                                if !self.string_body() {
+                                    return false;
+                                }
+                            }
+                            Some(b'{') | Some(b'[') => depth += 1,
+                            Some(b'}') | Some(b']') => depth -= 1,
+                            Some(_) => {}
+                        }
+                    }
+                    true
+                }
+                0 => false,
+                _ => {
+                    while !matches!(
+                        self.peek(),
+                        b',' | b'}' | b']' | b' ' | b'\t' | b'\n' | b'\r' | 0
+                    ) {
+                        if self.next().is_none() {
+                            return false;
+                        }
+                    }
+                    true
+                }
+            }
+        }
+        fn read_key(&mut self) -> Option<String> {
+            if self.peek() != b'"' {
+                return None;
+            }
+            self.next()?;
+            let mut key = Vec::new();
+            loop {
+                match self.next()? {
+                    b'"' => break,
+                    b'\\' => return None,
+                    c => key.push(c),
+                }
+            }
+            Some(String::from_utf8_lossy(&key).to_string())
+        }
+    }
+    let mut stream = Stream {
+        reader,
+        buf: Vec::new(),
+        pos: 0,
+        eof: false,
+        acc: Vec::new(),
+        capturing: false,
+    };
+    let (open, close) = match kind {
+        SpanKind::Object => (b'{', b'}'),
+        SpanKind::Array => (b'[', b']'),
+    };
+    if !stream.skip_ws() {
+        return false;
+    }
+    if stream.next() != Some(open) {
+        return false;
+    }
+    if !stream.skip_ws() {
+        return false;
+    }
+    if stream.peek() == close {
+        if stream.next().is_none() {
+            return false;
+        }
+    } else {
+        loop {
+            let key = if kind == SpanKind::Object {
+                if !stream.skip_ws() {
+                    return false;
+                }
+                let key = match stream.read_key() {
+                    Some(key) => key,
+                    None => return false,
+                };
+                if !stream.skip_ws() {
+                    return false;
+                }
+                if stream.next() != Some(b':') {
+                    return false;
+                }
+                Some(key)
+            } else {
+                None
+            };
+            if !stream.skip_ws() {
+                return false;
+            }
+            let keep = want(key.clone());
+            stream.acc.clear();
+            stream.capturing = keep;
+            let ok = stream.skip_value();
+            stream.capturing = false;
+            if !ok {
+                return false;
+            }
+            if keep {
+                let text =
+                    String::from_utf8_lossy(&stream.acc).to_string();
+                if !f(key, text) {
+                    return false;
+                }
+            }
+            if !stream.skip_ws() {
+                return false;
+            }
+            match stream.next() {
+                Some(b',') => {}
+                Some(c) if c == close => break,
+                _ => return false,
+            }
+        }
+    }
+    if !stream.skip_ws() {
+        return false;
+    }
+    stream.peek() == 0 && stream.eof
+}
+
+pub fn decode_catalog_channel(
+    today: Option<String>,
+    keep: Option<std::sync::Arc<dyn Fn(String) -> bool + Send + Sync + Drop>>,
+    reader: &mut dyn std::io::Read,
+) -> Option<Catalog> {
+    let today = today.unwrap_or_else(utc_day);
+    let mut acc: Vec<Snapshot> = Vec::new();
+    let want = |key: Option<String>| match (&keep, key) {
+        (Some(keep), Some(id)) => keep(id),
+        _ => true,
+    };
+    let ok = stream_members(
+        reader,
+        SpanKind::Object,
+        &want,
+        &mut |_, text| match crate::json::parse(&text) {
+            Err(_) => false,
+            Ok(value) => {
+                let value = if is_v1_provider(&value) {
+                    convert_v1_provider(&value).unwrap_or(Json::Null)
+                } else {
+                    value
+                };
+                if let Some((snapshot, _)) =
+                    decode_source_provider(false, today.clone(), &value)
+                {
+                    if keep_snapshot(&snapshot) {
+                        acc.push(crate::hashcons_obj::share(snapshot));
+                    }
+                }
+                std::thread::yield_now();
+                true
+            }
+        },
+    );
+    if ok {
+        Some(acc)
+    } else {
+        None
+    }
+}

@@ -1,0 +1,990 @@
+// Ported from lib/stats_debug.ml (ococ 0.1.249).
+use super::p01::*;
+use crate::json::Json;
+
+// Handler request failure wording.
+pub fn stats_request_error(url: &str) -> String {
+    format!("Could not reach server at {}", url)
+}
+
+// ---------- debug ----------
+
+// debug paths: key padded to 10, single space, value.
+pub fn debug_paths_output(
+    paths: &crate::platform::paths::Paths,
+    name: &Option<String>,
+) -> Result<String, String> {
+    match name {
+        Some(name) => match crate::platform::paths::get(paths, name) {
+            Some(value) => Ok(value),
+            None => Err(format!(
+                "Invalid value for argument <name>: \"{}\". Expected: \"db\" | \"home\" | \"data\" | \"config\" | \"cache\" | \"state\" | \"tmp\" | \"bin\" | \"log\" | \"repos\"",
+                name
+            )),
+        },
+        None => Ok(crate::platform::paths::entries(paths)
+            .iter()
+            .map(|(key, value)| format!("{} {}", pad_end(key, 10), value))
+            .collect::<Vec<String>>()
+            .join("\n")),
+    }
+}
+
+// debug/redact.ts
+pub fn secret_name(key: &str) -> bool {
+    let k = lowercase(key);
+    let api_key = {
+        // /api.?key/
+        let n = k.len() as i64;
+        let mut found = contains_sub(&k, "apikey");
+        let mut i: i64 = 0;
+        while !found && i + 6 <= n {
+            if &k[i as usize..(i + 3) as usize] == "api"
+                && &k[(i + 4) as usize..(i + 7).min(n) as usize] == "key"
+            {
+                found = true;
+            }
+            i += 1;
+        }
+        found
+    };
+    let private_key =
+        contains_sub(&k, "privatekey") || (contains_sub(&k, "private") && contains_sub(&k, "key"));
+    api_key
+        || private_key
+        || contains_sub(&k, "secret")
+        || contains_sub(&k, "password")
+        || ends_with(&k, "token")
+        || ends_with(&k, "authorization")
+        || ends_with(&k, "cookie")
+        || contains_sub(&k, "credential")
+}
+
+pub fn url_has_secret(value: &str) -> Option<bool> {
+    // Returns Some(true) when the URL must be redacted, Some(false) when it is a
+    // parseable http(s) URL without secrets, None when not http(s).
+    let lower = lowercase(value);
+    if !(starts_with(&lower, "http://") || starts_with(&lower, "https://")) {
+        return None;
+    }
+    let i = value.find('/').unwrap() as i64;
+    let rest = &value[(i + 2) as usize..];
+    if rest.is_empty() || contains_sub(rest, " ") {
+        return Some(true);
+    }
+    let (authority, query): (&str, Option<&str>) = match rest.find('?') {
+        Some(qi) => (&rest[..qi], Some(&rest[qi + 1..])),
+        None => (rest, None),
+    };
+    let authority = match authority.find('/') {
+        Some(si) => &authority[..si],
+        None => authority,
+    };
+    if authority.is_empty() {
+        Some(true)
+    } else if contains_sub(authority, "@") {
+        Some(true)
+    } else {
+        match query {
+            None => Some(false),
+            Some(q) => {
+                let names: Vec<&str> = q
+                    .split('&')
+                    .map(|pair| match pair.find('=') {
+                        Some(ei) => &pair[..ei],
+                        None => pair,
+                    })
+                    .collect();
+                Some(names.iter().any(|name| secret_name(name)))
+            }
+        }
+    }
+}
+
+pub fn redact_config(headers: bool, value: &Json) -> Json {
+    match value {
+        Json::Array(items) => {
+            Json::Array(items.iter().map(|item| redact_config(headers, item)).collect())
+        }
+        Json::Object(fields) => Json::Object(
+            fields
+                .iter()
+                .map(|(key, item)| {
+                    let next_headers = headers || lowercase(key) == "headers";
+                    match item {
+                        Json::String(_) if headers || secret_name(key) => {
+                            (key.clone(), Json::String("***".to_string()))
+                        }
+                        Json::String(s) => match url_has_secret(s) {
+                            Some(true) => (key.clone(), Json::String("***".to_string())),
+                            _ => (key.clone(), redact_config(next_headers, item)),
+                        },
+                        _ => (key.clone(), redact_config(next_headers, item)),
+                    }
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+// debug config: pretty JSON of redacted config entries.
+pub fn debug_config_output(entries: &Json) -> String {
+    crate::json::to_string_pretty(&redact_config(false, entries))
+}
+
+// debug agents: sorted by id (localeCompare), pretty.
+pub fn debug_agents_output(agents: Vec<Json>) -> String {
+    let id_of = |agent: &Json| -> String {
+        match agent {
+            Json::Object(fields) => fields
+                .iter()
+                .find(|(k, _)| k == "id")
+                .and_then(|(_, v)| match v {
+                    Json::String(id) => Some(id.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default(),
+            _ => String::new(),
+        }
+    };
+    let mut sorted = agents;
+    sorted.sort_by(|a, b| {
+        match crate::fuzzy::locale_compare(id_of(a), id_of(b)) {
+            x if x < 0 => std::cmp::Ordering::Less,
+            x if x > 0 => std::cmp::Ordering::Greater,
+            _ => std::cmp::Ordering::Equal,
+        }
+    });
+    crate::json::to_string_pretty(&Json::Array(sorted))
+}
+
+// debug heap-dump messages and directory resolution.
+pub fn heap_dump_no_server_error() -> &'static str {
+    "No background server is running. Pass --server <url> to capture a server started another way."
+}
+
+pub fn heap_dump_unsupported_error(url: &str) -> String {
+    format!(
+        "The server at {} does not support heap dumps. Update and restart it first.",
+        url
+    )
+}
+
+pub fn heap_dump_ignored_directory_warning() -> &'static str {
+    "The server ignored --directory. Update and restart it to choose where snapshots go."
+}
+
+pub fn heap_dump_directory(cwd: &str, directory: &Option<String>) -> Option<String> {
+    match directory {
+        None => None,
+        Some(dir) => {
+            if !dir.is_empty() && dir.as_bytes()[0] == b'/' {
+                Some(dir.clone())
+            } else {
+                Some(crate::platform::paths::join(cwd, dir))
+            }
+        }
+    }
+}
+
+pub fn heap_dump_directory_ignored(
+    directory: &Option<String>,
+    snapshot_path: &str,
+) -> bool {
+    match directory {
+        None => false,
+        Some(dir) => {
+            let bytes = snapshot_path.as_bytes();
+            let windows = snapshot_path.len() >= 2
+                && ((bytes[1] == b':' && bytes[0] >= b'A' && bytes[0] <= b'z')
+                    || starts_with(snapshot_path, "\\\\"));
+            let sep = if windows { '\\' } else { '/' };
+            let basename = match snapshot_path.rfind(sep) {
+                Some(i) => &snapshot_path[i + 1..],
+                None => snapshot_path,
+            };
+            let joined = if ends_with(dir, &sep.to_string()) {
+                format!("{}{}", dir, basename)
+            } else {
+                format!("{}{}{}", dir, sep, basename)
+            };
+            joined != snapshot_path
+        }
+    }
+}
+
+// ---------- upgrade (services/updater.ts, handlers/upgrade.ts) ----------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub enum Method {
+    Curl,
+    Npm,
+    Pnpm,
+    Bun,
+    Yarn,
+    Vp,
+    Brew,
+    Winget,
+}
+
+pub fn methods() -> Vec<Method> {
+    vec![
+        Method::Curl,
+        Method::Npm,
+        Method::Pnpm,
+        Method::Bun,
+        Method::Yarn,
+        Method::Vp,
+        Method::Brew,
+        Method::Winget,
+    ]
+}
+
+pub fn method_name(m: Method) -> &'static str {
+    match m {
+        Method::Curl => "curl",
+        Method::Npm => "npm",
+        Method::Pnpm => "pnpm",
+        Method::Bun => "bun",
+        Method::Yarn => "yarn",
+        Method::Vp => "vp",
+        Method::Brew => "brew",
+        Method::Winget => "winget",
+    }
+}
+
+pub fn method_of_string(s: &str) -> Option<Method> {
+    methods().into_iter().find(|m| method_name(*m) == s)
+}
+
+pub fn install_name(m: Method) -> &'static str {
+    match m {
+        Method::Curl => "The OpenCode installer",
+        Method::Npm => "npm",
+        Method::Pnpm => "pnpm",
+        Method::Bun => "Bun",
+        Method::Yarn => "Yarn",
+        Method::Vp => "Vite+",
+        Method::Brew => "Homebrew",
+        Method::Winget => "WinGet",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct UpgradeError {
+    pub title: String,
+    pub detail: String,
+    pub command: Option<String>,
+    pub retry: String,
+}
+
+// updater-action.ts parseReleaseVersion
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ReleaseVersion {
+    pub major: String,
+    pub core: String,
+    pub prerelease: Vec<String>,
+}
+
+pub fn is_digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|c| c >= b'0' && c <= b'9')
+}
+
+pub fn is_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes().all(|c| {
+            (c >= b'0' && c <= b'9')
+                || (c >= b'a' && c <= b'z')
+                || (c >= b'A' && c <= b'Z')
+                || c == b'-'
+        })
+}
+
+pub fn parse_release_version(input: &str) -> Option<ReleaseVersion> {
+    if input.len() > 256 {
+        return None;
+    }
+    let s = trim(input);
+    let s = if starts_with(&s, "v") { s[1..].to_string() } else { s };
+    let (core_part, rest): (String, Option<String>) = match s.find('-') {
+        Some(i) => (s[..i].to_string(), Some(s[i + 1..].to_string())),
+        None => match s.find('+') {
+            Some(i) => (s[..i].to_string(), Some(format!("+{}", &s[i + 1..]))),
+            None => (s.clone(), None),
+        },
+    };
+    let (prerelease_part, build_part): (Option<String>, Option<String>) = match rest {
+        None => (None, None),
+        Some(r) if starts_with(&r, "+") => (None, Some(r[1..].to_string())),
+        Some(r) => match r.find('+') {
+            Some(i) => (Some(r[..i].to_string()), Some(r[i + 1..].to_string())),
+            None => (Some(r), None),
+        },
+    };
+    let invalid_component = |value: &str| -> bool {
+        (value.len() > 1 && value.as_bytes()[0] == b'0')
+            || value.len() > 16
+            || (value.len() == 16 && value > "9007199254740991")
+    };
+    let core: Vec<&str> = core_part.split('.').collect();
+    if core.len() != 3 {
+        return None;
+    }
+    let (major, minor, patch) = (core[0], core[1], core[2]);
+    if !(is_digits(major)
+        && is_digits(minor)
+        && is_digits(patch)
+        && !invalid_component(major)
+        && !invalid_component(minor)
+        && !invalid_component(patch))
+    {
+        return None;
+    }
+    let prerelease: Option<Vec<String>> = match prerelease_part {
+        None => Some(Vec::new()),
+        Some(p) => {
+            let parts: Vec<String> = p.split('.').map(|x| x.to_string()).collect();
+            if parts.iter().all(|id| {
+                is_ident(id) && !(id.len() > 1 && id.as_bytes()[0] == b'0' && is_digits(id))
+            }) {
+                Some(parts)
+            } else {
+                None
+            }
+        }
+    };
+    let build_ok = match build_part {
+        None => true,
+        Some(b) => b.split('.').all(is_ident),
+    };
+    match prerelease {
+        Some(prerelease) if build_ok => Some(ReleaseVersion {
+            major: major.to_string(),
+            core: format!("{}.{}.{}", major, minor, patch),
+            prerelease,
+        }),
+        _ => None,
+    }
+}
+
+pub fn same_release(a: &ReleaseVersion, b: &ReleaseVersion) -> bool {
+    a.core == b.core
+        && a.prerelease.len() == b.prerelease.len()
+        && a.prerelease.iter().zip(b.prerelease.iter()).all(|(x, y)| {
+            x == y
+                || (is_digits(x)
+                    && is_digits(y)
+                    && x.parse::<f64>().unwrap_or(0.0) == y.parse::<f64>().unwrap_or(0.0))
+        })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub enum Policy {
+    Policy_disable,
+    Policy_notify,
+    Policy_auto,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub enum UpdateAction {
+    Action_none,
+    Action_notify,
+    Action_auto,
+}
+
+pub fn update_action(current: &str, latest: &str, policy: Policy) -> UpdateAction {
+    if policy == Policy::Policy_disable {
+        return UpdateAction::Action_none;
+    }
+    match (parse_release_version(current), parse_release_version(latest)) {
+        (Some(c), Some(l)) if !same_release(&c, &l) => match policy {
+            Policy::Policy_notify => UpdateAction::Action_notify,
+            Policy::Policy_auto => UpdateAction::Action_auto,
+            Policy::Policy_disable => UpdateAction::Action_none,
+        },
+        _ => UpdateAction::Action_none,
+    }
+}
+
+pub fn normalize_version(target: &str) -> String {
+    let s = trim(target);
+    if starts_with(&s, "v") {
+        s[1..].to_string()
+    } else {
+        s
+    }
+}
+
+// Release lookup URL (updater release()).
+pub fn release_url(
+    channel: &str,
+    artifact: &str,
+    method_: Option<Method>,
+    current: &str,
+    brew_core: bool,
+) -> String {
+    if brew_core {
+        "https://formulae.brew.sh/api/formula/opencode.json".to_string()
+    } else {
+        let distribution = if method_ == Some(Method::Brew) { "homebrew" } else { "npm" };
+        format!(
+            "https://opencode.ai/update/api/{}/{}/{}?current={}",
+            channel, artifact, distribution, current
+        )
+    }
+}
+
+pub fn winget_package() -> &'static str {
+    "Anomaly.OpenCode"
+}
+
+pub fn winget_args() -> Vec<String> {
+    vec![
+        "--id".to_string(),
+        winget_package().to_string(),
+        "--exact".to_string(),
+        "--source".to_string(),
+        "winget".to_string(),
+        "--accept-source-agreements".to_string(),
+        "--disable-interactivity".to_string(),
+    ]
+}
+
+fn strs(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|p| p.to_string()).collect()
+}
+
+// removalCommand; [package] is the installed package name when known.
+pub fn removal_command(
+    npm: &str,
+    npm_prefix_args: &Vec<String>,
+    package: &Option<String>,
+    method_: Method,
+) -> Option<Vec<String>> {
+    match method_ {
+        Method::Winget => {
+            let mut cmd = strs(&["winget", "uninstall"]);
+            cmd.extend(winget_args());
+            Some(cmd)
+        }
+        Method::Curl | Method::Brew => None,
+        _ => match package {
+            None => None,
+            Some(pkg) => match method_ {
+                Method::Npm => {
+                    let mut cmd = vec![npm.to_string(), "uninstall".to_string(), "--global".to_string()];
+                    cmd.extend(npm_prefix_args.iter().cloned());
+                    cmd.push(pkg.clone());
+                    Some(cmd)
+                }
+                Method::Pnpm => Some(strs(&["pnpm", "remove", "--global", pkg])),
+                Method::Bun => Some(strs(&["bun", "remove", "--global", pkg])),
+                Method::Yarn => Some(strs(&["yarn", "global", "remove", pkg])),
+                Method::Vp => Some(strs(&["vp", "uninstall", "-g", pkg])),
+                Method::Curl | Method::Brew | Method::Winget => None,
+            },
+        },
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct UpgradeCommand {
+    pub command: Vec<String>,
+    pub display_command: Vec<String>,
+    pub title: Option<String>,
+    pub retry: Option<String>,
+}
+
+// Command construction from updater upgrade(). [package] is the release
+// package (or "opencode" for brew core, winget package for winget);
+// [installed_package] the currently installed one when known.
+pub fn upgrade_commands(
+    method_: Method,
+    version: &str,
+    package: &str,
+    installed_package: &Option<String>,
+    artifact: &str,
+    npm: &str,
+    npm_prefix_args: &Vec<String>,
+    bash: &str,
+    installer: &str,
+    cache_dir: &str,
+) -> Vec<UpgradeCommand> {
+    let target = format!("{}@{}", package, version);
+    let plain = |command: Vec<String>| -> UpgradeCommand {
+        UpgradeCommand {
+            display_command: command.clone(),
+            command,
+            title: None,
+            retry: None,
+        }
+    };
+    match method_ {
+        Method::Bun => vec![UpgradeCommand {
+            command: strs(&[
+                "bun", "install", "--global", "--trust", "--cache-dir", cache_dir, &target,
+            ]),
+            display_command: strs(&["bun", "install", "--global", "--trust", &target]),
+            title: None,
+            retry: None,
+        }],
+        Method::Curl => vec![
+            UpgradeCommand {
+                command: strs(&[
+                    "curl",
+                    "-fsSL",
+                    "-o",
+                    installer,
+                    "https://opencode.ai/v2/install",
+                ]),
+                display_command: strs(&["curl", "-fsSL", "https://opencode.ai/v2/install"]),
+                title: Some("Could not download the OpenCode installer".to_string()),
+                retry: Some("Check your network, then run opencode upgrade again.".to_string()),
+            },
+            UpgradeCommand {
+                command: strs(&[bash, installer, "--version", version, "--no-modify-path"]),
+                display_command: strs(&["opencode", "upgrade", version, "--method", "curl"]),
+                title: Some("The OpenCode installer failed".to_string()),
+                retry: None,
+            },
+        ],
+        Method::Brew => vec![plain(strs(&["brew", "upgrade", package]))],
+        Method::Winget => {
+            let mut cmd = strs(&["winget", "upgrade"]);
+            cmd.extend(winget_args());
+            cmd.extend(strs(&[
+                "--version",
+                version,
+                "--silent",
+                "--accept-package-agreements",
+            ]));
+            vec![plain(cmd)]
+        }
+        Method::Npm => {
+            let force = (artifact == "cli"
+                && !matches!(installed_package, Some(p) if ends_with(p, "/cli-node")))
+                || matches!(installed_package, Some(p) if p != package);
+            let mut cmd = vec![npm.to_string(), "install".to_string(), "--global".to_string()];
+            cmd.extend(npm_prefix_args.iter().cloned());
+            cmd.push(format!("--allow-scripts={}", package));
+            if force {
+                cmd.push("--force".to_string());
+            }
+            cmd.push(target);
+            vec![plain(cmd)]
+        }
+        Method::Pnpm => vec![plain(vec![
+            "pnpm".to_string(),
+            "add".to_string(),
+            "--global".to_string(),
+            format!("--allow-build={}", package),
+            target,
+        ])],
+        Method::Yarn => vec![plain(strs(&["yarn", "global", "add", &target]))],
+        Method::Vp => {
+            if matches!(installed_package, Some(p) if p != package) {
+                vec![plain(strs(&["vp", "install", "-g", "--force", &target]))]
+            } else {
+                vec![plain(strs(&["vp", "update", "-g", &target]))]
+            }
+        }
+    }
+}
+
+pub fn upgrade_migration_error(
+    method_: Method,
+    package: &str,
+    version: &str,
+    installed_package: &Option<String>,
+) -> Option<String> {
+    match (method_, installed_package) {
+        (Method::Pnpm | Method::Yarn, Some(installed)) if installed != package => Some(format!(
+            "Reinstall {}@{} with {} to migrate from {}.",
+            package,
+            version,
+            method_name(method_),
+            installed
+        )),
+        _ => None,
+    }
+}
+
+pub fn managed_error(owner_name: &str, owner_command: &str, target: &str) -> UpgradeError {
+    UpgradeError {
+        title: format!("OpenCode is managed by {}", owner_name),
+        detail: format!(
+            "This copy was installed with {}, which keeps its own record of the installed version, so OpenCode won't update it directly.",
+            owner_name
+        ),
+        command: Some(format!("{}{}", owner_command, target)),
+        retry: "Run the command above, then restart OpenCode.".to_string(),
+    }
+}
+
+pub fn managed_message(error: &UpgradeError) -> String {
+    format!(
+        "{}. Update it with {}",
+        error.title,
+        error.command.as_deref().unwrap_or("")
+    )
+}
+
+pub fn could_not_detect_method_error() -> &'static str {
+    "Could not detect the installation method. Pass --method to choose how to upgrade OpenCode."
+}
+
+pub fn could_not_detect_method_check_message() -> &'static str {
+    "Could not detect the installation method. Update with your package manager or download the latest release."
+}
+
+// conciseDetail / resultDetail
+pub fn strip_vt(s: &str) -> String {
+    let b = s.as_bytes();
+    let n = b.len();
+    let mut buf: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < n {
+        if b[i] == 0x1b && i + 1 < n && b[i + 1] == b'[' {
+            let mut j = i + 2;
+            while j < n && !(b[j] >= b'@' && b[j] <= b'~') {
+                j += 1;
+            }
+            i = std::cmp::min(n, j + 1);
+        } else if b[i] == 0x1b && i + 1 < n && b[i + 1] == b']' {
+            let mut j = i + 2;
+            while j < n && b[j] != 0x07 {
+                j += 1;
+            }
+            i = std::cmp::min(n, j + 1);
+        } else {
+            buf.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+pub fn concise_detail(input: &str) -> Option<String> {
+    let lines: Vec<String> = split_lines(&replace_all("\r", "\n", &trim(&strip_vt(input))))
+        .iter()
+        .map(|line| trim_end(line))
+        .filter(|line| !trim(line).is_empty())
+        .collect();
+    let tail: Vec<String> = lines
+        .iter()
+        .skip(std::cmp::max(0, lines.len() as i64 - 12) as usize)
+        .cloned()
+        .collect();
+    let tail_text = tail.join("\n");
+    let clipped = tail_text.len() > 2000;
+    let detail = if clipped {
+        format!("…{}", &tail_text[tail_text.len() - 1999..])
+    } else {
+        tail_text
+    };
+    if detail.is_empty() {
+        None
+    } else if lines.len() <= 12 && !clipped {
+        Some(detail)
+    } else {
+        Some(format!("{}\n\nOutput shortened to the last 12 lines.", detail))
+    }
+}
+
+pub fn result_detail(code: i64, stdout: &str, stderr: &str) -> String {
+    match concise_detail(stderr) {
+        Some(d) => d,
+        None => match concise_detail(stdout) {
+            Some(d) => d,
+            None => format!(
+                "The command exited with code {} without any error output.",
+                code
+            ),
+        },
+    }
+}
+
+// handlers/upgrade.ts formatUpgradeError
+pub fn wrap_text(value: &str, width: i64) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for source in split_lines(value) {
+        if utf8_len(&source) <= width {
+            out.push(source);
+        } else {
+            let words: Vec<String> = source
+                .split(' ')
+                .flat_map(|w| w.split('\t').map(|x| x.to_string()).collect::<Vec<String>>())
+                .filter(|w| !w.is_empty())
+                .collect();
+            let mut acc: Vec<String> = Vec::new();
+            let mut current = String::new();
+            for word in words {
+                if current.is_empty() {
+                    current = word;
+                } else if utf8_len(&current) + utf8_len(&word) + 1 > width {
+                    acc.push(current);
+                    current = word;
+                } else {
+                    current = format!("{} {}", current, word);
+                }
+            }
+            if !current.is_empty() {
+                acc.push(current);
+            }
+            out.extend(acc);
+        }
+    }
+    out
+}
+
+pub fn format_upgrade_error(width: i64, error: &UpgradeError) -> String {
+    let clean = |value: &str| -> String { trim(&replace_all("\r", "", &strip_vt(value))) };
+    let line = |value: &str| -> String {
+        clean(value)
+            .split(' ')
+            .flat_map(|w| w.split('\t').map(|x| x.to_string()).collect::<Vec<String>>())
+            .flat_map(|w| w.split('\n').map(|x| x.to_string()).collect::<Vec<String>>())
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<String>>()
+            .join(" ")
+    };
+    let field = |label: &str, value: &str| -> String {
+        let prefix = pad_end(label, 9);
+        let field_width = std::cmp::max(
+            24,
+            std::cmp::min(61, width - prefix.len() as i64 - 10),
+        );
+        wrap_text(value, field_width)
+            .iter()
+            .enumerate()
+            .map(|(index, l)| {
+                format!(
+                    "{}{}",
+                    if index == 0 {
+                        prefix.clone()
+                    } else {
+                        " ".repeat(prefix.len())
+                    },
+                    l
+                )
+            })
+            .collect::<Vec<String>>()
+            .join("\n")
+    };
+    let detail = wrap_text(&clean(&error.detail), std::cmp::max(24, width - 7)).join("\n");
+    let mut lines: Vec<String> = vec![line(&error.title), String::new(), detail];
+    if let Some(command) = &error.command {
+        lines.push(String::new());
+        lines.push(field("Command", &line(command)));
+    }
+    lines.push(field("Retry", &line(&error.retry)));
+    lines.join("\n")
+}
+
+// Handler message sequence (clack intro/log/outro text).
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum UpgradePlan {
+    Upgrade_error(String),
+    Upgrade_skipped(Vec<String>),
+    Upgrade_run { lines: Vec<String>, method_: Method, version: String },
+}
+
+pub fn plan_upgrade(
+    current: &str,
+    requested_method: Option<Method>,
+    detected_method: Option<Method>,
+    managed: &Option<UpgradeError>,
+    target: &Option<String>,
+    latest: &str,
+) -> UpgradePlan {
+    match requested_method.or(detected_method) {
+        None => UpgradePlan::Upgrade_error(match managed {
+            Some(error) => format_upgrade_error(80, error),
+            None => could_not_detect_method_error().to_string(),
+        }),
+        Some(method_) => {
+            let target = target.as_deref().unwrap_or(latest);
+            let version = normalize_version(target);
+            let using = format!("Using method: {}", method_name(method_));
+            if version == current {
+                UpgradePlan::Upgrade_skipped(vec![
+                    "Upgrade".to_string(),
+                    using,
+                    format!(
+                        "OpenCode upgrade skipped: {} is already installed",
+                        version
+                    ),
+                    "Done".to_string(),
+                ])
+            } else {
+                UpgradePlan::Upgrade_run {
+                    lines: vec![
+                        "Upgrade".to_string(),
+                        using,
+                        format!("From {} → {}", current, version),
+                        "Upgrading...".to_string(),
+                    ],
+                    method_,
+                    version,
+                }
+            }
+        }
+    }
+}
+
+pub fn upgrade_complete_lines() -> Vec<String> {
+    strs(&["Upgrade complete", "Done"])
+}
+
+pub fn upgrade_failed_lines() -> Vec<String> {
+    strs(&["Upgrade failed"])
+}
+
+// ---------- uninstall (handlers/uninstall.ts) ----------
+
+pub fn is_service_registration(name: &str) -> bool {
+    if !(starts_with(name, "service") && ends_with(name, ".json")) {
+        return false;
+    }
+    let middle = &name[7..name.len() - 5];
+    middle.is_empty() || starts_with(middle, "-")
+}
+
+pub fn clean_shell_config(content: &str) -> String {
+    let lines = split_lines(content);
+    let entry = |line: &str| -> bool {
+        let t = trim(line);
+        (starts_with(&t, "export PATH=") || starts_with(&t, "fish_add_path "))
+            && contains_sub(line, ".opencode/bin")
+    };
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(index, line)| {
+            !entry(line)
+                && !(trim(line) == "# opencode"
+                    && entry(lines.get(index + 1).map(|s| s.as_str()).unwrap_or("")))
+        })
+        .map(|(_, line)| line.clone())
+        .collect::<Vec<String>>()
+        .join("\n")
+}
+
+pub fn shell_config_candidates(
+    home: &str,
+    xdg_config: &str,
+    zdotdir: &str,
+    shell: &str,
+) -> Vec<String> {
+    use crate::platform::paths::{join, join_all};
+    let candidates: Vec<String> = match shell {
+        "fish" => vec![
+            join_all(home, &[".config", "fish", "config.fish"]),
+            join_all(xdg_config, &["fish", "config.fish"]),
+        ],
+        "zsh" => vec![
+            join(zdotdir, ".zshrc"),
+            join(zdotdir, ".zshenv"),
+            join_all(xdg_config, &["zsh", ".zshrc"]),
+            join_all(xdg_config, &["zsh", ".zshenv"]),
+        ],
+        "ash" | "sh" => vec![join(home, ".ashrc"), join(home, ".profile")],
+        _ => vec![
+            join(home, ".bashrc"),
+            join(home, ".bash_profile"),
+            join(home, ".profile"),
+            join_all(xdg_config, &["bash", ".bashrc"]),
+            join_all(xdg_config, &["bash", ".bash_profile"]),
+        ],
+    };
+    // JS Set keeps first-seen order; restore it after sort_uniq.
+    let mut sorted = candidates.clone();
+    sorted.sort();
+    sorted.dedup();
+    let mut acc: Vec<String> = Vec::new();
+    for c in candidates.into_iter().filter(|c| sorted.contains(c)) {
+        if !acc.contains(&c) {
+            acc.push(c);
+        }
+    }
+    acc
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct UninstallPlanInput {
+    pub method_: Option<Method>,
+    pub cache: String,
+    pub cache_exists: bool,
+    pub state: String,
+    pub services: Vec<String>,
+    pub shell_files: Vec<String>,
+    pub removal: Option<Vec<String>>,
+    pub exec_path: String,
+}
+
+// Lines printed before the dry-run/confirm branch.
+pub fn uninstall_plan_lines(input: &UninstallPlanInput) -> Vec<String> {
+    let mut lines: Vec<String> = vec![
+        "Uninstall OpenCode".to_string(),
+        format!(
+            "Installation method: {}",
+            match input.method_ {
+                Some(m) => method_name(m),
+                None => "unknown",
+            }
+        ),
+        "The following global files will be removed (shared by OpenCode versions and channels):"
+            .to_string(),
+    ];
+    if input.cache_exists {
+        lines.push(format!("  Cache: {}", input.cache));
+    }
+    for name in &input.services {
+        lines.push(format!(
+            "  Stop background service and persistent terminals: {}",
+            crate::platform::paths::join(&input.state, name)
+        ));
+    }
+    for file in &input.shell_files {
+        lines.push(format!("  Shell PATH: {}", file));
+    }
+    if let Some(command) = &input.removal {
+        lines.push(format!("  Package: {}", command.join(" ")));
+    }
+    if input.method_ == Some(Method::Curl) {
+        lines.push(format!("  Binary (manual removal): {}", input.exec_path));
+    }
+    if input.method_.is_none() {
+        lines.push(
+            "Could not detect the installation method. Remove the installation manually after cleanup."
+                .to_string(),
+        );
+    }
+    lines
+}
+
+pub fn uninstall_dry_run_lines() -> Vec<String> {
+    strs(&["Dry run - no changes made", "Done"])
+}
+
+pub fn uninstall_cancelled_lines() -> Vec<String> {
+    strs(&["Cancelled"])
+}
+
+pub fn uninstall_confirm_message() -> &'static str {
+    "Are you sure you want to uninstall?"
+}
+
+pub fn uninstall_noninteractive_error() -> &'static str {
+    "Use --force to uninstall without an interactive terminal, or --dry-run to preview."
+}
+
+pub fn uninstall_binary_removal_lines(exec_path: &str) -> Vec<String> {
+    vec![
+        "To finish removing the binary, run:".to_string(),
+        format!("  rm '{}'", replace_all("'", "'\\''", exec_path)),
+    ]
+}
+
+pub use Method::{Brew, Bun, Curl, Npm, Pnpm, Vp, Winget, Yarn};

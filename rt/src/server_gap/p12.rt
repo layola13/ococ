@@ -3,17 +3,17 @@ use super::*;
 
 pub fn artifact_snapshot_entry(item: crate::json::Json) -> RtValue {
 let info = match 
-          crate::json::find("info", item) { Some(info) => { info } None => { item }  }; 
+          crate::json::find("info", &item) { Some(info) => { info } None => { item }  }; 
 
-      let entry = rt_option_value((string_field(info, "entry")), ""); 
-      let manifest = manifest_of_json((crate::json::find("manifest", item))); 
+      let entry = rt_option_value((string_field(&info, "entry")), ""); 
+      let manifest = manifest_of_json((crate::json::find("manifest", &item))); 
                 match manifest.assets { 
     Some(assets) => { rt_concat(&(assets), &(rt_concat(&("/"), &(entry)))) } 
     None => { entry }  }
 }
 
 pub fn artifact_info_json(item: crate::json::Json) -> crate::json::Json {
-match crate::json::find("info", item) { Some(info) => { info } None => { item }  }
+match crate::json::find("info", &item) { Some(info) => { info } None => { item }  }
 }
 
 // RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:8051)
@@ -33,7 +33,7 @@ pub static artifact_local_provider: std::sync::LazyLock<std::sync::Mutex<crate::
                    capabilities: vec!["static".to_string()], 
                 audiences: vec!["local".to_string()], 
                        default_audience: "local".to_string(), 
-             prompt: crate::artifact_provider::local_prompt, 
+             prompt: crate::artifact_provider::local_prompt.to_string(), 
                   destination: (Box::new(move |_target| { Ok("local".to_string()) })), 
 
       create: (Box::new(move |input| { 
@@ -51,7 +51,7 @@ pub static artifact_local_provider: std::sync::LazyLock<std::sync::Mutex<crate::
               Some((rt_concat(&("/api/experimental/artifacts/"), &(rt_concat(&(id), &("/view/")))))), 
                       receipt: None }) })), 
 
-           read: (Box::new(move |_, _| { Error("local artifacts read through the server".to_string()) })), 
+           read: (Box::new(move |_, _| { Err("local artifacts read through the server".to_string()) })), 
              delete: (Box::new(move |_, _| { Ok(()) })) }));
 
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:8080)
@@ -60,7 +60,7 @@ pub fn artifact_providers(_rt_unit: ()) -> RtValue {
 match ((*(crate::artifact_provider::active.providers).lock()).clone()).as_slice() { 
     [] => { vec![(*artifact_local_provider.lock()).clone()] } 
     providers => { 
-      if rt_list_exists((std::sync::Arc::new(move |p| { (p.id == "local") })), providers) { 
+      if rt_list_exists((move |p| { (p.id == "local") }), providers) { 
            providers } else { 
                                 rt_cons((*artifact_local_provider.lock()).clone(), providers) } }  }
 }
@@ -78,14 +78,14 @@ let target =
 
     rt_list_find_opt(
 
-      (std::sync::Arc::new(move |p| { (p.id == target) })), 
+      (move |p| { (p.id == target) }), 
       (artifact_providers(()))) { 
 
     Some(provider) => { Ok(provider) } 
     None => { 
-      Error(
+      Err(
         (error("ProviderNotFoundError", 
-           vec![("providerID", crate::json::Json::String(target))], 
+           vec![("providerID".to_string(), crate::json::Json::String(target))], 
            (rt_concat(&("Artifact provider not found: "), &(target)))))) }  }
 }
 
@@ -102,22 +102,22 @@ pub fn artifact_require_support(provider: crate::artifact_provider::Provider, ne
 
     ((match audience { None => { true } 
        Some(audience) => { rt_list_mem(audience, item.audiences) }  }) && 
-       rt_list_for_all((std::sync::Arc::new(move |need| { rt_list_mem(need, item.capabilities) })), needs)) }); 
+       rt_list_for_all((move |need| { rt_list_mem(need, item.capabilities) }), needs)) }); 
 
   if fits(provider, (Some(visibility))) { Ok(()) } else { 
 
         let lacks = 
 
-      rt_list_append(rt_list_filter((std::sync::Arc::new(move |need| { !((rt_list_mem(need, provider.capabilities))) })), 
+      rt_list_append(rt_list_filter((move |need| { !((rt_list_mem(need, provider.capabilities))) }), 
         needs), 
 
       if rt_list_mem(visibility, provider.audiences) { vec![] } else { 
            vec![rt_concat(&(visibility), &(" artifacts"))] }); 
 
         let capable = 
-      rt_list_filter((std::sync::Arc::new(move |item| { fits(item, chosen) })), (artifact_providers(()))); 
+      rt_list_filter((move |item| { fits(item, chosen) }), (artifact_providers(()))); 
 
-    Error(
+    Err(
       (artifact_invalid(Some("provider"), 
          (format!("Provider {} can't publish this artifact: it doesn't \
              support {}. {}", 
@@ -129,7 +129,7 @@ pub fn artifact_require_support(provider: crate::artifact_provider::Provider, ne
                  format!("Active providers that can: {}.", 
                    (rt_string_concat(", ", 
                       (rt_list_map(
-                         (std::sync::Arc::new(move |p| { p.id })), 
+                         (move |p| { p.id }), 
                          capable))))) }  })))))) }
 }
 
@@ -138,11 +138,11 @@ pub fn artifact_require_support(provider: crate::artifact_provider::Provider, ne
 pub fn artifact_destination_of(provider: crate::artifact_provider::Provider, target: crate::artifact_provider::Target) -> RtValue {
 match 
                 (provider.destination.clone())(target) { 
-    Error(message) => { Error((artifact_provider_error(provider, message))) } 
+    Err(message) => { Err((artifact_provider_error(provider, message))) } 
     Ok(destination) => { 
       if (rt_string_contains(destination, b'*') || rt_string_contains(destination, b'?')) { 
 
-        Error(
+        Err(
           (artifact_provider_error(provider, 
              (format!("Destination {} must not contain * or ?", 
                 destination))))) } else { 
@@ -159,7 +159,7 @@ pub fn artifact_require_destination(provider: crate::artifact_provider::Provider
       let id = 
     rt_option_value((string_field((artifact_info_json(item)), "id")), ""); 
 
-      let receipt = crate::json::find("receipt", item); 
+      let receipt = crate::json::find("receipt", &item); 
       let target = 
     RtRecord { id: id, title: 
 
@@ -170,9 +170,9 @@ pub fn artifact_require_destination(provider: crate::artifact_provider::Provider
         artifact_destination_of(
 
                                 provider, target) { 
-               error @ Error(_) => { error } 
+               error @ Err(_) => { error } 
     Ok(destination) => { (
-      { let pinned = string_field(item, "destination"); 
+      { let pinned = string_field(&item, "destination"); 
             match pinned { 
         Some(pinned) if (pinned == destination) => { Ok(destination) } 
         None | Some("") => { 
@@ -180,17 +180,17 @@ pub fn artifact_require_destination(provider: crate::artifact_provider::Provider
 
             ((provider.id == "local") || (match (provider.read.clone())(id, receipt) { 
                  Ok(_) => { true } 
-                 Error(_) => { false }  })) { 
+                 Err(_) => { false }  })) { 
                Ok(destination) } else { 
 
-            Error(
+            Err(
               (artifact_invalid(Some("provider"), 
                  (format!("Provider {} couldn't confirm artifact {} at {}, \
                      so it isn't changed or deleted there.", 
 
                     provider.id, id, destination))))) } } 
         Some(pinned) => { 
-          Error(
+          Err(
             (artifact_invalid(Some("provider"), 
                (format!("Artifact {} was published to {}, but provider {} \
                    now publishes to {}. Switch back to change or \

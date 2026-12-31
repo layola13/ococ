@@ -374,7 +374,7 @@ pub fn download_asset(provider_origin: Option<String>, env: &Env, resolved: &Res
 
 // ---------- VideoGeneration service (kv + blobs + leader) ----------
 pub fn video_service_of(env: &Env) -> Option<std::sync::Arc<crate::video_generation::Service>> {
-    let mut slot = env.video_service.lock().unwrap();
+    let mut slot = env.video_service.lock();
     match &*slot {
         Some(service) => {
             Some(service.clone())
@@ -393,7 +393,7 @@ pub fn video_service_of(env: &Env) -> Option<std::sync::Arc<crate::video_generat
                             crate::sqlite_store::blob_dir_of(db.clone())
                         }
                     };
-                    let service = std::sync::Arc::new(crate::video_generation::make_service(db.clone(), blob_dir));
+                    let service = std::sync::Arc::new(crate::video_generation::make_service(db.clone(), &blob_dir));
                     *slot = Some(service.clone());
                     Some(service)
                 }
@@ -416,7 +416,7 @@ pub fn video_model_json(ref_: &crate::server_media::ModelRef) -> Json {
 }
 
 pub fn video_ref_of_record(record: &crate::video_generation::Record) -> Option<crate::server_media::ModelRef> {
-    crate::server_media::model_ref_of_json(crate::video_generation::model_of(record))
+    crate::server_media::model_ref_of_json(&crate::video_generation::model_of(record))
 }
 
 pub fn video_remote_of_record(__arg: &crate::video_generation::Record) -> Option<String> {
@@ -432,9 +432,9 @@ pub fn video_remote_of_record(__arg: &crate::video_generation::Record) -> Option
 
 pub fn video_progress_fields(doc: &Json) -> crate::video_generation::ProgressFields {
     let number = |names: Vec<&str>| names.into_iter().find_map(|name| float_field(doc.clone(), name));
-    crate::video_generation::ProgressFields { queue_position: number(vec!["queuePosition", "queue_position"]), queue_wait_seconds: number(vec!["queueWaitSeconds", "queue_wait_seconds"]), phase: string_field(doc.clone(), "phase"), refine_step: number(vec!["refineStep", "refine_step"]), refine_total: number(vec!["refineTotal", "refine_total"]), rendered_seconds: number(vec!["renderedSeconds", "rendered_seconds"]), window: number(vec!["window"]), total_windows: number(vec!["totalWindows", "total_windows"]), step: number(vec!["step"]), total_steps: number(vec!["totalSteps", "total_steps"]), progress: number(vec!["progress"]), eta_seconds: number(vec!["etaSeconds", "eta_seconds", "eta"]), preview_urls: match crate::json::find("previewUrls".to_string(), doc.clone()) {
+    crate::video_generation::ProgressFields { queue_position: number(vec!["queuePosition", "queue_position"]), queue_wait_seconds: number(vec!["queueWaitSeconds", "queue_wait_seconds"]), phase: string_field(doc.clone(), "phase"), refine_step: number(vec!["refineStep", "refine_step"]), refine_total: number(vec!["refineTotal", "refine_total"]), rendered_seconds: number(vec!["renderedSeconds", "rendered_seconds"]), window: number(vec!["window"]), total_windows: number(vec!["totalWindows", "total_windows"]), step: number(vec!["step"]), total_steps: number(vec!["totalSteps", "total_steps"]), progress: number(vec!["progress"]), eta_seconds: number(vec!["etaSeconds", "eta_seconds", "eta"]), preview_urls: match crate::json::find("previewUrls", &doc) {
         Some(Json::Array(items)) => {
-            items.into_iter().filter_map(crate::json::as_string).collect::<Vec<_>>()
+            items.into_iter().filter_map(|v| crate::json::as_string(&v)).collect::<Vec<_>>()
         }
         _ => {
             Vec::new()
@@ -447,7 +447,7 @@ pub fn video_progress_fields(doc: &Json) -> crate::video_generation::ProgressFie
 // a timeout) is terminal for the job, as in par66's video_get:
 // the status callback settles it failed instead of polling the
 // same refusal until the deadline.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum VideoReadError {
     Video_read_error(crate::server_media::GenError),
     Video_read_refused(String),
@@ -481,7 +481,7 @@ pub fn video_provider_doc(env: &Env, ref_: &crate::server_media::ModelRef, provi
                                     match parse_json_body(Some(info.status), &ref_.provider, &text).map_err(|error| VideoReadError::Video_read_error(error)) {
                                         Ok(json) => {
                                             let doc = if (protocol == "minimax") {
-                                                match crate::json::find("task".to_string(), json.clone()) {
+                                                match crate::json::find("task", &json) {
                                                     Some(task @ Json::Object(_)) => {
                                                         task
                                                     }
@@ -536,7 +536,7 @@ pub fn video_callbacks(env: &Env) -> crate::video_generation::Callbacks {
     let download_env = env.clone();
     let cancel_env = env.clone();
     crate::video_generation::Callbacks {
-        status: Box::new(move |_id: String, record: crate::video_generation::Record| match (video_ref_of_record(&record), video_remote_of_record(&record)) {
+        status: std::sync::Arc::new(move |_id: &str, record: &crate::video_generation::Record| match (video_ref_of_record(&record), video_remote_of_record(&record)) {
             (Some(ref_), Some(remote)) => {
                 match video_provider_doc(&status_env, &ref_, &remote) {
                     Err(VideoReadError::Video_read_refused(message)) => {
@@ -591,7 +591,7 @@ pub fn video_callbacks(env: &Env) -> crate::video_generation::Callbacks {
                 Err("video record has no model".to_string())
             }
         }),
-        download: Box::new(move |_id: String, record: crate::video_generation::Record| match (video_ref_of_record(&record), video_remote_of_record(&record)) {
+        download: std::sync::Arc::new(move |_id: &str, record: &crate::video_generation::Record| match (video_ref_of_record(&record), video_remote_of_record(&record)) {
             (Some(ref_), Some(remote)) => {
                 match video_provider_doc(&download_env, &ref_, &remote) {
                     Err(VideoReadError::Video_read_refused(message)) => {
@@ -660,7 +660,7 @@ pub fn video_callbacks(env: &Env) -> crate::video_generation::Callbacks {
                 Err(("provider".to_string(), "video record has no model".to_string()))
             }
         }),
-        cancel: Box::new(move |id: String, record: crate::video_generation::Record| match (video_ref_of_record(&record), video_remote_of_record(&record)) {
+        cancel: std::sync::Arc::new(move |id: &str, record: &crate::video_generation::Record| match (video_ref_of_record(&record), video_remote_of_record(&record)) {
             (Some(ref_), Some(remote)) => {
                 match resolve(&cancel_env, &ref_, "video") {
                     Err(_) => {
@@ -697,7 +697,7 @@ pub fn video_callbacks(env: &Env) -> crate::video_generation::Callbacks {
         }),
         // jobs.progress(id, next): the background registry carries
         // it into job.list and the jobs tab row.
-        progress: Box::new(|id: String, progress: Json| crate::background_jobs::set_progress_by_id(&id, progress)),
+        progress: std::sync::Arc::new(|id: &str, progress: &Json| crate::background_jobs::set_progress_by_id(id, progress.clone())),
     }
 }
 
@@ -707,7 +707,7 @@ pub fn video_start_polling(env: &Env) {
             ()
         }
         Some(service) => {
-            crate::video_generation::start_polling(&service, video_callbacks(env), env.video_retry_delay_s, env.now_ms.clone());
+            crate::video_generation::start_polling(&service, &video_callbacks(env), env.video_retry_delay_s, std::sync::Arc::new({ let now_ms = env.now_ms.clone(); move || (now_ms)(()) }));
             crate::video_generation::wake(&service)
         }
     }
@@ -721,7 +721,7 @@ pub fn video_tick(env: &Env) {
             ()
         }
         Some(service) => {
-            crate::video_generation::tick(&service, video_callbacks(env), env.video_retry_delay_s, (env.now_ms)(()))
+            crate::video_generation::tick(&service, &video_callbacks(env), env.video_retry_delay_s, (env.now_ms)(()))
         }
     }
 }

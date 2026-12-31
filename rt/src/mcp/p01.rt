@@ -12,10 +12,9 @@ use crate::json::Json;
 // RT-TODO: run rt_init() at module/crate init in the compile
 // phase; there is no load-time hook in this copy.
 pub fn rt_init() {
-    // RT-STUB: Sys.set_signal Sys.sigpipe Sys.Signal_ignore
-    let _ = std::panic::catch_unwind(|| {
-        panic!("RT-STUB: Sys.set_signal Sys.sigpipe Sys.Signal_ignore")
-    });
+    // Sys.set_signal Sys.sigpipe Sys.Signal_ignore, Invalid_argument
+    // caught in the original: ignore the shim error the same way.
+    let _ = crate::cshim::signal_ignore(13);
 }
 
 // Shared JSON field access (List.assoc_opt over object fields).
@@ -912,8 +911,8 @@ pub fn set_field(fields: Vec<(String, Json)>, key: &str, value: Json) -> Vec<(St
 pub fn add_to_config_text(text: &str, name: &str, server: &ServerConfig) -> String {
     match crate::jsonc_edit::modify(
         text,
-        vec!["mcp", "servers", name],
-        server_to_json(server),
+        &vec!["mcp".to_string(), "servers".to_string(), name.to_string()],
+        &server_to_json(server),
     ) {
         Some(updated) => {
             if updated.ends_with('\n') {
@@ -923,7 +922,7 @@ pub fn add_to_config_text(text: &str, name: &str, server: &ServerConfig) -> Stri
             }
         }
         None => {
-            let document = match crate::json::parse(text) {
+            let document = match crate::json::parse(&text) {
                 Ok(Json::Object(fields)) => fields,
                 _ => Vec::new(),
             };

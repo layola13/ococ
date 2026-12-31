@@ -11,12 +11,12 @@ use std::sync::{Arc, Mutex};
 
 // Spawn engine: one sqrequest or curl process per request.
 //
-// RT-TODO: curl's config (with the secret header) goes through an
-// inherited /dev/fd/N pipe exactly as the OCaml; the raw pipe and
-// FD_CLOEXEC clearing below need the compile phase to confirm
-// Rattle's std Command inherits non-CLOEXEC fds. The body writer
-// and stdout reader are threads here where the OCaml interleaves
-// them in one select loop; observable bytes are the same.
+// Curl's config (with the secret header) goes through an inherited
+// /dev/fd/N pipe exactly as the OCaml: cshim spawn does not close
+// unrelated fds, and FD_CLOEXEC is cleared on the read end below.
+// The body writer and stdout reader are threads here where the
+// OCaml interleaves them in one select loop; observable bytes are
+// the same.
 mod fd_pipe {
     use std::os::unix::io::RawFd;
     unsafe extern "C" {
@@ -175,12 +175,10 @@ pub fn send_stream_spawn(
     let child = Arc::new(Mutex::new(Some(child)));
     let stdout = child
         .lock()
-        .unwrap()
         .as_mut()
         .and_then(|c| c.stdout.take());
     let stdin = child
         .lock()
-        .unwrap()
         .as_mut()
         .and_then(|c| c.stdin.take());
     // Body writer thread (the OCaml writes when select says the
@@ -281,6 +279,7 @@ fn status_of(status: super::ExitStatus) -> WaitStatus {
 // because the host died or could not take it, so the caller
 // replays it through a one-off spawn; a fetch-level error or a
 // death after the head is a real result and is not replayed.
+#[derive(Drop)]
 pub enum PooledOutcome {
     Done(Result<ResponseInfo, Error>),
     RetrySpawn,
@@ -377,12 +376,23 @@ pub fn send_stream_once(
             && origin_path == crate::simulated_provider::openai_url()
             && std::env::var_os("OPENCODE_DRIVE").is_some()
         {
-            let started = crate::simulated_provider::ensure_started();
+            let started = match crate::simulated_provider::ensure_started(None) {
+                Ok(started) => started,
+                Err(message) => {
+                    return Ok(Err(Error {
+                        retryable: true,
+                        operation: Some("request".to_string()),
+                        ..make_error(&message, "network")
+                    }));
+                }
+            };
             match crate::simulated_provider::stream_openai(
                 &started,
                 &request.url,
                 &request.body,
-                on_chunk,
+                |chunk: String| {
+                    let _ = on_chunk(&chunk);
+                },
             ) {
                 Ok(()) => Ok(Ok(ResponseInfo {
                     status: 200,
@@ -527,7 +537,7 @@ pub fn send_stream(
 pub fn send_sse(
     include_done: Option<bool>,
     events: Option<Vec<String>>,
-    terminal: Option<Arc<dyn Fn(&str) -> bool + Send + Sync + Drop>>,
+    terminal: Option<fn(&str) -> bool>,
     on_info: Option<&dyn Fn(ResponseInfo)>,
     request: &Request,
     on_payload: &mut dyn FnMut(&str) -> Result<(), StreamException>,
@@ -550,7 +560,7 @@ pub fn send_sse(
         let payloads = {
             let mut parser = feed_parser.lock();
             crate::stream::feed(&mut parser, chunk)
-                .map_err(StreamException::FramingError)?
+                .map_err(|e| StreamException::FramingError(e.0))?
         };
         for payload in &payloads {
             on_payload(payload)?;
@@ -579,7 +589,7 @@ pub fn send_sse(
             // framing.ts decoder failure: InvalidOutput on route "sse".
             Ok(Err(Error {
                 retryable: false,
-                http: info.lock().as_ref().map(|info| {
+                http: info.lock().clone().as_ref().map(|info| {
                     crate::provider_error::HttpContext {
                         url: request.url.clone(),
                         status: info.status,
@@ -601,7 +611,7 @@ pub fn send_sse(
 pub fn collect_sse(
     include_done: Option<bool>,
     events: Option<Vec<String>>,
-    terminal: Option<Arc<dyn Fn(&str) -> bool + Send + Sync + Drop>>,
+    terminal: Option<fn(&str) -> bool>,
     request: &Request,
 ) -> Result<Result<(ResponseInfo, Vec<String>), Error>, StreamException> {
     let payloads: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -629,7 +639,7 @@ pub fn of_provider_error(
 ) -> Error {
     let e = match (&e.http, http) {
         (None, Some((url, status, headers))) => {
-            crate::provider_openai::with_http(e, &url, status, &headers)
+            crate::provider_openai::with_http(e.clone(), url, status, headers)
         }
         _ => e.clone(),
     };
@@ -657,18 +667,15 @@ pub fn of_provider_error(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn stream_openai<E>(
+pub fn stream_openai(
     metadata_key: Option<String>,
     require_finish_reason: Option<bool>,
     include_raw: Option<bool>,
-    custom_tools: Option<Vec<String>>,
+    custom_tools: Option<crate::provider_openai::CustomTools>,
     reasoning_field: Option<String>,
     request: &Request,
-    on_event: &mut dyn FnMut(E),
-) -> Result<Result<ResponseInfo, Error>, StreamException>
-where
-    E: Clone,
-{
+    on_event: &mut dyn FnMut(crate::turn::Event),
+) -> Result<Result<ResponseInfo, Error>, StreamException> {
     let parser = Arc::new(Mutex::new(crate::provider_openai::create_parser(
         metadata_key,
         require_finish_reason,
@@ -708,7 +715,7 @@ where
     };
     let http = |info: &Arc<Mutex<Option<ResponseInfo>>>| {
         info.lock()
-            .unwrap()
+            .clone()
             .as_ref()
             .map(|info| (request.url.clone(), info.status, info.headers.clone()))
     };
@@ -716,9 +723,7 @@ where
     match send_sse(
         Some(true),
         None,
-        Some(Arc::new(|payload: &str| {
-            crate::stream::done_terminal(payload)
-        })),
+Some(crate::stream::done_terminal),
         Some(&on_info),
         request,
         &mut step,
@@ -750,15 +755,12 @@ where
     }
 }
 
-pub fn stream_anthropic<E>(
+pub fn stream_anthropic(
     metadata_key: Option<String>,
     include_raw: Option<bool>,
     request: &Request,
-    on_event: &mut dyn FnMut(E),
-) -> Result<Result<ResponseInfo, Error>, StreamException>
-where
-    E: Clone,
-{
+    on_event: &mut dyn FnMut(crate::turn::Event),
+) -> Result<Result<ResponseInfo, Error>, StreamException> {
     let parser = Arc::new(Mutex::new(crate::provider_anthropic::create_parser(
         metadata_key,
         include_raw,
@@ -807,15 +809,13 @@ where
     match send_sse(
         None,
         events,
-        Some(Arc::new(|payload: &str| {
-            crate::stream::never_terminal(payload)
-        })),
+Some(crate::stream::never_terminal),
         Some(&on_info),
         request,
         &mut step,
     ) {
         Err(StreamException::ProviderError(e)) => Ok(Err(of_provider_error(
-            info.lock().as_ref().map(|info| {
+            info.lock().clone().as_ref().map(|info| {
                 (request.url.clone(), info.status, info.headers.clone())
             }),
             &e,

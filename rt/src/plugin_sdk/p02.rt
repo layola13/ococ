@@ -2,217 +2,234 @@
 // part 02 of plugin_sdk
 
 use super::*;
-pub fn serve_server(plugin: crate::plugin_sdk::ServerPlugin) -> Result<RtTodo, RtTodo> {
-  let mut disposed = false ;
-  let mut handle = |json|
-    let id =
-      match rt_json_find("id".to_string(), &json) /*RT-TODO with*/ Some( value) -> value | None => crate::json::Json::Null
-    ;
-    let params =
-      match rt_json_find("params".to_string(), &json) {
-      Some(value) => value(None => crate::json::Json::Object(Vec::new()),
-      }
-    ;
-    let input_field =
-      match rt_json_find("input".to_string(), &params) {
-      Some(value) => value(None => crate::json::Json::Null,
-      }
-    ;
-    match string_field("method".to_string(), json) {
-    Some("describe".to_string()) =>
-        reply( id
-          (crate::json::Json::Object(vec![
-               ("id".to_string(), crate::json::Json::String(plugin.id)),
-               ("needsState".to_string(), crate::json::Json::Bool(plugin.needs_state)),
-             ]))),
-    Some("load".to_string()) => (
-        match plugin.on_load params {
-        Ok() => reply( id (load_result plugin)),
-        Err(message) => reply_error( id, message)),
-        },
-    Some("ping".to_string()) => reply( id, crate::json::Json::Null),
-    Some("hook".to_string()) => {
-        let domain = rt_option_value(string_field("domain".to_string(), params), "".to_string());
-        let name = rt_option_value(string_field("name".to_string(), params), "".to_string());
-        let provider_id = string_field("providerID".to_string(), params) ;
-        let event =
-          match rt_json_find("event".to_string(), &params) {
-          Some(value) => value(None => crate::json::Json::Object(Vec::new()),
-          }
-        ;
-        let mut go = |event| match arg0 {
-          Vec::new() => Ok(event),
-          [(hook : hook), rest @ ..] =>
-              if
-                hook.domain == domain && hook.name == name
-                && (hook.provider_id == None || hook.provider_id == provider_id)
-              {
-                match hook.run event {
-                Ok(mutated) => go( mutated, rest),
-                error @ Err( _) => error,
-                }
-              } else { go( event, rest),
-        }
-        ;
-        match go( event, plugin.hooks) {
-        Ok(mutated) => reply( id, mutated),
-        Err(message) => reply_error( id, message)},
-        },
-    Some("tool".to_string()) => {
-        let name = rt_option_value(string_field("name".to_string(), params), "".to_string());
-        match rt_list_find_opt((|tool, :, tool| tool.name == name), plugin.tools) {
-        None => reply_error( id (rt_str_concat("Plugin tool not found: ".to_string(), name))),
-        Some(tool) => {
-            let context =
-              match rt_json_find("context".to_string(), &params) {
-              Some(value) => value(None => crate::json::Json::Object(Vec::new()),
-              }
-            ;
-            match tool.run , input_field context {
-            Ok(result) => reply( id, result),
-            Err(message) => reply_error( id, message)}},
-            },
-        },
-    Some("command_execute".to_string()) => {
-        let name = rt_option_value(string_field("name".to_string(), params), "".to_string());
-        match
-          rt_list_find_opt((|c, :, command| c.name == name), plugin.commands)
-        /*RT-TODO with*/
-        None => reply_error( id (rt_str_concat("Command not found: ".to_string(), name)), Some(command)) => {
-            let invocation =
-              match rt_json_find("invocation".to_string(), &params) {
-              Some(value) => value(None => crate::json::Json::Object(Vec::new()),
-              }
-            ;
-            match command.run invocation {
-            Ok() => reply( id, crate::json::Json::Null),
-            Err(message) => reply_error( id, message)}},
-            },
-    Some("artifact_call".to_string()) => {
-        let provider_id =
-          rt_option_value(string_field("providerID".to_string(), params), "".to_string());
-        let op = rt_option_value(string_field("op".to_string(), params), "".to_string());
-        match
-          rt_list_find_opt
-            (|provider, :, artifact_provider| provider.id == provider_id)
-            plugin.artifact_providers
-        /*RT-TODO with*/
-        None =>
-            reply_error( id (rt_str_concat("Artifact provider not found: ".to_string(), provider_id)), Some(provider)) => (
-            match provider.run op , input_field {
-            Ok(result) => reply( id, result),
-            Err(message) => reply_error( id, message))},
-            },
-    Some("vcs_call" | "worktree_call" as method_name) => {
-        let provider_id =
-          rt_option_value(string_field("providerID".to_string(), params), "".to_string());
-        let op = rt_option_value(string_field("op".to_string(), params), "".to_string());
-        let abort_after_ms =
-          match rt_json_find("abortAfterMs".to_string(), &params) {
-          Some(crate::json::Json::Number(text)) => int_of_string_opt( text),
-          _ => None,
-          }
-        ;
-        let providers =
-          if method_name == "vcs_call" { plugin.vcs_providers
-          } else { plugin.worktree_providers
-        ;
-        match
-          rt_list_find_opt
-            (|provider, :, callback_provider| provider.id == provider_id)
-            providers
-        /*RT-TODO with*/
-        None => reply_error( id (rt_str_concat("Provider not found: ".to_string(), provider_id)), Some(provider)) => (
-            match provider.run op , input_field abort_after_ms {
-            Ok(result) => reply( id, result),
-            Err(message) => reply_error( id, message))},
-            },
-    Some("rpc_call".to_string()) =>
-        let rpc_id =
-          rt_option_value(string_field("rpcID".to_string(), params), "".to_string());
-        let method_name =
-          rt_option_value(string_field("method".to_string(), params), "".to_string());
-        let mut failure = |error|
-          reply id
-            (crate::json::Json::Object(vec![
-                 ("ok".to_string(), crate::json::Json::Bool(false)),
-                 ("failure".to_string(),
-                   crate::json::Json::Object
-                     (vec!rt_append([
-                        ("type_".to_string(), crate::json::Json::String(error.type_)),
-                        ("message".to_string(), crate::json::Json::String(error.message)),
-                      ], match) error.data {
-                     Some(data) => vec![ ("data".to_string(), data) ],
-                     None => Vec::new()) ),
-                     }
-               ]))
-        ;
-        (match
-           rt_list_find_opt((|rpc, :, rpc| rpc.id == rpc_id), plugin.rpcs)
-         /*RT-TODO with*/
-         _( if) /*RT-TODO guard*/ disposed =>
-             failure
-               (rpc_error( "rpc.unavailable" (rt_str_concat("RPC is unavailable: ".to_string(), rpc_id))))
-         None =>
-             failure
-               (rpc_error( "rpc.unavailable" (rt_str_concat("RPC is unavailable: ".to_string(), rpc_id))))
-         Some(rpc) if /*RT-TODO guard*/ !(rt_list_mem(method_name, rpc.methods)) =>
-             failure
-               (rpc_error( "rpc.method_not_found"
-                  (rt_str_concat(rt_str_concat(rt_str_concat("Unknown RPC method: ".to_string(), rpc_id), ".".to_string()), method_name))))
-         Some(_) => match rt_try(|| { plugin.on_rpc rpc_id method_name input_field }) { Ok(__v) => __v, Err(_) => { Err(rpc_error(None, "rpc.internal".to_string(), "RPC call failed".to_string()))
-             /*RT-TODO with*/
-             Ok(result) =>
-                 reply( id
-                   (crate::json::Json::Object(vec![ ("ok".to_string(), crate::json::Json::Bool(true)), ("result".to_string(), result) ])), Err(error)) => failure( error) } }),
-    Some("emit_event".to_string()) =>
-        (match rt_json_find("event".to_string(), &params) {
-         Some(event) => plugin.on_event event,
-         None => ());
-        }
-        reply( id, crate::json::Json::Null),
-    Some("dispose".to_string()) =>
-        disposed = true;
-        plugin.on_dispose ();
-        reply( id, crate::json::Json::Null, Some("cancel".to_string())) => (),
-    Some(other) => reply_error( id (rt_str_concat("Unknown plugin method: ".to_string(), other))),
-    None => (),
-    }
-  ;
-  start_reader ();
-  let mut loop_ = ||
-    match take_matching (|json| rt_json_find("method".to_string(), &json) != None) {
-    None => (),
-    Some(json) =>
-        let request_id =
-          match rt_json_find("id".to_string(), &json) {
-          Some(crate::json::Json::Number(text)) => int_of_string_opt( text),
-          _ => None,
-          }
-        ;
-        with_inbox_lock (|| current_request_id() == request_id);
-        match rt_try(|| { handle( json) }) { Ok(__v) => __v, Err(_) => { let id =
-             match rt_json_find("id".to_string(), &json) {
-             Some(value) => value(None => crate::json::Json::Null,
-             }
-           ;
-           reply_error( id (rt_printexc_to_string(exn))) } };
-        with_inbox_lock (|| *CURRENT_REQUEST_ID.lock().unwrap() = None;
-            match request_id {
-            Some(id) =>
-                *CANCELLED_IDS.lock().unwrap() = rt_list_filter((|other| other != id), cancelled_ids()),
-            None => ());
-            }
-        loop_ (),
-    }
-  ;
-  loop_ ()
+use crate::json::Json;
 
-// ---------- TUI plugin ----------
+pub fn serve_server(plugin: ServerPlugin) {
+    let mut disposed = false;
+    start_reader();
+    loop {
+        let json = match take_matching(|json| rt_json_find("method".to_string(), json).is_some()) {
+            None => break,
+            Some(json) => json,
+        };
+        let request_id = match rt_json_find("id".to_string(), &json) {
+            Some(Json::Number(text)) => int_of_string_opt(text),
+            _ => None,
+        };
+        *CURRENT_REQUEST_ID.lock() = request_id;
+        let id = rt_json_find("id".to_string(), &json).unwrap_or(Json::Null);
+        let params = rt_json_find("params".to_string(), &json)
+            .unwrap_or(Json::Object(Vec::new()));
+        let input_field = rt_json_find("input".to_string(), &params).unwrap_or(Json::Null);
+        let method = string_field("method".to_string(), &json);
+        match method.as_deref() {
+            Some("describe") => reply(
+                id,
+                Json::Object(vec![
+                    ("id".to_string(), Json::String(plugin.id.clone())),
+                    ("needsState".to_string(), Json::Bool(plugin.needs_state)),
+                ]),
+            ),
+            Some("load") => match (plugin.on_load)(params) {
+                Ok(()) => reply(id, load_result(&plugin)),
+                Err(message) => reply_error(id, message),
+            },
+            Some("ping") => reply(id, Json::Null),
+            Some("hook") => {
+                let domain = string_field("domain".to_string(), &params).unwrap_or_default();
+                let name = string_field("name".to_string(), &params).unwrap_or_default();
+                let provider_id = string_field("providerID".to_string(), &params);
+                let mut event = rt_json_find("event".to_string(), &params)
+                    .unwrap_or(Json::Object(Vec::new()));
+                let mut result = Ok(event.clone());
+                for hook in &plugin.hooks {
+                    if hook.domain == domain
+                        && hook.name == name
+                        && (hook.provider_id.is_none() || hook.provider_id == provider_id)
+                    {
+                        match (hook.run)(event) {
+                            Ok(mutated) => {
+                                event = mutated.clone();
+                                result = Ok(mutated);
+                            }
+                            Err(message) => {
+                                result = Err(message);
+                                break;
+                            }
+                        }
+                    }
+                }
+                match result {
+                    Ok(mutated) => reply(id, mutated),
+                    Err(message) => reply_error(id, message),
+                }
+            }
+            Some("tool") => {
+                let name = string_field("name".to_string(), &params).unwrap_or_default();
+                match plugin.tools.iter().find(|tool| tool.name == name) {
+                    None => reply_error(id, format!("Plugin tool not found: {}", name)),
+                    Some(tool) => {
+                        let context = rt_json_find("context".to_string(), &params)
+                            .unwrap_or(Json::Object(Vec::new()));
+                        match (tool.run)(input_field, context) {
+                            Ok(result) => reply(id, result),
+                            Err(message) => reply_error(id, message),
+                        }
+                    }
+                }
+            }
+            Some("command_execute") => {
+                let name = string_field("name".to_string(), &params).unwrap_or_default();
+                match plugin.commands.iter().find(|c| c.name == name) {
+                    None => reply_error(id, format!("Command not found: {}", name)),
+                    Some(command) => {
+                        let invocation = rt_json_find("invocation".to_string(), &params)
+                            .unwrap_or(Json::Object(Vec::new()));
+                        match (command.run)(invocation) {
+                            Ok(()) => reply(id, Json::Null),
+                            Err(message) => reply_error(id, message),
+                        }
+                    }
+                }
+            }
+            Some("artifact_call") => {
+                let provider_id =
+                    string_field("providerID".to_string(), &params).unwrap_or_default();
+                let op = string_field("op".to_string(), &params).unwrap_or_default();
+                match plugin
+                    .artifact_providers
+                    .iter()
+                    .find(|provider| provider.id == provider_id)
+                {
+                    None => reply_error(
+                        id,
+                        format!("Artifact provider not found: {}", provider_id),
+                    ),
+                    Some(provider) => match (provider.run)(op, input_field) {
+                        Ok(result) => reply(id, result),
+                        Err(message) => reply_error(id, message),
+                    },
+                }
+            }
+            Some(method_name @ ("vcs_call" | "worktree_call")) => {
+                let provider_id =
+                    string_field("providerID".to_string(), &params).unwrap_or_default();
+                let op = string_field("op".to_string(), &params).unwrap_or_default();
+                let abort_after_ms = match rt_json_find("abortAfterMs".to_string(), &params) {
+                    Some(Json::Number(text)) => int_of_string_opt(text),
+                    _ => None,
+                };
+                let providers = if method_name == "vcs_call" {
+                    &plugin.vcs_providers
+                } else {
+                    &plugin.worktree_providers
+                };
+                match providers.iter().find(|provider| provider.id == provider_id) {
+                    None => {
+                        reply_error(id, format!("Provider not found: {}", provider_id))
+                    }
+                    Some(provider) => {
+                        match (provider.run)(op, input_field, abort_after_ms) {
+                            Ok(result) => reply(id, result),
+                            Err(message) => reply_error(id, message),
+                        }
+                    }
+                }
+            }
+            Some("rpc_call") => {
+                let rpc_id = string_field("rpcID".to_string(), &params).unwrap_or_default();
+                let method_name =
+                    string_field("method".to_string(), &params).unwrap_or_default();
+                let failure = |id: Json, error: RpcError| {
+                    let mut fields = vec![
+                        ("type".to_string(), Json::String(error.type_)),
+                        ("message".to_string(), Json::String(error.message)),
+                    ];
+                    if let Some(data) = error.data {
+                        fields.push(("data".to_string(), data));
+                    }
+                    reply(
+                        id,
+                        Json::Object(vec![
+                            ("ok".to_string(), Json::Bool(false)),
+                            ("failure".to_string(), Json::Object(fields)),
+                        ]),
+                    )
+                };
+                let rpc = plugin.rpcs.iter().find(|rpc| rpc.id == rpc_id);
+                if disposed || rpc.is_none() {
+                    failure(
+                        id,
+                        rpc_error(
+                            None,
+                            "rpc.unavailable".to_string(),
+                            format!("RPC is unavailable: {}", rpc_id),
+                        ),
+                    );
+                } else if !rpc.unwrap().methods.contains(&method_name) {
+                    failure(
+                        id,
+                        rpc_error(
+                            None,
+                            "rpc.method_not_found".to_string(),
+                            format!("Unknown RPC method: {}.{}", rpc_id, method_name),
+                        ),
+                    );
+                } else {
+                    // Handler defects recover through rpc.internal,
+                    // as in the original rpc dispatch.
+                    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        (plugin.on_rpc)(rpc_id, method_name, input_field)
+                    }));
+                    match outcome {
+                        Ok(Ok(result)) => reply(
+                            id,
+                            Json::Object(vec![
+                                ("ok".to_string(), Json::Bool(true)),
+                                ("result".to_string(), result),
+                            ]),
+                        ),
+                        Ok(Err(error)) => failure(id, error),
+                        Err(_) => failure(
+                            id,
+                            rpc_error(
+                                None,
+                                "rpc.internal".to_string(),
+                                "RPC call failed".to_string(),
+                            ),
+                        ),
+                    }
+                }
+            }
+            Some("emit_event") => {
+                if let Some(event) = rt_json_find("event".to_string(), &params) {
+                    (plugin.on_event)(event);
+                }
+                reply(id, Json::Null);
+            }
+            Some("dispose") => {
+                disposed = true;
+                (plugin.on_dispose)(());
+                reply(id, Json::Null);
+            }
+            // Cancel notification for a timed-out request: normally
+            // intercepted by the reader thread and recorded for
+            // [cancelled]; never reply to it.
+            Some("cancel") => {}
+            Some(other) => {
+                reply_error(id, format!("Unknown plugin method: {}", other))
+            }
+            None => {}
+        }
+        *CURRENT_REQUEST_ID.lock() = None;
+        if let Some(id) = request_id {
+            CANCELLED_IDS.lock().retain(|other| *other != id);
+        }
+    }
 }
 
+// ---------- TUI plugin ----------
 
-}}
 #[derive(Drop)]
 pub struct TuiCommand {
     pub key: String,
@@ -222,8 +239,8 @@ pub struct TuiCommand {
     pub slash_name: Option<String>,
     pub slash_arguments: bool,
     pub prompt_prefix: Option<String>,
-    pub run: Box<dyn Fn(Option<String>) -> Option<Vec<Result<String, String>>> + Drop>,
-    pub run_theme: Box<dyn Fn(Option<String>) -> Option<crate::json::Json> + Drop>,
+    pub run: Box<dyn Fn(Option<String>) -> Result<Vec<String>, String> + Drop>,
+    pub run_theme: Box<dyn Fn(Option<String>) -> Option<Json> + Drop>,
     pub run_mode: Box<dyn Fn(Option<String>) -> Option<String> + Drop>,
     pub context_menu: Option<String>,
     pub run_permission: Box<dyn Fn(Option<String>) -> Option<String> + Drop>,
@@ -232,124 +249,128 @@ pub struct TuiCommand {
     pub run_call_limit: Box<dyn Fn(Option<String>) -> Option<String> + Drop>,
     pub run_rotate_upstream: Box<dyn Fn(Option<String>) -> Option<String> + Drop>,
     pub run_priten_auto: Box<dyn Fn(Option<String>) -> Option<String> + Drop>,
-    pub run_layout: Box<dyn Fn(Option<String>) -> Option<crate::json::Json> + Drop>,
+    pub run_layout: Box<dyn Fn(Option<String>) -> Option<Json> + Drop>,
 }
 
+// Coordinator session of the dispatch currently running
+// (host sends sessionID in the dispatch frame; "" when the
+// host did not). Session-scoped plugins bind/filter by it.
+pub static DISPATCH_SESSION_ID: std::sync::Mutex<String> =
+    std::sync::Mutex::new(String::new());
 
-pub fn dispatch_session_id() -> String {
- "".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn current_session_id() -> RtTodo {
- dispatch_session_id()
+pub fn current_session_id() -> String {
+    DISPATCH_SESSION_ID.lock().clone()
+}
 
 // dispatch_result openSession: host switches to that session
 // (main TUI waterfall) after the command returns
+pub static OPEN_SESSION_REQUEST: std::sync::Mutex<Option<String>> =
+    std::sync::Mutex::new(None);
+
+pub fn open_session(session_id: String) {
+    *OPEN_SESSION_REQUEST.lock() = Some(session_id);
 }
-
-
-pub static OPEN_SESSION_REQUEST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-pub fn open_session_request() -> Option<String> { OPEN_SESSION_REQUEST.lock().unwrap().clone() }
-
-
-pub fn open_session(session_id: String) -> () {
- *OPEN_SESSION_REQUEST.lock().unwrap() = Some(session_id)
-}
-
 
 pub fn default_tui_command(key: String) -> TuiCommand {
-  TuiCommand { key, id:  None, title:  None, description:  None, slash_name:  None, slash_arguments:  false, prompt_prefix:  None, run:  Box::new((|_| Ok Vec::new())), run_theme:  (|_| None), run_permission:  (|_| None), run_model:  (|_| None), run_compaction_model:  (|_| None), run_call_limit:  (|_| None), run_rotate_upstream:  (|_| None), run_priten_auto:  (|_| None), context_menu:  None, run_layout:  (|_| None), run_mode:  (|_| None) }
+    TuiCommand {
+        key,
+        id: None,
+        title: None,
+        description: None,
+        slash_name: None,
+        slash_arguments: false,
+        prompt_prefix: None,
+        run: Box::new(|_| Ok(Vec::new())),
+        run_theme: Box::new(|_| None),
+        run_mode: Box::new(|_| None),
+        context_menu: None,
+        run_permission: Box::new(|_| None),
+        run_model: Box::new(|_| None),
+        run_compaction_model: Box::new(|_| None),
+        run_call_limit: Box::new(|_| None),
+        run_rotate_upstream: Box::new(|_| None),
+        run_priten_auto: Box::new(|_| None),
+        run_layout: Box::new(|_| None),
+    }
+}
 
 // ---------- TUI dialog helpers (ui.dialog) ----------
 // A native TUI plugin command may open real in-TUI dialogs
-// while it runs: emit a {"type_":"dialog",...} line, the host
+// while it runs: emit a {"type":"dialog",...} line, the host
 // presents select/prompt/confirm/alert over the session and
-// answers {"type_":"dialog_result","seq":n,"value":...}.
+// answers {"type":"dialog_result","seq":n,"value":...}.
 // Esc/cancel answers null. This is the panel surface: one
 // slash command drives a whole form/menu flow inside the TUI,
 // no exit/re-enter, no help-text-only commands.
+pub static DIALOG_SEQ: std::sync::Mutex<i64> = std::sync::Mutex::new(0);
+
+pub fn dialog_emit(fields: Vec<(String, Json)>) -> i64 {
+    // dialog_emit runs on the panel thread and on
+    // dialog_loading work threads: an unguarded incr+read let
+    // two dialogs share one seq, and each answer then matched
+    // both awaits
+    let seq = {
+        let mut seq = DIALOG_SEQ.lock();
+        *seq += 1;
+        *seq
+    };
+    let mut all = vec![
+        ("type".to_string(), Json::String("dialog".to_string())),
+        ("seq".to_string(), Json::Number(string_of_int(seq))),
+    ];
+    all.extend(fields);
+    emit(Json::Object(all));
+    seq
 }
-
-
-pub fn dialog_seq() -> i64 {
- 0
-
-// dialog_emit runs on the panel thread and on
-// dialog_loading work threads: an unguarded incr+read let
-// two dialogs share one seq, and each answer then matched
-// both awaits
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn dialog_seq_mutex() -> std::sync::Arc<std::sync::Mutex<()>> {
- rt_mutex_create()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn dialog_emit(fields: RtTodo) -> bool {
-  rt_mutex_lock(dialog_seq_mutex());
-  rt_fun_protect((|| rt_mutex_unlock(dialog_seq_mutex()))
-    (|| dialog_seq() += 1;
-      let seq = dialog_seq() ;
-      emit
-        (crate::json::Json::Object
-           (rt_cons(("type_".to_string(), crate::json::Json::String("dialog".to_string())), rt_cons(("seq".to_string(), crate::json::Json::Number((string_of_int( seq)))), fields))));
-      seq)
 
 // Await the answer to exactly this dialog: a stale
 // dialog_result (a queued ui.dialog.show answered after
 // the panel moved on, a setup dialog answered while a
 // panel dispatch started) carries another seq and must
 // never answer the dialog now open.
-}
-
-
-pub fn dialog_await(seq: RtTodo) -> Result<RtTodo, RtTodo> {
-  let mut is_answer = |json|
-    string_field "type_" json == Some("dialog_result".to_string())
-    &&
-    match rt_json_find("seq".to_string(), &json) {
-    Some(crate::json::Json::Number(n)) => int_of_string_opt( n) == Some(seq),
-    _ => false,
+pub fn dialog_await(seq: i64) -> Json {
+    let is_answer = |json: &Json| {
+        string_field("type".to_string(), json) == Some("dialog_result".to_string())
+            && match rt_json_find("seq".to_string(), json) {
+                Some(Json::Number(n)) => int_of_string_opt(n) == Some(seq),
+                _ => false,
+            }
+    };
+    if reader_started() {
+        // Reader thread owns stdin: reverse-RPC replies and
+        // host requests stay queued for their own consumers
+        // instead of being read and discarded here.
+        match take_matching(is_answer) {
+            Some(json) => rt_json_find("value".to_string(), &json).unwrap_or(Json::Null),
+            None => Json::Null,
+        }
+    } else {
+        loop {
+            match rt_input_line() {
+                None => return Json::Null,
+                Some(line) => match crate::json::parse(&line) {
+                    Ok(json) if is_answer(&json) => {
+                        return rt_json_find("value".to_string(), &json)
+                            .unwrap_or(Json::Null)
+                    }
+                    Ok(json)
+                        if string_field("type".to_string(), &json)
+                            == Some("dialog_result".to_string()) =>
+                    {
+                        // stale answer for another dialog: drop it
+                    }
+                    Ok(json) => STASHED.lock().push_back(json),
+                    Err(_) => {}
+                },
+            }
+        }
     }
-  ;
-  if reader_started() {
-    // Reader thread owns stdin: reverse-RPC replies and
-// host requests stay queued for their own consumers
-// instead of being read and discarded here.
-    match take_matching( is_answer) {
-    Some(json) =>
-        rt_option_value(rt_json_find("value".to_string(), &json), crate::json::Json::Null),
-    None => crate::json::Json::Null,
-    }
-  } else {
-    let mut await = ||
-      match input_line( stdin) {
-      exception End_of_file => crate::json::Json::Null,
-      }
-      line: > (
-          match crate::json::parse(line) {
-          Ok( json, if, is_answer, json) =>
-              rt_option_value(rt_json_find("value".to_string(), &json), crate::json::Json::Null),
-          }
-          | Ok(json)
-            if /*RT-TODO guard*/ string_field("type_".to_string(), json) == Some("dialog_result".to_string()) =>
-              // stale answer for another dialog: drop it
-              await ()
-          Ok(json) =>
-              rt_queue_add(json, stashed());
-              await ()
-          Err(_) => await ())
-    ;
-    await ()
 }
 
-
+pub fn dialog_request(fields: Vec<(String, Json)>) -> Json {
+    let seq = dialog_emit(fields);
+    dialog_await(seq)
 }
-pub fn dialog_request(fields: RtTodo) -> RtTodo {
-  let seq = dialog_emit( fields) ;
-  dialog_await( seq)
 
 // Async panel work (user order 2026-12-25: every panel
 // async): run [work] on a background thread while a loading
@@ -364,85 +385,77 @@ pub fn dialog_request(fields: RtTodo) -> RtTodo {
 // settles inside the grace window never flashes a dialog,
 // so fast local operations keep their old instant feel.
 // Exceptions from [work] re-raise here, in-panel.
+pub fn dialog_loading<T: Send + Drop + 'static>(
+    title: String,
+    message: Option<String>,
+    grace_ms: Option<i64>,
+    work: Box<dyn FnOnce() -> T + Send + Drop>,
+) -> Option<T> {
+    let grace_ms = grace_ms.unwrap_or(80);
+    let outcome: std::sync::Arc<std::sync::Mutex<Option<Result<T, String>>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let cancelled = std::sync::Arc::new(std::sync::Mutex::new(false));
+    {
+        let outcome = outcome.clone();
+        std::thread::spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work()))
+                .map_err(|_| "OCaml exception".to_string());
+            *outcome.lock() = Some(result);
+        });
+    }
+    // grace window: poll briefly before presenting
+    let deadline = rt_unix_gettimeofday() + (grace_ms as f64 / 1000.0);
+    while outcome.lock().is_none() && rt_unix_gettimeofday() < deadline {
+        rt_thread_delay(0.005);
+    }
+    if outcome.lock().is_some() {
+        return match outcome.lock().take() {
+            Some(Ok(value)) => Some(value),
+            Some(Err(message)) => panic!("raise: {}", message),
+            None => None,
+        };
+    }
+    let seq = dialog_emit(vec![
+        ("kind".to_string(), Json::String("alert".to_string())),
+        ("title".to_string(), Json::String(title)),
+        (
+            "message".to_string(),
+            Json::String(message.unwrap_or_else(|| "Loading…\nEsc to cancel".to_string())),
+        ),
+    ]);
+    // watcher: clear exactly this dialog when work settles
+    {
+        let outcome = outcome.clone();
+        let cancelled = cancelled.clone();
+        std::thread::spawn(move || loop {
+            if outcome.lock().is_some() {
+                if !*cancelled.lock() {
+                    emit(Json::Object(vec![
+                        ("type".to_string(), Json::String("dialog_clear".to_string())),
+                        ("seq".to_string(), Json::Number(string_of_int(seq))),
+                    ]));
+                }
+                break;
+            }
+            if *cancelled.lock() {
+                break;
+            }
+            // 5ms: the clear latency after work settles
+            // is panel-open latency
+            rt_thread_delay(0.005);
+        });
+    }
+    let _ = dialog_await(seq);
+    match outcome.lock().take() {
+        Some(Ok(value)) => Some(value),
+        Some(Err(message)) => panic!("raise: {}", message),
+        None => {
+            *cancelled.lock() = true;
+            None
+        }
+    }
 }
 
-
-pub fn dialog_loading(title: String, message: String, grace_ms: Option<i64>, work: Box<dyn Fn(RtTodo) -> RtTodo + Drop>) -> Result<RtTodo, RtTodo> {
-  let grace_ms = rt_option_value(grace_ms, 80);
-  let outcome = None ;
-  let mut cancelled = false ;
-  let _thread =
-    rt_thread_create
-      match rt_try(|| { Ok(work ()) }) { Ok(__v) => __v, Err(_) => { Err(exn)
-        ;
-        outcome:  Some(result) } }
-      ()
-  ;
-  // grace window: poll briefly before presenting
-  let deadline = rt_unix_gettimeofday() + (float_of_int( grace_ms) / 1000.0) ;
-  let mut grace = ||
-    match outcome {
-    Some(_) => (),
-    None =>
-        if rt_unix_gettimeofday() < deadline { {
-          rt_thread_delay(0.005);
-          grace ()
-        },
-    }
-  ;
-  grace ();
-  match outcome {
-  Some(Ok(value)) => Some(value),
-  Some(Err(exn)) => panic!("raise: {:?}", exn),
-  None =>
-      let seq =
-        dialog_emit(
-          vec![
-            ("kind".to_string(), crate::json::Json::String("alert".to_string())),
-            ("title".to_string(), crate::json::Json::String(title)),
-            ("message".to_string(),
-              crate::json::Json::String
-                (rt_option_value(message)
-                   , "Loading…\nEsc to cancel".to_string()) ),
-          ])
-      ;
-      // watcher: clear exactly this dialog when work settles
-      let _watcher =
-        rt_thread_create
-          (|| let mut poll = ||
-              match outcome {
-              Some(_) =>
-                  if !cancelled( {
-                    emit
-                      (crate::json::Json::Object(vec![
-                           ("type_".to_string(), crate::json::Json::String("dialog_clear".to_string())),
-                           ("seq".to_string(),
-                             crate::json::Json::Number((string_of_int seq)) ),
-                         ])),
-              None =>
-                  if !cancelled { {
-                    // 5ms: the clear latency after work settles
-// is panel-open latency
-                    rt_thread_delay(0.005);
-                    poll ()
-                  },
-              }
-            ;
-            poll ())
-          ()
-      ;
-      let mut _ = (dialog_await seq);
-      (match outcome {
-       Some(Ok(value)) => Some(value),
-       Some(Err(exn)) => panic!("raise: {:?}", exn),
-       None =>
-           cancelled = true;
-           None),
-      },
-})}
-
-
-}}}
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub struct DialogOption {
     pub title: String,
@@ -451,69 +464,85 @@ pub struct DialogOption {
     pub disabled: bool,
 }
 
+pub fn dialog_option(
+    description: Option<String>,
+    category: Option<String>,
+    disabled: Option<bool>,
+    title: String,
+) -> DialogOption {
+    DialogOption { title, description, category, disabled: disabled.unwrap_or(false) }
+}
 
-pub fn dialog_option(description: Option<String>, category: Option<String>, disabled: Option<bool>, title: String) -> DialogOption {
-  let disabled = rt_option_value(disabled, false);
-  DialogOption { title, description, category, disabled }
+fn dialog_option_json(o: &DialogOption) -> Json {
+    let mut fields = vec![("title".to_string(), Json::String(o.title.clone()))];
+    if let Some(d) = &o.description {
+        fields.push(("description".to_string(), Json::String(d.clone())));
+    }
+    if let Some(c) = &o.category {
+        fields.push(("category".to_string(), Json::String(c.clone())));
+    }
+    if o.disabled {
+        fields.push(("disabled".to_string(), Json::Bool(true)));
+    }
+    Json::Object(fields)
+}
 
 // Returns (selected index, filter text): the filter the user
 // typed comes back so a toggle/reopen loop can keep the
 // search and the selection (dialog_select_full); the plain
-// dialog_select drops it. [filter] presets the search box_,
-// [current] the initially selected option_ index.
+// dialog_select drops it. [filter] presets the search box,
+// [current] the initially selected option index.
+pub fn dialog_select_full(
+    title: String,
+    placeholder: Option<String>,
+    current: Option<i64>,
+    filter: Option<String>,
+    options: Vec<DialogOption>,
+) -> (Option<i64>, String) {
+    let mut fields = vec![
+        ("kind".to_string(), Json::String("select".to_string())),
+        ("title".to_string(), Json::String(title)),
+        (
+            "options".to_string(),
+            Json::Array(options.iter().map(dialog_option_json).collect()),
+        ),
+    ];
+    if let Some(p) = placeholder {
+        fields.push(("placeholder".to_string(), Json::String(p)));
+    }
+    if let Some(i) = current {
+        fields.push(("currentIndex".to_string(), Json::Number(string_of_int(i))));
+    }
+    if let Some(text) = &filter {
+        fields.push(("filter".to_string(), Json::String(text.clone())));
+    }
+    fields.push(("returnFilter".to_string(), Json::Bool(true)));
+    let fallback = filter.unwrap_or_default();
+    match dialog_request(fields) {
+        Json::Number(n) => (int_of_string_opt(n), fallback),
+        Json::Object(fields) => {
+            let index = match rt_list_assoc_opt("index".to_string(), fields.clone()) {
+                Some(Json::Number(n)) => int_of_string_opt(n),
+                _ => None,
+            };
+            let filter_text =
+                string_field("filter".to_string(), &Json::Object(fields)).unwrap_or_default();
+            (index, filter_text)
+        }
+        _ => (None, fallback),
+    }
 }
-
-
-pub fn dialog_select_full(title: String, placeholder: crate::json::Json, current: crate::json::Json, filter: crate::json::Json, options: Vec<RtTodo>) -> (RtTodo, RtTodo) {
-  let fields =
-    vec![
-      ("kind".to_string(), crate::json::Json::String("select".to_string())),
-      ("title".to_string(), crate::json::Json::String(title)),
-      rt_append(("options".to_string(),
-        crate::json::Json::Array
-          (rt_list_map
-             (|o, :, dialog_option|
-               crate::json::Json::Object
-                 (rt_append(rt_append(rt_cons(("title".to_string(), crate::json::Json::String(o.title)), (match o.description {
-                      Some(d) => [ ("description".to_string(), crate::json::Json::String(d)) ],
-                      None => Vec::new())),
-                  }, (match o.category {
-                     Some(c) => [ ("category".to_string(), crate::json::Json::String(c)) ],
-                     None => Vec::new())),
-                  }, if) o.disabled { [ ("disabled".to_string(), crate::json::Json::Bool(true)) ]
-                  } else { Vec::new()))
-             options) ),
-    ], (match placeholder {
-       Some(p) => vec![ ("placeholder".to_string(), crate::json::Json::String(p)) ],
-       None => Vec::new())),
-    }
-    + /*append*/ (match current {
-       Some(i) => vec![ ("currentIndex".to_string(), crate::json::Json::Number((string_of_int( i)))) ],
-       None => Vec::new(),
-    }
-    + /*append*/ (match filter {
-       Some(text) => vec![ ("filter".to_string(), crate::json::Json::String(text)) ],
-       None => Vec::new(),
-    }
-    + /*append*/ [ ("returnFilter".to_string(), crate::json::Json::Bool(true)) ]
-  ;
-  match dialog_request( fields) {
-  crate::json::Json::Number(n) => (int_of_string_opt( n), rt_option_value(filter) , "".to_string()),
-  crate::json::Json::Object(fields) =>
-      ( (match rt_list_assoc_opt("index".to_string(), fields) {
-         Some(crate::json::Json::Number(n)) => int_of_string_opt( n),
-         _ => None,
-        rt_option_value(string_field( "filter" (crate::json::Json::Object(fields))), "".to_string())),
-      },
-  _ => (None, rt_option_value(filter) , "".to_string())
 
 // Returns selected index, None on esc/cancel.
-}}
-
-
+pub fn dialog_select(
+    title: String,
+    placeholder: Option<String>,
+    current: Option<i64>,
+    filter: Option<String>,
+    options: Vec<DialogOption>,
+) -> Option<i64> {
+    dialog_select_full(title, placeholder, current, filter, options).0
 }
-pub fn dialog_select(title: String, placeholder: RtTodo, current: RtTodo, filter: RtTodo, options: Vec<RtTodo>) -> RtTodo {
-  fst (dialog_select_full( title) ?placeholder ?current filter options)
 
 // Keyed select (generic panel interface, user 2026-12-28
 // agy swarm board): footer actions with key binds
@@ -531,331 +560,313 @@ pub fn dialog_select(title: String, placeholder: RtTodo, current: RtTodo, filter
 // the live-follow path (new board posts redraw without a
 // keypress). Plugins inherit this interface; no plugin
 // invents its own key channel.
-}
-
-
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub struct DialogActionSpec {
     pub bind: String,
     pub title: String,
 }
 
-
-pub fn dialog_select_actions(title: String, placeholder: crate::json::Json, current: crate::json::Json, filter: crate::json::Json, size: crate::json::Json, watch: Box<dyn Fn(RtTodo) -> RtTodo + Drop>, actions: RtTodo, options: Vec<RtTodo>) -> Result<RtTodo, RtTodo> {
-  let fields =
-    vec![
-      ("kind".to_string(), crate::json::Json::String("select".to_string())),
-      ("title".to_string(), crate::json::Json::String(title)),
-      ("options".to_string(),
-        crate::json::Json::Array
-          (rt_list_map
-             (|o, :, dialog_option|
-               crate::json::Json::Object
-                 (rt_cons(("title".to_string(), crate::json::Json::String(o.title)), (match o.description {
-                      Some(d) => [ ("description".to_string(), crate::json::Json::String(d)) ],
-                      None => Vec::new())),
-                  }
-                  + /*append*/ (match o.category {
-                     Some(c) => [ ("category".to_string(), crate::json::Json::String(c)) ],
-                     None => Vec::new(),
-                  }
-                  + /*append*/                   if o.disabled { [ ("disabled".to_string(), crate::json::Json::Bool(true)) ]
-                  } else { Vec::new()))
-             options) ),
-      ("actions".to_string(),
-        crate::json::Json::Array
-          (rt_list_map
-             (|a, :, dialog_action_spec|
-               crate::json::Json::Object(vec![
-                   ("bind".to_string(), crate::json::Json::String(a.bind)),
-                   ("title".to_string(), crate::json::Json::String(a.title)),
-                   ("selection".to_string(), crate::json::Json::String("none".to_string())),
-                 ]))
-             actions) ),
-      ("returnFilter".to_string(), crate::json::Json::Bool(true)),
-    ]
-    + /*append*/ (match placeholder {
-       Some(p) => vec![ ("placeholder".to_string(), crate::json::Json::String(p)) ],
-       None => Vec::new(),
-    }
-    + /*append*/ (match current {
-       Some(i) => vec![ ("currentIndex".to_string(), crate::json::Json::Number((string_of_int( i)))) ],
-       None => Vec::new(),
-    }
-    + /*append*/ (match filter {
-       Some(text) => vec![ ("filter".to_string(), crate::json::Json::String(text)) ],
-       None => Vec::new(),
-    }
-    + /*append*/ (match size {
-       Some(size) => vec![ ("size".to_string(), crate::json::Json::String(size)) ],
-       None => Vec::new(),
-    }
-  ;
-  let seq = dialog_emit( fields) ;
-  let mut settled = false ;
-  (match watch {
-   None => (),
-   Some(watch) =>
-       let mut _ = (rt_thread_create
-            (|| let mut poll = ||
-                if !settled { {
-                  rt_thread_delay(0.25);
-                  if (!settled) && match rt_try(|| { watch () }) { Ok(__v) => __v, Err(_) => { false } }
-                  {
-                    emit
-                      (crate::json::Json::Object(vec![
-                           ("type_".to_string(), crate::json::Json::String("dialog_clear".to_string())),
-                           ("seq".to_string(),
-                             crate::json::Json::Number((string_of_int( seq))) ),
-                         ]))
-                  } else { poll ()
-                }
-              ;
-              poll ())
-            ()));
-  }
-  let mut is_mine = |kind, json|
-    string_field "type_" json == Some(kind)
-    &&
-    match rt_json_find("seq".to_string(), &json) {
-    Some(crate::json::Json::Number(n)) => int_of_string_opt( n) == Some(seq),
-    _ => false,
-    }
-  ;
-  let mut await = ||
-    let next =
-      if reader_started( {
-        take_matching (|json|
-            is_mine "dialog_result" json
-            || is_mine "dialog_action" json)
-      }) else {
-        // pre-serve direct reads (frontend modes): same
-// demux by hand, foreign frames stay stashed()
-        let mut read = ||
-          match input_line( stdin) {
-          exception End_of_file => None,
-          }
-          line: > (
-              match crate::json::parse(line) {
-              | Ok(json)
-                if /*RT-TODO guard*/ is_mine("dialog_result".to_string(), json)
-                     | is_mine "dialog_action" json =>
-                  Some(json)
-              Ok(json) =>
-                  rt_queue_add(json, stashed());
-                  read (),
-              Err(_) => read ()),
-              }
-        ;
-        read ()
-    ;
-    match next {
-    None =>
-        settled:  true;
-        Cancelled "",
-    Some(json) if is_mine("dialog_action".to_string(), json) =>
-        let index =
-          match rt_json_find("index".to_string(), &json) {
-          Some(crate::json::Json::Number(n)) =>
-              rt_option_value(int_of_string_opt( n), (-1)),
-          _ => -1,
-          }
-        ;
-        let selected =
-          match rt_json_find("selected".to_string(), &json) {
-          Some(crate::json::Json::Number(n)) => int_of_string_opt( n),
-          _ => None,
-          }
-        ;
-        // settle the host round-trip, then clear exactly
-// this dialog; the host answers dialog_result null
-// for the clear, consumed here so it never leaks
-// into the caller's next dialog
-        // direct fd write for both lines: channel emits
-// left the clear buffered behind the round-trip
-// result (mock host never saw it, panel hung)
-        let payload =
-          rt_str_concat(rt_str_concat(crate::json::to_string
-            (crate::json::Json::Object(vec![
-                 ("type_".to_string(), crate::json::Json::String("dialog_action_result".to_string())),
-                 ("seq".to_string(), crate::json::Json::Number((string_of_int( seq)))),
-               ])), "\n".to_string()), crate::json::to_string)
-              rt_str_concat((crate::json::Json::Object(vec![
-                   ("type_".to_string(), crate::json::Json::String("dialog_clear".to_string())),
-                   ("seq".to_string(), crate::json::Json::Number((string_of_int( seq)))),
-                 ])), "\n".to_string())
-        ;
-        rt_mutex_lock(emit_mutex());
-        (
-           flush( stdout());
-           let bytes = rt_bytes_of_string(payload) ;
-           let mut write_all = |offset|
-             if offset < rt_bytes_length(&bytes) {
-               let written =
-                 rt_unix_write(crate::unix::stdout() bytes offset
-                   (rt_bytes_length(&bytes) - offset)
-               ;
-               write_all (offset + written)
-           ;
-           write_all( 0)
-         /*RT-TODO with*/ exn =>
-           rt_mutex_unlock(emit_mutex());
-           panic!("raise: {:?}", exn));
-        rt_mutex_unlock(emit_mutex());
-        settled:  true;
-        let mut _ = (dialog_await( seq));
-        Action (index, selected),
-    Some(json) => (
-        settled:  true;
-        match rt_option_value(rt_json_find("value".to_string(), &json), crate::json::Json::Null {
-        crate::json::Json::Object(fields) => {
-            let filter_text =
-              rt_option_value
-                (string_field( "filter" (crate::json::Json::Object(fields))))
-                , ""
-            ;
-            match rt_list_assoc_opt("index".to_string(), fields) {
-            Some(crate::json::Json::Number(n)) => (
-                match int_of_string_opt( n) {
-                Some(index) => Selected (index, filter_text),
-                None => Cancelled filter_text),
-                },
-            _ =>
-                // esc/cancel answers {index:null,filter}; a
-// watch clear answers a bare null below --
-// never conflate them or esc would reopen
-                Cancelled filter_text},
-            },
-        crate::json::Json::Number(n) => (
-            match int_of_string_opt( n) {
-            Some(index) => Selected (index, "".to_string()),
-            None => Cancelled ""),
-            },
-        _ => if watch != None { Refresh } else { Cancelled ""),
-        }),
-    }
-  ;
-  await ()
-
-// Returns entered text, None on esc/cancel.
+#[derive(Clone, Drop, Debug, PartialEq)]
+pub enum DialogSelectResult {
+    Selected(i64, String),
+    Cancelled(String),
+    Action(i64, Option<i64>),
+    Refresh,
 }
 
+pub fn dialog_select_actions(
+    title: String,
+    placeholder: Option<String>,
+    current: Option<i64>,
+    filter: Option<String>,
+    size: Option<String>,
+    watch: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync + Drop>>,
+    actions: Vec<DialogActionSpec>,
+    options: Vec<DialogOption>,
+) -> DialogSelectResult {
+    let mut fields = vec![
+        ("kind".to_string(), Json::String("select".to_string())),
+        ("title".to_string(), Json::String(title)),
+        (
+            "options".to_string(),
+            Json::Array(options.iter().map(dialog_option_json).collect()),
+        ),
+        (
+            "actions".to_string(),
+            Json::Array(
+                actions
+                    .iter()
+                    .map(|a| {
+                        Json::Object(vec![
+                            ("bind".to_string(), Json::String(a.bind.clone())),
+                            ("title".to_string(), Json::String(a.title.clone())),
+                            ("selection".to_string(), Json::String("none".to_string())),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        ("returnFilter".to_string(), Json::Bool(true)),
+    ];
+    if let Some(p) = placeholder {
+        fields.push(("placeholder".to_string(), Json::String(p)));
+    }
+    if let Some(i) = current {
+        fields.push(("currentIndex".to_string(), Json::Number(string_of_int(i))));
+    }
+    if let Some(text) = filter {
+        fields.push(("filter".to_string(), Json::String(text)));
+    }
+    if let Some(size) = size {
+        fields.push(("size".to_string(), Json::String(size)));
+    }
+    let seq = dialog_emit(fields);
+    let settled = std::sync::Arc::new(std::sync::Mutex::new(false));
+    if let Some(watch) = &watch {
+        let watch = watch.clone();
+        let settled = settled.clone();
+        std::thread::spawn(move || loop {
+            if *settled.lock() {
+                break;
+            }
+            rt_thread_delay(0.25);
+            if !*settled.lock()
+                && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| watch()))
+                    .unwrap_or(false)
+            {
+                emit(Json::Object(vec![
+                    ("type".to_string(), Json::String("dialog_clear".to_string())),
+                    ("seq".to_string(), Json::Number(string_of_int(seq))),
+                ]));
+                break;
+            }
+        });
+    }
+    let is_mine = |kind: &str, json: &Json| {
+        string_field("type".to_string(), json) == Some(kind.to_string())
+            && match rt_json_find("seq".to_string(), json) {
+                Some(Json::Number(n)) => int_of_string_opt(n) == Some(seq),
+                _ => false,
+            }
+    };
+    let next = if reader_started() {
+        take_matching(|json| {
+            is_mine("dialog_result", json) || is_mine("dialog_action", json)
+        })
+    } else {
+        // pre-serve direct reads (frontend modes): same
+        // demux by hand, foreign frames stay stashed
+        loop {
+            match rt_input_line() {
+                None => break None,
+                Some(line) => match crate::json::parse(&line) {
+                    Ok(json)
+                        if is_mine("dialog_result", &json)
+                            || is_mine("dialog_action", &json) =>
+                    {
+                        break Some(json)
+                    }
+                    Ok(json) => STASHED.lock().push_back(json),
+                    Err(_) => {}
+                },
+            }
+        }
+    };
+    match next {
+        None => {
+            *settled.lock() = true;
+            DialogSelectResult::Cancelled("".to_string())
+        }
+        Some(json) if is_mine("dialog_action", &json) => {
+            let index = match rt_json_find("index".to_string(), &json) {
+                Some(Json::Number(n)) => int_of_string_opt(n).unwrap_or(-1),
+                _ => -1,
+            };
+            let selected = match rt_json_find("selected".to_string(), &json) {
+                Some(Json::Number(n)) => int_of_string_opt(n),
+                _ => None,
+            };
+            // settle the host round-trip, then clear exactly
+            // this dialog; the host answers dialog_result null
+            // for the clear, consumed here so it never leaks
+            // into the caller's next dialog
+            emit(Json::Object(vec![
+                ("type".to_string(), Json::String("dialog_action_result".to_string())),
+                ("seq".to_string(), Json::Number(string_of_int(seq))),
+            ]));
+            emit(Json::Object(vec![
+                ("type".to_string(), Json::String("dialog_clear".to_string())),
+                ("seq".to_string(), Json::Number(string_of_int(seq))),
+            ]));
+            *settled.lock() = true;
+            let _ = dialog_await(seq);
+            DialogSelectResult::Action(index, selected)
+        }
+        Some(json) => {
+            *settled.lock() = true;
+            match rt_json_find("value".to_string(), &json).unwrap_or(Json::Null) {
+                Json::Object(fields) => {
+                    let filter_text = string_field(
+                        "filter".to_string(),
+                        &Json::Object(fields.clone()),
+                    )
+                    .unwrap_or_default();
+                    match rt_list_assoc_opt("index".to_string(), fields) {
+                        Some(Json::Number(n)) => match int_of_string_opt(n) {
+                            Some(index) => {
+                                DialogSelectResult::Selected(index, filter_text)
+                            }
+                            None => DialogSelectResult::Cancelled(filter_text),
+                        },
+                        // esc/cancel answers {index:null,filter}; a
+                        // watch clear answers a bare null below --
+                        // never conflate them or esc would reopen
+                        _ => DialogSelectResult::Cancelled(filter_text),
+                    }
+                }
+                Json::Number(n) => match int_of_string_opt(n) {
+                    Some(index) => {
+                        DialogSelectResult::Selected(index, "".to_string())
+                    }
+                    None => DialogSelectResult::Cancelled("".to_string()),
+                },
+                _ => {
+                    if watch.is_some() {
+                        DialogSelectResult::Refresh
+                    } else {
+                        DialogSelectResult::Cancelled("".to_string())
+                    }
+                }
+            }
+        }
+    }
+}
 
-}}}}}}
-pub fn dialog_prompt(title: String, description: crate::json::Json, placeholder: crate::json::Json, value: crate::json::Json, secret: Option<bool>, multiline: Option<bool>) -> Option<RtTodo> {
-  let secret = rt_option_value(secret, false);
-  let multiline = rt_option_value(multiline, false);
-  let fields =
-    vec![ ("kind".to_string(), crate::json::Json::String("prompt".to_string())), ("title".to_string(), crate::json::Json::String(title)) ]
-    + /*append*/ (match description {
-       Some(d) => vec![ ("description".to_string(), crate::json::Json::String(d)) ],
-       None => Vec::new(),
+// Returns entered text, None on esc/cancel.
+pub fn dialog_prompt(
+    title: String,
+    description: Option<String>,
+    placeholder: Option<String>,
+    value: Option<String>,
+    secret: Option<bool>,
+    multiline: Option<bool>,
+) -> Option<String> {
+    let mut fields = vec![
+        ("kind".to_string(), Json::String("prompt".to_string())),
+        ("title".to_string(), Json::String(title)),
+    ];
+    if let Some(d) = description {
+        fields.push(("description".to_string(), Json::String(d)));
     }
-    + /*append*/ (match placeholder {
-       Some(p) => vec![ ("placeholder".to_string(), crate::json::Json::String(p)) ],
-       None => Vec::new(),
+    if let Some(p) = placeholder {
+        fields.push(("placeholder".to_string(), Json::String(p)));
     }
-    + /*append*/ (if secret { vec![ ("secret".to_string(), crate::json::Json::Bool(true)) ] } else { Vec::new())
-    + /*append*/ (if multiline { vec![ ("multiline".to_string(), crate::json::Json::Bool(true)) ]
-       } else { Vec::new())
-    + /*append*/     match value {
-    Some(v) => vec![ ("value".to_string(), crate::json::Json::String(v)) ],
-    None => Vec::new(),
+    if secret.unwrap_or(false) {
+        fields.push(("secret".to_string(), Json::Bool(true)));
     }
-  ;
-  match dialog_request( fields) {
-  crate::json::Json::String(s) => Some(s),
-  _ => None
+    if multiline.unwrap_or(false) {
+        fields.push(("multiline".to_string(), Json::Bool(true)));
+    }
+    if let Some(v) = value {
+        fields.push(("value".to_string(), Json::String(v)));
+    }
+    match dialog_request(fields) {
+        Json::String(s) => Some(s),
+        _ => None,
+    }
+}
 
 // Confirm defaults to Cancel (danger): Enter must never
 // destroy by reflex. Pass ~danger:false only for a benign
 // proceed/cancel choice where Confirm is the safe default.
-}}
-
-
-}}
-pub fn dialog_confirm(title: String, message: crate::json::Json, confirm_label: crate::json::Json, cancel_label: crate::json::Json, danger: Option<bool>) -> Option<RtTodo> {
-  let danger = rt_option_value(danger, true);
-  let fields =
-    vec![
-      ("kind".to_string(), crate::json::Json::String("confirm".to_string())),
-      ("title".to_string(), crate::json::Json::String(title)),
-      ("danger".to_string(), crate::json::Json::Bool(danger)),
-    ]
-    + /*append*/ (match message {
-       Some(m) => vec![ ("message".to_string(), crate::json::Json::String(m)) ],
-       None => Vec::new(),
+pub fn dialog_confirm(
+    title: String,
+    message: Option<String>,
+    confirm_label: Option<String>,
+    cancel_label: Option<String>,
+    danger: Option<bool>,
+) -> bool {
+    let mut fields = vec![
+        ("kind".to_string(), Json::String("confirm".to_string())),
+        ("title".to_string(), Json::String(title)),
+        ("danger".to_string(), Json::Bool(danger.unwrap_or(true))),
+    ];
+    if let Some(m) = message {
+        fields.push(("message".to_string(), Json::String(m)));
     }
-    + /*append*/ (match confirm_label {
-       Some(l) => vec![ ("confirmLabel".to_string(), crate::json::Json::String(l)) ],
-       None => Vec::new(),
+    if let Some(l) = confirm_label {
+        fields.push(("confirmLabel".to_string(), Json::String(l)));
     }
-    + /*append*/     match cancel_label {
-    Some(l) => vec![ ("cancelLabel".to_string(), crate::json::Json::String(l)) ],
-    None => Vec::new(),
+    if let Some(l) = cancel_label {
+        fields.push(("cancelLabel".to_string(), Json::String(l)));
     }
-  ;
-  match dialog_request( fields) { crate::json::Json::Bool(b) => b, _ => false }
+    match dialog_request(fields) {
+        Json::Bool(b) => b,
+        _ => false,
+    }
 }
 
-
-pub fn dialog_alert(title: String, message: crate::json::Json) -> Option<RtTodo> {
-  let fields =
-    vec![ ("kind".to_string(), crate::json::Json::String("alert".to_string())), ("title".to_string(), crate::json::Json::String(title)) ]
-    + /*append*/     match message {
-    Some(m) => vec![ ("message".to_string(), crate::json::Json::String(m)) ],
-    None => Vec::new(),
+pub fn dialog_alert(title: String, message: Option<String>) {
+    let mut fields = vec![
+        ("kind".to_string(), Json::String("alert".to_string())),
+        ("title".to_string(), Json::String(title)),
+    ];
+    if let Some(m) = message {
+        fields.push(("message".to_string(), Json::String(m)));
     }
-  ;
-  let mut _ = (dialog_request( fields))
+    let _ = dialog_request(fields);
+}
 
 // Fire-and-forget success/info toast: shown by the host
 // when the command settles, instead of a blocking alert
 // for a short success message.
+pub fn dialog_toast(title: Option<String>, variant: Option<String>, message: String) {
+    let mut fields = vec![
+        ("type".to_string(), Json::String("toast".to_string())),
+        ("message".to_string(), Json::String(message)),
+        (
+            "variant".to_string(),
+            Json::String(variant.unwrap_or_else(|| "success".to_string())),
+        ),
+    ];
+    if let Some(title) = title {
+        fields.push(("title".to_string(), Json::String(title)));
+    }
+    emit(Json::Object(fields));
 }
-
-
-pub fn dialog_toast(title: crate::json::Json, variant: Option<String>, message: String) -> Option<RtTodo> {
-  let variant = rt_option_value(variant, "success".to_string());
-  emit
-    (crate::json::Json::Object
-       (vec![
-          ("type_".to_string(), crate::json::Json::String("toast".to_string())),
-          ("message".to_string(), crate::json::Json::String(message)),
-          ("variant".to_string(), crate::json::Json::String(variant)),
-        ]
-        + /*append*/         match title {
-        Some(title) => vec![ ("title".to_string(), crate::json::Json::String(title)) ],
-        None => Vec::new())),
-}}
-
 
 #[derive(Drop)]
 pub struct TuiPlugin {
     pub id: String,
-    pub commands: Vec<TuiCommand>,
+    pub commands: std::sync::Arc<Vec<TuiCommand>>,
     pub toasts: Vec<String>,
     pub slots: Vec<String>,
     pub slot_texts: Vec<(String, String, String)>,
     pub on_cleanup: Box<dyn Fn(()) -> () + Drop>,
 }
 
+// Live slot texts / command descriptions: a plugin whose
+// language (or other state) changes at runtime registers
+// providers; serve_tui re-reads them on every dispatch and
+// slot render instead of freezing the values captured at
+// startup (lang switch updating the sidebar/slash menu).
+pub type SlotTextsProvider =
+    std::sync::Arc<dyn Fn() -> Vec<(String, String, String)> + Send + Sync + Drop>;
+pub static SLOT_TEXTS_PROVIDER: std::sync::Mutex<Option<SlotTextsProvider>> =
+    std::sync::Mutex::new(None);
 
-pub static SLOT_TEXTS_PROVIDER: std::sync::Mutex<Option<Box<dyn Fn(()) -> (String, String, String) + Drop>>> = std::sync::Mutex::new(None);
-pub fn slot_texts_provider() -> Option<Box<dyn Fn(()) -> (String, String, String) + Drop>> { panic!("RT-STUB: fn-ref global slot_texts_provider() getter, call-site rewrite pending()") }
-
-
-pub fn set_slot_texts_provider(provider: RtTodo) -> () {
-  *SLOT_TEXTS_PROVIDER.lock().unwrap() = Some(provider)
+pub fn set_slot_texts_provider(provider: SlotTextsProvider) {
+    *SLOT_TEXTS_PROVIDER.lock() = Some(provider);
 }
 
+pub type CommandsProvider =
+    std::sync::Arc<dyn Fn() -> Vec<TuiCommand> + Send + Sync + Drop>;
+pub static COMMANDS_PROVIDER: std::sync::Mutex<Option<CommandsProvider>> =
+    std::sync::Mutex::new(None);
 
-pub static COMMANDS_PROVIDER: std::sync::Mutex<Option<Box<dyn Fn(()) -> RtTodo + Drop>>> = std::sync::Mutex::new(None);
-pub fn commands_provider() -> Option<Box<dyn Fn(()) -> RtTodo + Drop>> { panic!("RT-STUB: fn-ref global commands_provider() getter, call-site rewrite pending()") }
-
-
-pub fn set_commands_provider(provider: RtTodo) -> () {
-  *COMMANDS_PROVIDER.lock().unwrap() = Some(provider)
+pub fn set_commands_provider(provider: CommandsProvider) {
+    *COMMANDS_PROVIDER.lock() = Some(provider);
+}
 
 // Indicator meaning interface (user 2026-12-28 /icon-mean):
 // a plugin that puts an icon on the composer info bar
@@ -865,9 +876,6 @@ pub fn set_commands_provider(provider: RtTodo) -> () {
 // as JSON on the meta slot alongside the footer claim, so
 // state stays live with the same poll. Undeclared footer
 // icons are marked undeclared in the legend.
-}
-
-
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub struct IndicatorMeta {
     pub icon: String,
@@ -877,54 +885,78 @@ pub struct IndicatorMeta {
     pub state: String,
 }
 
+pub type IndicatorMetaProvider =
+    std::sync::Arc<dyn Fn() -> Vec<IndicatorMeta> + Send + Sync + Drop>;
+pub static INDICATOR_META_PROVIDER: std::sync::Mutex<Option<IndicatorMetaProvider>> =
+    std::sync::Mutex::new(None);
 
-pub static INDICATOR_META_PROVIDER: std::sync::Mutex<Option<Box<dyn Fn(()) -> RtTodo + Drop>>> = std::sync::Mutex::new(None);
-pub fn indicator_meta_provider() -> Option<Box<dyn Fn(()) -> RtTodo + Drop>> { panic!("RT-STUB: fn-ref global indicator_meta_provider() getter, call-site rewrite pending()") }
-
-
-pub fn set_indicator_meta_provider(provider: RtTodo) -> () {
-  *INDICATOR_META_PROVIDER.lock().unwrap() = Some(provider)
+pub fn set_indicator_meta_provider(provider: IndicatorMetaProvider) {
+    *INDICATOR_META_PROVIDER.lock() = Some(provider);
 }
 
-
-pub fn indicator_meta_slot_texts() -> Vec<RtTodo> {
-  match indicator_meta_provider() {
-  None => Vec::new(),
-  Some(provider) => match rt_try(|| { match provider () }) { Ok(__v) => __v, Err(_) => { Vec::new(),
+pub fn indicator_meta_slot_texts() -> Vec<(String, String, String)> {
+    let provider = INDICATOR_META_PROVIDER.lock().clone();
+    match provider {
+        None => Vec::new(),
+        Some(provider) => {
+            let entries = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                provider()
+            }))
+            .unwrap_or_default();
+            if entries.is_empty() {
+                Vec::new()
+            } else {
+                vec![(
+                    "append".to_string(),
+                    "prompt.footer.indicator.meta".to_string(),
+                    crate::json::to_string(&Json::Array(
+                        entries
+                            .iter()
+                            .map(|e| {
+                                Json::Object(vec![
+                                    ("icon".to_string(), Json::String(e.icon.clone())),
+                                    ("name".to_string(), Json::String(e.name.clone())),
+                                    (
+                                        "meaning".to_string(),
+                                        Json::String(e.meaning.clone()),
+                                    ),
+                                    (
+                                        "command".to_string(),
+                                        Json::String(e.command.clone()),
+                                    ),
+                                    ("state".to_string(), Json::String(e.state.clone())),
+                                ])
+                            })
+                            .collect(),
+                    )),
+                )]
+            }
         }
-        entries: >
-            vec![
-              ("append".to_string(),
-                "prompt.footer.indicator.meta",
-                crate::json::to_string
-                  (crate::json::Json::Array
-                     (rt_list_map
-                        (|e|
-                          crate::json::Json::Object(vec![
-                              ("icon".to_string(), crate::json::Json::String(e.icon)),
-                              ("name".to_string(), crate::json::Json::String(e.name)),
-                              ("meaning".to_string(), crate::json::Json::String(e.meaning)),
-                              ("command".to_string(), crate::json::Json::String(e.command)),
-                              ("state".to_string(), crate::json::Json::String(e.state)),
-                            ]))
-                        entries)) ),
-            ]
-      /*RT-TODO with*/ _ => Vec::new() } },
+    }
 }
 
-
-pub fn current_slot_texts(plugin: TuiPlugin) -> Option<RtTodo> {
-  (match slot_texts_provider() {
-   Some(provider) => match rt_try(|| { provider () }) { Ok(__v) => __v, Err(_) => { plugin.slot_texts } },
-   None => plugin.slot_texts),
-  }
-  + /*append*/ indicator_meta_slot_texts ()
+pub fn current_slot_texts(plugin: &TuiPlugin) -> Vec<(String, String, String)> {
+    let provider = SLOT_TEXTS_PROVIDER.lock().clone();
+    let mut texts = match provider {
+        Some(provider) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            provider()
+        }))
+        .unwrap_or_else(|_| plugin.slot_texts.clone()),
+        None => plugin.slot_texts.clone(),
+    };
+    texts.extend(indicator_meta_slot_texts());
+    texts
 }
 
-
-pub fn current_commands(plugin: TuiPlugin) -> Option<RtTodo> {
-  match commands_provider() {
-  Some(provider) => match rt_try(|| { provider () }) { Ok(__v) => __v, Err(_) => { plugin.commands } },
-  None => plugin.commands,
-}}
-
+pub fn current_commands(plugin: &TuiPlugin) -> std::sync::Arc<Vec<TuiCommand>> {
+    let provider = COMMANDS_PROVIDER.lock().clone();
+    match provider {
+        Some(provider) => {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider())) {
+                Ok(commands) => std::sync::Arc::new(commands),
+                Err(_) => plugin.commands.clone(),
+            }
+        }
+        None => plugin.commands.clone(),
+    }
+}

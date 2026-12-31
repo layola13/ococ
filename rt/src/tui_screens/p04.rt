@@ -1,62 +1,22 @@
 // Ported from lib/tui_screens.ml (ococ 0.1.249)
 // part 04 of tui_screens
-use super::*;
-use super::{p01::*, p02::*, p03::*, p05::*, p06::*, p07::*};
-
-pub fn media_percent_decode_opt(text: String) -> Option<RtTodo> {
-  let hex = |c| 
-    if c >= b'0' && c <= b'9' { Some(rt_char_code(c) - rt_char_code(b'0'))
-    } else { if c >= b'a' && c <= b'f' { Some(rt_char_code(c) - rt_char_code(b'a') + 10)
-    } else { if c >= b'A' && c <= b'F' { Some(rt_char_code(c) - rt_char_code(b'A') + 10)
-    } else { None
-  ;
-  let mut buffer = rt_buffer_create((rt_string_length(text))) ;
-  let go = |i| 
-    if i >= rt_string_length(text) { Some(rt_buffer_contents(&buffer))
-    } else { if text(vec![i]) == b'%' {
-      if i + 2 < rt_string_length(text) {
-        match (hex(text(vec![i + 1])), hex(text(vec![i + 2]))) {
-        (Some(hi), Some(lo)) =>
-            rt_buffer_add_char(&mut buffer), (rt_char_chr(((hi * 16) + lo)));
-            go((i + 3)),
-        _ => None,
-        }
-      } else { None
-    } else { {
-      rt_buffer_add_char(&mut buffer), text[i];
-      go((i + 1))
-    }
-  ;
-  match go(0) {
-  None => None,
-  Some(bytes) => { let n = rt_string_length(bytes) ;
-      let valid = |i| 
-        if i >= n( { true
-        }) else {
-          let c = rt_char_code(bytes)[i] ;
-          let (len, min) =
-            if c < 0x80 { (1, 0)
-            } else { if c >= 0xC2 && c <= 0xDF { (2, 0x80)
-            } else { if c >= 0xE0 && c <= 0xEF { (3, 0x800)
-            } else { if c >= 0xF0 && c <= 0xF4 { (4, 0x10000)
-            } else { (0, 0)
-          ;
-          if len == 0 || i + len > n( { false
-          }) else {
-            let cont = |j, acc| 
-              if j == len( { acc
-              }) else {
-                let cc = rt_char_code(bytes)[i + j] ;
-                if cc < 0x80 || cc > 0xBF { -1
-                } else { cont((j + 1), ((acc << 6) | (cc & 0, x3F)))
-            ;
-            let cp = cont(1, (c & (, 0, x7F) >> len)) ;
-            cp >= min && cp <= 0x10FFFF
-            && !(cp >= 0xD800 && cp <= 0xDFFF)
-            && valid((i + len))
-      ;
-      if valid(0) { Some(bytes) } else { None
-
+use super::*; use super::{p01::*, p02::*, p03::*, p05::*, p06::*, p07::*};
+// model.ts decode(): decodeURIComponent, which rejects a
+// malformed escape or invalid UTF-8 instead of passing it by
+pub fn media_percent_decode_opt(text: String) -> Option<String> { let hex = |c: u8| -> Option<i64> { if c >= b'0' && c <= b'9' { Some((c - b'0') as i64)
+        } else if c >= b'a' && c <= b'f' { Some((c - b'a') as i64 + 10) } else if c >= b'A' && c <= b'F' { Some((c - b'A') as i64 + 10) } else { None } };
+    let mut buffer = rt_buffer_create(rt_string_length(text.clone())); let mut i = 0; let mut failed = false; while i < rt_string_length(text.clone()) {
+        let c = text.as_bytes()[i as usize]; if c == b'%' { if i + 2 < rt_string_length(text.clone()) { match (
+                    hex(text.as_bytes()[(i + 1) as usize]), hex(text.as_bytes()[(i + 2) as usize]), ) { (Some(hi), Some(lo)) => {
+                        rt_buffer_add_char(&mut buffer, ((hi * 16) + lo) as u8); i += 3; } _ => { failed = true; break; } } } else { failed = true; break; } } else {
+            rt_buffer_add_char(&mut buffer, c); i += 1; } } if failed { None } else {
+        // decodeURIComponent also rejects invalid UTF-8
+        let bytes = buffer; let n = rt_string_length(bytes.clone()); let mut valid = true; let mut i = 0; while i < n { let c = bytes.as_bytes()[i as usize] as i64;
+            let (len, min_cp) = if c < 0x80 { (1, 0) } else if c >= 0xC2 && c <= 0xDF { (2, 0x80) } else if c >= 0xE0 && c <= 0xEF { (3, 0x800)
+            } else if c >= 0xF0 && c <= 0xF4 { (4, 0x10000) } else { (0, 0) }; if len == 0 || i + len > n { valid = false; break; } let mut cp = c & (0x7F >> len);
+            let mut j = 1; let mut cont_ok = true; while j < len { let cc = bytes.as_bytes()[(i + j) as usize] as i64; if cc < 0x80 || cc > 0xBF { cont_ok = false; break; }
+                cp = (cp << 6) | (cc & 0x3F); j += 1; } if !cont_ok { cp = -1; } if !(cp >= min_cp && cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF)) { valid = false;
+                break; } i += len; } if valid { Some(bytes) } else { None } } }
 // WHATWG URL path normalization for an absolute pathname, as
 // URL.parse and the pathname setter both run it: "." segments
 // drop (a trailing one leaves the slash), ".." segments pop
@@ -65,129 +25,44 @@ pub fn media_percent_decode_opt(text: String) -> Option<RtTodo> {
 // and empty segments stay ("/a//b" keeps its double slash;
 // only a ".." pops an empty segment).  Dot segments include
 // their %2e spellings.
-}}
-
-
-}}}}}}} }}}}}}}}}
-pub fn media_url_normalize_path(pathname: String) -> String {
-  let is_dot = |segment| 
-    let lower = rt_string_lowercase_ascii(segment) ;
-    lower:  "." || lower == "{}"
-  ;
-  let is_dotdot = |segment| 
-    let lower = rt_string_lowercase_ascii(segment) ;
-    lower:  ".." || lower == ".{}" || lower == "{}."
-    || lower == "{}{}"
-  ;
-  let is_drive = |segment| 
-    rt_string_length(segment) == 2
-    && ((segment[0] >= b'a' && segment[0] <= b'z')
-       || (segment[0] >= b'A' && segment[0] <= b'Z'))
-    && (segment[1] == b':' || segment[1] == b'|')
-  ;
-  let segments =
-    match rt_string_split_on_char(b'/', pathname) {
-    [_ , rest @ ..] => rest,
-    }
-    segments => segments
-  ;
-  let count = rt_list_length(&segments) ;
-  let stack =
-    rt_list_fold_left
-      (|(index_, stack, segment)|
-        let last = index_ == count - 1 ;
-        let stack =
-          if is_dotdot(segment) {
-            let stack =
-              match stack {
-              [ drive ] if is_drive(drive) => stack,
-              [_, rest @ ..] => rest,
-              [] => Vec::new(),
-              }
-            ;
-            if last { rt_cons("".to_string(), stack) } else { stack
-          } else { if is_dot(segment) {
-            if snd(last( { rt_cons("".to_string(), stack) }) else { stack
-          } else { rt_cons(segment, stack)
-        ;
-        (index_ + 1, stack))
-      (0, Vec::new()) segments)
-  ;
-  "/".to_string() +  rt_string_concat("/".to_string(), (rt_list_rev(stack)))
-
+pub fn media_url_normalize_path(pathname: String) -> String { let is_dot = |segment: &String| { let lower = rt_string_lowercase_ascii(segment.clone());
+        lower == "." || lower == "%2e" }; let is_dotdot = |segment: &String| { let lower = rt_string_lowercase_ascii(segment.clone());
+        lower == ".." || lower == ".%2e" || lower == "%2e." || lower == "%2e%2e" }; let is_drive = |segment: &String| { rt_string_length(segment.clone()) == 2
+            && ((segment.as_bytes()[0] >= b'a' && segment.as_bytes()[0] <= b'z') || (segment.as_bytes()[0] >= b'A' && segment.as_bytes()[0] <= b'Z'))
+            && (segment.as_bytes()[1] == b':' || segment.as_bytes()[1] == b'|') }; let segments = rt_string_split_on_char(b'/', pathname);
+    let segments = match segments.clone().split_first() { Some((first, rest)) if first == "" => rest.to_vec(), _ => segments, }; let count = rt_list_length(&segments);
+    let mut stack: Vec<String> = Vec::new(); for (index, segment) in segments.into_iter().enumerate() { let last = index as i64 == count - 1; if is_dotdot(&segment) {
+            stack = if rt_list_length(&stack) == 1 && is_drive(&stack[0]) { stack } else if !stack.is_empty() { stack[1..].to_vec() } else { Vec::new() }; if last {
+                stack = rt_cons("".to_string(), stack); } } else if is_dot(&segment) { if last { stack = rt_cons("".to_string(), stack); } } else {
+            stack = rt_cons(segment, stack); } } "/".to_string() + &rt_string_concat("/".to_string(), rt_list_rev(stack)) }
 // A leading Windows drive segment, spelled "C:" or "C|", is
 // normalized to "C:" and a bare one gains its slash
 // (file:///c: is /c:/); a longer first segment such as
 // "/c|a.png" is no drive and stays verbatim.
-}
-
-
-}}}}
-pub fn media_url_drive_path(pathname: String) -> String {
-  let len = rt_string_length(pathname) ;
-  if
-    len >= 3 && pathname(vec![0]) == b'/'
-    && ((pathname(vec![1]) >= b'a' && pathname(vec![1]) <= b'z')
-       || (pathname(vec![1]) >= b'A' && pathname(vec![1]) <= b'Z'))
-    && (pathname(vec![2]) == b':' || pathname(vec![2]) == b'|')
-    && (len == 3 || pathname(vec![3]) == b'/')
-  {
-    rt_string_sub(pathname, 0, 2)  +  ":".to_string() +  rt_string_sub(pathname, 3, (len - 3))
-     +  if len == 3 { "/".to_string() } else { "".to_string()
-  } else { pathname
-
+pub fn media_url_drive_path(pathname: String) -> String { let len = rt_string_length(pathname.clone()); if len >= 3 && pathname.as_bytes()[0] == b'/'
+        && ((pathname.as_bytes()[1] >= b'a' && pathname.as_bytes()[1] <= b'z') || (pathname.as_bytes()[1] >= b'A' && pathname.as_bytes()[1] <= b'Z'))
+        && (pathname.as_bytes()[2] == b':' || pathname.as_bytes()[2] == b'|') && (len == 3 || pathname.as_bytes()[3] == b'/') { rt_string_sub(pathname.clone(), 0, 2) + ":"
+            + &rt_string_sub(pathname.clone(), 3, len - 3) + if len == 3 { "/" } else { "" } } else { pathname } }
 // A file: URL as URL.parse reads it: (host, pathname), the
 // pathname absolute with dot segments resolved and backslashes
 // as separators (a special scheme), localhost as no host, and
 // query/fragment dropped. None when it is not a file: URL.
-}
-
-
-}}
-pub fn media_file_url_parts(url: String) -> String {
-  let lower = rt_string_lowercase_ascii(url) ;
-  if !(rt_string_length(lower) >= 5 && rt_string_sub(lower, 0, 5) == "file:") {
-    None
-  } else {
-    let rest = rt_string_sub(url, 5, (rt_string_length(url) - 5)) ;
-    let rest =
-      let cut =rt_list_fold_left(min, (rt_string_length(rest)), rt_list_filter_map(rt_fun_id, vec![ rt_string_index_opt(rest, b'#'), rt_string_index_opt(rest, b'?') ]))
-      ;
-      rt_string_sub(rest, 0, cut)
-    ;
-    let rest = rt_string_map((|c| if c == b'\\' { b'/' } else { c), rest) ;
-    let (host, pathname) =
-      if rt_string_length(rest) >= 2 && rt_string_sub(rest, 0, 2) == "//" {
-        let after = rt_string_sub(rest, 2, (rt_string_length(rest) - 2)) ;
-        let (authority, path) =
-          match rt_string_index_opt(after, b'/') {
-          Some(i) =>
-              ( rt_string_sub(after, 0, i),
-                rt_string_sub(after, i, (rt_string_length(after) - i)) ),
-          None => (after, "/"),
-          }
-        ;
-        let host = rt_string_lowercase_ascii(authority) ;
-        ((if host == "localhost" { "".to_string() } else { host), path)
-      } else { ("".to_string(), if rest == "" { "/".to_string() } else { rest)
-    ;
-    if
-      rt_string_contains(host, b'@')
-      || (rt_string_contains(host, b':')
-         && !(rt_string_length(host) >= 2 && host(vec![0]) == b'['
-              && host(vec![rt_string_length(host) - 1]) == b']'))
-    { None
-    } else {
-      let pathname =
-        if pathname != "" && pathname(vec![0]) == b'/' { pathname
-        } else { "/".to_string() +  pathname
-      ;
-      let pathname =
-        media_url_drive_path((media_url_normalize_path( pathname)))
-      ;
-      Some((host, pathname))
-
-// model.ts fileURL: the file:// URL POSIX or Windows
+pub fn media_file_url_parts(url: String) -> Option<(String, String)> { let lower = rt_string_lowercase_ascii(url.clone()); if !(rt_string_length(lower.clone()) >= 5
+        && rt_string_sub(lower, 0, 5) == "file:") { None } else { let rest = rt_string_sub(url.clone(), 5, rt_string_length(url) - 5); let cut = rt_list_fold_left(
+            |acc, value: Option<i64>| min(acc, rt_option_value(value, acc)), rt_string_length(rest.clone()), vec![
+                rt_string_index_opt(rest.clone(), b'#'), rt_string_index_opt(rest.clone(), b'?'), ], ); let rest = rt_string_sub(rest.clone(), 0, cut);
+        let rest = rt_string_map(|c| if c == b'\\' { b'/' } else { c }, rest); let (host, pathname) = if rt_string_length(rest.clone()) >= 2
+                && rt_string_sub(rest.clone(), 0, 2) == "//"
+            { let after = rt_string_sub(rest.clone(), 2, rt_string_length(rest) - 2); let (authority, path) = match rt_string_index_opt(after.clone(), b'/') { Some(i) => (
+                            rt_string_sub(after.clone(), 0, i), rt_string_sub(
+                                after.clone(), i, rt_string_length(after) - i, ), ), None => (after.clone(), "/".to_string()), };
+                let host = rt_string_lowercase_ascii(authority); ( if host == "localhost" { "".to_string() } else { host }, path, ) } else { (
+                    "".to_string(), if rest == "" { "/".to_string() } else { rest.clone() }, ) }; if rt_string_contains(host.clone(), b'@')
+            || (rt_string_contains(host.clone(), b':') && !(rt_string_length(host.clone()) >= 2 && host.as_bytes()[0] == b'['
+                    && host.as_bytes()[(rt_string_length(host.clone()) - 1) as usize] == b']')) { None } else {
+            let pathname = if pathname != "" && pathname.as_bytes()[0] == b'/' { pathname } else { "/".to_string() + &pathname }; let pathname =
+                media_url_drive_path(media_url_normalize_path(pathname)); Some((host, pathname)) } } }
+// model.ts fileURL: the file:// URL of a POSIX or Windows
 // server path; % and (on POSIX) backslash are escaped first,
 // then the result is assigned to a fresh file:/// URL's
 // pathname, so the pathname setter's own reading applies:
@@ -200,743 +75,224 @@ pub fn media_file_url_parts(url: String) -> String {
 // point such as the space in "//my server/...", escaped to
 // %20 before the assignment) leaves the URL untouched at
 // file:///.
-}
-
-
-}}}}}}}
-pub fn media_file_url(file: String) -> String {
-  let windows = media_path_flavor(file) == crate::codemode_path::win32 ;
-  let mut buffer = rt_buffer_create((rt_string_length(file) + 8)) ;
-  rt_string_iter
-    (|c|
-      let code = rt_char_code(c) ;
-      if c == b'%' { rt_buffer_add_string(&mut buffer), "%25"
-      } else { if c == b'\\' {
-        rt_buffer_add_string(&mut buffer), (if windows { "/".to_string() } else { "%5C")
-      } else { if
-        code <= 0x20 || code >= 0x7F
-        || rt_list_mem(c, vec![ b'"', b'#', b'<', b'>', b'?', b'^', b'`', b'{', b'}' ])
-      { rt_buffer_add_string(&mut buffer), (format!("%{{}}".to_string(), code))
-      } else { rt_buffer_add_char(&mut buffer), c)
-    file;
-  let assigned = rt_buffer_contents(&buffer) ;
-  let starts_with = |prefix| 
-    rt_string_length(assigned) >= rt_string_length(prefix)
-    && rt_string_sub(assigned, 0, (rt_string_length(prefix))) == prefix
-  ;
-  if starts_with("//") {
-    let after =
-      rt_string_sub(assigned, 2, (rt_string_length(assigned) - 2))
-    ;
-    let (authority, path) =
-      match rt_string_index_opt(after, b'/') {
-      Some(i) =>
-          ( rt_string_sub(after, 0, i),
-            rt_string_sub(after, i, (rt_string_length(after) - i)) ),
-      None => (after, "/"),
-      }
-    ;
-    let bracketed =
-      rt_string_length(authority) >= 2
-      && authority[0] == b'['
-      && authority[rt_string_length(authority) - 1] == b']'
-    ;
-    if
-      rt_string_contains(authority, b'%')
-      || rt_string_contains(authority, b'@')
-      || rt_string_contains(authority, b'|')
-      || (rt_string_contains(authority, b':') && !bracketed)
-      || ((rt_string_contains(authority, b'[')
-          || rt_string_contains(authority, b']'))
-         && !bracketed)
-    { "file:///".to_string()
-    } else {
-      let host = rt_string_lowercase_ascii(authority) ;
-      let host = if host == "localhost" { "".to_string() } else { host ;
-      "file://".to_string() +  host  +  media_url_drive_path((media_url_normalize_path( path)))
-  } else {
-    let path =
-      if starts_with("/") { assigned } else { "/".to_string() +  assigned
-    ;
-    "file://".to_string() +  media_url_drive_path((media_url_normalize_path( path)))
-
+pub fn media_file_url(file: String) -> String { let windows = media_path_flavor(file.clone()) == crate::codemode_path::Flavor::Win32;
+    let mut buffer = rt_buffer_create(rt_string_length(file.clone()) + 8); for c in file.bytes() { let code = c as i64; if c == b'%' {
+            rt_buffer_add_string(&mut buffer, "%25"); } else if c == b'\\' { rt_buffer_add_string(&mut buffer, if windows { "/" } else { "%5C" }); } else if code <= 0x20
+            || code >= 0x7F || rt_list_mem( c, vec![b'"', b'#', b'<', b'>', b'?', b'^', b'`', b'{', b'}'], ) { rt_buffer_add_string(&mut buffer, format!("%{:02X}", code));
+        } else { rt_buffer_add_char(&mut buffer, c); } } let assigned = buffer; let starts_with = |prefix: &str| {
+        rt_string_length(assigned.clone()) >= rt_string_length(prefix) && rt_string_sub(assigned.clone(), 0, rt_string_length(prefix)) == prefix };
+    if starts_with("//") {
+        let after = rt_string_sub( assigned.clone(), 2, rt_string_length(assigned.clone()) - 2, ); let (authority, path) = match rt_string_index_opt(after.clone(), b'/') {
+            Some(i) => ( rt_string_sub(after.clone(), 0, i), rt_string_sub(after.clone(), i, rt_string_length(after) - i), ), None => (after.clone(), "/".to_string()), };
+        let bracketed = rt_string_length(authority.clone()) >= 2 && authority.as_bytes()[0] == b'[' && authority.as_bytes()[(rt_string_length(authority.clone()) - 1) as usize]
+                == b']'; if rt_string_contains(authority.clone(), b'%') || rt_string_contains(authority.clone(), b'@') || rt_string_contains(authority.clone(), b'|')
+            || (rt_string_contains(authority.clone(), b':') && !bracketed) || ((rt_string_contains(authority.clone(), b'[') || rt_string_contains(authority.clone(), b']'))
+                && !bracketed) {
+            "file:///".to_string()
+        } else { let host = rt_string_lowercase_ascii(authority); let host = if host == "localhost" { "".to_string() } else { host };
+            "file://".to_string()
+                + &host + &media_url_drive_path(media_url_normalize_path(path)) } } else { let path = if starts_with("/") { assigned.clone() } else {
+            "/".to_string() + &assigned };
+        "file://".to_string()
+            + &media_url_drive_path(media_url_normalize_path(path)) } }
 // model.ts mediaPath: local path, else the file: URL's path
 // (uri first, then source); a Windows drive or UNC host keeps
 // its backslashes; a malformed escape stays raw
-}
-
-
-}}}
-}}}}} // RT-TODO: brace balance, missing close(s) before next item
-pub fn media_path(item: MediaItem) -> String {
-  match item.path {
-  path @ Some(_) => path,
-  None => { let lower = rt_string_lowercase_ascii(item.uri) ;
-      let url =
-        if rt_string_length(lower) >= 5 && rt_string_sub(lower, 0, 5) == "file:" {
-          Some(item.uri)
-        } else { item.source
-      ;
-      (match rt_option_bind(url, media_file_url_parts) {
-       None => None,
-       Some((host, pathname)) => { let pathname =
-             rt_option_value((media_percent_decode_opt(pathname)), pathname);
-           let backslashed =
-             rt_string_map((|c| if c == b'/' { b'\\' } else { c), pathname)
-           ;
-           if host != "" { Some("\\\\".to_string() +  host  +  backslashed)
-           } else { if
-             rt_string_length(pathname) >= 4
-             && pathname(vec![0]) == b'/'
-             && ((pathname(vec![1]) >= b'a' && pathname(vec![1]) <= b'z')
-                || (pathname(vec![1]) >= b'A' && pathname(vec![1]) <= b'Z'))
-             && pathname(vec![2]) == b':' && pathname(vec![3]) == b'/'
-           {
-             Some
-               (rt_string_map
-                  (|c| if c == b'/' { b'\\' } else { c)
-                  (rt_string_sub(pathname, 1, (rt_string_length(pathname) - 1))))
-           } else { Some(pathname))
-
+pub fn media_path(item: MediaItem) -> Option<String> { match item.path.clone() { Some(path) => Some(path), None => { let lower = rt_string_lowercase_ascii(item.uri.clone());
+            let url = if rt_string_length(lower.clone()) >= 5 && rt_string_sub(lower, 0, 5) == "file:" { Some(item.uri.clone()) } else { item.source.clone() };
+            match rt_option_bind(url, |url| media_file_url_parts(url)) { None => None, Some((host, pathname)) => { let pathname = rt_option_value(
+                        media_percent_decode_opt(pathname.clone()), pathname, ); let backslashed = rt_string_map( |c| if c == b'/' { b'\\' } else { c }, pathname.clone(), );
+                    if host != "" { Some("\\\\".to_string() + &host + &backslashed) } else if rt_string_length(pathname.clone()) >= 4 && pathname.as_bytes()[0] == b'/'
+                        && ((pathname.as_bytes()[1] >= b'a' && pathname.as_bytes()[1] <= b'z') || (pathname.as_bytes()[1] >= b'A' && pathname.as_bytes()[1] <= b'Z'))
+                        && pathname.as_bytes()[2] == b':' && pathname.as_bytes()[3] == b'/' { Some(rt_string_map( |c| if c == b'/' { b'\\' } else { c }, rt_string_sub(
+                                pathname.clone(), 1, rt_string_length(pathname) - 1, ), )) } else { Some(pathname) } } } } } }
 // model.ts mediaFileKey: mediaPath spelled one way for every
 // spelling of the file (a Windows drive upper-cased)
-      },
-}}
-
-
- }}}} }}}
-pub fn media_file_key<T0: Clone + Drop>(item: T0) -> Vec<String> {
-  rt_option_map
-    (|path|
-      if
-        rt_string_length(path) >= 2
-        && path(vec![1]) == b':'
-        && path(vec![0]) >= b'a' && path(vec![0]) <= b'z'
-      {
-        rt_string_make(1, (rt_char_uppercase_ascii(path)[0]))
-         +  rt_string_sub(path, 1, (rt_string_length(path) - 1))
-      } else { path)
-    (media_path(item))
-
+pub fn media_file_key(item: MediaItem) -> Option<String> { rt_option_map( |path: String| { if rt_string_length(path.clone()) >= 2 && path.as_bytes()[1] == b':'
+                && path.as_bytes()[0] >= b'a' && path.as_bytes()[0] <= b'z' { rt_string_make(1, rt_char_uppercase_ascii(path.as_bytes()[0]))
+                    + &rt_string_sub(path.clone(), 1, rt_string_length(path) - 1) } else { path } }, media_path(item), ) }
 // model.ts mediaSource: a file: URL, or the source a copy was
 // read from, names the file whatever local path the item also
 // carries; other URIs name their content
-}
-
-
-}
-pub fn media_source_key<T0: Clone + Drop>(item: T0) -> Option<RtTodo> {
-  match media_file_key( MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem { path: None, ..item }), {
-  Some(key) => key,
-  None => item.uri
-
+pub fn media_source_key(item: MediaItem) -> String { match media_file_key(MediaItem {
+        media_id: item.media_id.clone(), kind: item.kind, mime: item.mime.clone(), uri: item.uri.clone(), name: item.name.clone(), path: None,
+        source: item.source.clone(), mention: item.mention.clone(), }) { Some(key) => key, None => item.uri.clone(), } }
 // model.ts locationPath: the /-separated path of a server file
 // inside [directory]; on a POSIX server a backslash is part of
 // a name
-}}
-
-
-pub fn media_location_path<T0: Clone + Drop>(file: T0, directory: String) -> String {
-  let flavor = media_path_flavor(directory) ;
-  let relative =
-    crate::codemode_path::relative(flavor, directory(directory, file));
-  let sep = crate::codemode_path::sep(flavor) ;
-  if
-    relative:  "" || relative == ".."
-    || (rt_string_length(relative) > 3
-       && rt_string_sub(relative(0, 3)) == "..".to_string() +  sep)
-    || crate::codemode_path::is_absolute(flavor, relative)
-  { None
-  } else {
-    Some
-      (if sep == "/" { relative
-       } else { rt_string_map((|c| if c == b'\\' { b'/' } else { c), relative))
-
+pub fn media_location_path(file: String, directory: String) -> Option<String> { let flavor = media_path_flavor(directory.clone());
+    let relative: String = crate::codemode_path::relative( flavor, directory.clone(), directory.clone(), file, );
+    let sep: &str = crate::codemode_path::sep(media_path_flavor(directory.clone())); if relative == "" || relative == ".." || (rt_string_length(relative.clone()) > 3
+            && rt_string_sub(relative.clone(), 0, 3) == "..".to_string() + sep) || crate::codemode_path::is_absolute(media_path_flavor(directory.clone()), relative.clone()) {
+        None } else { Some(if sep == "/" { relative } else { rt_string_map(|c| if c == b'\\' { b'/' } else { c }, relative) }) } }
 // model.ts mentionedVideos: the playable videos a reply's text
 // names, deduplicated first-mention-first, as server paths in
 // the flavor of [directory]. A span in backticks, quotes or a
 // link target may hold spaces; a link's label is skipped; a
 // quote inside a word opens no span. Only lines naming a
 // playable extension are tokenized.
-}
-
-
-}}}
-pub fn media_mentioned_videos(directory: String, home: String, text: String) -> Option<RtTodo> {
-  let flavor = media_path_flavor(directory) ;
-  // UTF-8 codepoints with byte offsets; invalid bytes stand
-// alone, as a lone surrogate would
-  let decode_utf8 = |text| 
-    let n = rt_string_length(text) ;
-    let go = |i, acc| 
-      if i >= n( { rt_array_of_list((rt_list_rev(acc)))
-      }) else {
-        let c = rt_char_code(text)[i] ;
-        let len =
-          if c < 0x80 { 1
-          } else { if c >= 0xC2 && c <= 0xDF { 2
-          } else { if c >= 0xE0 && c <= 0xEF { 3
-          } else { if c >= 0xF0 && c <= 0xF4 { 4
-          } else { 1
-        ;
-        if len == 1 || i + len > n( { go((i + 1), ((c, i, 1) /*RT-TODO cons*/ :: acc))
-        }) else {
-          let cont = |j, acc_cp| 
-            if j == len( { acc_cp
-            }) else {
-              let cc = rt_char_code(text)[i + j] ;
-              if cc < 0x80 || cc > 0xBF { -1
-              } else { cont((j + 1), ((acc_cp << 6) | (cc & 0, x3F)))
-          ;
-          let cp = cont(1, (c & (, 0, x7F) >> len)) ;
-          if cp < 0 { go((i + 1), ((c, i, 1) /*RT-TODO cons*/ :: acc))
-          } else { go((i + len), ((cp, i, len) /*RT-TODO cons*/ :: acc))
-    ;
-    go(0, Vec::new())
-  ;
-  let is_space = |cp| 
-    rt_list_mem(cp, vec![
-        0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0x1680, 0x2000, 0x2001,
-        0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009,
-        0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF,
-      ])
-  ;
-  // \p{L} / \p{N}: the span guards are
-// (?<![\p{L}\p{N}_]) / (?![\p{L}\p{N}_]), so a symbol, emoji,
-// combining mark or unassigned code point flanking a quote
-// still lets the span open -- the former "everything from
-// U+00AA up" approximation counted those as letters and a
-// spaced quoted file after one was never collected
-  let is_letter_digit = crate::unicode_norm::is_letter_or_number ;
-  let trim = |text| 
-    let points = decode_utf8(text) ;
-    let count = rt_array_length(&points) ;
-    let first = 0; let last = (count - 1) ;
-    while first < count && is_space((let (cp, _, _) = points(vec![(first) as usize]) in cp)) { /*RT-TODO do*/
-      first += 1
-    };
-    while last >= first && is_space((let (cp, _, _) = points(vec![(last) as usize]) in cp)) { /*RT-TODO do*/
-      last -=, 1
-    };
-    if first > last( { "".to_string()
-    }) else {
-      let (_, start, _) = points(vec![(first) as usize]) ;
-      let (_, stop, len) = points(vec![(last) as usize]) ;
-      rt_string_sub(text, start, (stop + len - start))
-  ;
-  // word(): sentence punctuation and emphasis stars drop, and a
-// key=value flag names its value; a lone * stays a glob
-  let word = |text| 
-    let points = decode_utf8(text) ;
-    let count = rt_array_length(&points) ;
-    let cp_at = |i| let (cp, _, _) = points(vec![(i) as usize]); cp ;
-    let byte_start = |i| let (_, start, _) = points(vec![(i) as usize]); start ;
-    let byte_end = |i| let (_, start, len) = points(vec![(i) as usize]); start + len ;
-    let slice = |first, last| 
-      if first > last( { "".to_string()
-      }) else { rt_string_sub(text, (byte_start(first)), (byte_end(last) - byte_start(first)))
-    ;
-    let punct = |cp| 
-      rt_list_mem(cp, vec![
-          0x2E, 0x2C, 0x3B, 0x3A, 0x21, 0x3F, 0x3002, 0x3001, 0xFF0C,
-          0xFF0E, 0xFF1B, 0xFF1A, 0xFF01, 0xFF1F, 0x2026,
-        ])
-    ;
-    let last = (count - 1) ;
-    while last >= 0 && punct((cp_at( last))) { /*RT-TODO do*/
-      last -=, 1
-    };
-    while last >= 0 && cp_at(last) == 0x2A { /*RT-TODO do*/
-      last -=, 1
-    };
-    let first = 0 ;
-    if last >= 0 && cp_at(0) == 0x2A { {
-      let stars = 0 ;
-      while stars <= last && cp_at(stars) == 0x2A { /*RT-TODO do*/
-        stars += 1
-      };
-      if
-        stars <= last
-        && !(rt_list_mem((cp_at(stars)), vec![ 0x2A, 0x2F, 0x2E, 0x5C ]))
-      { first = stars
-    };
-    let bare = slice(first, last) ;
-    // ^[\w-]+=
-    match rt_string_index_opt(bare, b'=') {
-    | Some(i)
-      if i > 0
-           && rt_string_for_all
-                (|c|
-                  (c >= b'a' && c <= b'z')
-                  || (c >= b'A' && c <= b'Z')
-                  || (c >= b'0' && c <= b'9')
-                  || c == b'_' || c == b'-')
-                (rt_string_sub(bare, 0, i)) =>
-        rt_string_sub(bare, (i + 1), (rt_string_length(bare) - i - 1))
-    _ => bare,
-    }
-  ;
-  // One MENTION match at codepoint [i] of [line]: the end index
-// and groups 1-6 (spans, link targets, word). With
-// [word_only], only the WORD alternative, as a span's words
-// are read.
-  let match_at = |word_only, line, points, i| 
-    let count = rt_array_length(&points) ;
-    let cp_at = |j| if j < count( { let (cp, _, _) = points[(j) as usize]; cp }) else { -1 ;
-    let slice = |first, last| 
-      if first > last( { "".to_string()
-      }) else {
-        let (_, start, _) = points(vec![(first) as usize]) ;
-        let (_, stop, len) = points(vec![(last) as usize]) ;
-        rt_string_sub(line, start, (stop + len - start))
-    ;
-    let groups = rt_array_make(7, None) ;
-    let mut word_match = ||
-      let word_char = |cp| 
-        !(is_space(cp)
-          || rt_list_mem(cp, vec![ 0x60, 0x22, 0x27, 0x28, 0x29, 0x5B, 0x5D, 0x3C, 0x3E ]))
-      ;
-      let units_from = |start| 
-        let go = |j, units| 
-          if j < count && word_char((cp_at( j))) { go((j + 1), (units + 1))
-          } else { if j < count && cp_at(j) == 0x28 {
-            let inner = |k| 
-              if k < count && word_char((cp_at( k))) { inner((k + 1)) } else { k
-            ;
-            let k = inner((j + 1)) ;
-            if k < count && cp_at(k) == 0x29 { go((k + 1), (units + 1))
-            } else { (j, units)
-          } else { (j, units)
-        ;
-        go(start, 0)
-      ;
-      // \(? units \)?, the opening paren tried first
-      let attempt = |start| 
-        let (stop, units) = units_from(start) ;
-        if units == 0 { None
-        } else {
-          Some
-            (if stop < count && cp_at(stop) == 0x29 { stop + 1 } else { stop)
-      ;
-      let result =
-        if i < count && cp_at(i) == 0x28 {
-          match attempt((i + 1)) {
-          found @ Some(_) => found,
-          None => attempt(i),
-          }
-        } else { attempt(i)
-      ;
-      match result {
-      None => None,
-      Some(stop) => { let start =
-            if i < count && cp_at(i) == 0x28 && snd((units_from (i + 1))) > 0
-            { i + 1
-            } else { i
-          ;
-          let (units_end, _) = units_from(start) ;
-          groups[(6) as usize] == Some(slice(start, (units_end - 1)));
-          Some((stop, groups)),
-      }
-    ;
-    if word_only { word_match(())
-    } else { if i < count && cp_at(i) == 0x60 {
-      // `span`
-      let find = |j| 
-        if j >= count { None
-        } else { if cp_at(j) == 0x60 {
-          if j > i + 1 { {
-            groups[(1) as usize] == Some(slice((i + 1), (j - 1)));
-            Some(j + 1, groups)
-          }
-          } else { None
-        } else { find((j + 1))
-      ;
-      match find((i + 1)) { found @ Some(_) => found, None => word_match(( }))
-    } else { if i < count && (cp_at(i) == 0x22 || cp_at(i) == 0x27) {
-      let quote = cp_at(i) ;
-      let before_ok =
-        i:  0 || !(is_letter_digit((cp_at (i - 1))) || cp_at((i - 1)) == 0x5F)
-      ;
-      let find = |j| 
-        if j >= count { None
-        } else { if cp_at(j) == quote {
-          if
-            j > i + 1 && before_ok
-            && (j + 1 >= count
-               || !(is_letter_digit((cp_at (j + 1))) || cp_at((j + 1)) == 0x5F))
-          { {
-            groups[(if quote == 0x22 { 2 } else { 3) as usize] == Some(slice((i + 1), (j - 1)));
-            Some(j + 1, groups)
-          }
-          } else { None
-        } else { find((j + 1))
-      ;
-      match find((i + 1)) { found @ Some(_) => found, None => word_match(( }))
-    } else { if i < count && cp_at(i) == 0x5B {
-      // [label](target)
-      let label = |j| 
-        if j >= count { None
-        } else { if cp_at(j) == 0x5D { Some(j)
-        } else { if cp_at(j) == 0x5B { None
-        } else { label((j + 1))
-      ;
-      let link =
-        match label((i + 1)) {
-        Some(close) if close + 1 < count && cp_at((close + 1)) == 0x28 => { let start = close + 2 ;
-            let angle =
-              if start < count && cp_at(start) == 0x3C {
-                let find = |j| 
-                  if j >= count { None
-                  } else { if cp_at(j) == 0x3E {
-                    if j > start + 1 && j + 1 < count && cp_at((j + 1)) == 0x29
-                    { Some(j + 2, slice((start + 1), (j - 1)))
-                    } else { None
-                  } else { if cp_at(j) == 0x3C { None
-                  } else { find((j + 1))
-                ;
-                find((start + 1))
-              } else { None
-            ;
-            (match angle {
-             Some((stop, target)) =>
-                 groups[(4) as usize] == Some(target);
-                 Some((stop, groups)),
-             None => { let plain = |j| 
-                   if j < count && cp_at(j) != 0x28 && cp_at(j) != 0x29 {
-                     plain((j + 1))
-                   } else { j
-                 ;
-                 let iterations = |j| 
-                   if j < count && cp_at(j) == 0x28 {
-                     let inner = plain((j + 1)) ;
-                     if inner < count && cp_at(inner) == 0x29 {
-                       iterations((plain (inner + 1)))
-                     } else { j
-                   } else { j
-                 ;
-                 let stop = iterations((plain( start))) ;
-                 if stop < count && cp_at(stop) == 0x29 { {
-                   groups[(5) as usize] == Some(slice(start, (stop - 1)));
-                   Some(stop + 1, groups)
-                 }
-                 } else { None),
-            },
-        _ => None,
-        }
-      ;
-      match link { found @ Some(_) => found, None => word_match(( }))
-    } else { word_match(())
-  ;
-  let matches = |word_only, line| 
-    let points = decode_utf8(line) ;
-    let count = rt_array_length(&points) ;
-    let go = |i, acc| 
-      if i >= count { rt_list_rev(acc)
-      } else {
-        match match_at(word_only, line, points, i) {
-        Some((stop, groups)) => go((max(stop, i + 1)), (rt_cons(groups, acc))),
-        None => go((i + 1), acc),
-        }
-    ;
-    go(0, Vec::new())
-  ;
-  let mentions = |line| 
-    matches ,rt_list_concat_map|groups| {
-           let target =
-             match groups[(4) as usize] {
-             target @ Some(_) => target,
-             None =>
-                 rt_option_map
-                   (|target|
-                     // a quoted title may follow the target:
-// the title strip's separator is the full JS
-// whitespace set, so a NBSP or ideographic
-// space before the title also separates it,
-// and the cut is before that codepoint,
-// not its last byte
-                     let n = rt_string_length(target) ;
-                     if n >= 2 && target[n - 1] == b'"' {
-                       match rt_string_rindex_from_opt(target, (n - 2), b'"') {
-                       Some(open_quote) if open_quote > 0 => (
-                           let points = decode_utf8(target) ;
-                           let before =
-                             rt_array_fold_left
-                               (|(acc, cp, start, len)|
-                                 if start + len == open_quote {
-                                   Some((cp, start))
-                                 } else { acc)
-                               None(points)
-                           ;
-                           match before {
-                           Some((cp, start)) if is_space(cp) =>
-                               rt_string_sub(target, 0, start),
-                           _ => target),
-                           },
-                       _ => target,
-                       }
-                     } else { target)
-                   groups[(5) as usize],
-             }
-           ;
-           match target {
-           Some(target) => { let target = trim(target) ;
-               let lower = rt_string_lowercase_ascii(target) ;
-               vec![
-                 (if
-                    rt_string_length(lower) >= 5
-                    && rt_string_sub(lower, 0, 5) == "file:"
-                  { target
-                  } else { rt_option_value((media_percent_decode_opt(target)), target)),
-               ],
-           None => { let span =
-                 trim
-                   (rt_option_value
-                      (match groups[(1) as usize] {
-                       span @ Some(_) => span,
-                       None => (
-                           match groups[(2) as usize] {
-                           span @ Some(_) => span,
-                           None => (
-                               match groups[(3) as usize] {
-                               span @ Some(_) => span,
-                               None => groups[(6) as usize]))),
-                               },
-}}
-                      , "")
-               ;
-               let points = decode_utf8(span) ;
-               if
-                 !(rt_array_exists
-                      (|(cp, _, _)| is_space(cp))
-                      points)
-               { vec![ word(span) ]
-               } else {
-                 span
-                 /*RT-TODO(cons)*/ :: (matches ,rt_list_filter_map|groups| {
-                            rt_option_map(word, groups).(6)}, true span), false line,
-           }
-  ;
-  let mention_path = |mention| 
-    let lower = rt_string_lowercase_ascii(mention) ;
-    let file =
-      if rt_string_contains(mention, b'*') || rt_string_contains(mention, b'?') { None
-      } else { if
-        rt_string_length(lower) >= 5 && rt_string_sub(lower, 0, 5) == "file:"
-      {
-        // a fragment names no file; another host neither.  Only
-// a non-empty fragment rejects (url.hash): a trailing
-// bare "#" still names the file
-        if
-          let n = rt_string_length(mention) ;
-          let fragment = |i| 
-            i < n - 1 && (mention[i] == b'#' || fragment((i + 1)))
-          ;
-          fragment(0)
-        { None
-        } else {
-          match media_file_url_parts(mention) {
-          Some("".to_string(), pathname) =>
-              rt_option_map
-                (|pathname|
-                  // decode(pathname).replace(/^\/(?=[a-z]:\/)/i,
-// ""): only a drive path loses its leading
-// slash; "/C/..." stays rooted
-                  if
-                    rt_string_length(pathname) >= 4
-                    && pathname[0] == b'/'
-                    && ((pathname[1] >= b'a' && pathname[1] <= b'z')
-                       || (pathname[1] >= b'A' && pathname[1] <= b'Z'))
-                    && pathname[2] == b':' && pathname[3] == b'/'
-                  {
-                    rt_string_sub(pathname, 1, (rt_string_length(pathname) - 1))
-                  } else { pathname)
-                (media_percent_decode_opt(pathname)),
-          _ => None,
-          }
-      } else { Some(mention)
-    ;
-    match file {
-    None | Some("") => None,
-    Some(file) => { let n = rt_string_length(file) ;
-        if
-          n >= 2
-          && (file[0] == b'\\' || file[0] == b'/')
-          && (file[1] == b'\\' || file[1] == b'/')
-        { None
-        } else { if
-          n >= 3
-          && ((file[0] >= b'a' && file[0] <= b'z')
-             || (file[0] >= b'A' && file[0] <= b'Z'))
-          && file[1] == b':' && (file[2] == b'\\' || file[2] == b'/')
-        {
-          if flavor == crate::codemode_path::win32( { Some(file) }) else { None
-        } else { if
-          // another scheme names no server file
-          n >= 2
-          && ((file[0] >= b'a' && file[0] <= b'z')
-             || (file[0] >= b'A' && file[0] <= b'Z'))
-          &&
-          let scheme = |i| 
-            if i >= n { false
-            } else { if file[i] == b':' { true
-            } else { if
-              (file[i] >= b'a' && file[i] <= b'z')
-              || (file[i] >= b'A' && file[i] <= b'Z')
-              || (file[i] >= b'0' && file[i] <= b'9')
-              || file[i] == b'+' || file[i] == b'-' || file[i] == b'.'
-            { scheme((i + 1))
-            } else { false
-          ;
-          scheme(1)
-        { None
-        } else { if n >= 2 && file[0] == b'~' && (file[1] == b'\\' || file[1] == b'/')
-        {
-          rt_option_map
-            (|home|
-              crate::codemode_path::join(flavor), vec![ home, rt_string_sub(file, 2, (n - 2)) ])
-            home
-        } else { Some(file),
-    }
-  ;
-  let playable_extension = |line| 
-    let lower = rt_string_lowercase_ascii(line) ;
-    rt_list_exists
-      (|ext|
-        let find = |i| 
-          i + rt_string_length(ext) <= rt_string_length(lower)
-          && (rt_string_sub(lower, i, (rt_string_length(ext))) == ext || find((i + 1)))
-        ;
-        find(0)), vec![ ".mp4", ".mov", ".m4v" ]
-  ;
-  let files =rt_list_filter_map|mention| {
-           rt_option_map
-             (|file| crate::codemode_path::resolve(flavor) , directory(vec![ file ]))
-             (mention_path(mention))}, rt_list_concat_map(mentions, rt_list_filter(playable_extension, rt_string_split_on_char(b'\n', text)))
-  ;
-  let seen = Vec::new() ;rt_list_filter(rt_list_filter_map|file| {
-         match media_mime_of_name(flavor, file) {
-         | Some(mime)
-           if rt_list_mem(mime, media_playable_mimes)
-                && !(rt_string_length(file) >= 2
-                     && file[0] == b'\\' && file[1] == b'\\') =>
-             Some((file, mime))
-         _ => None, |file| {
-         if rt_list_mem(file, seen) { false
-         } else { {
-           seen:  rt_cons(file, seen),
-           true
-         }, files})
-
+pub fn media_mentioned_videos( directory: String, home: Option<String>, text: String, ) -> Vec<(String, String)> { let flavor = media_path_flavor(directory.clone());
+    // UTF-8 codepoints with byte offsets; invalid bytes stand
+    // alone, as a lone surrogate would
+    let decode_utf8 = |text: &String| -> Vec<(i64, i64, i64)> { let n = rt_string_length(text.clone()); let mut acc: Vec<(i64, i64, i64)> = Vec::new(); let mut i = 0;
+        while i < n { let c = text.as_bytes()[i as usize] as i64; let len = if c < 0x80 { 1 } else if c >= 0xC2 && c <= 0xDF { 2 } else if c >= 0xE0 && c <= 0xEF { 3
+            } else if c >= 0xF0 && c <= 0xF4 { 4 } else { 1 }; if len == 1 || i + len > n { acc.push((c, i, 1)); i += 1; } else { let mut cp = c & (0x7F >> len);
+                let mut j = 1; let mut ok = true; while j < len { let cc = text.as_bytes()[(i + j) as usize] as i64; if cc < 0x80 || cc > 0xBF { ok = false; break; }
+                    cp = (cp << 6) | (cc & 0x3F); j += 1; } if !ok { acc.push((c, i, 1)); i += 1; } else { acc.push((cp, i, len)); i += len; } } } acc };
+    let is_space = |cp: i64| { rt_list_mem( cp, vec![ 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007,
+                0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF, ], ) };
+    // \p{L} / \p{N}: the span guards are
+    // (?<![\p{L}\p{N}_]) / (?![\p{L}\p{N}_]), so a symbol, emoji,
+    // combining mark or unassigned code point flanking a quote
+    // still lets the span open -- the former "everything from
+    // U+00AA up" approximation counted those as letters and a
+    // spaced quoted file after one was never collected
+    let trim = |text: String| -> String { let points = decode_utf8(&text); let count = rt_list_length(&points); let mut first = 0; let mut last = count - 1;
+        while first < count && is_space(points[first as usize].0) { first += 1; } while last >= first && is_space(points[last as usize].0) { last -= 1; } if first > last {
+            "".to_string() } else { let start = points[first as usize].1; let stop = points[last as usize].1; let len = points[last as usize].2;
+            rt_string_sub(text, start, stop + len - start) } };
+    // word(): sentence punctuation and emphasis stars drop, and a
+    // key=value flag names its value; a lone * stays a glob
+    let word = |text: String| -> String { let points = decode_utf8(&text); let count = rt_list_length(&points); let cp_at = |i: i64| points[i as usize].0;
+        let slice = |first: i64, last: i64| -> String { if first > last { "".to_string() } else { let start = points[first as usize].1; let stop = points[last as usize].1;
+                let len = points[last as usize].2; rt_string_sub(text.clone(), start, stop + len - start) } }; let punct = |cp: i64| { rt_list_mem( cp, vec![
+                    0x2E, 0x2C, 0x3B, 0x3A, 0x21, 0x3F, 0x3002, 0x3001, 0xFF0C, 0xFF0E, 0xFF1B, 0xFF1A, 0xFF01, 0xFF1F, 0x2026, ], ) }; let mut last = count - 1;
+        while last >= 0 && punct(cp_at(last)) { last -= 1; } while last >= 0 && cp_at(last) == 0x2A { last -= 1; } let mut first = 0; if last >= 0 && cp_at(0) == 0x2A {
+            let mut stars = 0; while stars <= last && cp_at(stars) == 0x2A { stars += 1; } if stars <= last && !rt_list_mem(cp_at(stars), vec![0x2A, 0x2F, 0x2E, 0x5C]) {
+                first = stars; } } let bare = slice(first, last);
+        // ^[\w-]+=
+        match rt_string_index_opt(bare.clone(), b'=') { Some(i) if i > 0 && rt_string_for_all( |c| { (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z')
+                                || (c >= b'0' && c <= b'9') || c == b'_' || c == b'-' }, rt_string_sub(bare.clone(), 0, i), ) => {
+                rt_string_sub(bare.clone(), i + 1, rt_string_length(bare) - i - 1) } _ => bare, } };
+    // One MENTION match at codepoint [i] of [line]: the end index
+    // and groups 1-6 (spans, link targets, word). With
+    // [word_only], only the WORD alternative, as a span's words
+    // are read.
+    let match_at = |word_only: bool, line: &String, points: &Vec<(i64, i64, i64)>, i: i64| -> Option<(i64, Vec<Option<String>>)> { let count = rt_list_length(points);
+        let cp_at = |j: i64| { if j < count { points[j as usize].0 } else { -1 } }; let slice = |first: i64, last: i64| -> String { if first > last { "".to_string() } else {
+                let start = points[first as usize].1; let stop = points[last as usize].1; let len = points[last as usize].2;
+                rt_string_sub(line.clone(), start, stop + len - start) } }; let mut groups: Vec<Option<String>> = vec![None, None, None, None, None, None, None];
+        let word_match = |groups: &mut Vec<Option<String>>| -> Option<i64> { let word_char = |cp: i64| { !(is_space(cp) || rt_list_mem(
+                        cp, vec![0x60, 0x22, 0x27, 0x28, 0x29, 0x5B, 0x5D, 0x3C, 0x3E], )) }; let units_from = |start: i64| -> (i64, i64) { let mut j = start;
+                let mut units = 0; loop { if j < count && word_char(cp_at(j)) { j += 1; units += 1; } else if j < count && cp_at(j) == 0x28 { let mut k = j + 1;
+                        while k < count && word_char(cp_at(k)) { k += 1; } if k < count && cp_at(k) == 0x29 { j = k + 1; units += 1; } else { break; } } else { break; } }
+                (j, units) };
+            // \(? units \)?, the opening paren tried first
+            let attempt = |start: i64| -> Option<i64> { let (stop, units) = units_from(start); if units == 0 { None } else { Some(if stop < count && cp_at(stop) == 0x29 {
+                        stop + 1 } else { stop }) } }; let result = if i < count && cp_at(i) == 0x28 { match attempt(i + 1) { Some(found) => Some(found), None => attempt(i), }
+            } else { attempt(i) }; match result { None => None, Some(stop) => {
+                    // group 6 is the units alone, without outer parens
+                    let start = if i < count && cp_at(i) == 0x28 && units_from(i + 1).1 > 0 { i + 1 } else { i }; let units_end = units_from(start).0;
+                    groups[6] = Some(slice(start, units_end - 1)); Some(stop) } } }; if word_only { match word_match(&mut groups) {
+                Some(stop) => Some((stop, groups)), None => None, } } else if i < count && cp_at(i) == 0x60 {
+            // `span`
+            let mut found: Option<i64> = None; let mut j = i + 1; while j < count { if cp_at(j) == 0x60 { if j > i + 1 { groups[1] = Some(slice(i + 1, j - 1));
+                        found = Some(j + 1); } break; } j += 1; } match found { Some(stop) => Some((stop, groups)), None => match word_match(&mut groups) {
+                    Some(stop) => Some((stop, groups)), None => None, }, } } else if i < count && (cp_at(i) == 0x22 || cp_at(i) == 0x27) { let quote = cp_at(i);
+            let before_ok = i == 0 || !(crate::unicode_norm::is_letter_or_number(cp_at(i - 1)) || cp_at(i - 1) == 0x5F); let mut found: Option<i64> = None; let mut j = i + 1;
+            while j < count { if cp_at(j) == quote { if j > i + 1 && before_ok && (j + 1 >= count || !(crate::unicode_norm::is_letter_or_number(
+                                cp_at(j + 1), ) || cp_at(j + 1) == 0x5F)) { groups[if quote == 0x22 { 2 } else { 3 }] = Some(slice(i + 1, j - 1)); found = Some(j + 1); }
+                    break; } j += 1; } match found { Some(stop) => Some((stop, groups)), None => match word_match(&mut groups) {
+                    Some(stop) => Some((stop, groups)), None => None, }, } } else if i < count && cp_at(i) == 0x5B {
+            // [label](target)
+            let mut label_close: Option<i64> = None; let mut j = i + 1; while j < count { if cp_at(j) == 0x5D { label_close = Some(j); break; } else if cp_at(j) == 0x5B {
+                    break; } j += 1; } let mut link: Option<i64> = None; if let Some(close) = label_close { if close + 1 < count && cp_at(close + 1) == 0x28 {
+                    let start = close + 2; let mut angle: Option<(i64, String)> = None; if start < count && cp_at(start) == 0x3C { let mut j = start + 1; while j < count {
+                            if cp_at(j) == 0x3E { if j > start + 1 && j + 1 < count && cp_at(j + 1) == 0x29 { angle = Some((j + 2, slice(start + 1, j - 1))); } break;
+                            } else if cp_at(j) == 0x3C { break; } j += 1; } } match angle { Some((stop, target)) => { groups[4] = Some(target); link = Some(stop); } None => {
+                            // [^()]* ( \( [^()]* \) [^()]* )* then \)
+                            let plain = |mut j: i64| -> i64 { while j < count && cp_at(j) != 0x28 && cp_at(j) != 0x29 { j += 1; } j }; let mut stop = plain(start); loop {
+                                if stop < count && cp_at(stop) == 0x28 { let inner = plain(stop + 1); if inner < count && cp_at(inner) == 0x29 { stop = plain(inner + 1);
+                                    } else { break; } } else { break; } } if stop < count && cp_at(stop) == 0x29 { groups[5] = Some(slice(start, stop - 1));
+                                link = Some(stop + 1); } } } } } match link { Some(stop) => Some((stop, groups)), None => match word_match(&mut groups) {
+                    Some(stop) => Some((stop, groups)), None => None, }, } } else { match word_match(&mut groups) { Some(stop) => Some((stop, groups)), None => None, } } };
+    let matches = |word_only: bool, line: &String| -> Vec<Vec<Option<String>>> { let points = decode_utf8(line); let count = rt_list_length(&points);
+        let mut acc: Vec<Vec<Option<String>>> = Vec::new(); let mut i = 0; while i < count { match match_at(word_only, line, &points, i) { Some((stop, groups)) => {
+                    acc.push(groups); i = max(stop, i + 1); } None => { i += 1; } } } acc }; let mentions = |line: String| -> Vec<String> {
+        let mut out: Vec<String> = Vec::new(); for groups in matches(false, &line) { let target = match groups[4].clone() {
+                Some(target) => Some(target), None => rt_option_map( |target: String| {
+                        // a quoted title may follow the target:
+                        // the title strip's separator is the full JS
+                        // whitespace set, so a NBSP or ideographic
+                        // space before the title also separates it,
+                        // and the cut is before that codepoint,
+                        // not its last byte
+                        let n = rt_string_length(target.clone()); if n >= 2 && target.as_bytes()[(n - 1) as usize] == b'"' {
+                            match { let mut found = None; let mut k = n - 2; while k >= 0 { if target.as_bytes()[k as usize] == b'"' { found = Some(k); break; } k -= 1; } found } {
+                                Some(open_quote) if open_quote > 0 => { let points = decode_utf8(&target); let mut before: Option<(i64, i64)> = None;
+                                    for (cp, start, len) in points { if start + len == open_quote { before = Some((cp, start)); } } match before {
+                                        Some((cp, start)) if is_space(cp) => { rt_string_sub(target.clone(), 0, start) } _ => target.clone(), } } _ => target.clone(), }
+                        } else { target.clone() } }, groups[5].clone(), ), }; match target { Some(target) => { let target = trim(target);
+                    let lower = rt_string_lowercase_ascii(target.clone()); out.push( if rt_string_length(lower.clone()) >= 5 && rt_string_sub(lower, 0, 5) == "file:" { target
+                        } else { rt_option_value( media_percent_decode_opt(target.clone()), target, ) }, ); } None => { let span = trim(rt_option_value(
+                        match groups[1].clone() { Some(span) => Some(span), None => match groups[2].clone() { Some(span) => Some(span), None => match groups[3].clone() {
+                                    Some(span) => Some(span), None => groups[6].clone(), }, }, }, "".to_string(), )); let points = decode_utf8(&span);
+                    if !rt_list_exists(|point: &(i64, i64, i64)| is_space(point.0), points.clone()) { out.push(word(span)); } else { out.push(span.clone());
+                        for groups in matches(true, &span) { if let Some(value) = rt_option_map(|value: String| word(value), groups[6].clone()) { out.push(value); } } } } } }
+        out }; let mention_path = |mention: String| -> Option<String> { let lower = rt_string_lowercase_ascii(mention.clone());
+        let file = if rt_string_contains(mention.clone(), b'*') || rt_string_contains(mention.clone(), b'?') { None } else if rt_string_length(lower.clone()) >= 5
+            && rt_string_sub(lower, 0, 5) == "file:" {
+            // a fragment names no file; another host neither.  Only
+            // a non-empty fragment rejects (url.hash): a trailing
+            // bare "#" still names the file
+            let n = rt_string_length(mention.clone()); let mut fragment = false; let mut i = 0; while i < n - 1 { if mention.as_bytes()[i as usize] == b'#' { fragment = true;
+                    break; } i += 1; } if fragment { None } else { match media_file_url_parts(mention.clone()) { Some((host, pathname)) if host == "" => rt_option_map(
+                        |pathname: String| {
+                            // decode(pathname).replace(/^\/(?=[a-z]:\/)/i,
+                            // ""): only a drive path loses its leading
+                            // slash; "/C/..." stays rooted
+                            if rt_string_length(pathname.clone()) >= 4 && pathname.as_bytes()[0] == b'/' && ((pathname.as_bytes()[1] >= b'a' && pathname.as_bytes()[1] <= b'z')
+                                    || (pathname.as_bytes()[1] >= b'A' && pathname.as_bytes()[1] <= b'Z')) && pathname.as_bytes()[2] == b':' && pathname.as_bytes()[3] == b'/'
+                            { rt_string_sub( pathname.clone(), 1, rt_string_length(pathname) - 1, ) } else { pathname } }, media_percent_decode_opt(pathname), ), _ => None, }
+            } } else { Some(mention.clone()) }; match file { None => None, Some(file) if file == "" => None, Some(file) => { let n = rt_string_length(file.clone()); if n >= 2
+                    && (file.as_bytes()[0] == b'\\' || file.as_bytes()[0] == b'/') && (file.as_bytes()[1] == b'\\' || file.as_bytes()[1] == b'/') { None } else if n >= 3
+                    && ((file.as_bytes()[0] >= b'a' && file.as_bytes()[0] <= b'z') || (file.as_bytes()[0] >= b'A' && file.as_bytes()[0] <= b'Z')) && file.as_bytes()[1] == b':'
+                    && (file.as_bytes()[2] == b'\\' || file.as_bytes()[2] == b'/') { if flavor == crate::codemode_path::Flavor::Win32 { Some(file) } else { None }
+                } else if n >= 2 && ((file.as_bytes()[0] >= b'a' && file.as_bytes()[0] <= b'z') || (file.as_bytes()[0] >= b'A' && file.as_bytes()[0] <= b'Z')) && {
+                        let mut scheme = false; let mut i = 1; while i < n { let c = file.as_bytes()[i as usize]; if c == b':' { scheme = true; break;
+                            } else if (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') || c == b'+' || c == b'-' || c == b'.' { i += 1;
+                            } else { break; } } scheme } { None } else if n >= 2 && file.as_bytes()[0] == b'~' && (file.as_bytes()[1] == b'\\' || file.as_bytes()[1] == b'/') {
+                    rt_option_map( |home: String| { let joined: String = crate::codemode_path::join( flavor.clone(), vec![ home, rt_string_sub(file.clone(), 2, n - 2), ], ); joined
+                        }, home.clone(), ) } else { Some(file) } } } }; let playable_extension = |line: &String| { let lower = rt_string_lowercase_ascii(line.clone());
+        rt_list_exists( |ext: &&str| { let mut found = false; let mut i = 0; while i + rt_string_length(*ext) <= rt_string_length(lower.clone()) {
+                    if rt_string_sub(lower.clone(), i, rt_string_length(*ext)) == *ext { found = true; break; } i += 1; } found }, vec![".mp4", ".mov", ".m4v"], ) };
+    let mut files: Vec<String> = Vec::new(); for line in rt_string_split_on_char(b'\n', text) { if playable_extension(&line) { for mention in mentions(line) {
+                if let Some(file) = mention_path(mention) { let resolved: String = crate::codemode_path::resolve( flavor.clone(), directory.clone(), vec![file], );
+                    files.push(resolved); } } } } let mut seen: Vec<String> = Vec::new(); let mut out: Vec<(String, String)> = Vec::new(); for file in files {
+        if rt_list_mem(file.clone(), seen.clone()) { continue; } seen.push(file.clone()); match media_mime_of_name(Some(flavor.clone()), file.clone()) { Some(mime)
+                if rt_list_mem(mime.clone(), media_playable_mimes()) && !(rt_string_length(file.clone()) >= 2 && file.as_bytes()[0] == b'\\' && file.as_bytes()[1] == b'\\') =>
+            { out.push((file, mime)); } _ => {} } } out }
 // model.ts viewerMedia: each file once at first appearance; the
 // index is [item]'s file, or the last item without one
-}}}
-
-
-}}}}}}} }}}}}} }} }}}}}}} }}}}}}}} }}}}}}}}}}}}}}}} }}}}}}}}}}}}}}}}}}}}}}}}
-} // RT-TODO: brace balance, missing close(s) before next item
-pub fn media_viewer_items(item: Option<RtTodo>, items: i64) -> Vec<String> {
-  let seen = Vec::new() ;
-  let unique =
-    rt_list_filter
-      (|entry|
-        let key = media_source_key(entry) ;
-        if rt_list_mem_assoc(key, seen) { false
-        } else { {
-          seen:  (key, rt_list_length(&seen)) /*RT-TODO(cons)*/ :: seen,
-          true
-        })
-      items
-  ;
-  let index_ =
-    match item {
-    Some(item) => rt_option_value((rt_list_assoc_opt((media_source_key(item)), seen)), 0, None => rt_list_length(&unique) - 1, )}
-  ;
-  (unique, max(0, index_))
-
+pub fn media_viewer_items( item: Option<MediaItem>, items: Vec<MediaItem>, ) -> (Vec<MediaItem>, i64) { let mut seen: Vec<(String, i64)> = Vec::new();
+    let mut unique: Vec<MediaItem> = Vec::new(); for entry in items { let key = media_source_key(entry.clone()); if rt_list_mem_assoc(key.clone(), seen.clone()) { continue; }
+        seen.push((key, rt_list_length(&seen))); unique.push(entry); } let index = match item { Some(item) => rt_option_value(
+            rt_list_assoc_opt(media_source_key(item), seen.clone()), 0, ), None => rt_list_length(&unique) - 1, }; (unique, max(0, index)) }
 // viewer.tsx unsupported()
-}
-
-
-}
-pub fn media_playable_hint() -> String {
-  "The viewer plays MP4, MOV and M4V files with H.264 video and AAC audio.".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn media_unsupported(item: MediaItem) -> Option<RtTodo> {
-  match item.kind {
-  MediaKind::Media_other => Some(vec![ "No preview for this file", item.mime ]),
-  MediaKind::Media_video( if, !(, media_is_playable((item)))) =>
-      Some(
-        vec![
-          "Can't play ".to_string() +  (if item.mime == "" { "this video".to_string() } else { item.mime),
-          media_playable_hint()]),
-  _ => None
-
+pub fn media_playable_hint() -> String { "The viewer plays MP4, MOV and M4V files with H.264 video and AAC audio." .to_string() }
+pub fn media_unsupported(item: MediaItem) -> Option<Vec<String>> { match item.kind { MediaKind::Media_other => {
+            Some(vec!["No preview for this file".to_string(), item.mime.clone()]) } MediaKind::Media_video if !media_is_playable(item.clone()) => Some(vec![
+            "Can't play ".to_string() + if item.mime == "" { "this video" } else { item.mime.as_str() }, media_playable_hint(), ]), _ => None, } }
 // tile.tsx formatDuration / seek-bar.tsx formatTimecode
-}}
-
-
-}
-pub fn media_format_duration(seconds: i64) -> String {
-  let total = max(0, (int_of_float (rt_float_round(seconds)))) ;
-  let minutes = total / 60 ;
-  let clock = format!("{{}}:{{}}".to_string(), (minutes % 60), (total % 60)) ;
-  if total >= 3600 {
-    format!("{{}}:{{}}".to_string(), (total / 3600))
-      (if rt_string_length(clock) < 5 { "0".to_string() +  clock } else { clock)
-  } else { clock
-}
-
-
-}}
-pub fn media_format_timecode(seconds: i64) -> bool {
-  media_format_duration((rt_float_floor((max( 0.0, seconds)))))
-
+pub fn media_format_duration(seconds: f64) -> String { let total = max(0, rt_float_round(seconds) as i64); let minutes = total / 60;
+    let clock = format!("{}:{:02}", minutes % 60, total % 60); if total >= 3600 { format!( "{}:{}", total / 3600, if rt_string_length(clock.clone()) < 5 {
+                "0".to_string() + &clock } else { clock } ) } else { clock } }
+pub fn media_format_timecode(seconds: f64) -> String { media_format_duration(rt_float_floor(if seconds > 0.0 { seconds } else { 0.0 })) }
 // viewer.tsx geometry: roomy at height >= 22 (header/stage/
 // controls gain a margin row), filmstrip over 1 item at
 // height >= 24 (CARD_HEIGHT 4 + name row, marginTop 1)
-}
-
-
-pub fn media_roomy(height: i64) -> bool {
- height >= 22
-}
-
-
-pub fn media_filmstrip(height: i64, count: i64) -> String {
- count > 1 && height >= 24
-
+pub fn media_roomy(height: i64) -> bool { height >= 22 }
+pub fn media_filmstrip(height: i64, count: i64) -> bool { count > 1 && height >= 24 }
 // viewer.tsx strip(): cards share the width evenly within
 // [12,18], the window keeps the current item near its middle
-}
-
-
-pub fn media_strip(width: i64, count: i64, index_: i64) -> String {
-  if count <= 0 { (12, 0, 0)
-  } else {
-    let room = width - 4 + 2 ;
-    let card = max(12, (min( 18, (room / count - 2)))) ;
-    let shown = max(1, (min( count, (room / (card + 2))))) ;
-    let first = max(0, (min (count - shown) (index_ - (, shown) / 2))) ;
-    (card, first, shown)
-
+pub fn media_strip(width: i64, count: i64, index: i64) -> (i64, i64, i64) { if count <= 0 { (12, 0, 0) } else { let room = width - 4 + 2;
+        let card = max(12, min(18, room / count - 2)); let shown = max(1, min(count, room / (card + 2))); let first = max(0, min(count - shown, index - (shown / 2)));
+        (card, first, shown) } }
 // pip.tsx geometry: width clamp(round(w/3), min(24,w), 48);
 // video height from aspect (16/9 until metadata), at most half
 // the terminal; until dragged it sits right, above the prompt
 // (top = h - videoHeight - 10), clamped on screen
-}
-
-
-}
-pub fn media_pip_width(width: i64) -> i64 {
- max((min( 24, width)), (min( 48, ((width + 1) / 3))))
-}
-
-
-pub fn media_pip_video_height(width: i64, height: i64, aspect: Option<RtTodo>) -> i64 {
-  let aspect = rt_option_value(aspect, (16.0 / 9.0));
-  // cellAspect defaults to 2 without a pixel resolution
-  max(2, (min (int_of_float (rt_float_round((float_of_int( width) / (aspect * 2.0))))) (height / 2)))
-}
-
+pub fn media_pip_width(width: i64) -> i64 { max(min(24, width), min(48, (width + 1) / 3)) }
+pub fn media_pip_video_height( width: i64, height: i64, aspect: Option<f64>, ) -> i64 { let aspect = rt_option_value(aspect, 16.0 / 9.0);
+    // cellAspect defaults to 2 without a pixel resolution
+    max( 2, min( rt_float_round(width as f64 / (aspect * 2.0)) as i64, height / 2, ), ) }

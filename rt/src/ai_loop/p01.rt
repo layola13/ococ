@@ -1,0 +1,466 @@
+// Ported from lib/ai_loop.ml (ococ 0.1.249).
+/* Port of opencode packages/ai/src/loop.ts (read as text only):
+   pendingCalls / stepAssistant / stepMessages / nextRequest /
+   addUsage / collect. The schema shapes are the ai package's
+   Message / ToolCallPart / Usage / LLMRequest, kept as plain records;
+   the Effect Stream in collect becomes a list fold with the same
+   step-boundary semantics.  */
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub namespace: Option<String>,
+    pub input: crate::json::Json,
+    pub provider_executed: Option<bool>,
+    pub native: Option<crate::json::Json>,
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum Part {
+    Text(String),
+    Tool_call(ToolCall),
+    Other(crate::json::Json),
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ToolChanges {
+    pub add: Vec<crate::tool_updates::Entry>,
+    pub remove: Vec<String>,
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Message {
+    // "system" | "user" | "assistant" | "tool"
+    pub role: String,
+    pub content: Vec<Part>,
+    pub tools: Option<ToolChanges>,
+    // tool result messages
+    pub tool_id: Option<String>,
+    pub tool_name: Option<String>,
+    pub tool_namespace: Option<String>,
+    pub tool_result: Option<crate::json::Json>,
+    pub tool_native: Option<crate::json::Json>,
+}
+pub fn message(
+    role: String,
+    content: Vec<Part>,
+    tools: Option<ToolChanges>,
+    tool_id: Option<String>,
+    tool_name: Option<String>,
+    tool_namespace: Option<String>,
+    tool_result: Option<crate::json::Json>,
+    tool_native: Option<crate::json::Json>,
+) -> Message {
+    Message {
+        role,
+        content,
+        tools,
+        tool_id,
+        tool_name,
+        tool_namespace,
+        tool_result,
+        tool_native,
+    }
+}
+pub fn user(text: String) -> Message {
+    message(
+        "user".to_string(),
+        vec![Part::Text(text)],
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+}
+pub fn system(text: String) -> Message {
+    message(
+        "system".to_string(),
+        vec![Part::Text(text)],
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+}
+pub fn assistant(content: Vec<Part>) -> Message {
+    message(
+        "assistant".to_string(),
+        content,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+}
+/* Message.tools: an empty system message carrying the changes.
+   Removals may name tools or entries; only names are stored.  */
+pub fn tools_message(
+    add: Option<Vec<crate::tool_updates::Entry>>,
+    remove: Option<Vec<String>>,
+) -> Message {
+    message(
+        "system".to_string(),
+        Vec::new(),
+        Some(ToolChanges {
+            add: add.unwrap_or_default(),
+            remove: remove.unwrap_or_default(),
+        }),
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+}
+// OCaml: tool_message ~id ~name ?namespace ?native result.
+pub fn tool_message(
+    id: String,
+    name: String,
+    result: crate::json::Json,
+    namespace: Option<String>,
+    native: Option<crate::json::Json>,
+) -> Message {
+    message(
+        "tool".to_string(),
+        Vec::new(),
+        None,
+        Some(id),
+        Some(name),
+        namespace,
+        Some(result),
+        native,
+    )
+}
+pub fn tool_calls_of(msg: &Message) -> Vec<ToolCall> {
+    msg.content
+        .iter()
+        .filter_map(|part| match part {
+            Part::Tool_call(call) => Some(call.clone()),
+            _ => None,
+        })
+        .collect()
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ToolChoice {
+    // "auto" | "none" | "required" | "tool"
+    pub kind: String,
+    pub disable_parallel: Option<bool>,
+}
+#[derive(Clone, Debug, Drop)]
+pub struct Request {
+    pub model_id: String,
+    pub provider: String,
+    pub tools: Vec<crate::tool_updates::Entry>,
+    pub messages: Vec<Message>,
+    pub tool_choice: Option<ToolChoice>,
+    // model capabilities.tools.updates, for planToolUpdates
+    pub tool_updates: Option<Vec<String>>,
+    // protocol tool-update encoding kinds; None = no encoding
+    pub encoding_kinds: Option<Vec<String>>,
+    pub declarable: Option<fn(crate::tool_updates::Entry) -> bool>,
+    pub placeable: Option<fn(Request, i64) -> bool>,
+}
+pub fn request(
+    model_id: String,
+    provider: String,
+    messages: Vec<Message>,
+    tools: Option<Vec<crate::tool_updates::Entry>>,
+    tool_choice: Option<ToolChoice>,
+    tool_updates: Option<Vec<String>>,
+    encoding_kinds: Option<Vec<String>>,
+    declarable: Option<fn(crate::tool_updates::Entry) -> bool>,
+    placeable: Option<fn(Request, i64) -> bool>,
+) -> Request {
+    Request {
+        model_id,
+        provider,
+        tools: tools.unwrap_or_default(),
+        messages,
+        tool_choice,
+        tool_updates,
+        encoding_kinds,
+        declarable,
+        placeable,
+    }
+}
+// Usage (schema): every meter addUsage combines.
+pub type Meter = Vec<(String, Option<f64>)>;
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Flow {
+    pub input: Option<Meter>,
+    pub output: Option<Meter>,
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Usage {
+    pub context_tokens: Option<f64>,
+    pub input_tokens: Option<f64>,
+    pub output_tokens: Option<f64>,
+    pub non_cached_input_tokens: Option<f64>,
+    pub cache_read_input_tokens: Option<f64>,
+    pub cache_write_input_tokens: Option<f64>,
+    pub reasoning_tokens: Option<f64>,
+    pub total_tokens: Option<f64>,
+    pub web_searches: Option<f64>,
+    pub image: Option<Flow>,
+    pub audio: Option<Flow>,
+    pub video: Option<Flow>,
+    pub experimental: Option<Meter>,
+    // usd, source
+    pub cost: Option<(f64, String)>,
+    pub native: Option<crate::json::Json>,
+}
+pub fn empty_usage() -> Usage {
+    Usage {
+        context_tokens: None,
+        input_tokens: None,
+        output_tokens: None,
+        non_cached_input_tokens: None,
+        cache_read_input_tokens: None,
+        cache_write_input_tokens: None,
+        reasoning_tokens: None,
+        total_tokens: None,
+        web_searches: None,
+        image: None,
+        audio: None,
+        video: None,
+        experimental: None,
+        cost: None,
+        native: None,
+    }
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Response {
+    pub message: Message,
+    pub finish_reason: String,
+    pub usage: Option<Usage>,
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct PendingCall {
+    pub call: ToolCall,
+    pub error: Option<String>,
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ToolInputError {
+    pub id: String,
+    pub name: String,
+    pub namespace: Option<String>,
+    pub raw: String,
+}
+pub fn invalid_call(event: ToolInputError) -> ToolCall {
+    ToolCall {
+        id: event.id,
+        name: event.name,
+        namespace: event.namespace,
+        input: crate::json::Json::Object(Vec::new()),
+        provider_executed: None,
+        native: None,
+    }
+}
+/* Client calls to answer after a step. None are left when the step
+   hits the output token limit, which may have cut its calls off.  */
+pub fn pending_calls(
+    response: Response,
+    invalid: Vec<ToolInputError>,
+) -> Vec<PendingCall> {
+    if response.finish_reason == "length" {
+        Vec::new()
+    } else {
+        let mut out: Vec<PendingCall> = tool_calls_of(&response.message)
+            .into_iter()
+            .filter(|call| call.provider_executed != Some(true))
+            .map(|call| PendingCall { call, error: None })
+            .collect();
+        out.extend(invalid.into_iter().map(|event| PendingCall {
+            error: Some(format!(
+                "Invalid tool arguments: the input is not valid JSON. Received: {}",
+                event.raw
+            )),
+            call: invalid_call(event),
+        }));
+        out
+    }
+}
+pub fn with_invalid_calls(msg: Message, calls: Vec<ToolCall>) -> Message {
+    if calls.is_empty() {
+        msg
+    } else {
+        let mut msg = msg;
+        msg.content
+            .extend(calls.into_iter().map(Part::Tool_call));
+        msg
+    }
+}
+pub fn step_assistant(
+    response: Response,
+    calls: Vec<PendingCall>,
+) -> Message {
+    with_invalid_calls(
+        response.message,
+        calls
+            .into_iter()
+            .filter_map(|item| {
+                if item.error.is_none() {
+                    None
+                } else {
+                    Some(item.call)
+                }
+            })
+            .collect(),
+    )
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct DispatchResult {
+    pub result: crate::json::Json,
+    pub events: Vec<crate::json::Json>,
+}
+pub fn step_messages(
+    response: Response,
+    calls: Vec<PendingCall>,
+    results: Vec<DispatchResult>,
+) -> Vec<Message> {
+    let mut out = vec![step_assistant(response, calls.clone())];
+    out.extend(calls.into_iter().enumerate().map(|(i, item)| {
+        tool_message(
+            item.call.id,
+            item.call.name,
+            results[i].result.clone(),
+            item.call.namespace,
+            item.call.native,
+        )
+    }));
+    out
+}
+/* The request for the step after [response]. A caller's forced
+   toolChoice applies to the first step only.  */
+pub fn next_request(
+    req: Request,
+    response: Response,
+    calls: Vec<PendingCall>,
+    results: Vec<DispatchResult>,
+) -> Request {
+    let mut req = req;
+    req.tool_choice = match req.tool_choice.take() {
+        Some(choice) if choice.kind == "required" || choice.kind == "tool" => {
+            Some(ToolChoice {
+                kind: "auto".to_string(),
+                disable_parallel: choice.disable_parallel,
+            })
+        }
+        other => other,
+    };
+    req.messages.extend(step_messages(response, calls, results));
+    req
+}
+pub fn add_count(left: Option<f64>, right: Option<f64>) -> Option<f64> {
+    match (left, right) {
+        (None, None) => None,
+        _ => Some(left.unwrap_or(0.0) + right.unwrap_or(0.0)),
+    }
+}
+pub fn add_counts(
+    left: Option<Meter>,
+    right: Option<Meter>,
+) -> Option<Meter> {
+    match (left, right) {
+        (None, right) => right,
+        (left, None) => left,
+        (Some(left), Some(right)) => {
+            let mut keys: Vec<String> =
+                left.iter().map(|(key, _)| key.clone()).collect();
+            for (key, _) in &right {
+                if !keys.contains(key) {
+                    keys.push(key.clone());
+                }
+            }
+            let lookup = |meter: &Meter, key: &str| -> Option<f64> {
+                meter
+                    .iter()
+                    .find(|(other, _)| other == key)
+                    .and_then(|(_, value)| *value)
+            };
+            Some(
+                keys.into_iter()
+                    .map(|key| {
+                        let value =
+                            add_count(lookup(&left, &key), lookup(&right, &key));
+                        (key, value)
+                    })
+                    .collect(),
+            )
+        }
+    }
+}
+pub fn add_flow(left: Option<Flow>, right: Option<Flow>) -> Option<Flow> {
+    match (left, right) {
+        (None, right) => right,
+        (left, None) => left,
+        (Some(left), Some(right)) => Some(Flow {
+            input: add_counts(left.input, right.input),
+            output: add_counts(left.output, right.output),
+        }),
+    }
+}
+// A total is the host's charge only when every step's is.
+pub fn add_cost(
+    left: Option<(f64, String)>,
+    right: Option<(f64, String)>,
+) -> Option<(f64, String)> {
+    match (left, right) {
+        (None, right) => right,
+        (left, None) => left,
+        (Some((a, source_a)), Some((b, source_b))) => Some((
+            a + b,
+            if source_a == "provider" && source_b == "provider" {
+                "provider".to_string()
+            } else {
+                "estimate".to_string()
+            },
+        )),
+    }
+}
+/* Sum usage across steps. Context size is the latest call's, and
+   provider-native payloads do not carry over.  */
+pub fn add_usage(
+    total: Option<Usage>,
+    step: Option<Usage>,
+) -> Option<Usage> {
+    match (total, step) {
+        (None, step) => step,
+        (total, None) => total,
+        (Some(total), Some(step)) => Some(Usage {
+            context_tokens: match step.context_tokens {
+                latest @ Some(_) => latest,
+                None => total.context_tokens,
+            },
+            input_tokens: add_count(total.input_tokens, step.input_tokens),
+            output_tokens: add_count(total.output_tokens, step.output_tokens),
+            non_cached_input_tokens: add_count(
+                total.non_cached_input_tokens,
+                step.non_cached_input_tokens,
+            ),
+            cache_read_input_tokens: add_count(
+                total.cache_read_input_tokens,
+                step.cache_read_input_tokens,
+            ),
+            cache_write_input_tokens: add_count(
+                total.cache_write_input_tokens,
+                step.cache_write_input_tokens,
+            ),
+            reasoning_tokens: add_count(
+                total.reasoning_tokens,
+                step.reasoning_tokens,
+            ),
+            total_tokens: add_count(total.total_tokens, step.total_tokens),
+            web_searches: add_count(total.web_searches, step.web_searches),
+            image: add_flow(total.image, step.image),
+            audio: add_flow(total.audio, step.audio),
+            video: add_flow(total.video, step.video),
+            experimental: add_counts(total.experimental, step.experimental),
+            cost: add_cost(total.cost, step.cost),
+            native: None,
+        }),
+    }
+}

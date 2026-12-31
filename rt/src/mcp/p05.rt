@@ -343,11 +343,11 @@ pub struct SocketAttach {
     pub ended: EndedFn,
 }
 pub fn unix_socketpair() -> (i64, i64) {
-    panic!("RT-STUB: Unix.socketpair PF_UNIX SOCK_STREAM not in rattle std; socket attach transport not yet implemented")
+    panic!("RT-STUB: Unix.socketpair PF_UNIX SOCK_STREAM (no crate::cshim socketpair yet); socket attach transport not yet implemented")
 }
 pub fn unix_shutdown(fd: i64) {
     let _ = fd;
-    panic!("RT-STUB: Unix.shutdown SHUTDOWN_ALL not in rattle std")
+    panic!("RT-STUB: Unix.shutdown SHUTDOWN_ALL (no crate::cshim shutdown yet)")
 }
 pub fn attach_socket(
     version: &str, elicitation: Option<Arc<ElicitationHandler>>,
@@ -362,7 +362,7 @@ pub fn attach_socket(
     // would keep the attach transport from ever seeing EOF.
     // RT-TODO: Unix.set_close_on_exec ours/theirs (no rattle std route yet).
     let (stderr_read, stderr_write) = unix_pipe();
-    crate::platform::process::set_nonblock(stderr_read);
+    crate::platform::process::set_nonblock(stderr_read as i32);
     try_unix_close(stderr_write);
     let client = Arc::new(Client {
         name: name.to_string(), directory: directory.to_string(),

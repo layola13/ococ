@@ -81,7 +81,7 @@ pub fn lock_filename(id: &str) -> String {
 // replace with a real flock extern.
 fn stub_lockf(_fd: &std::fs::File, _lock: bool) {
     // RT-STUB: Unix.lockf
-    panic!("RT-STUB: Unix.lockf not yet implemented");
+    panic!("RT-STUB: Unix.lockf (no crate::cshim flock yet)");
 }
 
 pub fn with_file_lock<T: Drop, F: FnOnce() -> T + Drop>(lock_dir: Option<&str>, id: &str, f: F) -> T {
@@ -280,7 +280,7 @@ pub struct TokenResponse {
 }
 
 pub fn parse_token_response(body: &str) -> Result<TokenResponse, String> {
-    match crate::json::parse(body.to_string()) {
+    match crate::json::parse(body) {
         Err(_) => Err("token response is not valid JSON".to_string()),
         Ok(json) => {
             let string_field = |name: &str| match crate::json::find(name, &json) {
@@ -292,7 +292,7 @@ pub fn parse_token_response(body: &str) -> Result<TokenResponse, String> {
                     access_token,
                     refresh_token,
                     expires_in: match crate::json::find("expires_in", &json) {
-                        Some(value) => crate::json::as_int(value),
+                        Some(value) => crate::json::as_int(&value),
                         None => None,
                     },
                     scope: string_field("scope"),
@@ -306,8 +306,8 @@ pub fn parse_token_response(body: &str) -> Result<TokenResponse, String> {
 }
 
 pub fn is_invalid_grant(body: &str) -> bool {
-    match crate::json::parse(body.to_string()) {
-        Ok(json) => crate::json::find("error", &json) == Some(&Json::String("invalid_grant".to_string())),
+    match crate::json::parse(body) {
+        Ok(json) => crate::json::find("error", &json) == Some(Json::String("invalid_grant".to_string())),
         Err(_) => false,
     }
 }

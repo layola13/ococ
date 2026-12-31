@@ -506,14 +506,82 @@ pub fn open_editor<S: Fn() + Drop, R: Fn() + Drop>(cwd: Option<String>,
         }
     };
     if let Some(suspend) = &suspend { suspend(); }
-    // RT-STUB: spawning the editor (create_process_env + waitpid)
-    // needs the C shim (rt/C-SHIM.md); never fake an edited result.
-    // The temp file and resume still run before the loud panic.
-    let _ = &cwd;
-    let _ = &editor;
+    // Spawn the editor through crate::cshim (rt/C-SHIM.md) with
+    // inherited stdio, wait for it, then read the temp file back.
+    // waitpid reports the OS signal number; the original's exit
+    // signal is Node's name string, so an editor killed by
+    // SIGSEGV/SIGUSR1 reads as that name, not a number.
+    fn signal_name(signal: i64) -> String {
+        let names = [
+            "SIGHUP", "SIGINT", "SIGQUIT", "SIGILL", "SIGTRAP",
+            "SIGABRT", "SIGBUS", "SIGFPE", "SIGKILL", "SIGUSR1",
+            "SIGSEGV", "SIGUSR2", "SIGPIPE", "SIGALRM", "SIGTERM",
+            "SIGSTKFLT", "SIGCHLD", "SIGCONT", "SIGSTOP", "SIGTSTP",
+            "SIGTTIN", "SIGTTOU", "SIGURG", "SIGXCPU", "SIGXFSZ",
+            "SIGVTALRM", "SIGPROF", "SIGWINCH", "SIGIO", "SIGPWR",
+            "SIGSYS",
+        ];
+        if signal > 0 && (signal as usize) <= names.len() {
+            names[(signal - 1) as usize].to_string()
+        } else {
+            signal.to_string()
+        }
+    }
+    let result = (|| -> Result<Option<String>, String> {
+        // editor.split(" "): empty parts stay arguments
+        let mut argv: Vec<String> =
+            editor.split(' ').map(|part| part.to_string()).collect();
+        argv.push(file.clone());
+        // editor.ts: cwd is used when it existsSync, not only when
+        // it is a directory -- an existing file (or an unsearchable
+        // directory) is handed to spawn and fails there, rather
+        // than silently falling back to the process cwd and
+        // opening the editor anyway. A missing path (broken
+        // symlink included) does fall back.
+        let spawn_cwd = match &cwd {
+            Some(dir) if dir != "" && std::path::Path::new(dir).exists() => {
+                Some(dir.clone())
+            }
+            _ => None,
+        };
+        let child = crate::cshim::spawn(&crate::cshim::SpawnOptions {
+            argv,
+            env: None,
+            cwd: spawn_cwd,
+            stdin: crate::cshim::Stdio::Inherit,
+            stdout: crate::cshim::Stdio::Inherit,
+            stderr: crate::cshim::Stdio::Inherit,
+        })
+        .map_err(|error| error.message())?;
+        match child.wait().map_err(|error| error.message())? {
+            crate::cshim::ExitStatus::Exited(0) => {
+                let content = std::fs::read(&file)
+                    .map(|bytes| {
+                        String::from_utf8_lossy(&bytes).into_owned()
+                    })
+                    .map_err(|error| error.to_string())?;
+                if content.is_empty() {
+                    Ok(None)
+                } else {
+                    Ok(Some(content))
+                }
+            }
+            crate::cshim::ExitStatus::Exited(code) => {
+                Err(format!("Editor exited with code {}", code))
+            }
+            crate::cshim::ExitStatus::Signaled(signal)
+            | crate::cshim::ExitStatus::Stopped(signal) => Err(format!(
+                "Editor exited with signal {}",
+                signal_name(signal as i64)
+            )),
+            crate::cshim::ExitStatus::Continued => {
+                Err("Editor exited with signal SIGCONT".to_string())
+            }
+        }
+    })();
     let _ = std::fs::remove_file(&file);
     if let Some(resume) = &resume { resume(); }
-    panic!("RT-STUB: open_editor spawn editor, C shim not landed (rt/C-SHIM.md)")
+    result
 }
 
 // --- submit / clear ---

@@ -214,7 +214,7 @@ pub fn format_value(base: i64, value: &Json) -> String {
                 + "]"}
         Json::Object(fields) if fields.is_empty() => "{}".to_string(), Json::Object(fields) => {
             let parts: Vec<String> = fields.iter().map(|(key, value)| { spaces(base + 2)
-                        + &crate::json::to_string(Json::String(key.clone()))
+                        + &crate::json::to_string(&Json::String(key.clone()))
                         + ": "
                         + &format_value(base + 2, value)
                 }).collect();
@@ -223,7 +223,7 @@ pub fn format_value(base: i64, value: &Json) -> String {
                 + "\n"
                 + &spaces(base)
                 + "}"}
-        value => crate::json::to_string(value.clone()),}}
+        value => crate::json::to_string(value),}}
 
 // ---- range formatting (jsonc-parser format) ----
 
@@ -475,7 +475,7 @@ pub fn insert_property(text: &str, info: &ObjectInfo, key: &str, value: &Json,) 
                     line_indent(text, info.object_end).unwrap_or(parent_indent)} else {
                     parent_indent + 2}}
         }, None => parent_indent + 2,};
-    let property = crate::json::to_string(Json::String(key.to_string()))
+    let property = crate::json::to_string(&Json::String(key.to_string()))
         + ": "
         + &format_value(indent, value);
     let (point, inserted_text, key_offset): (i64, String, i64) = match (&last, info.trailing_comma) {
@@ -596,7 +596,7 @@ pub fn modify(text: &str, path: &[String], value: &Json) -> Option<String> {
         // object, trailing comments move after it
         let property = match path.split_first() {
             Some((key, rest)) => {
-                crate::json::to_string(Json::String(key.clone()))
+                crate::json::to_string(&Json::String(key.clone()))
                     + ": "
                     + &format_value(2, &nest(rest, value))}
             None => String::new(),};
@@ -613,7 +613,7 @@ pub fn modify(text: &str, path: &[String], value: &Json) -> Option<String> {
                 if parse_object(&text, first).is_none() {
                     let property = match path.split_first() {
                         Some((key, rest)) => {
-                            crate::json::to_string(Json::String(key.clone())) + ": "
+                            crate::json::to_string(&Json::String(key.clone())) + ": "
                                 + &format_value(2, &nest(rest, value))}
                         None => String::new(),};
                     Some(replace_span(&text, first + 1, first + 1, &("\n  ".to_string() + &property),))} else {

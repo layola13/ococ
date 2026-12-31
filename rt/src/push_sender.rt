@@ -1,399 +1,422 @@
-// Ported from lib/push_sender.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
-fn list_exists<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.into_iter().any(|x| f(&x)) }
-fn list_filter<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
-fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
-fn list_iter<T: Drop, F: FnMut(T) + Drop>(mut f: F, xs: Vec<T>) { for x in xs { f(x); } }
-fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-fn hashtbl_create<K: std::hash::Hash + Eq + Drop, V: Drop>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
-fn hashtbl_find_opt<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: &K) -> Option<V> { t.get(k).cloned() }
-fn hashtbl_mem<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &std::collections::HashMap<K, V>, k: &K) -> bool { t.contains_key(k) }
-fn list_assoc_opt<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(key, _)| *key == k).map(|(_, v)| v) }
-fn list_length<T: Drop>(xs: Vec<T>) -> i64 { xs.into_iter().count() as i64 }
-fn list_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool { xs.into_iter().any(|y| y == x) }
-fn list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.into_iter().any(|(key, _)| key == k) }
-fn list_remove_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> { xs.into_iter().filter(|(key, _)| *key != k).collect() }
-fn list_rev<T: Drop>(xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.reverse(); v }
-fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
-fn string_concat<S: AsRef<str> + Drop>(sep: &str, parts: Vec<S>) -> String { parts.iter().map(|p| p.as_ref()).collect::<Vec<_>>().join(sep) }
-fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
-fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
-fn string_trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
-
-fn string_of_int(n: i64) -> String { n.to_string() }
-
-/* push/sender.ts + push/watcher.ts: sealed notification delivery
-   and the event watcher that decides what to notify.
-
-   The sender is written over injected targets/kv/post so the
-   server layer supplies devices, bells, settings, durable kv and
-   the https POST; the watcher is a state machine over injected
-   session lookup + send/clear. Message shaping (body cap, the
-   2600-byte truncation ladder), level resolution, sent records,
-   retry/remove-gone delivery and clear semantics follow the
-   original exactly. */
-pub fn max_message_bytes() {
-2600
-}
-pub fn max_body_chars() {
-200
-}
-pub fn attempts() {
-3
-}
-pub fn viewed_after_ms() {
-5000
-}
-#[derive(Drop)]
+// Ported from lib/push_sender.ml (ococ 0.1.249).
+// push/sender.ts + push/watcher.ts: sealed notification delivery
+// and the event watcher that decides what to notify.
+//
+// The sender is written over injected targets/kv/post so the
+// server layer supplies devices, bells, settings, durable kv and
+// the https POST; the watcher is a state machine over injected
+// session lookup + send/clear. Message shaping (body cap, the
+// 2600-byte truncation ladder), level resolution, sent records,
+// retry/remove-gone delivery and clear semantics follow the
+// original exactly.
+use crate::json::Json;
+use std::collections::HashMap;
+pub fn max_message_bytes() -> i64 { 2600 }
+pub fn max_body_chars() -> i64 { 200 }
+pub fn attempts() -> i64 { 3 }
+pub fn viewed_after_ms() -> i64 { 5000 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Notification {
     pub id: String,
-    pub type_: String,
+    pub type_: String, // turn | form | permission | plugin
     pub session_id: String,
     pub directory: String,
     pub time: i64,
     pub title: String,
     pub body: String,
-    pub data: crate::json::Json,
+    pub data: Json,
     pub attention: bool,
-}/* JS [...text] code-point slices. */
-pub fn codepoint_strings<T0: Drop>(s: T0) {
-list_map(snd, (crate::tui_util::codepoints(s)))
 }
-pub fn take_codepoints<T0: Drop, T1: Drop>(n: T0, s: T1) {
-let parts = codepoint_strings(s);
-  if list_length(parts) <= n { s
-  } else { string_concat("", (list_filteri (|i _| i < n) parts })
+// JS [...text] code-point slices.
+pub fn codepoint_strings(s: &str) -> Vec<String> {
+    crate::tui_util::codepoints(s).into_iter().map(|(_, part)| part).collect()
 }
-pub fn last_codepoints<T0: Drop, T1: Drop>(n: T0, s: T1) {
-let parts = codepoint_strings(s);
-  let len = list_length(parts);
-  if len <= n { s
-  } else {
-    string_concat("", (list_filteri (|i _| i >= len - n) parts))
-}}
-pub fn capped_body<T0: Drop>(body: T0) {
-if list_length((codepoint_strings(body))) > max_body_chars {
-    take_codepoints((max_body_chars() - 1), body) + "…"
-  } else { body
-}}
-pub fn json_bytes<T0: Drop>(value: T0) {
-string_length((crate::json::to_string(value)))
+pub fn take_codepoints(n: i64, s: &str) -> String {
+    let parts = codepoint_strings(s);
+    if parts.len() as i64 <= n {
+        s.to_string()
+    } else {
+        parts.iter().take(n.max(0) as usize).cloned().collect::<Vec<String>>().join("")
+    }
 }
-pub fn fields_of() {
-pub crate: :json::Object fields => fields, _ => Vec::new(),
+pub fn last_codepoints(n: i64, s: &str) -> String {
+    let parts = codepoint_strings(s);
+    let len = parts.len() as i64;
+    if len <= n {
+        s.to_string()
+    } else {
+        parts.iter().skip((len - n).max(0) as usize).cloned()
+            .collect::<Vec<String>>().join("")
+    }
 }
-pub fn set_field<T0: Drop, T1: Drop, T2: Drop>(fields: T0, name: T1, value: T2) {
-if list_mem_assoc(name, fields) {
-    list_map (|(k, v)| if k = name { (k, value) } else { (k, v)) fields
-  } else { fields + [ (name, value) ]
-}}}
-pub fn drop_field<T0: Drop, T1: Drop>(fields: T0, name: T1) {
-list_remove_assoc(name, fields)
-
-/* sender.ts shorten: drop code points from the end until the JSON
-   saving covers [needed] plus the ellipsis; undefined when nothing
-   is left. */
+pub fn capped_body(body: &str) -> String {
+    if codepoint_strings(body).len() as i64 > max_body_chars() {
+        format!("{}…", take_codepoints(max_body_chars() - 1, body))
+    } else {
+        body.to_string()
+    }
 }
-pub fn shorten<T0: Drop, T1: Drop>(text: T0, needed: T1) {
-let mut parts = (codepoint_strings(text));
-  let mut dropped = 0;
-  while parts != Vec::new() && dropped < needed + 3 {
-    match list_rev(parts) { /* RT-TODO: match arms/close */
-    [last, rest @ ..] =>         dropped =
-          dropped + (json_bytes((crate::json::Json::String(last))) - 2);
-        parts = list_rev(rest)
-    Vec::new() => ()
-  };
-  if parts == Vec::new() { None } else { Some (string_concat("", parts) + "…" }
-
-/* The truncation ladder over the data object; returns the message
-   JSON text. Mirrors sender.ts message(). */
-}}
-pub fn message_json<T0: Drop, T1: Drop, T2: Drop>(directory: T0, true_arg1: T1, notification: T2) /* RT-TODO: labelled/optional params */ {
-let mut data = (fields_of notification.data);
-  let build () =
-    crate::json::Object
-      ([
-         ("v", crate::json::Json::Number("1")),
-         ("type", crate::json::Json::String(notification.type_)),
-         ("id", crate::json::Json::String(notification.id)),
-         ("time", crate::json::Json::Number((string_of_int(notification.time)))),
-         ("sessionID", crate::json::Json::String(notification.session_id)),
-       ]
-      + (if directory { [ ("directory", crate::json::Json::String(notification.directory)) ]
-         } else { Vec::new() }
-      + (if notification.attention { [ ("attention", crate::json::bool true) ]
-         } else { Vec::new() }
-      + [
-          ("title", crate::json::Json::String(notification.title)),
-          ("body", crate::json::Json::String((capped_body(notification.body)))),
-          ("data", crate::json::Json::Object(data)),
-        ]);
-  let fits () = json_bytes((build ())) <= max_message_bytes();
-  let over () = json_bytes((build ())) - max_message_bytes;
-  let cut () = data = set_field(data, "truncated", (crate::json::bool true));
-  if fits () { crate::json::to_string((build ()))
-  } else { {
-    /* 1. inlineReply, 2. text */
-    list_iter
-      (|name|         if !(fits ()) && list_mem_assoc(name, data) { {
-          data = drop_field(data, name);
-          cut ()
-        })
-      [ "inlineReply", "text" ];
-    /* 3. error.message */
-    if !(fits ()) { {
-      match list_assoc_opt("error", data) { /* RT-TODO: match arms/close */
-      Some (crate::json::Json::Object(error_fields)) => (
-          match list_assoc_opt("message", error_fields) { /* RT-TODO: match arms/close */
-          Some (crate::json::Json::String(text)) => (
-              match shorten(text, (over ())) { /* RT-TODO: match arms/close */
-              Some(short) =>                   data =
-                    set_field data "error"
-                      (crate::json::Object
-                         (set_field(error_fields, "message", (crate::json::Json::String(short)))));
-                  cut ()
-              None => ()),
-          _ => ()),
-      _ => ()
-    };
-    /* 4. resources: keep in order while they fit; the first that
-       does not is shortened if that fits, the rest dropped. */
-    if !(fits ()) { {
-      match list_assoc_opt("resources", data) { /* RT-TODO: match arms/close */
-      Some (crate::json::Json::Array(resources)) =>           let total = list_length(resources);
-          let cut_to = |kept|
-            let fields =
-              set_field(data, "resources", (crate::json::Json::Array(kept)));
-            let fields =
-              if list_length(kept) < total {
-                set_field(fields, "resourceCount", (crate::json::Json::Number((string_of_int(total)))))
-              } else { fields;
-            set_field(fields, "truncated", (crate::json::bool true));
-          let over_with = |kept|
-            let saved = data;
-            data = cut_to kept;
-            let value = over ();
-            data = saved;
-            value;
-          let /* RT-TODO: local rec fn */ go kept = match _arg { /* RT-TODO: function arms/close */
-            Vec::new() => data = cut_to kept,
-            [crate::json::Json::String(item), rest @ ..] =>                 let bytes = over_with (kept + [ crate::json::Json::String(item) ]);
-                if bytes > 0 {
-                  match shorten(item, bytes) { /* RT-TODO: match arms/close */
-                  Some(short) =>                       data = cut_to (kept + [ crate::json::Json::String(short) ]),
-                  None => data = cut_to kept
-                } else { go (kept + [ crate::json::Json::String(item) ]) rest
-            [item, rest @ ..] => go (kept + [ item ]) rest;
-          go Vec::new() resources
-      _ => ()
-    };
-    /* 5. option descriptions of the first field, 6. its description */
-    let first_field () =
-      match list_assoc_opt("fields", data) { /* RT-TODO: match arms/close */
-      Some (crate::json::Array ({ let mut __v = vec![crate::json::Json::Object(field)]; __v.extend(_); __v })) => Some(field),
-      _ => None;
-    let replace_first_field = |field|
-      match list_assoc_opt("fields", data) { /* RT-TODO: match arms/close */
-      Some (crate::json::Json::Array(({ let mut __v = vec![_]; __v.extend(rest); __v }))) =>           data =
-            set_field(data, "fields", (crate::json::Array ({ let mut __v = vec![crate::json::Json::Object(field)]; __v.extend(rest); __v })))
-      _ => ();
-    if !(fits ()) { {
-      match first_field () { /* RT-TODO: match arms/close */
-      Some(field) => (
-          match list_assoc_opt("options", field) { /* RT-TODO: match arms/close */
-          Some (crate::json::Json::Array(options))
-            when list_exists
-                   (|_arg| match _arg { /* RT-TODO: function arms/close */
-                     crate::json::Json::Object(option) =>                          list_mem_assoc("description", option),
-                     _ => false),
-                   options =>               let stripped =
-                list_map
-                  (|_arg| match _arg { /* RT-TODO: function arms/close */
-                    crate::json::Json::Object(option) =>                         crate::json::Object
-                          (list_filter
-                             (|(name, _)|                                name = "label" || name = "value")
-                             option)
-                    other => other)
-                  options;
-              replace_first_field
-                (set_field(field, "options", (crate::json::Json::Array(stripped))));
-              cut ()
-          _ => ()),
-      None => ()
-    };
-    if !(fits ()) { {
-      match first_field () { /* RT-TODO: match arms/close */
-      Some(field) => (
-          match list_assoc_opt("description", field) { /* RT-TODO: match arms/close */
-          Some (crate::json::Json::String(text)) => (
-              match shorten(text, (over ())) { /* RT-TODO: match arms/close */
-              Some(short) =>                   replace_first_field
-                    (set_field(field, "description", (crate::json::Json::String(short))));
-                  cut ()
-              None => ()),
-          _ => ()),
-      None => ()
-    };
-    if fits () { crate::json::to_string((build ()))
-    } else { {
-      /* Final fallback: keep only the identifying data, drop the
-         directory. */
-      let keep =
-        [
-          "requestID", "formID", "replySessionID", "kind", "fieldCount",
-          "decisions", "outcome", "messageID", "idleMessageID", "background",
+pub fn json_bytes(value: &Json) -> i64 {
+    crate::json::to_string(value).len() as i64
+}
+pub fn fields_of(value: &Json) -> Vec<(String, Json)> {
+    match value {
+        Json::Object(fields) => fields.clone(),
+        _ => Vec::new(),
+    }
+}
+pub fn set_field(fields: &Vec<(String, Json)>, name: &str, value: Json)
+    -> Vec<(String, Json)> {
+    if fields.iter().any(|(k, _)| k == name) {
+        fields.iter().map(|(k, v)| {
+            if k == name { (k.clone(), value.clone()) } else { (k.clone(), v.clone()) }
+        }).collect()
+    } else {
+        let mut out = fields.clone();
+        out.push((name.to_string(), value));
+        out
+    }
+}
+pub fn drop_field(fields: &Vec<(String, Json)>, name: &str) -> Vec<(String, Json)> {
+    fields.iter().filter(|(k, _)| k != name).cloned().collect()
+}
+fn assoc<'a>(name: &str, fields: &'a Vec<(String, Json)>) -> Option<&'a Json> {
+    fields.iter().find(|(k, _)| k == name).map(|(_, v)| v)
+}
+// sender.ts shorten: drop code points from the end until the JSON
+// saving covers [needed] plus the ellipsis; undefined when nothing
+// is left.
+pub fn shorten(text: &str, needed: i64) -> Option<String> {
+    let mut parts = codepoint_strings(text);
+    let mut dropped: i64 = 0;
+    while !parts.is_empty() && dropped < needed + 3 {
+        let last = parts.pop().unwrap();
+        dropped += json_bytes(&Json::String(last)) - 2;
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(format!("{}…", parts.join("")))
+    }
+}
+// The truncation ladder over the data object; returns the message
+// JSON text. Mirrors sender.ts message().
+pub fn message_json(directory: bool, notification: &Notification) -> String {
+    let mut data = fields_of(&notification.data);
+    let build = |data: &Vec<(String, Json)>, directory: bool| -> Json {
+        let mut fields: Vec<(String, Json)> = vec![
+            ("v".to_string(), Json::Number("1".to_string())),
+            ("type".to_string(), Json::String(notification.type_.clone())),
+            ("id".to_string(), Json::String(notification.id.clone())),
+            ("time".to_string(), Json::Number(notification.time.to_string())),
+            ("sessionID".to_string(), Json::String(notification.session_id.clone())),
         ];
-      data =
-        list_filter((|(name, _)| list_mem(name, keep)), data)
-        + [ ("truncated", crate::json::bool true) ];
-      crate::json::to_string((crate::json::Object
-           ([
-              ("v", crate::json::Json::Number("1")),
-              ("type", crate::json::Json::String(notification.type_)),
-              ("id", crate::json::Json::String(notification.id)),
-              ("time", crate::json::Json::Number((string_of_int(notification.time)))),
-              ("sessionID", crate::json::Json::String(notification.session_id)),
-            ]
-           + (if notification.attention { [ ("attention", crate::json::bool true) ]
-              } else { Vec::new() }
-           + [
-               ("title", crate::json::Json::String(notification.title)),
-               ("body", crate::json::Json::String((capped_body(notification.body)))),
-               ("data", crate::json::Json::Object(data)),
-             ]))
-})}}}}}}}}}}}}}}}}}}}}}}}}}}
-#[derive(Drop)]
+        if directory {
+            fields.push(("directory".to_string(),
+                Json::String(notification.directory.clone())));
+        }
+        if notification.attention {
+            fields.push(("attention".to_string(), Json::Bool(true)));
+        }
+        fields.push(("title".to_string(), Json::String(notification.title.clone())));
+        fields.push(("body".to_string(),
+            Json::String(capped_body(&notification.body))));
+        fields.push(("data".to_string(), Json::Object(data.clone())));
+        Json::Object(fields)
+    };
+    let fits = |data: &Vec<(String, Json)>| -> bool {
+        json_bytes(&build(data, directory)) <= max_message_bytes()
+    };
+    let over = |data: &Vec<(String, Json)>| -> i64 {
+        json_bytes(&build(data, directory)) - max_message_bytes()
+    };
+    if fits(&data) {
+        return crate::json::to_string(&build(&data, directory));
+    }
+    // 1. inlineReply, 2. text
+    for name in ["inlineReply", "text"] {
+        if !fits(&data) && assoc(name, &data).is_some() {
+            data = drop_field(&data, name);
+            data = set_field(&data, "truncated", Json::Bool(true));
+        }
+    }
+    // 3. error.message
+    if !fits(&data) {
+        if let Some(Json::Object(error_fields)) = assoc("error", &data).cloned() {
+            if let Some(Json::String(text)) = assoc("message", &error_fields).cloned() {
+                if let Some(short) = shorten(&text, over(&data)) {
+                    data = set_field(&data, "error", Json::Object(set_field(
+                        &error_fields, "message", Json::String(short))));
+                    data = set_field(&data, "truncated", Json::Bool(true));
+                }
+            }
+        }
+    }
+    // 4. resources: keep in order while they fit; the first that
+    // does not is shortened if that fits, the rest dropped.
+    if !fits(&data) {
+        if let Some(Json::Array(resources)) = assoc("resources", &data).cloned() {
+            let total = resources.len();
+            let cut_to = |data: &Vec<(String, Json)>, kept: &Vec<Json>|
+                -> Vec<(String, Json)> {
+                let mut fields = set_field(data, "resources", Json::Array(kept.clone()));
+                if kept.len() < total {
+                    fields = set_field(&fields, "resourceCount",
+                        Json::Number(total.to_string()));
+                }
+                set_field(&fields, "truncated", Json::Bool(true))
+            };
+            let mut kept: Vec<Json> = Vec::new();
+            let mut done = false;
+            for item in &resources {
+                if done { break; }
+                match item {
+                    Json::String(text) => {
+                        let mut trial = kept.clone();
+                        trial.push(Json::String(text.clone()));
+                        let bytes = over(&cut_to(&data, &trial));
+                        if bytes > 0 {
+                            match shorten(text, bytes) {
+                                Some(short) => {
+                                    kept.push(Json::String(short));
+                                    data = cut_to(&data, &kept);
+                                }
+                                None => data = cut_to(&data, &kept),
+                            }
+                            done = true;
+                        } else {
+                            kept.push(Json::String(text.clone()));
+                        }
+                    }
+                    item => kept.push(item.clone()),
+                }
+            }
+            if !done {
+                data = cut_to(&data, &kept);
+            }
+        }
+    }
+    // 5. option descriptions of the first field, 6. its description
+    let first_field = |data: &Vec<(String, Json)>| -> Option<Vec<(String, Json)>> {
+        match assoc("fields", data) {
+            Some(Json::Array(items)) => match items.first() {
+                Some(Json::Object(field)) => Some(field.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    let replace_first_field = |data: &Vec<(String, Json)>,
+                               field: Vec<(String, Json)>|
+     -> Vec<(String, Json)> {
+        match assoc("fields", data) {
+            Some(Json::Array(items)) if !items.is_empty() => {
+                let mut items = items.clone();
+                items[0] = Json::Object(field);
+                set_field(data, "fields", Json::Array(items))
+            }
+            _ => data.clone(),
+        }
+    };
+    if !fits(&data) {
+        if let Some(field) = first_field(&data) {
+            if let Some(Json::Array(options)) = assoc("options", &field).cloned() {
+                let has_description = options.iter().any(|option| match option {
+                    Json::Object(option) => assoc("description", option).is_some(),
+                    _ => false,
+                });
+                if has_description {
+                    let stripped: Vec<Json> = options.iter().map(|option| {
+                        match option {
+                            Json::Object(option) => Json::Object(option.iter()
+                                .filter(|(name, _)| name == "label" || name == "value")
+                                .cloned().collect()),
+                            other => other.clone(),
+                        }
+                    }).collect();
+                    data = replace_first_field(&data,
+                        set_field(&field, "options", Json::Array(stripped)));
+                    data = set_field(&data, "truncated", Json::Bool(true));
+                }
+            }
+        }
+    }
+    if !fits(&data) {
+        if let Some(field) = first_field(&data) {
+            if let Some(Json::String(text)) = assoc("description", &field).cloned() {
+                if let Some(short) = shorten(&text, over(&data)) {
+                    data = replace_first_field(&data,
+                        set_field(&field, "description", Json::String(short)));
+                    data = set_field(&data, "truncated", Json::Bool(true));
+                }
+            }
+        }
+    }
+    if fits(&data) {
+        crate::json::to_string(&build(&data, directory))
+    } else {
+        // Final fallback: keep only the identifying data, drop the
+        // directory.
+        let keep = [
+            "requestID", "formID", "replySessionID", "kind", "fieldCount",
+            "decisions", "outcome", "messageID", "idleMessageID", "background",
+        ];
+        let mut kept: Vec<(String, Json)> = data.iter()
+            .filter(|(name, _)| keep.contains(&name.as_str()))
+            .cloned().collect();
+        kept.push(("truncated".to_string(), Json::Bool(true)));
+        crate::json::to_string(&build(&kept, false))
+    }
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Target {
     pub device_id: String,
     pub callback_url: String,
     pub secret: String,
-    /* RT-TODO: field / * base64 */
-  pub level: String,
-    /* RT-TODO: field / * none | attention | all */
-  pub paused: bool,
+    pub level: String, // none | attention | all
+    pub paused: bool,
 }
 #[derive(Drop)]
 pub struct Env {
-    pub paused: Box<dyn Fn(()) -> bool>,
-    /* RT-TODO: field / * global settings paused */
-  pub targets: Box<dyn Fn(String) -> Vec<Target> + Drop>,
-    pub device: Box<dyn Fn(String) -> Option<Target> + Drop>,
-    pub kv_get: Box<dyn Fn(String) -> Option<crate::json::Json> + Drop>,
-    pub kv_set: Box<dyn Fn(String, crate::json::Json) -> () + Drop>,
-    pub kv_remove: Box<dyn Fn(String) -> () + Drop>,
-    pub kv_scan: Box<dyn Fn(String) -> Vec<(String, crate::json::Json)> + Drop>,
-    /* RT-TODO: field / * POST the sealed box; Ok status, Error transport failure. */
-  pub post: Box<dyn Fn(String, String) -> Result<i64, String> + Drop>,
-    pub remove_gone: Box<dyn Fn(String, String) -> () + Drop>,
-    pub sleep_ms: Box<dyn Fn(i64) -> () + Drop>,
+    pub paused: Box<dyn Fn() -> bool + Drop>, // global settings paused
+    pub targets: Box<dyn Fn(&str) -> Vec<Target> + Drop>,
+    pub device: Box<dyn Fn(&str) -> Option<Target> + Drop>,
+    pub kv_get: Box<dyn Fn(&str) -> Option<Json> + Drop>,
+    pub kv_set: Box<dyn Fn(&str, Json) + Drop>,
+    pub kv_remove: Box<dyn Fn(&str) + Drop>,
+    pub kv_scan: Box<dyn Fn(&str) -> Vec<(String, Json)> + Drop>,
+    // POST the sealed box; Ok status, Error transport failure.
+    pub post: Box<dyn Fn(&str, &str) -> Result<i64, String> + Drop>,
+    pub remove_gone: Box<dyn Fn(&str, &str) + Drop>,
+    pub sleep_ms: Box<dyn Fn(i64) + Drop>,
 }
-pub fn sent_key<T0: Drop>(id: T0) {
-"push:sent:" + id
-
-/* deliver(): seal per device, POST {box} / {box,silent:true},
-   404/410 removes the gone device, <300 ok, other <500 stops,
-   5xx/transport retries up to [attempts] with 1s between. */
+pub fn sent_key(id: &str) -> String {
+    format!("push:sent:{}", id)
 }
-pub fn deliver<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop>(env: T0, silent: T1, id: T2, message: T3, target: T4) /* RT-TODO: labelled/optional params */ {
-match crate::push_crypto::seal(target.secret, target.device_id, message, { /* RT-TODO: match arms/close */
-  None => (),
-  Some(box) =>       let body =
-        crate::json::to_string((crate::json::Object
-             ([ ("box", crate::json::Json::String(box)) ]
-             + if silent { [ ("silent", crate::json::bool true) ] } else { Vec::new()));
-      let _ = id;
-      let /* RT-TODO: local rec fn */ attempt n =
-        match env.post target.callback_url body { /* RT-TODO: match arms/close */
-        Ok(status) if status = 404 || status = 410 =>             env.remove_gone target.device_id
-              target.callback_url
-        Ok(status) if status < 300 => (),
-        Ok(status) if status < 500 => (),
-        _ =>             if n < attempts { {
-              env.sleep_ms 1000;
-              attempt (n + 1)
-            };
-      attempt 1
-}}})})}
-pub fn send<T0: Drop, T1: Drop>(env: T0, notification: T1) {
-if env.paused () { ()
-  } else {
-    let targets =
-      env.targets notification.session_id
-      list_filter (|(target : target)| !target.paused)
-      list_filter (|(target : target)|              match target.level { /* RT-TODO: match arms/close */
-             "none" => false,
-             "attention" => notification.attention,
-             _ => true);
-    if targets == Vec::new() { ()
-    } else { {
-      /* Record before pushing so a clear during flight reaches
-         these phones; union with any previous record. */
-      let previous =
-        match env.kv_get (sent_key(notification.id)) { /* RT-TODO: match arms/close */
-        Some (crate::json::Json::Object(fields)) => (
-            match list_assoc_opt("devices", fields) { /* RT-TODO: match arms/close */
-            Some (crate::json::Json::Array(items)) =>                 list_filter_map(crate::json::as_string, items),
-            _ => Vec::new()),
-        _ => Vec::new();
-      let devices =
-        previous
-        + list_filter_map
-            (|(target : target)|               if list_mem(target.device_id, previous) { None
-              } else { Some(target).device_id }
-            targets;
-      env.kv_set (sent_key(notification.id))
-        (crate::json::Object
-           [
-             ("sessionID", crate::json::Json::String(notification.session_id)),
-             ( "devices",
-               crate::json::Array (ListMap (|Id| crate::json::Json::String(Id)) Devices) ),
-           ]);
-      let message = message_json notification;
-      list_iter
-        (deliver env false notification.id message)
-        targets
-}}}}}}}
-pub fn clear<T0: Drop, T1: Drop, T2: Drop>(env: T0, ids: T1, time: T2) /* RT-TODO: labelled/optional params */ {
-list_iter
-    (|id|       match env.kv_get (sent_key(id)) { /* RT-TODO: match arms/close */
-      None => (),
-      Some (crate::json::Json::Object(fields)) =>           env.kv_remove (sent_key(id));
-          let devices =
-            match list_assoc_opt("devices", fields) { /* RT-TODO: match arms/close */
-            Some (crate::json::Json::Array(items)) => list_filter_map(crate::json::as_string, items),
-            _ => Vec::new();
-          let message =
-            crate::json::to_string((crate::json::Object
-                 [
-                   ("v", crate::json::Json::Number("1")),
-                   ("type", crate::json::Json::String("clear")),
-                   ("ids", crate::json::Array [ crate::json::Json::String(id) ]),
-                   ("time", crate::json::Json::Number((string_of_int(time)))),
-                 ]));
-          list_iter
-            (|device_id|               match env.device device_id { /* RT-TODO: match arms/close */
-              Some(target) =>                   deliver env true id message target,
-              None => ())
-            devices
-      Some(_) => env.kv_remove (sent_key(id)))
-    ids
-}}}}
-pub fn clear_session<T0: Drop, T1: Drop, T2: Drop>(env: T0, session_id: T1, time: T2) /* RT-TODO: labelled/optional params */ {
-let ids =
-    env.kv_scan "push:sent:"
-    list_filter_map (|(key, value)|            match value { /* RT-TODO: match arms/close */
-           crate::json::Json::Object(Fields)
-             when list_assoc_opt("sessionID", fields)
-                  = Some (crate::json::Json::String(session_id)) =>                Some
-                 (string_sub(key, 10, (string_length(key) - 10)))
-           _ => None);
-  clear(env, ids, time)
-
-/* ---------- watcher.ts ---------- */
-}}
-#[derive(Drop)]
+// deliver(): seal per device, POST {box} / {box,silent:true},
+// 404/410 removes the gone device, <300 ok, other <500 stops,
+// 5xx/transport retries up to [attempts] with 1s between.
+pub fn deliver(env: &Env, silent: bool, id: &str, message: &str, target: &Target) {
+    let _ = id;
+    let sealed = crate::push_crypto::seal(&target.secret, &target.device_id, message);
+    if let Some(sealed_box) = sealed {
+        let mut fields: Vec<(String, Json)> =
+            vec![("box".to_string(), Json::String(sealed_box))];
+        if silent {
+            fields.push(("silent".to_string(), Json::Bool(true)));
+        }
+        let body = crate::json::to_string(&Json::Object(fields));
+        let mut n: i64 = 1;
+        loop {
+            match (env.post)(&target.callback_url, &body) {
+                Ok(status) if status == 404 || status == 410 => {
+                    (env.remove_gone)(&target.device_id, &target.callback_url);
+                    break;
+                }
+                Ok(status) if status < 300 => break,
+                Ok(status) if status < 500 => break,
+                _ => {
+                    if n < attempts() {
+                        (env.sleep_ms)(1000);
+                        n += 1;
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+pub fn send(env: &Env, notification: &Notification) {
+    if (env.paused)() {
+        return;
+    }
+    let targets: Vec<Target> = (env.targets)(&notification.session_id)
+        .into_iter()
+        .filter(|target| !target.paused)
+        .filter(|target| match target.level.as_str() {
+            "none" => false,
+            "attention" => notification.attention,
+            _ => true,
+        })
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+    // Record before pushing so a clear during flight reaches
+    // these phones; union with any previous record.
+    let previous: Vec<String> = match (env.kv_get)(&sent_key(&notification.id)) {
+        Some(Json::Object(fields)) => match assoc("devices", &fields) {
+            Some(Json::Array(items)) => items.iter()
+                .filter_map(|item| crate::json::as_string(item)).collect(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    let mut devices = previous.clone();
+    for target in &targets {
+        if !previous.contains(&target.device_id) {
+            devices.push(target.device_id.clone());
+        }
+    }
+    (env.kv_set)(
+        &sent_key(&notification.id),
+        Json::Object(vec![
+            ("sessionID".to_string(), Json::String(notification.session_id.clone())),
+            ("devices".to_string(), Json::Array(
+                devices.iter().map(|id| Json::String(id.clone())).collect())),
+        ]),
+    );
+    let message = message_json(true, notification);
+    for target in &targets {
+        deliver(env, false, &notification.id, &message, target);
+    }
+}
+pub fn clear(env: &Env, ids: &Vec<String>, time: i64) {
+    for id in ids {
+        match (env.kv_get)(&sent_key(id)) {
+            None => {}
+            Some(Json::Object(fields)) => {
+                (env.kv_remove)(&sent_key(id));
+                let devices: Vec<String> = match assoc("devices", &fields) {
+                    Some(Json::Array(items)) => items.iter()
+                        .filter_map(|item| crate::json::as_string(item)).collect(),
+                    _ => Vec::new(),
+                };
+                let message = crate::json::to_string(&Json::Object(vec![
+                    ("v".to_string(), Json::Number("1".to_string())),
+                    ("type".to_string(), Json::String("clear".to_string())),
+                    ("ids".to_string(),
+                        Json::Array(vec![Json::String(id.clone())])),
+                    ("time".to_string(), Json::Number(time.to_string())),
+                ]));
+                for device_id in &devices {
+                    if let Some(target) = (env.device)(device_id) {
+                        deliver(env, true, id, &message, &target);
+                    }
+                }
+            }
+            Some(_) => (env.kv_remove)(&sent_key(id)),
+        }
+    }
+}
+pub fn clear_session(env: &Env, session_id: &str, time: i64) {
+    let ids: Vec<String> = (env.kv_scan)("push:sent:")
+        .into_iter()
+        .filter_map(|(key, value)| match &value {
+            Json::Object(fields)
+                if assoc("sessionID", fields)
+                    == Some(&Json::String(session_id.to_string())) =>
+            {
+                Some(key[10..].to_string())
+            }
+            _ => None,
+        })
+        .collect();
+    clear(env, &ids, time);
+}
+// ---------- watcher.ts ----------
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct SessionInfo {
     pub id: String,
     pub parent_id: Option<String>,
@@ -401,80 +424,121 @@ pub struct SessionInfo {
     pub directory: String,
     pub last_text: Option<String>,
     pub last_message_id: Option<String>,
-    /* RT-TODO: field / * (kind, count) of running background jobs */
-  pub background: Vec<(String, i64)>,
+    // (kind, count) of running background jobs
+    pub background: Vec<(String, i64)>,
     pub subagent_running: bool,
 }
 #[derive(Drop)]
 pub struct WatcherEnv {
-    pub has_devices: Box<dyn Fn(()) -> bool>,
-    pub lookup: Box<dyn Fn(String) -> Option<SessionInfo> + Drop>,
-    pub send: Box<dyn Fn(Notification) -> () + Drop>,
-    pub clear: Box<dyn Fn(Vec<String>, i64) -> () + Drop>,
-    /* RT-TODO: field / * push/send plugin hook: may edit title/body/attention/data or
-     skip. None = no hook registered (inline send). */
-  pub hook: Option<Box<dyn Fn(Notification) -> Result<Option<Notification>, String>>>,
-    pub now_ms: Box<dyn Fn(()) -> i64>,
+    pub has_devices: Box<dyn Fn() -> bool + Drop>,
+    pub lookup: Box<dyn Fn(&str) -> Option<SessionInfo> + Drop>,
+    pub send: Box<dyn Fn(&Notification) + Drop>,
+    pub clear: Box<dyn Fn(&Vec<String>, i64) + Drop>,
+    // push/send plugin hook: may edit title/body/attention/data or
+    // skip. None = no hook registered (inline send).
+    pub hook: Option<Box<dyn Fn(&Notification)
+        -> Result<Option<Notification>, String> + Drop>>,
+    pub now_ms: Box<dyn Fn() -> i64 + Drop>,
 }
 #[derive(Drop)]
 pub struct Watcher {
     pub env: WatcherEnv,
-    pub stepped: std::collections::HashMap<String, ()>,
-    pub asking: std::collections::HashMap<String, Vec<String>>,
-    pub idle_at: std::collections::HashMap<String, i64>,
-    pub cleared_during_hook: std::collections::HashMap<String, ()>,
+    pub stepped: HashMap<String, ()>,
+    pub asking: HashMap<String, Vec<String>>,
+    pub idle_at: HashMap<String, i64>,
+    pub cleared_during_hook: HashMap<String, ()>,
 }
-pub fn make_watcher<T0: Drop>(env: T0) {
-Watcher { env: env, stepped: hashtbl_create(8), asking: hashtbl_create(8), idle_at: hashtbl_create(8), cleared_during_hook: hashtbl_create(8) }}
-pub fn top_level<T0: Drop, T1: Drop>(watcher: T0, session_id: T1) {
-let /* RT-TODO: local rec fn */ go id seen =
-    if list_mem(id, seen) { watcher.env.lookup id
-    } else {
-      match watcher.env.lookup id { /* RT-TODO: match arms/close */
-      None => None,
-      Some(info) => (
-          match info.parent_id { /* RT-TODO: match arms/close */
-          None => Some(info),
-          Some(parent) => go parent ({ let mut __v = vec![id]; __v.extend(seen); __v }));
-  go session_id Vec::new()
-
-/* Hook path: a clear landing while the hook runs suppresses the
-   send; hook failure is logged upstream and never fatal. */
-}}}}
-pub fn notify<T0: Drop, T1: Drop>(watcher: T0, notification: T1) {
-match watcher.env.hook { /* RT-TODO: match arms/close */
-  None => watcher.env.send notification,
-  Some(hook) => (
-      hashtbl_remove(watcher.cleared_during_hook, notification.id);
-      match hook notification { /* RT-TODO: match arms/close */
-      Ok (Some(edited)) =>           if hashtbl_mem(watcher.cleared_during_hook, notification.id) {
-            hashtbl_remove(watcher.cleared_during_hook, notification.id)
-          } else { watcher.env.send edited
-      Ok(None) => (),
-      Err(_) => ())
-}}}}
-pub fn clear_ids<T0: Drop, T1: Drop, T2: Drop>(watcher: T0, ids: T1, time: T2) /* RT-TODO: labelled/optional params */ {
-list_iter
-    (|id| hashtbl_replace(watcher.cleared_during_hook, id, ()))
-    ids;
-  watcher.env.clear ids time
+pub fn make_watcher(env: WatcherEnv) -> Watcher {
+    Watcher {
+        env,
+        stepped: HashMap::new(),
+        asking: HashMap::new(),
+        idle_at: HashMap::new(),
+        cleared_during_hook: HashMap::new(),
+    }
 }
-pub fn clear_asking<T0: Drop, T1: Drop, T2: Drop>(watcher: T0, session_id: T1, time: T2) /* RT-TODO: labelled/optional params */ {
-match hashtbl_find_opt(watcher.asking, session_id) { /* RT-TODO: match arms/close */
-  Some(({ let mut __v = vec![_]; __v.extend(_); __v } as ids)) =>       hashtbl_remove(watcher.asking, session_id);
-      clear_ids(watcher, ids, time)
-  _ => ()
-}}
-#[derive(Drop)]
+pub fn top_level(watcher: &Watcher, session_id: &str) -> Option<SessionInfo> {
+    let mut id = session_id.to_string();
+    let mut seen: Vec<String> = Vec::new();
+    loop {
+        if seen.contains(&id) {
+            return (watcher.env.lookup)(&id);
+        }
+        match (watcher.env.lookup)(&id) {
+            None => return None,
+            Some(info) => match &info.parent_id {
+                None => return Some(info),
+                Some(parent) => {
+                    seen.push(id.clone());
+                    id = parent.clone();
+                }
+            },
+        }
+    }
+}
+// Hook path: a clear landing while the hook runs suppresses the
+// send; hook failure is logged upstream and never fatal.
+pub fn notify(watcher: &mut Watcher, notification: &Notification) {
+    match &watcher.env.hook {
+        None => (watcher.env.send)(notification),
+        Some(hook) => {
+            watcher.cleared_during_hook.remove(&notification.id);
+            match hook(notification) {
+                Ok(Some(edited)) => {
+                    if watcher.cleared_during_hook.contains_key(&notification.id) {
+                        watcher.cleared_during_hook.remove(&notification.id);
+                    } else {
+                        (watcher.env.send)(&edited);
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => {}
+            }
+        }
+    }
+}
+pub fn clear_ids(watcher: &mut Watcher, ids: &Vec<String>, time: i64) {
+    for id in ids {
+        watcher.cleared_during_hook.insert(id.clone(), ());
+    }
+    (watcher.env.clear)(ids, time);
+}
+pub fn clear_asking(watcher: &mut Watcher, session_id: &str, time: i64) {
+    if let Some(ids) = watcher.asking.get(session_id).cloned() {
+        if !ids.is_empty() {
+            watcher.asking.remove(session_id);
+            clear_ids(watcher, &ids, time);
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Event {
     Step_started { session_id: String },
     Execution_succeeded { session_id: String, idle_message_id: Option<String> },
-    Execution_failed { session_id: String, idle_message_id: Option<String>, error: Option<crate::json::Json> },
+    Execution_failed {
+        session_id: String,
+        idle_message_id: Option<String>,
+        error: Option<Json>,
+    },
     Execution_interrupted { session_id: String },
-    Form_created { form_id: String, session_id: String, title: String, fields: Vec<crate::json::Json>, metadata: Option<crate::json::Json> },
+    Form_created {
+        form_id: String,
+        session_id: String,
+        title: String,
+        fields: Vec<Json>,
+        metadata: Option<Json>,
+    },
     Form_replied { form_id: String },
     Form_cancelled { form_id: String },
-    Permission_asked { request_id: String, session_id: String, action: String, resources: Vec<crate::json::Json>, save: Vec<String>, message: Option<String>, source: Option<crate::json::Json> },
+    Permission_asked {
+        request_id: String,
+        session_id: String,
+        action: String,
+        resources: Vec<Json>,
+        save: Vec<String>,
+        message: Option<String>,
+        source: Option<Json>,
+    },
     Permission_replied { request_id: String, session_id: String },
     Inbox_user_enqueued { session_id: String },
     Session_viewed { session_id: String, created: i64 },
@@ -482,208 +546,262 @@ pub enum Event {
     Session_archived { session_id: String },
     Session_idle { session_id: String, time: i64 },
 }
-pub fn string_field<T0: Drop, T1: Drop>(fields: T0, name: T1) {
-match list_assoc_opt(name, fields) { /* RT-TODO: match arms/close */
-  Some (crate::json::Json::String(value)) => Some(value),
-  _ => None
-}}
-pub fn finished_turn<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop>(watcher: T0, session_id: T1, outcome: T2, idle_message_id: T3, error: T4) /* RT-TODO: labelled/optional params */ {
-if !(watcher.env.has_devices ()) { ()
-  } else {
-    match top_level(watcher, session_id) { /* RT-TODO: match arms/close */
-    None => (),
-    Some(top) if top.id != session_id => (),
-    Some(top) =>         if outcome = "succeeded" && top.subagent_running { ()
-        } else {
-          let time = watcher.env.now_ms ();
-          hashtbl_replace(watcher.idle_at, session_id, time);
-          let data =
-            [ ("outcome", crate::json::Json::String(outcome)) ]
-            + (match top.last_message_id { /* RT-TODO: match arms/close */
-               Some(id) => [ ("messageID", crate::json::Json::String(id)) ],
-               None => Vec::new())
-            + (match idle_message_id { /* RT-TODO: match arms/close */
-               Some(id) => [ ("idleMessageID", crate::json::Json::String(id)) ],
-               None => Vec::new())
-            + (match top.last_text { /* RT-TODO: match arms/close */
-               Some(text) =>                    let trimmed = string_trim(text);
-                   if trimmed == "" { Vec::new()
-                   } else { [ ("text", crate::json::Json::String((last_codepoints(500, trimmed)))) ]
-               None => Vec::new())
-            + (match error { /* RT-TODO: match arms/close */
-               Some(error) => [ ("error", error) ],
-               None => Vec::new())
-            +             if top.background = Vec::new() { Vec::new()
-            } else {
-              [
-                ( "background",
-                  crate::json::Object
-                    (list_map
-                       (|(kind, count)| (kind, crate::json::Json::Number((string_of_int(count)))))
-                       top.background) ),
-              ];
-          notify watcher
-            {
-              id = session_id;
-              type_ = "turn";
-              session_id;
-              directory = top.directory;
-              time;
-              title = (if top.title = "" { "OpenCode" } else { top.title);
-              body = (if outcome = "succeeded" { "Finished" } else { "Failed");
-              data = crate::json::Json::Object(data);
-              attention = false;
-}}}}}}}}}}}}}
-pub fn watch<T0: Drop, T1: Drop>(watcher: T0, event: T1) {
-let time = watcher.env.now_ms ();
-  match event { /* RT-TODO: match arms/close */
-  Step_started { session_id } =>       hashtbl_replace(watcher.stepped, session_id, ()),
-  Session_idle { session_id, time: idle } =>       hashtbl_replace(watcher.idle_at, session_id, idle),
-  Execution_interrupted { session_id } =>       hashtbl_remove(watcher.stepped, session_id);
-      clear_asking(watcher, session_id, time)
-  Execution_succeeded { session_id; idle_message_id } =>       let stepped = hashtbl_mem(watcher.stepped, session_id);
-      hashtbl_remove(watcher.stepped, session_id);
-      clear_asking(watcher, session_id, time);
-      if stepped {
-        finished_turn watcher session_id "succeeded"
-          idle_message_id None
-  Execution_failed { session_id; idle_message_id; error } =>       let stepped = hashtbl_mem(watcher.stepped, session_id);
-      hashtbl_remove(watcher.stepped, session_id);
-      clear_asking(watcher, session_id, time);
-      if stepped {
-        finished_turn watcher session_id "failed"
-          idle_message_id error
-  Form_created { form_id; session_id; title; fields; metadata } => (
-      let metadata_fields = option_value((option_map(fields_of, metadata)), Vec::new());
-      if string_field(metadata_fields, "kind") != Some("question") { ()
-      } else {
-        match top_level(watcher, session_id) { /* RT-TODO: match arms/close */
-        None => (),
-        Some(top) =>             let first =,
-              match fields { /* RT-TODO: match arms/close */ [crate::json::Json::Object(field), ..] => field, _ => Vec::new();
-            let body =
-              match string_field(first, "description") { /* RT-TODO: match arms/close */
-              Some(text) if text != "" => text,
-              _ => (
-                  match string_field(first, "title") { /* RT-TODO: match arms/close */
-                  Some(text) if text != "" => text,
-                  _ => title);
-            let first_json =
-              let keep =
-                [ "key", "type", "title", "description", "custom", "options" ];
-              let field =
-                list_filter((|(name, _)| list_mem(name, keep)), first);
-              let field =
-                match list_assoc_opt("options", field) { /* RT-TODO: match arms/close */
-                Some (crate::json::Json::Array(options)) =>                     set_field field "options"
-                      (crate::json::Array
-                         (list_map
-                            (|_arg| match _arg { /* RT-TODO: function arms/close */
-                              crate::json::Json::Object(option) =>                                   let label = string_field(option, "label");
-                                  let value = string_field(option, "value");
-                                  if label == value {
-                                    crate::json::Json::Object((Option<DropField> "Value"))
-                                  } else { crate::json::Json::Object(option)
-                              other => other)
-                            options))
-                _ => field;
-              crate::json::Json::Object(field);
-            let inline_reply =
-              list_length(fields) = 1
-              && string_field(first, "type") = Some("choices");
-            let source =
-              match list_assoc_opt("source", metadata_fields) { /* RT-TODO: match arms/close */
-              Some (crate::json::Json::Object(source))
-                if string_field(source, "type") = Some("tool") =>                   Some (crate::json::Json::Object(source)),
-              _ => None;
-            notify watcher
-              {
-                id = form_id;
-                type_ = "form";
-                session_id = top.id;
-                directory = top.directory;
-                time;
-                title = (if top.title = "" { "OpenCode" } else { top.title);
-                body;
-                data =
-                  crate::json::Object
-                    ([
-                       ("formID", crate::json::Json::String(form_id)),
-                       ("replySessionID", crate::json::Json::String(session_id)),
-                       ("kind", crate::json::Json::String("question")),
-                       ("fieldCount", crate::json::Number (string_of_int((list_length(fields))))),
-                       ("fields", crate::json::Array [ first_json ]),
-                     ]
-                    + (if inline_reply { [ ("inlineReply", crate::json::bool true) ]
-                       } else { Vec::new() }
-                    + (match source { /* RT-TODO: match arms/close */
-                       Some(source) => [ ("source", source) ],
-                       None => Vec::new()));
-                attention = true;
-              })
-  Form_replied { form_id }, Form_cancelled { form_id } =>       clear_ids(watcher, [ form_id ], time)
-  Permission_asked
-      { request_id; session_id; action; resources; save; message; source } => (
-      let asking =
-        option_value((hashtbl_find_opt watcher.asking session_id), Vec::new());
-      hashtbl_replace(watcher.asking, session_id, (asking + [ request_id ]));
-      match top_level(watcher, session_id) { /* RT-TODO: match arms/close */
-      None => (),
-      Some(top) =>           notify watcher
-            {
-              id = request_id;
-              type_ = "permission";
-              session_id = top.id;
-              directory = top.directory;
-              time;
-              title = (if top.title = "" { "OpenCode" } else { top.title);
-              body = "Needs permission: " + action;
-              data =
-                crate::json::Object
-                  ([
-                     ("requestID", crate::json::Json::String(request_id)),
-                     ("replySessionID", crate::json::Json::String(session_id)),
-                     ("action", crate::json::Json::String(action)),
-                     ("resources", crate::json::Json::Array(resources)),
-                   ]
-                  + (if save = Vec::new() { Vec::new()
-                     } else {
-                       [
-                         ( "save",
-                           crate::json::Array
-                             (list_map((|s| crate::json::Json::String(s)), save)) ),
-                       ])
-                  + [
-                      ( "decisions",
-                        crate::json::Array
-                          (list_map
-                             (|s| crate::json::Json::String(s))
-                             (if save = Vec::new() { [ "once", "reject" ]
-                              } else { [ "once", "always", "reject" ])) ),
-                    ]
-                  + (match message { /* RT-TODO: match arms/close */
-                     Some(message) => [ ("message", crate::json::Json::String(message)) ],
-                     None => Vec::new())
-                  + (match source { /* RT-TODO: match arms/close */
-                     Some(source) => [ ("source", source) ],
-                     None => Vec::new()));
-              attention = true;
-            })
-  Permission_replied { request_id; session_id } =>       (match hashtbl_find_opt(watcher.asking, session_id) { /* RT-TODO: match arms/close */,
-       Some(ids) =>            hashtbl_replace watcher.asking session_id
-             (list_filter((|id| id != request_id), ids))
-       None => ());
-      clear_ids(watcher, [ request_id ], time)
-  Inbox_user_enqueued { session_id } =>       clear_ids(watcher, [ session_id ], time),
-  Session_viewed { session_id; created } => (
-      match hashtbl_find_opt(watcher.idle_at, session_id) { /* RT-TODO: match arms/close */
-      Some(idle) if created - idle >= viewed_after_ms =>           clear_ids(watcher, [ session_id ], created),
-      _ => ()),
-  Session_deleted { session_id } =>       hashtbl_remove(watcher.stepped, session_id);
-      hashtbl_remove(watcher.asking, session_id);
-      hashtbl_remove(watcher.idle_at, session_id);
-      clear_ids(watcher, [ session_id ], time)
-  Session_archived { session_id } =>       clear_ids(watcher, [ session_id ], time)
+pub fn string_field(fields: &Vec<(String, Json)>, name: &str) -> Option<String> {
+    match assoc(name, fields) {
+        Some(Json::String(value)) => Some(value.clone()),
+        _ => None,
+    }
+}
+pub fn finished_turn(
+    watcher: &mut Watcher,
+    session_id: &str,
+    outcome: &str,
+    idle_message_id: &Option<String>,
+    error: &Option<Json>,
+) {
+    if !(watcher.env.has_devices)() {
+        return;
+    }
+    let top = match top_level(watcher, session_id) {
+        None => return,
+        Some(top) if top.id != session_id => return,
+        Some(top) => top,
+    };
+    if outcome == "succeeded" && top.subagent_running {
+        return;
+    }
+    let time = (watcher.env.now_ms)();
+    watcher.idle_at.insert(session_id.to_string(), time);
+    let mut data: Vec<(String, Json)> =
+        vec![("outcome".to_string(), Json::String(outcome.to_string()))];
+    if let Some(id) = &top.last_message_id {
+        data.push(("messageID".to_string(), Json::String(id.clone())));
+    }
+    if let Some(id) = idle_message_id {
+        data.push(("idleMessageID".to_string(), Json::String(id.clone())));
+    }
+    if let Some(text) = &top.last_text {
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            data.push(("text".to_string(),
+                Json::String(last_codepoints(500, trimmed))));
+        }
+    }
+    if let Some(error) = error {
+        data.push(("error".to_string(), error.clone()));
+    }
+    if !top.background.is_empty() {
+        data.push(("background".to_string(), Json::Object(top.background.iter()
+            .map(|(kind, count)| (kind.clone(), Json::Number(count.to_string())))
+            .collect())));
+    }
+    notify(watcher, &Notification {
+        id: session_id.to_string(),
+        type_: "turn".to_string(),
+        session_id: session_id.to_string(),
+        directory: top.directory.clone(),
+        time,
+        title: if top.title.is_empty() { "OpenCode".to_string() } else { top.title.clone() },
+        body: if outcome == "succeeded" { "Finished".to_string() } else { "Failed".to_string() },
+        data: Json::Object(data),
+        attention: false,
+    });
+}
+pub fn watch(watcher: &mut Watcher, event: &Event) {
+    let time = (watcher.env.now_ms)();
+    match event {
+        Event::Step_started { session_id } => {
+            watcher.stepped.insert(session_id.clone(), ());
+        }
+        Event::Session_idle { session_id, time: idle } => {
+            watcher.idle_at.insert(session_id.clone(), *idle);
+        }
+        Event::Execution_interrupted { session_id } => {
+            watcher.stepped.remove(session_id);
+            clear_asking(watcher, session_id, time);
+        }
+        Event::Execution_succeeded { session_id, idle_message_id } => {
+            let stepped = watcher.stepped.contains_key(session_id);
+            watcher.stepped.remove(session_id);
+            clear_asking(watcher, session_id, time);
+            if stepped {
+                finished_turn(watcher, session_id, "succeeded", idle_message_id, &None);
+            }
+        }
+        Event::Execution_failed { session_id, idle_message_id, error } => {
+            let stepped = watcher.stepped.contains_key(session_id);
+            watcher.stepped.remove(session_id);
+            clear_asking(watcher, session_id, time);
+            if stepped {
+                finished_turn(watcher, session_id, "failed", idle_message_id, error);
+            }
+        }
+        Event::Form_created { form_id, session_id, title, fields, metadata } => {
+            let metadata_fields = metadata.as_ref()
+                .map(|m| fields_of(m)).unwrap_or_default();
+            if string_field(&metadata_fields, "kind").as_deref() != Some("question") {
+                return;
+            }
+            let top = match top_level(watcher, session_id) {
+                None => return,
+                Some(top) => top,
+            };
+            let first: Vec<(String, Json)> = match fields.first() {
+                Some(Json::Object(field)) => field.clone(),
+                _ => Vec::new(),
+            };
+            let body = match string_field(&first, "description") {
+                Some(text) if !text.is_empty() => text,
+                _ => match string_field(&first, "title") {
+                    Some(text) if !text.is_empty() => text,
+                    _ => title.clone(),
+                },
+            };
+            let first_json = {
+                let keep = ["key", "type", "title", "description", "custom", "options"];
+                let mut field: Vec<(String, Json)> = first.iter()
+                    .filter(|(name, _)| keep.contains(&name.as_str()))
+                    .cloned().collect();
+                if let Some(Json::Array(options)) = assoc("options", &field).cloned() {
+                    let options: Vec<Json> = options.iter().map(|option| {
+                        match option {
+                            Json::Object(option) => {
+                                let label = string_field(option, "label");
+                                let value = string_field(option, "value");
+                                if label == value {
+                                    Json::Object(drop_field(option, "value"))
+                                } else {
+                                    Json::Object(option.clone())
+                                }
+                            }
+                            other => other.clone(),
+                        }
+                    }).collect();
+                    field = set_field(&field, "options", Json::Array(options));
+                }
+                Json::Object(field)
+            };
+            let inline_reply = fields.len() == 1
+                && string_field(&first, "type").as_deref() == Some("choices");
+            let source = match assoc("source", &metadata_fields) {
+                Some(Json::Object(source))
+                    if string_field(source, "type").as_deref() == Some("tool") =>
+                {
+                    Some(Json::Object(source.clone()))
+                }
+                _ => None,
+            };
+            let mut data: Vec<(String, Json)> = vec![
+                ("formID".to_string(), Json::String(form_id.clone())),
+                ("replySessionID".to_string(), Json::String(session_id.clone())),
+                ("kind".to_string(), Json::String("question".to_string())),
+                ("fieldCount".to_string(),
+                    Json::Number(fields.len().to_string())),
+                ("fields".to_string(), Json::Array(vec![first_json])),
+            ];
+            if inline_reply {
+                data.push(("inlineReply".to_string(), Json::Bool(true)));
+            }
+            if let Some(source) = source {
+                data.push(("source".to_string(), source));
+            }
+            notify(watcher, &Notification {
+                id: form_id.clone(),
+                type_: "form".to_string(),
+                session_id: top.id.clone(),
+                directory: top.directory.clone(),
+                time,
+                title: if top.title.is_empty() {
+                    "OpenCode".to_string()
+                } else {
+                    top.title.clone()
+                },
+                body,
+                data: Json::Object(data),
+                attention: true,
+            });
+        }
+        Event::Form_replied { form_id } | Event::Form_cancelled { form_id } => {
+            clear_ids(watcher, &vec![form_id.clone()], time);
+        }
+        Event::Permission_asked {
+            request_id, session_id, action, resources, save, message, source,
+        } => {
+            let asking = watcher.asking.get(session_id).cloned().unwrap_or_default();
+            let mut asking = asking;
+            asking.push(request_id.clone());
+            watcher.asking.insert(session_id.clone(), asking);
+            let top = match top_level(watcher, session_id) {
+                None => return,
+                Some(top) => top,
+            };
+            let mut data: Vec<(String, Json)> = vec![
+                ("requestID".to_string(), Json::String(request_id.clone())),
+                ("replySessionID".to_string(), Json::String(session_id.clone())),
+                ("action".to_string(), Json::String(action.clone())),
+                ("resources".to_string(), Json::Array(resources.clone())),
+            ];
+            if !save.is_empty() {
+                data.push(("save".to_string(), Json::Array(
+                    save.iter().map(|s| Json::String(s.clone())).collect())));
+            }
+            data.push(("decisions".to_string(), Json::Array(
+                (if save.is_empty() {
+                    vec!["once", "reject"]
+                } else {
+                    vec!["once", "always", "reject"]
+                }).iter().map(|s| Json::String(s.to_string())).collect())));
+            if let Some(message) = message {
+                data.push(("message".to_string(), Json::String(message.clone())));
+            }
+            if let Some(source) = source {
+                data.push(("source".to_string(), source.clone()));
+            }
+            notify(watcher, &Notification {
+                id: request_id.clone(),
+                type_: "permission".to_string(),
+                session_id: top.id.clone(),
+                directory: top.directory.clone(),
+                time,
+                title: if top.title.is_empty() {
+                    "OpenCode".to_string()
+                } else {
+                    top.title.clone()
+                },
+                body: format!("Needs permission: {}", action),
+                data: Json::Object(data),
+                attention: true,
+            });
+        }
+        Event::Permission_replied { request_id, session_id } => {
+            if let Some(ids) = watcher.asking.get(session_id).cloned() {
+                watcher.asking.insert(
+                    session_id.clone(),
+                    ids.into_iter().filter(|id| id != request_id).collect(),
+                );
+            }
+            clear_ids(watcher, &vec![request_id.clone()], time);
+        }
+        Event::Inbox_user_enqueued { session_id } => {
+            clear_ids(watcher, &vec![session_id.clone()], time);
+        }
+        Event::Session_viewed { session_id, created } => {
+            if let Some(idle) = watcher.idle_at.get(session_id) {
+                if created - idle >= viewed_after_ms() {
+                    clear_ids(watcher, &vec![session_id.clone()], *created);
+                }
+            }
+        }
+        Event::Session_deleted { session_id } => {
+            watcher.stepped.remove(session_id);
+            watcher.asking.remove(session_id);
+            watcher.idle_at.remove(session_id);
+            clear_ids(watcher, &vec![session_id.clone()], time);
+        }
+        Event::Session_archived { session_id } => {
+            clear_ids(watcher, &vec![session_id.clone()], time);
+        }
+    }
 }
 
-}}}}}}}}}}}}}}}}}}}}}}
+pub type RtRecord = Target;

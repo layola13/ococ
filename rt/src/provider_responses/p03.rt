@@ -1,620 +1,829 @@
-// Ported from lib/provider_responses.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// Ported from lib/provider_responses.ml (ococ 0.1.249), part 3:
+// output-item completion, deltas, finish, failure, step, parse_sse.
 use super::*;
-pub fn on_output_item_done<T0, T1, T2, T3>(parser: T0, events: T1, item: T2, output_index: T3) {
-    // RT-STUB: provider_responses::on_output_item_done body not yet ported; original copy-phase body preserved below.
-//let id = resolve_item_id parser item output_index;
-//  match string_field "type" item { /* RT-TODO: match arms/close */
-//  Some("message") =>       let active = parser.message_id = Some(id);
-//      let phase =
-//        match message_phase item { /* RT-TODO: match arms/close */
-//        Some _ as phase => phase,
-//        None => if active { parser.message_phase } else { None;
-//      let parts =
-//        match field "content" item { /* RT-TODO: match arms/close */
-//        Some (crate::message::Array parts) => parts,
-//        _ => Vec::new();
-//      let texts =
-//        list_filter_map
-//          (|part|             match string_field "type" part { /* RT-TODO: match arms/close */
-//            Some("output_text") => string_field "text" part,
-//            Some("refusal") => string_field "refusal" part,
-//            _ => None)
-//          parts;
-//      let refused =
-//        list_exists
-//          (|part|             string_field "type" part = Some("refusal")
-//            && string_field "refusal" part != Some("")
-//            && string_field "refusal" part != None)
-//          parts;
-//      if refused { parser.refused == true;
-//      let text =
-//        match texts { /* RT-TODO: match arms/close */ Vec::new() => None | _ => Some (string_concat "" texts);
-//      let native = message_native parser id phase;
-//      (match text { /* RT-TODO: match arms/close */
-//       Some(text) if text != "" => text_start parser events id native,
-//       _ => ());
-//      text_end parser events id native text;
-//      if active { {
-//        parser.message_id = None;
-//        parser.message_phase = None
-//      };
-//      Ok ()
-//  Some ("function_call" | "custom_tool_call" as kind) => (
-//      match (string_field "call_id" item, string_field "name" item) { /* RT-TODO: match arms/close */
-//      Some(call_id), Some(tool_name) =>           let custom = kind = "custom_tool_call";
-//          let registered = hashtbl_mem parser.tools id;
-//          let tool =
-//            match hashtbl_find_opt parser.tools id { /* RT-TODO: match arms/close */
-//            Some(tool) => tool,
-//            None =>                 let tool =
-//                  {
-//                    call_id;
-//                    name = tool_name;
-//                    namespace = string_field "namespace" item;
-//                    custom;
-//                    input = buffer_create 64;
-//                    native =
-//                      native parser
-//                        (("itemId", str id)
-//                         /* RT-TODO: cons */ +  (if custom {
-//                              [ ("custom", crate::message::bool true) ]
-//                            } else { Vec::new()));
-//                  };
-//                hashtbl_replace parser.tools id tool;
-//                parser.tool_order = parser.tool_order + [ id ];
-//                tool;
-//          /* A done-only call never streamed a start event, so open
-//             its lifecycle here. */
-//          if !registered {
-//            events =
-//              crate::turn::Tool_input_start
-//                {
-//                  id = call_id;
-//                  name = tool_name;
-//                  namespace = tool.namespace;
-//                  providerExecuted = None;
-//                  native = tool.native;
-//}
-//               /* RT-TODO: cons */ +  events;
-//          finish_tool parser events id tool
-//            (if custom { string_field "input" item
-//             } else { string_field "arguments" item);
-//          Ok ()
-//      _ => Ok ()),
-//  Some("reasoning") =>       let native = reasoning_native parser item;
-//      let summary =
-//        match field "summary" item { /* RT-TODO: match arms/close */
-//        Some (crate::message::Array parts) =>             list_map
-//              (|part|                 if string_field "type" part = Some("summary_text") {
-//                  string_field "text" part
-//                } else { None }
-//              parts
-//        _ => Vec::new();
-//      let content =
-//        match field "content" item { /* RT-TODO: match arms/close */
-//        Some (crate::message::Array parts) =>             list_filter_map
-//              (|part|                 if string_field "type" part = Some("reasoning_text") {
-//                  string_field "text" part
-//                } else { None }
-//              parts
-//        _ => Vec::new();
-//      let text =
-//        match join_parts summary { /* RT-TODO: match arms/close */
-//        Some _ as text => text,
-//        None => join_parts (list_map option_some content);
-//      if hashtbl_mem parser.reasoning_items id { {
-//        hashtbl_remove parser.reasoning_items id;
-//        reasoning_end parser events (id + ":0") native text
-//}
-//      else { {
-//        events =
-//          crate::turn::Reasoning_end { id; text; native }
-//           /* RT-TODO: cons */ +  crate::turn::Reasoning_start { id; native }
-//           /* RT-TODO: cons */ +  events
-//      };
-//      Ok ()
-//  Some(kind) if list_mem kind parser.hosted => (
-//      /* ResponsesHostedTools.onDone: provider-executed call + result,
-//         native itemId; default result is the raw item as JSON, or
-//         the item error. */
-//      let name, input =
-//        match kind { /* RT-TODO: match arms/close */
-//        "web_search_call" | "web_search_preview_call" =>             ( (if kind = "web_search_call" { "web_search"
-//               } else { "web_search_preview"),
-//              option_value (field "action" item) (obj Vec::new()) )
-//        "file_search_call" =>             ( "file_search",
-//              obj
-//                [
-//                  ( "queries",
-//                    option_value (field "queries" item)
-//                      (crate::message::Array Vec::new()) ),
-//                ] )
-//        "code_interpreter_call" =>             ( "code_interpreter",
-//              obj
-//                (opt_field "container_id" (field "container_id" item)
-//                   (opt_field "code" (field "code" item) Vec::new())) )
-//        "mcp_call" =>             ( "mcp",
-//              obj
-//                (opt_field "arguments" (field "arguments" item)
-//                   (opt_field "name" (field "name" item)
-//                      (opt_field "server_label"
-//                         (field "server_label" item) Vec::new()))) )
-//        "computer_call" =>             ("computer_use", option_value (field "action" item) (obj Vec::new())),
-//        "image_generation_call" => ("image_generation", obj Vec::new()),
-//        "video_metadata_call" | "video_read_call" =>             let fields =
-//              match item { /* RT-TODO: match arms/close */
-//              crate::message::Object fields =>                   list_filter
-//                    (|(name, _)| name != "id" && name != "type")
-//                    fields
-//              _ => Vec::new();
-//            ("video_read", obj fields)
-//        "video_metadata_call_output" | "video_read_call_output" =>             ( "video_read",
-//              obj (opt_field "call_id" (field "call_id" item) Vec::new()) )
-//        "reasoning_deadline" =>             ( "reasoning_deadline",
-//              obj
-//                (match field "reason" item { /* RT-TODO: match arms/close */
-//                 Some(crate::message::Null) | None =>                      opt_field "deadline" (field "deadline" item) Vec::new(),
-//                 Some(reason) =>                      ("reason", reason)
-//                      /* RT-TODO: cons */ +  opt_field "deadline" (field "deadline" item) Vec::new()) )
-//        "current_time_reminder" =>             ( "current_time_reminder",
-//              obj (opt_field "current_time" (field "current_time" item) Vec::new()) )
-//        "clock_call" | "clock_call_output" =>             ("clock", obj (opt_field "call_id" (field "call_id" item) Vec::new())),
-//        "x_search_call" =>             ("x_search", option_value (field "action" item) (obj Vec::new())),
-//        "web_extractor_call" =>             ( "web_extractor",
-//              obj
-//                (opt_field "goal" (field "goal" item)
-//                   (opt_field "urls" (field "urls" item) Vec::new())) )
-//        _ => (kind, obj Vec::new());
-//      let native = native parser [ ("itemId", str id) ];
-//      let result =
-//        if kind == "image_generation_call" {
-//          match field "result" item { /* RT-TODO: match arms/close */
-//          Some (crate::message::String result) =>               let format =
-//                option_value (string_field "output_format" item)
-//                  "png";
-//              if !(crate::ai_core::Media.is_base64 result) {
-//                Err
-//                  (event_error
-//                     "OpenAI Responses returned invalid image base64")
-//              } else {
-//                Ok
-//                  (obj
-//                     [
-//                       ("type", str "content"),
-//                       ( "value",
-//                         crate::message::Array
-//                           [
-//                             obj
-//                               [
-//                                 ("type", str "file"),
-//                                 ( "uri",
-//                                   str
-//                                     ("data:image/" + format + ";base64,"
-//                                    + result) ),
-//                                 ("mime", str ("image/" + format)),
-//                               ],
-//                           ] ),
-//                     ])
-//          Some(_) =>               Err
-//                (event_error
-//                   "OpenAI Responses returned a malformed \
-//                    image_generation_call item")
-//          None => (
-//              match field "error" item { /* RT-TODO: match arms/close */
-//              Some(crate::message::Null) | None =>                   Ok (obj [ ("type", str "json"), ("value", item) ]),
-//              Some(error) =>                   Ok (obj [ ("type", str "error"), ("value", error) ]))
-//        } else {
-//          Ok
-//            (match field "error" item { /* RT-TODO: match arms/close */
-//             Some(crate::message::Null) | None =>                  obj [ ("type", str "json"), ("value", item) ],
-//             Some(error) =>                  obj [ ("type", str "error"), ("value", error) ]);
-//      match result { /* RT-TODO: match arms/close */
-//      Err _ as error => error,
-//      Ok(result) =>           events =
-//            crate::turn::Tool_result
-//              {
-//                id;
-//                name;
-//                namespace = None;
-//                result;
-//                providerExecuted = Some(true);
-//                native;
-//                metadata = None;
-//}
-//             /* RT-TODO: cons */ +  crate::turn::Tool_call
-//                 {
-//                   id;
-//                   name;
-//                   namespace = None;
-//                   input;
-//                   providerExecuted = Some(true);
-//                   native;
-//}
-//             /* RT-TODO: cons */ +  events;
-//          Ok ())
-//  Some("compaction") => (
-//      match string_field "encrypted_content" item { /* RT-TODO: match arms/close */
-//      Some(encrypted) =>           if hashtbl_mem parser.completed_compactions id { Ok ()
-//          } else { {
-//            hashtbl_replace parser.completed_compactions id ();
-//            events =
-//              crate::turn::Compaction
-//                {
-//                  provider = parser.metadata_key;
-//                  id = Some(id);
-//                  representation = crate::turn::Encrypted encrypted;
-//}
-//               /* RT-TODO: cons */ +  events;
-//            Ok ()
-//}
-//      None =>           Err
-//            (event_error
-//               "Compaction output is missing its encrypted content"))
-//  _ => Ok ()
-//}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-//}
-    panic!("RT-STUB: provider_responses::on_output_item_done not yet ported");
+use crate::message::Json;
+use crate::turn::Event;
+
+pub fn on_output_item_done(
+    parser: &mut Parser,
+    events: &mut Vec<Event>,
+    item: &Json,
+    output_index: Option<i64>,
+) -> Result<(), Error> {
+    let id = resolve_item_id(parser, item, output_index);
+    match string_field("type", item).as_deref() {
+        Some("message") => {
+            let active = parser.message_id.as_ref() == Some(&id);
+            let phase = match message_phase(item) {
+                Some(_) as phase => phase,
+                None => {
+                    if active {
+                        parser.message_phase.clone()
+                    } else {
+                        None
+                    }
+                }
+            };
+            let parts: Vec<Json> = match field("content", item) {
+                Some(Json::Array(parts)) => parts,
+                _ => Vec::new(),
+            };
+            let texts: Vec<String> = parts
+                .iter()
+                .filter_map(|part| match string_field("type", part).as_deref() {
+                    Some("output_text") => string_field("text", part),
+                    Some("refusal") => string_field("refusal", part),
+                    _ => None,
+                })
+                .collect();
+            let refused = parts.iter().any(|part| {
+                string_field("type", part).as_deref() == Some("refusal")
+                    && matches!(string_field("refusal", part), Some(ref s) if !s.is_empty())
+            });
+            if refused {
+                parser.refused = true;
+            }
+            let text: Option<String> = if texts.is_empty() {
+                None
+            } else {
+                Some(texts.concat())
+            };
+            let native = message_native(parser, &id, phase);
+            if let Some(text) = &text {
+                if !text.is_empty() {
+                    text_start(parser, events, &id, native.clone());
+                }
+            }
+            text_end(parser, events, &id, native, text);
+            if active {
+                parser.message_id = None;
+                parser.message_phase = None;
+            }
+            Ok(())
+        }
+        Some(kind @ ("function_call" | "custom_tool_call")) => {
+            match (string_field("call_id", item), string_field("name", item)) {
+                (Some(call_id), Some(tool_name)) => {
+                    let custom = kind == "custom_tool_call";
+                    let registered = parser.tools.contains_key(&id);
+                    if !registered {
+                        let tool = ToolState {
+                            call_id: call_id.clone(),
+                            name: tool_name.clone(),
+                            namespace: string_field("namespace", item),
+                            custom,
+                            input: String::new(),
+                            native: {
+                                let mut fields =
+                                    vec![("itemId".to_string(), str(id.clone()))];
+                                if custom {
+                                    fields.push(("custom".to_string(), Json::Bool(true)));
+                                }
+                                native(parser, fields)
+                            },
+                        };
+                        parser.tools.insert(id.clone(), tool);
+                        parser.tool_order.push(id.clone());
+                    }
+                    let tool = parser.tools.get(&id).unwrap().clone();
+                    if !registered {
+                        events.push(Event::Tool_input_start {
+                            id: call_id,
+                            name: tool_name,
+                            namespace: tool.namespace.clone(),
+                            providerExecuted: None,
+                            native: tool.native.clone(),
+                        });
+                    }
+                    let override_ = if custom {
+                        string_field("input", item)
+                    } else {
+                        string_field("arguments", item)
+                    };
+                    finish_tool(parser, events, &id, tool, override_);
+                    Ok(())
+                }
+                _ => Ok(()),
+            }
+        }
+        Some("reasoning") => {
+            let native = reasoning_native(parser, item);
+            let summary: Vec<Option<String>> = match field("summary", item) {
+                Some(Json::Array(parts)) => parts
+                    .iter()
+                    .map(|part| {
+                        if string_field("type", part).as_deref() == Some("summary_text") {
+                            string_field("text", part)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let content: Vec<String> = match field("content", item) {
+                Some(Json::Array(parts)) => parts
+                    .iter()
+                    .filter_map(|part| {
+                        if string_field("type", part).as_deref() == Some("reasoning_text") {
+                            string_field("text", part)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let text = match join_parts(&summary) {
+                Some(_) as text => text,
+                None => join_parts(
+                    &content.into_iter().map(Some).collect::<Vec<Option<String>>>(),
+                ),
+            };
+            if parser.reasoning_items.remove(&id).is_some() {
+                reasoning_end(parser, events, &format!("{}:0", id), native, text);
+            } else {
+                events.push(Event::Reasoning_start { id: id.clone(), native: native.clone() });
+                events.push(Event::Reasoning_end { id, text, native });
+            }
+            Ok(())
+        }
+        Some(kind) if parser.hosted.iter().any(|h| h == kind) => {
+            let kind = kind.to_string();
+            let (name_, input): (String, Json) = match kind.as_str() {
+                "web_search_call" | "web_search_preview_call" => (
+                    if kind == "web_search_call" {
+                        "web_search".to_string()
+                    } else {
+                        "web_search_preview".to_string()
+                    },
+                    field("action", item).unwrap_or_else(|| obj(Vec::new())),
+                ),
+                "file_search_call" => (
+                    "file_search".to_string(),
+                    obj(vec![(
+                        "queries".to_string(),
+                        field("queries", item).unwrap_or(Json::Array(Vec::new())),
+                    )]),
+                ),
+                "code_interpreter_call" => (
+                    "code_interpreter".to_string(),
+                    obj(opt_field(
+                        "container_id",
+                        field("container_id", item),
+                        opt_field("code", field("code", item), Vec::new()),
+                    )),
+                ),
+                "mcp_call" => (
+                    "mcp".to_string(),
+                    obj(opt_field(
+                        "arguments",
+                        field("arguments", item),
+                        opt_field(
+                            "name",
+                            field("name", item),
+                            opt_field("server_label", field("server_label", item), Vec::new()),
+                        ),
+                    )),
+                ),
+                "computer_call" => (
+                    "computer_use".to_string(),
+                    field("action", item).unwrap_or_else(|| obj(Vec::new())),
+                ),
+                "image_generation_call" => ("image_generation".to_string(), obj(Vec::new())),
+                "video_metadata_call" | "video_read_call" => {
+                    let fields: Vec<(String, Json)> = match item {
+                        Json::Object(fields) => fields
+                            .iter()
+                            .filter(|(name_, _)| name_ != "id" && name_ != "type")
+                            .cloned()
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    ("video_read".to_string(), obj(fields))
+                }
+                "video_metadata_call_output" | "video_read_call_output" => (
+                    "video_read".to_string(),
+                    obj(opt_field("call_id", field("call_id", item), Vec::new())),
+                ),
+                "reasoning_deadline" => (
+                    "reasoning_deadline".to_string(),
+                    obj(match field("reason", item) {
+                        Some(Json::Null) | None => {
+                            opt_field("deadline", field("deadline", item), Vec::new())
+                        }
+                        Some(reason) => {
+                            let mut fields = vec![("reason".to_string(), reason)];
+                            fields.extend(opt_field(
+                                "deadline",
+                                field("deadline", item),
+                                Vec::new(),
+                            ));
+                            fields
+                        }
+                    }),
+                ),
+                "current_time_reminder" => (
+                    "current_time_reminder".to_string(),
+                    obj(opt_field("current_time", field("current_time", item), Vec::new())),
+                ),
+                "clock_call" | "clock_call_output" => (
+                    "clock".to_string(),
+                    obj(opt_field("call_id", field("call_id", item), Vec::new())),
+                ),
+                "x_search_call" => (
+                    "x_search".to_string(),
+                    field("action", item).unwrap_or_else(|| obj(Vec::new())),
+                ),
+                "web_extractor_call" => (
+                    "web_extractor".to_string(),
+                    obj(opt_field(
+                        "goal",
+                        field("goal", item),
+                        opt_field("urls", field("urls", item), Vec::new()),
+                    )),
+                ),
+                _ => (kind.clone(), obj(Vec::new())),
+            };
+            let native = native(parser, vec![("itemId".to_string(), str(id.clone()))]);
+            let result: Result<Json, Error> = if kind == "image_generation_call" {
+                match field("result", item) {
+                    Some(Json::String(result)) => {
+                        let format =
+                            string_field("output_format", item).unwrap_or_else(|| "png".to_string());
+                        if !crate::ai_core::media::is_base64(&result) {
+                            Err(event_error(
+                                "OpenAI Responses returned invalid image base64".to_string(),
+                            ))
+                        } else {
+                            Ok(obj(vec![
+                                ("type".to_string(), str("content")),
+                                ("value".to_string(), Json::Array(vec![obj(vec![
+                                    ("type".to_string(), str("file")),
+                                    ("uri".to_string(), str(format!(
+                                        "data:image/{};base64,{}",
+                                        format, result
+                                    ))),
+                                    ("mime".to_string(), str(format!("image/{}", format))),
+                                ])])),
+                            ]))
+                        }
+                    }
+                    Some(_) => Err(event_error(
+                        "OpenAI Responses returned a malformed image_generation_call item"
+                            .to_string(),
+                    )),
+                    None => Ok(match field("error", item) {
+                        Some(Json::Null) | None => obj(vec![
+                            ("type".to_string(), str("json")),
+                            ("value".to_string(), item.clone()),
+                        ]),
+                        Some(error) => obj(vec![
+                            ("type".to_string(), str("error")),
+                            ("value".to_string(), error),
+                        ]),
+                    }),
+                }
+            } else {
+                Ok(match field("error", item) {
+                    Some(Json::Null) | None => obj(vec![
+                        ("type".to_string(), str("json")),
+                        ("value".to_string(), item.clone()),
+                    ]),
+                    Some(error) => obj(vec![
+                        ("type".to_string(), str("error")),
+                        ("value".to_string(), error),
+                    ]),
+                })
+            };
+            match result {
+                Err(error) => Err(error),
+                Ok(result) => {
+                    events.push(Event::Tool_call {
+                        id: id.clone(),
+                        name: name_.clone(),
+                        namespace: None,
+                        input,
+                        providerExecuted: Some(true),
+                        native: native.clone(),
+                    });
+                    events.push(Event::Tool_result {
+                        id,
+                        name: name_,
+                        namespace: None,
+                        result,
+                        providerExecuted: Some(true),
+                        native,
+                        metadata: None,
+                    });
+                    Ok(())
+                }
+            }
+        }
+        Some("compaction") => match string_field("encrypted_content", item) {
+            Some(encrypted) => {
+                if parser.completed_compactions.contains_key(&id) {
+                    Ok(())
+                } else {
+                    parser.completed_compactions.insert(id.clone(), ());
+                    events.push(Event::Compaction {
+                        provider: parser.metadata_key.clone(),
+                        id: Some(id),
+                        representation: crate::turn::CompactionRepresentation::Encrypted(encrypted),
+                    });
+                    Ok(())
+                }
+            }
+            None => Err(event_error(
+                "Compaction output is missing its encrypted content".to_string(),
+            )),
+        },
+        _ => Ok(()),
+    }
 }
-pub fn on_text_delta<T0, T1, T2, T3>(parser: T0, events: T1, id: T2, delta: T3) {
-    // RT-STUB: provider_responses::on_text_delta body not yet ported; original copy-phase body preserved below.
-//if delta != "" && parser.message_id == Some(id) { {
-//    let native = message_native parser id parser.message_phase;
-//    text_start parser events id native;
-//    events =
-//      crate::turn::Text_delta { id, text: delta, native: None }  /* RT-TODO: cons */ +  events
-//}}}
-    panic!("RT-STUB: provider_responses::on_text_delta not yet ported");
+
+pub fn on_text_delta(parser: &mut Parser, events: &mut Vec<Event>, id: &str, delta: &str) {
+    if !delta.is_empty() && parser.message_id.as_deref() == Some(id) {
+        let native = message_native(parser, id, parser.message_phase.clone());
+        text_start(parser, events, id, native);
+        events.push(Event::Text_delta {
+            id: id.to_string(),
+            text: delta.to_string(),
+            native: None,
+        });
+    }
 }
-pub fn on_text_done<T0, T1, T2, T3>(parser: T0, events: T1, id: T2, text: T3) {
-    // RT-STUB: provider_responses::on_text_done body not yet ported; original copy-phase body preserved below.
-//if parser.message_id == Some(id) { {
-//    if (!(hashtbl_mem parser.text_open id)) && text != None {
-//      on_text_delta parser events id (option_value text "")
-//}
-//  else { text_end parser events id None None
-//}}}
-//}
-    panic!("RT-STUB: provider_responses::on_text_done not yet ported");
+
+pub fn on_text_done(
+    parser: &mut Parser,
+    events: &mut Vec<Event>,
+    id: &str,
+    text: Option<String>,
+) {
+    if parser.message_id.as_deref() == Some(id) {
+        if !parser.text_open.contains_key(id) && text.is_some() {
+            on_text_delta(parser, events, id, &text.unwrap_or_default());
+        }
+    } else {
+        text_end(parser, events, id, None, None);
+    }
 }
-pub fn on_reasoning_delta<T0, T1, T2, T3>(parser: T0, events: T1, id: T2, delta: T3) {
-    // RT-STUB: provider_responses::on_reasoning_delta body not yet ported; original copy-phase body preserved below.
-//if delta != "" && hashtbl_mem parser.reasoning_items id { {
-//    reasoning_start parser events (id + ":0")
-//      (native parser [ ("itemId", str id) ]);
-//    events =
-//      crate::turn::Reasoning_delta
-//        { id: id + ":0", text: delta, native: None }
-//       /* RT-TODO: cons */ +  events
-//}}}
-    panic!("RT-STUB: provider_responses::on_reasoning_delta not yet ported");
+
+pub fn on_reasoning_delta(parser: &mut Parser, events: &mut Vec<Event>, id: &str, delta: &str) {
+    if !delta.is_empty() && parser.reasoning_items.contains_key(id) {
+        let start_id = format!("{}:0", id);
+        let native = native(parser, vec![("itemId".to_string(), str(id.to_string()))]);
+        reasoning_start(parser, events, &start_id, native);
+        events.push(Event::Reasoning_delta {
+            id: start_id,
+            text: delta.to_string(),
+            native: None,
+        });
+    }
 }
-pub fn on_arguments<T0, T1, T2, T3, T4>(parser: T0, events: T1, item_id: T2, delta: T3, final_arg4: T4) {
-    // RT-STUB: provider_responses::on_arguments body not yet ported; original copy-phase body preserved below.
-//match hashtbl_find_opt parser.tools item_id { /* RT-TODO: match arms/close */
-//  None => Ok (),
-//  Some(tool) =>       let delta =
-//        match final { /* RT-TODO: match arms/close */
-//        None => delta,
-//        Some(final) =>             let current = buffer_contents tool.input;
-//            if
-//              string_length final >= string_length current
-//              && string_sub final 0 (string_length current) = current
-//            {
-//              string_sub final (string_length current)
-//                (string_length final - string_length current)
-//            } else { {
-//              buffer_clear tool.input;
-//              buffer_add_string tool.input final;
-//              ""
-//            };
-//      if delta != "" { {
-//        /* custom_tool_call_input.delta: streamDelta re-encodes raw
-//           text as a JSON fragment. */
-//        let text =
-//          if tool.custom { crate::ai_freeform::stream_delta delta } else { delta;
-//        buffer_add_string tool.input text;
-//        events =
-//          crate::turn::Tool_input_delta
-//            {
-//              id = tool.call_id;
-//              name = tool.name;
-//              namespace = tool.namespace;
-//              text;
-//}
-//           /* RT-TODO: cons */ +  events
-//      };
-//      Ok ()
-//
-///* mapFinishReason */
-//}}}}}}
-    panic!("RT-STUB: provider_responses::on_arguments not yet ported");
+
+pub fn on_arguments(
+    parser: &mut Parser,
+    events: &mut Vec<Event>,
+    item_id: &str,
+    delta: &str,
+    final_: Option<String>,
+) -> Result<(), Error> {
+    let tool = match parser.tools.get_mut(item_id) {
+        None => return Ok(()),
+        Some(tool) => tool,
+    };
+    let delta: String = match final_ {
+        None => delta.to_string(),
+        Some(final_) => {
+            let current = tool.input.clone();
+            if final_.len() >= current.len() && final_.starts_with(&current) {
+                final_[current.len()..].to_string()
+            } else {
+                tool.input.clear();
+                tool.input.push_str(&final_);
+                String::new()
+            }
+        }
+    };
+    if !delta.is_empty() {
+        let text = if tool.custom {
+            crate::ai_freeform::stream_delta(&delta)
+        } else {
+            delta
+        };
+        tool.input.push_str(&text);
+        events.push(Event::Tool_input_delta {
+            id: tool.call_id.clone(),
+            name: tool.name.clone(),
+            namespace: tool.namespace.clone(),
+            text,
+        });
+    }
+    Ok(())
 }
-pub fn map_finish_reason<T0, T1, T2>(parser: T0, event_type: T1, response: T2) {
-    // RT-STUB: provider_responses::map_finish_reason body not yet ported; original copy-phase body preserved below.
-//let reason =
-//    option_bind response (|response|         option_bind (field "incomplete_details" response)
-//          (string_field "reason"));
-//  match reason { /* RT-TODO: match arms/close */
-//  None =>       if parser.has_function_call { (crate::turn::Tool_calls, None)
-//      } else { if event_type = "response.incomplete" { (crate::turn::Unknown, None)
-//      } else { (crate::turn::Stop, None }
-//  Some("max_output_tokens") => (crate::turn::Length, reason),
-//  Some("content_filter") => (crate::turn::Content_filter, reason),
-//  Some("reasoning_deadline_exceeded") =>       ( (if parser.has_function_call { crate::turn::Tool_calls } else { crate::turn::Stop),
-//        reason )
-//  Some(_) =>       ( (if parser.has_function_call { crate::turn::Tool_calls } else { crate::turn::Unknown),
-//        reason )
-//}}}}}
-    panic!("RT-STUB: provider_responses::map_finish_reason not yet ported");
+
+pub fn map_finish_reason(
+    parser: &Parser,
+    event_type: &str,
+    response: Option<&Json>,
+) -> (crate::turn::FinishReason, Option<String>) {
+    use crate::turn::FinishReason as F;
+    let reason = response
+        .and_then(|r| field("incomplete_details", r))
+        .as_ref()
+        .and_then(|d| string_field("reason", d));
+    match reason.as_deref() {
+        None => {
+            if parser.has_function_call {
+                (F::Tool_calls, None)
+            } else if event_type == "response.incomplete" {
+                (F::Unknown, None)
+            } else {
+                (F::Stop, None)
+            }
+        }
+        Some("max_output_tokens") => (F::Length, reason),
+        Some("content_filter") => (F::Content_filter, reason),
+        Some("reasoning_deadline_exceeded") => (
+            if parser.has_function_call { F::Tool_calls } else { F::Stop },
+            reason,
+        ),
+        Some(_) => (
+            if parser.has_function_call { F::Tool_calls } else { F::Unknown },
+            reason,
+        ),
+    }
 }
-pub fn on_response_finish<T0, T1, T2, T3>(parser: T0, events: T1, event_type: T2, json: T3) {
-    // RT-STUB: provider_responses::on_response_finish body not yet ported; original copy-phase body preserved below.
-//let response = field "response" json;
-//  if event_type == "response.completed" { {
-//    /* Recover tool calls whose output_item.done was omitted, then
-//       finish any still-pending tools. */
-//    let output =
-//      match option_bind response (field "output") { /* RT-TODO: match arms/close */
-//      Some (crate::message::Array items) => items,
-//      _ => Vec::new();
-//    list_iteri
-//      (|index item|         let kind = string_field "type" item;
-//        if kind == Some("function_call") || kind = Some("custom_tool_call") {
-//          let id = resolve_item_id parser item (Some(index));
-//          if hashtbl_mem parser.tools id {
-//            let _ = (on_output_item_done parser events item (Some(index))))
-//      output;
-//    list_iter
-//      (|item_id|         match hashtbl_find_opt parser.tools item_id { /* RT-TODO: match arms/close */
-//        Some(tool) => finish_tool parser events item_id tool None,
-//        None => ())
-//      parser.tool_order
-//  };
-//  let reason, raw = map_finish_reason parser event_type response;
-//  /* Lifecycle.finish closes open blocks before the finish event and
-//     turns a refused stop into content-filter/refusal. */
-//  let reasoning_ids =
-//    hashtbl_fold (|id () acc| id  /* RT-TODO: cons */ +  acc) parser.reasoning_open Vec::new();
-//  list_iter
-//    (|id| reasoning_end parser events id None None)
-//    (list_sort compare reasoning_ids);
-//  let text_ids =
-//    hashtbl_fold (|id () acc| id  /* RT-TODO: cons */ +  acc) parser.text_open Vec::new();
-//  list_iter
-//    (|id| text_end parser events id None None)
-//    (list_sort compare text_ids);
-//  let finish =
-//    if parser.refused && reason == crate::turn::Stop {
-//      { crate::turn::reason = crate::turn::Content_filter, detail: None, raw: Some("refusal") }
-//    else { { crate::turn::reason, detail: None, raw };
-//  let usage =
-//    map_usage (option_bind response (field "usage"));
-//  let native =
-//    match response { /* RT-TODO: match arms/close */
-//    Some(response)
-//      when string_field "id" response != None
-//           || string_field "service_tier" response != None =>         native parser
-//          (opt_string_field "serviceTier"
-//             (string_field "service_tier" response)
-//             (opt_string_field "responseId"
-//                (string_field "id" response) Vec::new()))
-//    _ => None;
-//  events = crate::turn::Finish { finish; usage; native }  /* RT-TODO: cons */ +  events;
-//  parser.finished = true;
-//  Ok ()
-//
-///* errorDetail / providerFailure: top-level fields win over nested
-//   ones; prefix the code when both are present. */
-//}}}}}}}}
-//}
-    panic!("RT-STUB: provider_responses::on_response_finish not yet ported");
+
+pub fn on_response_finish(
+    parser: &mut Parser,
+    events: &mut Vec<Event>,
+    event_type: &str,
+    json: &Json,
+) -> Result<(), Error> {
+    let response = field("response", json);
+    if event_type == "response.completed" {
+        let output: Vec<Json> = match response.as_ref().and_then(|r| field("output", r)) {
+            Some(Json::Array(items)) => items,
+            _ => Vec::new(),
+        };
+        for (index, item) in output.iter().enumerate() {
+            let kind = string_field("type", item);
+            if kind.as_deref() == Some("function_call")
+                || kind.as_deref() == Some("custom_tool_call")
+            {
+                let id = resolve_item_id(parser, item, Some(index as i64));
+                if parser.tools.contains_key(&id) {
+                    let _ = on_output_item_done(parser, events, item, Some(index as i64));
+                }
+            }
+        }
+        let order = parser.tool_order.clone();
+        for item_id in order {
+            if let Some(tool) = parser.tools.get(&item_id).cloned() {
+                finish_tool(parser, events, &item_id, tool, None);
+            }
+        }
+    }
+    let (reason, raw) = map_finish_reason(parser, event_type, response.as_ref());
+    let mut reasoning_ids: Vec<String> = parser.reasoning_open.keys().cloned().collect();
+    reasoning_ids.sort();
+    for id in reasoning_ids {
+        reasoning_end(parser, events, &id, None, None);
+    }
+    let mut text_ids: Vec<String> = parser.text_open.keys().cloned().collect();
+    text_ids.sort();
+    for id in text_ids {
+        text_end(parser, events, &id, None, None);
+    }
+    let finish = if parser.refused && reason == crate::turn::FinishReason::Stop {
+        crate::turn::FinishDetails {
+            reason: crate::turn::FinishReason::Content_filter,
+            detail: None,
+            raw: Some("refusal".to_string()),
+        }
+    } else {
+        crate::turn::FinishDetails { reason, detail: None, raw }
+    };
+    let usage = map_usage(response.as_ref().and_then(|r| field("usage", r)));
+    let native = match &response {
+        Some(response)
+            if string_field("id", response).is_some()
+                || string_field("service_tier", response).is_some() =>
+        {
+            native(
+                parser,
+                opt_string_field(
+                    "serviceTier",
+                    string_field("service_tier", response),
+                    opt_string_field("responseId", string_field("id", response), Vec::new()),
+                ),
+            )
+        }
+        _ => None,
+    };
+    events.push(Event::Finish { finish, usage, native });
+    parser.finished = true;
+    Ok(())
 }
-pub fn as_text() {
-    // RT-STUB: provider_responses::as_text body not yet ported; original copy-phase body preserved below.
-//match _arg { /* RT-TODO: function arms/close */
-//  Some (crate::message::String text) if text != "" => Some(text),
-//  Some (crate::message::Int i) => Some (string_of_int i),
-//  Some (crate::message::Float f) => Some (printf_sprintf "%g" f),
-//  _ => None
-//}}
-    panic!("RT-STUB: provider_responses::as_text not yet ported");
+
+pub fn as_text(value: Option<&Json>) -> Option<String> {
+    match value {
+        Some(Json::String(text)) if !text.is_empty() => Some(text.clone()),
+        Some(Json::Int(i)) => Some(i.to_string()),
+        Some(Json::Float(f)) => Some(crate::provider_openai::fmt_g(*f)),
+        _ => None,
+    }
 }
-pub fn provider_failure<T0, T1, T2>(raw_payload: T0, json: T1, fallback: T2) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: provider_responses::provider_failure body not yet ported; original copy-phase body preserved below.
-//let raw =
-//    match field "error" json { /* RT-TODO: match arms/close */
-//    Some _ as raw => raw,
-//    None =>         option_bind (field "response" json) (field "error");
-//  let nested_message, nested_code =
-//    match raw { /* RT-TODO: match arms/close */
-//    Some (crate::message::String message) => (Some(message), None),
-//    Some(nested) => (as_text (field "message" nested), as_text (field "code" nested)),
-//    None => (None, None);
-//  let message =
-//    match as_text (field "message" json) { /* RT-TODO: match arms/close */
-//    Some _ as message => message,
-//    None => nested_message;
-//  let code =
-//    match as_text (field "code" json) { /* RT-TODO: match arms/close */
-//    Some _ as code => code,
-//    None => nested_code;
-//  let summary =
-//    match (message, code) { /* RT-TODO: match arms/close */
-//    Some(message), Some(code) => Some (code + ": " + message),
-//    Some(message), None => Some(message),
-//    None, Some(code) => Some(code),
-//    None, None => None;
-//  let body = option_value raw_payload (json_to_string json);
-//  let message =
-//    match summary { /* RT-TODO: match arms/close */
-//    Some(summary) => summary,
-//    None => if body = "{}" { fallback } else { body;
-//  let status =
-//    match int_field "status" json { /* RT-TODO: match arms/close */
-//    Some _ as status => status,
-//    None => int_field "status_code" json;
-//  /* open-responses.ts providerFailure: a bare error frame with no
-//     error/response/summary/status is Provider/internal, not an
-//     unrecognized (unknown) failure. */
-//  if
-//    string_field "type" json = Some("error")
-//    && field "error" json = None
-//    && field "response" json = None && summary = None && status = None
-//  {
-//    Err
-//      {
-//        crate::provider_openai::message;
-//        problem = "internal";
-//        status = None;
-//        code = crate::provider_error::reported_code (Some(body)) None;
-//        retry_after_ms = None;
-//        body = Some(body);
-//        http = None;
-//        cause = None;
-//}
-//  else { Err (classify message status code body () }
-//}}}}}}}}}
-//}
-    panic!("RT-STUB: provider_responses::provider_failure not yet ported");
+
+pub fn provider_failure<T: Drop>(
+    raw_payload: Option<&str>,
+    json: &Json,
+    fallback: &str,
+) -> Result<T, Error> {
+    let raw = match field("error", json) {
+        Some(_) as raw => raw,
+        None => field("response", json).as_ref().and_then(|r| field("error", r)),
+    };
+    let (nested_message, nested_code) = match &raw {
+        Some(Json::String(message)) => (Some(message.clone()), None),
+        Some(nested) => (
+            as_text(field("message", nested).as_ref()),
+            as_text(field("code", nested).as_ref()),
+        ),
+        None => (None, None),
+    };
+    let message = match as_text(field("message", json).as_ref()) {
+        Some(_) as message => message,
+        None => nested_message,
+    };
+    let code = match as_text(field("code", json).as_ref()) {
+        Some(_) as code => code,
+        None => nested_code,
+    };
+    let summary = match (&message, &code) {
+        (Some(message), Some(code)) => Some(format!("{}: {}", code, message)),
+        (Some(message), None) => Some(message.clone()),
+        (None, Some(code)) => Some(code.clone()),
+        (None, None) => None,
+    };
+    let summary_none = summary.is_none();
+    let body = raw_payload
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| json_to_string(json));
+    let message = match summary {
+        Some(summary) => summary,
+        None => {
+            if body == "{}" {
+                fallback.to_string()
+            } else {
+                body.clone()
+            }
+        }
+    };
+    let status = match int_field("status", json) {
+        Some(_) as status => status,
+        None => int_field("status_code", json),
+    };
+    if string_field("type", json).as_deref() == Some("error")
+        && field("error", json).is_none()
+        && field("response", json).is_none()
+        && summary_none
+        && status.is_none()
+    {
+        // Bare error frame: summary was None (no message/code anywhere).
+        Err(Error {
+            message,
+            problem: "internal".to_string(),
+            status: None,
+            code: crate::provider_error::reported_code(Some(&body), None),
+            retry_after_ms: None,
+            body: Some(body),
+            http: None,
+            cause: None,
+        })
+    } else {
+        Err(classify(message, status, code, Some(body), None, None, None, None))
+    }
 }
-pub fn missing_item_id<T0>(event_type: T0) {
-    // RT-STUB: provider_responses::missing_item_id body not yet ported; original copy-phase body preserved below.
-//Err (event_error (event_type + " is missing item_id"))
-//}
-    panic!("RT-STUB: provider_responses::missing_item_id not yet ported");
+
+pub fn missing_item_id<T: Drop>(event_type: &str) -> Result<T, Error> {
+    Err(event_error(format!("{} is missing item_id", event_type)))
 }
-pub fn step_inner<T0, T1>(parser: T0, payload: T1) {
-    // RT-STUB: provider_responses::step_inner body not yet ported; original copy-phase body preserved below.
-//match crate::stream::Json.parse_opt payload { /* RT-TODO: match arms/close */
-//  None => Err (event_error "Invalid openai-responses stream event"),
-//  Some(json) => (
-//      let mut = |events| Vec::new();
-//      let result =
-//        match string_field "type" json { /* RT-TODO: match arms/close */
-//        Some("response.output_text.delta") => (
-//            match string_field "item_id" json { /* RT-TODO: match arms/close */
-//            None => missing_item_id "response.output_text.delta",
-//            Some(id) =>                 on_text_delta parser events id
-//                  (option_value (string_field "delta" json) "");
-//                Ok ())
-//        Some("response.output_text.done") => (
-//            match string_field "item_id" json { /* RT-TODO: match arms/close */
-//            None => missing_item_id "response.output_text.done",
-//            Some(id) =>                 on_text_done parser events id (string_field "text" json);
-//                Ok ())
-//        Some ("response.refusal.delta" | "response.refusal.done" as kind) =>             let value =
-//              if kind == "response.refusal.delta" {
-//                string_field "delta" json
-//              } else { string_field "refusal" json;
-//            (match (string_field "item_id" json, value) { /* RT-TODO: match arms/close */
-//             Some(id), Some(value) =>                  if parser.message_id = Some(id) && value != "" {
-//                   parser.refused = true;
-//                 if kind == "response.refusal.delta" {
-//                   on_text_delta parser events id value
-//                 } else { on_text_done parser events id (Some(value));
-//                 Ok ()
-//             _ => Err (event_error (kind + " is malformed")))
-//        Some
-//            ( "response.reasoning.delta"
-//            "response.reasoning_summary_text.delta"
-//            "response.reasoning_text.delta" as kind ) => (
-//            match string_field "item_id" json { /* RT-TODO: match arms/close */
-//            None => missing_item_id kind,
-//            Some(id) =>                 on_reasoning_delta parser events id
-//                  (option_value (string_field "delta" json) "");
-//                Ok ())
-//        Some
-//            ( "response.reasoning.done"
-//            "response.reasoning_summary_text.done"
-//            "response.reasoning_text.done" as kind ) => (
-//            match string_field "item_id" json { /* RT-TODO: match arms/close */
-//            None => missing_item_id kind,
-//            Some(_) => Ok ()),
-//        Some("response.reasoning_summary_part.added") => (
-//            match string_field "item_id" json { /* RT-TODO: match arms/close */
-//            None => missing_item_id "response.reasoning_summary_part.added",
-//            Some(_) => Ok ()),
-//        Some("response.reasoning_summary_part.done") => (
-//            match string_field "item_id" json { /* RT-TODO: match arms/close */
-//            None => missing_item_id "response.reasoning_summary_part.done",
-//            Some(_) => Ok ()),
-//        Some("response.output_item.added") => (
-//            match field "item" json { /* RT-TODO: match arms/close */
-//            Some(item) =>                 on_output_item_added parser events item
-//                  (int_field "output_index" json)
-//            None => Ok ()),
-//        Some("response.output_item.done") => (
-//            match field "item" json { /* RT-TODO: match arms/close */
-//            Some(item) =>                 on_output_item_done parser events item
-//                  (int_field "output_index" json)
-//            None => Ok ()),
-//        Some("response.function_call_arguments.delta") => (
-//            match string_field "item_id" json { /* RT-TODO: match arms/close */
-//            None =>                 missing_item_id "response.function_call_arguments.delta",
-//            Some(id) =>                 on_arguments parser events id
-//                  (option_value (string_field "delta" json) "")
-//                  None)
-//        Some("response.function_call_arguments.done") => (
-//            match string_field "item_id" json { /* RT-TODO: match arms/close */
-//            None =>                 missing_item_id "response.function_call_arguments.done",
-//            Some(id) => (
-//                match string_field "arguments" json { /* RT-TODO: match arms/close */
-//                None => Ok (),
-//                Some(arguments) =>                     on_arguments parser events id "" (Some(arguments)))),
-//        Some("response.custom_tool_call_input.delta") => (
-//            match string_field "item_id" json { /* RT-TODO: match arms/close */
-//            None =>                 missing_item_id "response.custom_tool_call_input.delta",
-//            Some(id) =>                 on_arguments parser events id
-//                  (option_value (string_field "delta" json) "")
-//                  None)
-//        Some ("response.completed" | "response.incomplete" as kind) =>             on_response_finish parser events kind json,
-//        Some("response.failed") =>             provider_failure payload json (name + " response failed"),
-//        Some("error") =>             provider_failure payload json (name + " stream error"),
-//        None => (
-//            /* Untyped error envelopes decode as error events; other
-//               untyped frames are ignored (open-responses-errors). */
-//            match field "error" json { /* RT-TODO: match arms/close */
-//            Some(crate::message::Null) | None => Ok (),
-//            Some(_) =>                 provider_failure payload json
-//                  (name + " stream error"))
-//        _ => Ok ();
-//      match result { /* RT-TODO: match arms/close */
-//      Ok () => Ok (list_rev events),
-//      Err(e) => Err(e))
-//}}}}}}}}}}}}}}}}}}}}}
-    panic!("RT-STUB: provider_responses::step_inner not yet ported");
+
+pub fn step_inner(parser: &mut Parser, payload: &str) -> Result<Vec<Event>, Error> {
+    let json = match crate::stream::json::parse_opt(payload) {
+        None => {
+            return Err(event_error(
+                "Invalid openai-responses stream event".to_string(),
+            ))
+        }
+        Some(json) => json,
+    };
+    let mut events: Vec<Event> = Vec::new();
+    let result: Result<(), Error> = match string_field("type", &json).as_deref() {
+        Some("response.output_text.delta") => match string_field("item_id", &json) {
+            None => missing_item_id("response.output_text.delta"),
+            Some(id) => {
+                on_text_delta(
+                    parser,
+                    &mut events,
+                    &id,
+                    &string_field("delta", &json).unwrap_or_default(),
+                );
+                Ok(())
+            }
+        },
+        Some("response.output_text.done") => match string_field("item_id", &json) {
+            None => missing_item_id("response.output_text.done"),
+            Some(id) => {
+                on_text_done(parser, &mut events, &id, string_field("text", &json));
+                Ok(())
+            }
+        },
+        Some(kind @ ("response.refusal.delta" | "response.refusal.done")) => {
+            let value = if kind == "response.refusal.delta" {
+                string_field("delta", &json)
+            } else {
+                string_field("refusal", &json)
+            };
+            match (string_field("item_id", &json), value) {
+                (Some(id), Some(value)) => {
+                    if parser.message_id.as_ref() == Some(&id) && !value.is_empty() {
+                        parser.refused = true;
+                    }
+                    if kind == "response.refusal.delta" {
+                        on_text_delta(parser, &mut events, &id, &value);
+                    } else {
+                        on_text_done(parser, &mut events, &id, Some(value));
+                    }
+                    Ok(())
+                }
+                _ => Err(event_error(format!("{} is malformed", kind))),
+            }
+        }
+        Some(kind @ (
+            "response.reasoning.delta"
+            | "response.reasoning_summary_text.delta"
+            | "response.reasoning_text.delta"
+        )) => match string_field("item_id", &json) {
+            None => missing_item_id(kind),
+            Some(id) => {
+                on_reasoning_delta(
+                    parser,
+                    &mut events,
+                    &id,
+                    &string_field("delta", &json).unwrap_or_default(),
+                );
+                Ok(())
+            }
+        },
+        Some(kind @ (
+            "response.reasoning.done"
+            | "response.reasoning_summary_text.done"
+            | "response.reasoning_text.done"
+        )) => match string_field("item_id", &json) {
+            None => missing_item_id(kind),
+            Some(_) => Ok(()),
+        },
+        Some("response.reasoning_summary_part.added") => {
+            match string_field("item_id", &json) {
+                None => missing_item_id("response.reasoning_summary_part.added"),
+                Some(_) => Ok(()),
+            }
+        }
+        Some("response.reasoning_summary_part.done") => {
+            match string_field("item_id", &json) {
+                None => missing_item_id("response.reasoning_summary_part.done"),
+                Some(_) => Ok(()),
+            }
+        }
+        Some("response.output_item.added") => match field("item", &json) {
+            Some(item) => on_output_item_added(
+                parser,
+                &mut events,
+                &item,
+                int_field("output_index", &json),
+            ),
+            None => Ok(()),
+        },
+        Some("response.output_item.done") => match field("item", &json) {
+            Some(item) => on_output_item_done(
+                parser,
+                &mut events,
+                &item,
+                int_field("output_index", &json),
+            ),
+            None => Ok(()),
+        },
+        Some("response.function_call_arguments.delta") => {
+            match string_field("item_id", &json) {
+                None => missing_item_id("response.function_call_arguments.delta"),
+                Some(id) => on_arguments(
+                    parser,
+                    &mut events,
+                    &id,
+                    &string_field("delta", &json).unwrap_or_default(),
+                    None,
+                ),
+            }
+        }
+        Some("response.function_call_arguments.done") => {
+            match string_field("item_id", &json) {
+                None => missing_item_id("response.function_call_arguments.done"),
+                Some(id) => match string_field("arguments", &json) {
+                    None => Ok(()),
+                    Some(arguments) => {
+                        on_arguments(parser, &mut events, &id, "", Some(arguments))
+                    }
+                },
+            }
+        }
+        Some("response.custom_tool_call_input.delta") => {
+            match string_field("item_id", &json) {
+                None => missing_item_id("response.custom_tool_call_input.delta"),
+                Some(id) => on_arguments(
+                    parser,
+                    &mut events,
+                    &id,
+                    &string_field("delta", &json).unwrap_or_default(),
+                    None,
+                ),
+            }
+        }
+        Some(kind @ ("response.completed" | "response.incomplete")) => {
+            on_response_finish(parser, &mut events, kind, &json)
+        }
+        Some("response.failed") => provider_failure(
+            Some(payload),
+            &json,
+            &format!("{} response failed", name()),
+        ),
+        Some("error") => provider_failure(
+            Some(payload),
+            &json,
+            &format!("{} stream error", name()),
+        ),
+        None => match field("error", &json) {
+            Some(Json::Null) | None => Ok(()),
+            Some(_) => provider_failure(
+                Some(payload),
+                &json,
+                &format!("{} stream error", name()),
+            ),
+        },
+        _ => Ok(()),
+    };
+    match result {
+        Ok(()) => Ok(events),
+        Err(error) => Err(error),
+    }
 }
-pub fn terminal_types() {
-    // RT-STUB: provider_responses::terminal_types body not yet ported; original copy-phase body preserved below.
-//[ "error", "response.completed", "response.incomplete", "response.failed" ]
-//
-///* Parse a whole SSE body into neutral events. Unknown event types
-//   are tolerated and ignored (forward compatibility). */
-//}
-    panic!("RT-STUB: provider_responses::terminal_types not yet ported");
+
+pub fn terminal_types() -> Vec<&'static str> {
+    vec!["error", "response.completed", "response.incomplete", "response.failed"]
 }
-pub fn step<T0, T1>(parser: T0, payload: T1) {
-    // RT-STUB: provider_responses::step body not yet ported; original copy-phase body preserved below.
-//crate::turn::with_raw Parser.include_raw Payload (StepInner Parser Payload)
-//}
-    panic!("RT-STUB: provider_responses::step not yet ported");
+
+pub fn step(parser: &mut Parser, payload: &str) -> Result<Vec<Event>, Error> {
+    // Turn.with_raw inlined (typed over String errors there).
+    match step_inner(parser, payload) {
+        Ok(events) => {
+            if parser.include_raw {
+                let mut out = vec![crate::turn::raw_of_payload(payload.to_string())];
+                out.extend(events);
+                Ok(out)
+            } else {
+                Ok(events)
+            }
+        }
+        Err(error) => Err(error),
+    }
 }
-pub fn parse_sse<T0, T1, T2>(metadata_key: T0, include_raw: T1, body: T2) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: provider_responses::parse_sse body not yet ported; original copy-phase body preserved below.
-///* RT-TODO: try/exception => Result match */ { (
-//  let parser = create_parser metadata_key include_raw ();
-//  let payloads = crate::stream::parse_all body;
-//  let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-//    Vec::new() => Ok (list_rev acc),
-//    payload  /* RT-TODO: cons */ +  rest => (
-//        match step parser payload { /* RT-TODO: match arms/close */
-//        Ok(events) => go (list_rev_append events acc) rest,
-//        Err(e) => Err(e));
-//  go Vec::new() payloads
-//  ) with crate::stream::Framing_error message => Err (crate::provider_openai::framing_error message)
-//}
-//
-//}}}
-    panic!("RT-STUB: provider_responses::parse_sse not yet ported");
+
+pub fn parse_sse(
+    metadata_key: Option<&str>,
+    include_raw: Option<bool>,
+    body: &str,
+) -> Result<Vec<Event>, Error> {
+    let mut parser = create_parser(
+        metadata_key.unwrap_or("openresponses"),
+        include_raw.unwrap_or(false),
+        None,
+        Vec::new(),
+    );
+    let payloads = match crate::stream::parse_all(false, None, None, body) {
+        Ok(payloads) => payloads,
+        Err(crate::stream::Framing_error(message)) => {
+            return Err(crate::provider_openai::framing_error(message))
+        }
+    };
+    let mut acc: Vec<Event> = Vec::new();
+    for payload in &payloads {
+        match step(&mut parser, payload) {
+            Ok(events) => acc.extend(events),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(acc)
 }

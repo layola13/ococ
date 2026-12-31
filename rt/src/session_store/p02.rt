@@ -1,24 +1,343 @@
 // Ported from lib/session_store.ml (ococ 0.1.249)
-// part 02 of session_store
+// part 02 of session_store: list/children/continue, message-owner
+// lookup, remove, update, append_message, messages.
 
-use super::*;
-pub fn messages(store: SessionStore, session_id: String, order: Option<RtTodo>, limit: i64, type_: String) -> Result<RtTodo, RtTodo> {
-  let order = rt_option_value(order, Desc);
-  match get( store, session_id) {
-  None => Err(Not_found( session_id)),
-  Some(session) =>
-      let history = crate::session::history(session) ;
-      let filtered =
-        match type_ {
-        None => history,
-        Some(wanted) =>
-            rt_list_filter
-              (|message| crate::message::type_name(message) == wanted)
-              history,
+use super::p01::*;
+
+pub fn take<T: Clone + Drop>(limit: i64, items: Vec<T>) -> Vec<T> {
+    if limit <= 0 {
+        return Vec::new();
+    }
+    items.into_iter().take(limit as usize).collect()
+}
+
+pub fn compare_sessions(order: Order, a: &crate::session::Session,
+        b: &crate::session::Session) -> i64 {
+    let by_updated = a.time_updated.cmp(&b.time_updated);
+    let by = if by_updated != std::cmp::Ordering::Equal {
+        by_updated
+    } else {
+        a.id.cmp(&b.id)
+    };
+    let by = match by {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    };
+    match order { Order::Asc => by, Order::Desc => -by }
+}
+
+pub fn matches(parent: &ParentFilter, search: Option<&str>,
+        directory: Option<&str>, project_id: Option<&str>,
+        subpath: Option<&str>, archived: Option<bool>,
+        session: &crate::session::Session) -> bool {
+    (match parent {
+        ParentFilter::All => true,
+        ParentFilter::Root => session.parentID.is_none(),
+        ParentFilter::Parent(parent_id) =>
+            session.parentID.as_deref() == Some(parent_id.as_str()),
+    })
+    && (match directory {
+        None => true,
+        Some(d) => session.location.directory == d,
+    })
+    && (match project_id {
+        None => true,
+        Some(p) => session.projectID == p,
+    })
+    && (match subpath {
+        None => true,
+        Some(sp) => session.subpath.as_deref() == Some(sp),
+    })
+    && (match archived {
+        None => true,
+        Some(true) => session.time_archived.is_some(),
+        Some(false) => session.time_archived.is_none(),
+    })
+    && (match search {
+        None | Some("") => true,
+        Some(pattern) => match &session.title {
+            None => false,
+            Some(title) => title_matches(&format!("%{}%", pattern), title),
+        },
+    })
+}
+
+// OCaml list with optional labels ?(order=Desc) ?(parent=All)
+// ?search ?directory ?project_id ?subpath ?archived ?(limit=50).
+// list/children never load history and never cache what they
+// return: cached sessions merge with backend metadata rows
+// (history-less copies, discarded after the call); the cached copy
+// wins for a given id. Callers that need a listed session's
+// history must re-get it by id.
+pub fn list_query(store: &SessionStore, order: Order,
+        parent: &ParentFilter, search: Option<&str>,
+        directory: Option<&str>, project_id: Option<&str>,
+        subpath: Option<&str>, archived: Option<bool>, limit: i64)
+        -> Vec<crate::session::Session> {
+    if limit <= 0 {
+        return Vec::new();
+    }
+    // Backend list runs under the lock, as in OCaml (with_lock
+    // covers the cached fold; backend.list there reads
+    // store.backend under no lock, but the callback never calls
+    // back into the store, and holding the lock keeps the
+    // cached/backend merge snapshot consistent).
+    let (cached_sessions, backend_rows) = {
+        let inner = store.inner.lock();
+        let cached_sessions: Vec<crate::session::Session> = inner
+            .table.values().map(|entry| entry.session.clone()).collect();
+        let backend_rows = match &inner.backend {
+            None => Vec::new(),
+            Some(backend) => {
+                // Fetch limit + cached metadata rows. A backend row
+                // is dropped from the merge only when its id is
+                // cached (the cached copy, evaluated separately,
+                // wins), so at most cached fetched rows can be
+                // dropped; the remaining fetched rows still cover
+                // the merged top-limit: any backend-only row beyond
+                // the fetch has at least limit backend-only rows
+                // ranked above it in the same order. Cached
+                // sessions that match only through unsaved
+                // mutations enter through the cached side and need
+                // no backend slot.
+                let fetch_limit = if limit >= i64::MAX / 2 {
+                    i64::MAX
+                } else {
+                    limit + cached_sessions.len() as i64
+                };
+                (backend.list)(order, parent, search, directory,
+                    project_id, subpath, archived, fetch_limit)
+            }
+        };
+        (cached_sessions, backend_rows)
+    };
+    let cached_ids: Vec<String> = cached_sessions.iter()
+        .map(|session| crate::session::id(session)).collect();
+    let mut merged: Vec<crate::session::Session> = cached_sessions
+        .into_iter()
+        .filter(|session| matches(parent, search, directory,
+            project_id, subpath, archived, session))
+        .collect();
+    merged.extend(backend_rows.into_iter().filter(|session| {
+        !cached_ids.contains(&crate::session::id(session))
+            && matches(parent, search, directory, project_id,
+                subpath, archived, session)
+    }));
+    merged.sort_by(|a, b| compare_sessions(order, a, b).cmp(&0));
+    take(limit, merged)
+}
+
+// Convenience shape already used by fixed callers (tui_data):
+// desc order, the given parent filter, archived flag, limit.
+// OCaml defaults: order desc by time.updated, tie-broken by id in
+// the same direction, Session.list default limit 50.
+pub fn list(store: &SessionStore, parent: ParentFilter,
+        archived: bool, limit: i64) -> Vec<crate::session::Session> {
+    list_query(store, Order::Desc, &parent, None, None, None, None,
+        Some(archived), limit)
+}
+
+// All sessions (any parent, archived or not), desc, up to limit.
+// Used by stats scans that then load_uncached one at a time.
+pub fn list_all(store: &SessionStore, limit: i64)
+        -> Vec<crate::session::Session> {
+    list_query(store, Order::Desc, &ParentFilter::All, None, None,
+        None, None, None, limit)
+}
+
+pub fn children(store: &SessionStore, session_id: &str)
+        -> Vec<crate::session::Session> {
+    list_query(store, Order::Desc,
+        &ParentFilter::Parent(session_id.to_string()), None, None,
+        None, None, None, i64::MAX)
+}
+
+// --continue target (app.tsx: list limit 1, desc, root,
+// non-archived, in the launch directory). Empty rows are skipped:
+// databases written before the exit-persist fix hold one empty
+// row per startup, and the newest of those would shadow the real
+// conversation forever. Candidates materialize one at a time
+// (listed rows are metadata-only, so emptiness is only known
+// after get); the scan is bounded and stops at the first
+// session with history, which is the common case's only load.
+pub fn continue_candidate(store: &SessionStore, directory: &str)
+        -> Option<crate::session::Session> {
+    let listed = list_query(store, Order::Desc, &ParentFilter::Root,
+        None, Some(directory), None, None, Some(false), 50);
+    for listed in listed {
+        if let Some(mut session) = get(store, &listed.id) {
+            if !crate::session::history(&mut session).is_empty() {
+                return Some(session);
+            }
         }
-      ;
-      let ordered =
-        match order { Asc => filtered, Desc => rt_list_rev(filtered) }
-      ;
-      Ok(match limit { None => ordered, Some(n) => take( n, ordered) }),
-}}
+    }
+    None
+}
+
+// Message-id owner lookup without materializing every session:
+// cached histories first (they may hold unsaved messages), then
+// the backend's indexed lookup.
+pub fn find_message_owner(store: &SessionStore, message_id: &str)
+        -> Option<(String, crate::message::Message)> {
+    let cached_sessions: Vec<crate::session::Session> = {
+        let inner = store.inner.lock();
+        inner.table.values().map(|entry| entry.session.clone()).collect()
+    };
+    for mut session in cached_sessions {
+        let owner = crate::session::id(&session);
+        for message in crate::session::history(&mut session) {
+            if crate::message::id(&message) == message_id {
+                return Some((owner, message));
+            }
+        }
+    }
+    match backend_of(store) {
+        None => None,
+        Some(backend) => (backend.message_owner)(message_id),
+    }
+}
+
+pub fn remove(store: &SessionStore, session_id: &str)
+        -> Result<(), Error> {
+    if get_metadata(store, session_id).is_none() {
+        return Err(Error::Not_found(session_id.to_string()));
+    }
+    // Collect the descendant tree (preorder: parent before
+    // children) before any deletion: the backend delete is
+    // recursive, so unloaded descendants would otherwise be
+    // gone before their settle/notify could run. children
+    // merges cached and backend metadata, so unloaded
+    // descendants are included without loading histories.
+    fn collect(store: &SessionStore, id: &str,
+            seen: &mut Vec<String>, out: &mut Vec<String>) {
+        if seen.iter().any(|s| s == id) {
+            return;
+        }
+        seen.push(id.to_string());
+        out.push(id.to_string());
+        for child in children(store, id) {
+            collect(store, &crate::session::id(&child), seen, out);
+        }
+    }
+    let mut seen: Vec<String> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    collect(store, session_id, &mut seen, &mut ids);
+    // session.ts remove: interrupt + awaitIdle first (blocked
+    // permission/form asks settle so the drain can end), cancel
+    // owned jobs, clear environment, publish Deleted (permission
+    // reject + form cancel + transport close hooks), delete the
+    // parent before recursing into children. A drain removing
+    // its own session cannot await itself. The persistent delete
+    // runs once, for the root, after its cache entry drops and
+    // before Deleted publishes, mirroring Store_wiring's old
+    // DB-first order closely enough that hooks never observe a
+    // half-deleted tree in the database.
+    for (index, id) in ids.iter().enumerate() {
+        let _ = crate::session_execution::interrupt(id);
+        crate::permission::reject_session(id);
+        crate::session_execution::settle_asks(id);
+        if !crate::session_execution::is_owner(id) {
+            crate::session_execution::await_idle(id);
+        }
+        crate::background_jobs::cancel_session(id);
+        {
+            let mut guard = crate::session_environment::global();
+            if let Some(env) = guard.as_mut() {
+                crate::session_environment::clear(env, id);
+            }
+        }
+        forget(store, id);
+        if index == 0 {
+            if let Some(backend) = backend_of(store) {
+                (backend.remove)(session_id);
+            }
+        }
+        crate::session_execution::notify_deleted(id);
+    }
+    Ok(())
+}
+
+// OCaml: let delete = remove
+pub fn delete(store: &SessionStore, session_id: &str)
+        -> Result<(), Error> {
+    remove(store, session_id)
+}
+
+// session.update (plugin/host.ts session.update, session.ts
+// archive): title replaces when given; archived true stamps
+// time.archived once (later updates keep the first stamp),
+// archived false clears it. Goes through get, so updating an
+// unloaded session materializes it (with history) first. The
+// mutated session is written back into the cache (by-value
+// shape; see root module note on identity).
+pub fn update(store: &SessionStore, session_id: &str,
+        title: Option<String>, archived: Option<bool>)
+        -> Result<crate::session::Session, Error> {
+    let mut session = match get(store, session_id) {
+        None => return Err(Error::Not_found(session_id.to_string())),
+        Some(session) => session,
+    };
+    if let Some(title) = title {
+        session.title = Some(title);
+    }
+    match archived {
+        Some(true) => {
+            if session.time_archived.is_none() {
+                session.time_archived = Some(crate::message::now_ms());
+            }
+        }
+        Some(false) => session.time_archived = None,
+        None => {}
+    }
+    crate::session::touch(&mut session);
+    Ok(put(store, session))
+}
+
+pub fn archive(store: &SessionStore, session_id: &str)
+        -> Result<crate::session::Session, Error> {
+    update(store, session_id, None, Some(true))
+}
+
+pub fn unarchive(store: &SessionStore, session_id: &str)
+        -> Result<crate::session::Session, Error> {
+    update(store, session_id, None, Some(false))
+}
+
+pub fn append_message(store: &SessionStore, session_id: &str,
+        message: crate::message::Message)
+        -> Result<crate::message::Message, Error> {
+    let mut session = match get(store, session_id) {
+        None => return Err(Error::Not_found(session_id.to_string())),
+        Some(session) => session,
+    };
+    let added = crate::session::add_message(&mut session, message);
+    put(store, session);
+    Ok(added)
+}
+
+// OCaml messages ?(order=Desc) ?limit ?type_: desc is newest
+// first by sequence, with optional limit and type filter.
+pub fn messages(store: &SessionStore, session_id: &str,
+        order: Order, limit: Option<i64>, type_: Option<&str>)
+        -> Result<Vec<crate::message::Message>, Error> {
+    let mut session = match get(store, session_id) {
+        None => return Err(Error::Not_found(session_id.to_string())),
+        Some(session) => session,
+    };
+    let history = crate::session::history(&mut session);
+    let filtered: Vec<crate::message::Message> = match type_ {
+        None => history,
+        Some(wanted) => history.into_iter()
+            .filter(|message| crate::message::type_name(message) == wanted)
+            .collect(),
+    };
+    let ordered = match order {
+        Order::Asc => filtered,
+        Order::Desc => filtered.into_iter().rev().collect(),
+    };
+    Ok(match limit {
+        None => ordered,
+        Some(n) => take(n, ordered),
+    })
+}

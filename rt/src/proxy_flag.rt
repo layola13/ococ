@@ -146,27 +146,43 @@ pub fn rt_unix_write_substring<S: AsRef<str> + Drop>(fd: &mut std::fs::File, s: 
     fd.write(&bytes[start..end]).map(|n| n as i64)
         .unwrap_or_else(|e| panic!("Unix_error: {}", e))
 }
-pub fn rt_unix_isatty<T: Drop>(_fd: T) -> bool { panic!("RT-STUB: Unix.isatty, C shim not landed") }
-pub fn rt_unix_socket<T: Drop, U: Drop, V: Drop>(_a: T, _b: U, _c: V) -> RtTodo {
+pub const rt_unix_e_i_n_p_r_o_g_r_e_s_s: i64 = 115;
+// RT-STUB: socket/bind/connect/getsockname/set_nonblock/close
+// on raw fds are C-shim territory (rt/C-SHIM.md); loud panics,
+// never fake success.
+pub fn rt_unix_socket_fd(_family: i64, _type_: i64, _proto: i64) -> i32 {
     panic!("RT-STUB: Unix.socket, C shim / std::net rewrite pending")
 }
-pub fn rt_unix_bind<T: Drop, U: Drop>(_a: T, _b: U) { panic!("RT-STUB: Unix.bind, std::net rewrite pending"); }
-pub fn rt_unix_connect<T: Drop, U: Drop>(_a: T, _b: U) { panic!("RT-STUB: Unix.connect, std::net rewrite pending"); }
-pub fn rt_unix_getsockopt_error<T: Drop>(_a: T) -> Option<i64> {
+pub fn rt_unix_bind_fd(_fd: i32, _addr: &str, _port: i64) {
+    panic!("RT-STUB: Unix.bind, std::net rewrite pending");
+}
+pub fn rt_unix_connect_fd(_fd: i32, _addr: &str, _port: i64) -> Result<(), i64> {
+    panic!("RT-STUB: Unix.connect, std::net rewrite pending");
+}
+pub fn rt_unix_getsockopt_error(_fd: i32) -> Option<i64> {
     panic!("RT-STUB: Unix.getsockopt_error, std::net rewrite pending")
 }
-pub fn rt_unix_getsockname<T: Drop>(_a: T) -> RtTodo { panic!("RT-STUB: Unix.getsockname, std::net rewrite pending"); }
-pub fn rt_unix_set_nonblock<T: Drop>(_a: T) { panic!("RT-STUB: Unix.set_nonblock, C shim not landed"); }
-pub fn rt_unix_waitpid<T: Drop>(_flags: T, _pid: i64) -> (i64, RtTodo) {
+pub fn rt_unix_getsockname(_fd: i32) -> RtSockaddr {
+    panic!("RT-STUB: Unix.getsockname, std::net rewrite pending");
+}
+pub fn rt_unix_set_nonblock(_fd: i32) {
+    panic!("RT-STUB: Unix.set_nonblock, C shim not landed");
+}
+pub fn rt_unix_close_fd(_fd: i32) {
+    panic!("RT-STUB: Unix.close on socket fd, C shim not landed");
+}
+pub fn rt_unix_waitpid(_flags: Vec<i64>, _pid: i64) -> (i64, RtTodo) {
     panic!("RT-STUB: Unix.waitpid, C shim not landed");
 }
-pub fn rt_unix_gethostbyname<S: AsRef<str> + Drop>(_h: S) -> RtTodo {
+pub fn rt_unix_gethostbyname(_host: &str) -> String {
     panic!("RT-STUB: Unix.gethostbyname, std::net rewrite pending");
 }
 pub fn rt_unix_inet_addr_loopback() -> String { "127.0.0.1".to_string() }
 pub fn rt_unix_inet_addr_of_string<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_string() }
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub enum RtSockaddr { AddrInet(String, i64), AddrUnix(String) }
 pub fn rt_unix_a_d_d_r__i_n_e_t(x: (String, i64)) -> RtSockaddr { RtSockaddr::AddrInet(x.0, x.1) }
+#[derive(Clone, Copy, Drop, Debug, PartialEq)]
 pub struct RtChannel { pub is_err: bool }
 pub fn stdout() -> RtChannel { RtChannel { is_err: false } }
 pub fn stderr() -> RtChannel { RtChannel { is_err: true } }

@@ -56,10 +56,9 @@ use crate::json::Json;
 // RT-TODO: run ignore_sigpipe() at module/crate init in the
 // compile phase; there is no load-time hook in this copy.
 pub fn ignore_sigpipe() {
-    // RT-STUB: Sys.set_signal Sys.sigpipe Sys.Signal_ignore
-    let _ = std::panic::catch_unwind(|| {
-        panic!("RT-STUB: Sys.set_signal Sys.sigpipe Sys.Signal_ignore")
-    });
+    // Sys.set_signal Sys.sigpipe Sys.Signal_ignore, Invalid_argument
+    // caught in the original: ignore the shim error the same way.
+    let _ = crate::cshim::signal_ignore(13);
 }
 
 // Interior-mutable cell for OCaml mutable record fields shared

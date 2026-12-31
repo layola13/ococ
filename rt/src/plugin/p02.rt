@@ -485,7 +485,7 @@ pub fn resolve_entrypoints_named(
 pub fn package_name(directory: &str) -> Option<String> {
     let manifest = filename_concat(directory, "package.json");
     let text = std::fs::read_to_string(&manifest).ok()?;
-    match crate::json::parse(text) {
+    match crate::json::parse(&text) {
         Ok(value) => match json_find("name", &value) {
             Some(Json::String(name)) if !name.is_empty() => {
                 Some(name.clone())

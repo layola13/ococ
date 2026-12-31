@@ -10,19 +10,19 @@ use super::*;
 pub fn config_update(state: &mut State, request: &crate::http_server::Request) -> RtValue {
 
     match { let body = crate::http_server::trim(request.body); 
-    if (body == "") { Error((payload_error("Expected Config.Patch"))) } else { match 
+    if (body == "") { Err((payload_error("Expected Config.Patch"))) } else { match 
 
             crate::json::parse_strict(body) { 
         Ok(value @ crate::json::Json::Object(_)) => { Ok(value) } 
-        Ok(_) => { Error((payload_error("Expected Config.Patch"))) } 
-        Error(_) => { Error((payload_error("Expected a valid JSON body"))) }  } } } { 
+        Ok(_) => { Err((payload_error("Expected Config.Patch"))) } 
+        Err(_) => { Err((payload_error("Expected a valid JSON body"))) }  } } } { 
 
-    Error(response) => { response } 
+    Err(response) => { response } 
     Ok(payload) => { (match 
             crate::config_update::update(payload) { 
-        Error(_) => { 
+        Err(_) => { 
           error("UnknownError", 
-            vec![("ref", crate::json::Json::String((unknown_error_ref(()))))], 
+            vec![("ref".to_string(), crate::json::Json::String((unknown_error_ref(()))))], 
             "Server failed to handle the request. Check server logs \
              for details.") } 
         Ok(_filepath) => { 
@@ -54,14 +54,14 @@ let lines =
       let paths = 
     { let filtered = 
       rt_list_filter(
-        (std::sync::Arc::new(move |line| { 
+        (move |line| { 
               let t = rt_string_trim(line); 
-                  ((t != "") && !((((rt_string_length(t) > 0) && (rt_byte_at(&(t), 0) == b'#'))))) })), 
+                  ((t != "") && !((((rt_string_length(t) > 0) && (rt_byte_at(&(t), 0) == b'#'))))) }), 
         lines); 
 
         let dedup = 
       rt_list_fold_left(
-        (std::sync::Arc::new(move |acc, p| { if rt_list_mem(p, acc) { acc } else { rt_list_append(acc, vec![p]) } })), 
+        (move |acc, p| { if rt_list_mem(p, acc) { acc } else { rt_list_append(acc, vec![p]) } }), 
         vec![], filtered); 
 
     if (dedup == vec![]) { vec!["/bin/bash", "/bin/zsh", "/bin/sh"] } else { dedup } }; 
@@ -71,23 +71,22 @@ let lines =
       None => { false } 
       Some(path) => { 
         rt_list_exists(
-          (std::sync::Arc::new(move |dir| { 
+          (move |dir| { 
 
             ((dir != "") && 
             { let f = rt_filename_concat(dir, name); 
-            match rt_try(|| { rt_unix_access(f, vec![RtUnixConst::XOk]); true }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { false }  } } }) })), 
+            match rt_try(|| { rt_unix_access(f, vec![RtUnixConst::XOk]); true }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { false }  } } }) }), 
           (rt_split_on_char(b':', path))) }  } }); 
 
   crate::json::Json::Array(
     (rt_list_map(
-       (std::sync::Arc::new(move |path| { 
+       (move |path| { 
              let name = rt_lowercase_ascii((rt_filename_basename(path))); 
          crate::json::Json::Object(
            vec![
-             ("path", crate::json::Json::String(path)), 
-             ("name", crate::json::Json::String((if in_path(name) { name } else { path }))), 
-             ("acceptable", 
-               crate::json::Json::Bool((((name != "fish") && (name != "nu")))))]) })), 
+             ("path".to_string(), crate::json::Json::String(path)), 
+             ("name".to_string(), crate::json::Json::String((if in_path(name) { name } else { path }))), 
+             ("acceptable".to_string(), crate::json::Json::Bool((((name != "fish") && (name != "nu")))))]) }), 
 
        paths)))
 }
@@ -195,10 +194,10 @@ let directory = requested_directory(state, request);
         (loc(
            (crate::json::Json::Object(
               (rt_list_filter_map(
-                 (std::sync::Arc::new(move |key| { 
+                 (move |key| { 
                    rt_option_map(
                      (std::sync::Arc::new(move |value| { (key, value) })), 
-                     (crate::json::find(key, state.flags))) })), 
+                     (crate::json::find(key, state.flags))) }), 
                  vec!["full_codemode", "mcp_apps", "env_secrets"]))))))) } 
     "experimental.usage.limits" => { 
       // handlers/usage.ts: UsageLimits.get, null when the
@@ -220,13 +219,13 @@ let directory = requested_directory(state, request);
               match 
 
               (
-                string_field(item, "id"), 
-                rt_option_bind((crate::json::find("value", item)), (std::sync::Arc::new(move |value| { 
+                string_field(&item, "id"), 
+                rt_option_bind((crate::json::find("value", &item)), (std::sync::Arc::new(move |value| { 
                     crate::result::to_option((crate::credential::value_of_json(value))) })))) { (
 
               Some(id), Some(value)) => { Some((id, value)) } 
               _ => { None }  }) } 
-          [] => { None }  }))(rt_list_sort((std::sync::Arc::new(move |a, b| { let active = std::sync::Arc::new(move |item| { (crate::json::find("active", item) == Some((crate::json::Json::Bool(true)))) }); match (active(a), active(b)) { (true, false) => { -1 } (false, true) => { 1 } _ => { 0 }  } })), rt_list_filter((std::sync::Arc::new(move |item| { (string_field(item, "integrationID") == Some("opencode")) })), (*((collection(state, "credential"))).lock()).clone()))); 
+          [] => { None }  }))(rt_list_sort((move |a, b| { let active = std::sync::Arc::new(move |item| { (crate::json::find("active", &item) == Some((crate::json::Json::Bool(true)))) }); match (active(a), active(b)) { (true, false) => { -1 } (false, true) => { 1 } _ => { 0 }  } }), rt_list_filter((move |item| { (string_field(&item, "integrationID") == Some("opencode")) }), (*((collection(state, "credential"))).lock()).clone()))); 
 
           let service = 
         crate::usage_limits::make_service(
@@ -262,12 +261,12 @@ match credential {
                             Ok(_) => { 
                               { let _ = (sync_credentials(state)); }; 
                               Ok((Some(refreshed))) } 
-                            Error(error) => { 
-                              Error((crate::sqlite_store::error_to_string(error))) }  }) } 
+                            Err(error) => { 
+                              Err((crate::sqlite_store::error_to_string(error))) }  }) } 
                         None => { Ok((Some(refreshed))) }  }) } } 
                   Ok(None) => { Ok(None) } 
-                  Error(error) => { 
-                    Error((crate::oauth_refresh::error_message(error))) }  } }) }  } })), 
+                  Err(error) => { 
+                    Err((crate::oauth_refresh::error_message(error))) }  } }) }  } })), 
                 crate::usage_limits::engine_http, crate::provider_refresh::request, 
                   (std::sync::Arc::new(move |_rt_unit| { 
             (((rt_gettimeofday(()) * 1000.0)) as i64) }))); 
@@ -276,7 +275,7 @@ match credential {
         (match crate::usage_limits::get(service) { 
            Ok(Some(info)) => { loc((crate::usage_limits::info_to_json(info))) } 
            Ok(None) => { loc(crate::json::Json::Null) } 
-           Error(failure) => { unavailable("opencode", failure.message) }  })) } 
+           Err(failure) => { unavailable("opencode", failure.message) }  })) } 
     "location.get" => { 
           let directory = requested_directory(state, request); 
           let explicit = match 
@@ -301,8 +300,7 @@ match credential {
 
         Some(
           (error("LocationNotFoundError", 
-             vec![("location", 
-                 crate::json::Json::Object(vec![("directory", crate::json::Json::String(directory))]))], 
+             vec![("location".to_string(), crate::json::Json::Object(vec![("directory".to_string(), crate::json::Json::String(directory))]))], 
              (rt_concat(&("Location not found: "), &(directory)))))) } else { 
            if 
 
@@ -310,8 +308,7 @@ match credential {
 
         Some(
           (error("UnknownError", 
-             vec![("ref", 
-                 crate::json::Json::String(
+             vec![("ref".to_string(), crate::json::Json::String(
                    (format!("err_{:08x}", 
                       (rt_random_int(0x10000000))))))], 
              "Server failed to handle the request. Check server logs \
@@ -322,19 +319,16 @@ match credential {
         Some(
           (bare(
              (crate::json::Json::Object(
-                vec![("directory", crate::json::Json::String(directory)), 
-                  ("project", 
-                    crate::json::Json::Object(
-                      vec![("id", 
-                          crate::json::Json::String(
+                vec![("directory".to_string(), crate::json::Json::String(directory)), 
+                  ("project".to_string(), crate::json::Json::Object(
+                      vec![("id".to_string(), crate::json::Json::String(
                             (if 
 
                                ((directory == state.directory) && (state.project_id != "")) { 
                                 state.project_id } else { 
                                 crate::project_id::resolve(directory) }))), 
-                        ("directory", crate::json::Json::String(project_directory)), 
-                        ("canonical", 
-                          crate::json::Json::String((crate::project_id::canonical(directory))))]))]))))) } } } } 
+                        ("directory".to_string(), crate::json::Json::String(project_directory)), 
+                        ("canonical".to_string(), crate::json::Json::String((crate::project_id::canonical(directory))))]))]))))) } } } } 
 
     "location.reload" => { 
 
@@ -358,8 +352,8 @@ match credential {
         (bare(
            (crate::json::Json::Array(
               (rt_list_map(
-                 (std::sync::Arc::new(move |_rt_arg0| { let (directory, _, _) = _rt_arg0; 
-                   crate::json::Json::Object(vec![("directory", crate::json::Json::String(directory))]) })), 
+                 (move |_rt_arg0| { let (directory, _, _) = _rt_arg0; 
+                   crate::json::Json::Object(vec![("directory".to_string(), crate::json::Json::String(directory))]) }), 
                  (opened_locations(state))))))))) } 
     "debug.location.evict" | "experimental.debug.location.evict" => { 
       evict_location(state, (requested_directory(state, request))); 
@@ -420,7 +414,7 @@ match credential {
 
                        (
 
-                        std::sync::Arc::new(move |item| { 
+                        move |item| { 
 
                (
 
@@ -436,7 +430,7 @@ match credential {
                      Some(kind) => { (field("kind", item) == Some(kind)) }  })) && 
                         match status_filter { 
                     None => { true } 
-                    Some(status) => { (field("status", item) == Some(status)) }  }) })), rt_list_append((rt_list_map(std::sync::Arc::new(move |rt_a0| job_json(rt_a0)), crate::background_jobs::all_jobs(()))), rt_list_append((rt_list_map((std::sync::Arc::new(move |job| { codemode_job_json(job.id, job.session_id, job.status, job.started_at, job.completed_at) })), crate::codemode_exec::all_job_snapshots(()))), ((*extra_job_items.lock()).clone())(())))); 
+                    Some(status) => { (field("status", item) == Some(status)) }  }) }), rt_list_append((rt_list_map(move |rt_a0| job_json(rt_a0), crate::background_jobs::all_jobs(()))), rt_list_append((rt_list_map((move |job| { codemode_job_json(job.id, job.session_id, job.status, job.started_at, job.completed_at) }), crate::codemode_exec::all_job_snapshots(()))), ((*extra_job_items.lock()).clone())(())))); 
 
       Some((plain((crate::json::Json::Array(jobs))))) } 
     "experimental.skill.file" => { Some((skill_file(state, request, params))) } 
@@ -492,7 +486,7 @@ match credential {
 let mut saved = collection(state, "permission_saved"); 
           let id = rt_option_value((rt_list_assoc_opt("id", params)), ""); 
             *saved.lock() = 
-        rt_list_filter((std::sync::Arc::new(move |item| { (item_id(item) != Some(id)) })), (*saved.lock()).clone()); 
+        rt_list_filter((move |item| { (item_id(item) != Some(id)) }), (*saved.lock()).clone()); 
       (match state.db { 
          Some(db) => { 
            { let _ = 
@@ -506,7 +500,7 @@ let mut saved = collection(state, "permission_saved");
         (bare(
            (match state.migration_status { 
               Some(status) => { status(()) } 
-              None => { crate::json::Json::Object(vec![("status", crate::json::Json::String("completed"))]) }  })))) } 
+              None => { crate::json::Json::Object(vec![("status".to_string(), crate::json::Json::String("completed".to_string()))]) }  })))) } 
     "project.list" => { (match 
             crate::http_server::query_param(request, "archived") { 
         Some("true" | "false") | None => { 
@@ -520,30 +514,29 @@ let mut saved = collection(state, "permission_saved");
                     let ms = std::sync::Arc::new(move |value| { crate::json::Json::Number((format!("{:.0}", value))) }); 
 
                    rt_list_map(
-                            (std::sync::Arc::new(move |_rt_arg0| { let (directory, created, active) = _rt_arg0; 
+                            (move |_rt_arg0| { let (directory, created, active) = _rt_arg0; 
                        crate::json::Json::Object(
                          (
 
-                         rt_list_append(vec![("id", crate::json::Json::String(
+                         rt_list_append(vec![("id".to_string(), crate::json::Json::String(
                                 (if 
 
                                 ((directory == state.directory) && (state.project_id != "")) { 
                                 state.project_id } else { 
                                 crate::project_id::resolve(directory) }))), 
-                            ("canonical", crate::json::Json::String(directory))], 
+                            ("canonical".to_string(), crate::json::Json::String(directory))], 
 
                          rt_list_append((if rt_file_exists((rt_concat(&(directory), &("/.git")))) { 
-                              vec![("vcs", crate::json::Json::String("git"))] } else { 
+                              vec![("vcs".to_string(), crate::json::Json::String("git".to_string()))] } else { 
                                 vec![] }), 
                            vec![
-                             ("time", 
-                               crate::json::Json::Object(
+                             ("time".to_string(), crate::json::Json::Object(
                                 vec![
                                 ("created", ms(created)), 
                                 ("updated", ms(created)), 
                                 ("active", ms(active))])), 
 
-                             ("sandboxes", crate::json::Json::Array(vec![]))])))) })), rt_list_sort((std::sync::Arc::new(move |_rt_arg0, _rt_arg1| { let (_, _, a) = _rt_arg0; let (_, _, b) = _rt_arg1; rt_compare(b, a) })), opened_locations(state))) }  }; 
+                             ("sandboxes".to_string(), crate::json::Json::Array(vec![]))])))) }), rt_list_sort((move |_rt_arg0, _rt_arg1| { let (_, _, a) = _rt_arg0; let (_, _, b) = _rt_arg1; rt_compare(b, a) }), opened_locations(state))) }  }; 
 
           Some(
                (bare((crate::json::Json::Array(rows))))) } 
@@ -591,7 +584,7 @@ if
     state.handshakes = (state.handshakes + 1); 
     { let _ = 
       (rt_thread_create(
-         (std::sync::Arc::new(move |_rt_unit| { 
+         (move |_rt_unit| { 
            (match rt_try(|| { 
               crate::platform::process::set_sockopt_timeout(fd, RtUnixConst::SoRcvtimeo, 
                 crate::machine_link::handshake_deadline_s); 
@@ -605,7 +598,7 @@ crate::platform::process::set_sockopt_timeout(fd, RtUnixConst::SoRcvtimeo, 0.0) 
 
               (match rt_try(|| { rt_unix_shutdown(fd, RtUnixConst::ShutdownAll) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { () }  } }); 
               match rt_try(|| { rt_unix_close(fd) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { () }  } } }  } }); 
-           state.handshakes = (state.handshakes - 1) })), 
+           state.handshakes = (state.handshakes - 1) }), 
          ())); }; 
     true } } }
 }

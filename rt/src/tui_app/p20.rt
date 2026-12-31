@@ -4,18 +4,18 @@
 
 pub fn rename_optimistic(state: super::State, session_id: String, title: String) -> super::State {
     let sessions =
-        state.sessions.clone().into_iter().map(|entry: crate::tui_dialog::SessionEntry| if entry.id == session_id { crate::tui_dialog::State { title: title, ..entry } } else { entry })
+        state.sessions.clone().into_iter().map(|entry: crate::tui_dialog::SessionEntry| if entry.id == session_id { crate::tui_dialog::SessionEntry { title: title.clone(), ..entry } } else { entry })
             .collect::<Vec<_>>();
-    let tabs = crate::tui_sidebar::TuiSidebar {
+    let tabs = crate::tui_sidebar::TabsState {
         tabs: state.tabs.tabs.clone()
-        .into_iter().map(|tab: crate::tui_sidebar::Tab| if tab.session_id == session_id { crate::tui_dialog::State { title: Some(title), ..tab } } else { tab })
+        .into_iter().map(|tab: crate::tui_sidebar::Tab| if tab.session_id == session_id { crate::tui_sidebar::Tab { title: Some(title.clone()), ..tab } } else { tab })
             .collect::<Vec<_>>(),
-        ..state.tabs
+        ..state.tabs.clone()
     };
-    let sidebar = if crate::session::id(super::tui(state).session) == session_id {
-        crate::tui_sidebar::TuiSidebar { title: title, title_pending: false, ..state.sidebar }
+    let sidebar = if crate::session::id(&super::tui(state.clone()).session) == session_id {
+        crate::tui_sidebar::Sidebar { title: title.clone(), title_pending: false, ..state.sidebar.clone() }
     } else {
-        state.sidebar
+        state.sidebar.clone()
     };
     super::State { sessions: sessions, tabs: tabs, sidebar: sidebar, ..state }
 }
@@ -32,15 +32,16 @@ pub fn parse_slash_head(trimmed: String) -> Option<(String, String)> {
     //     not), arguments verbatim after that one separator
     if (trimmed.len() as i64) > 1 && trimmed.as_bytes()[0 as usize] == b'/' {
         let body = trimmed[1 as usize..(1 + (trimmed.len() as i64) - 1) as usize].to_string();
-        // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
-        let find = |i| if i >= (body.len() as i64) {
-                None
-            } else if crate::tui_input::is_whitespace_cp(crate::tui_input::cp_at(body, i)) {
-                Some((i, crate::tui_input::next_cp(body, i)))
-            } else {
-                find(crate::tui_input::next_cp(body, i))
-            };
-        match find(0) {
+        let mut found = None;
+        let mut i = 0;
+        while i < (body.len() as i64) {
+            if crate::tui_input::is_whitespace_cp(crate::tui_input::cp_at(&body, i)) {
+                found = Some((i, crate::tui_input::next_cp(&body, i)));
+                break;
+            }
+            i = crate::tui_input::next_cp(&body, i);
+        }
+        match found {
             Some((i, j)) =>
                 Some(
                     (
@@ -61,101 +62,92 @@ pub fn parse_slash_head(trimmed: String) -> Option<(String, String)> {
 pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<crate::tui_input::Mention>, state: super::State, text: String) -> (super::State, super::Action) {
     // "//cd ococ" / "/cd../ococ/" switch directory instead of
     //     going to the model (Tui_input.normalize_cd_slash)
-    let text = crate::tui_input::normalize_cd_slash(text);
-    let trimmed = crate::tui_input::trim_unicode(text);
+    let text = crate::tui_input::normalize_cd_slash(&text);
+    let trimmed = crate::tui_input::trim_unicode(&text);
     // prompt/index.tsx submitInner parses the slash head on the
     //     untrimmed inputText: a leading space or newline makes
     //     "/cd /tmp" an ordinary prompt, not a command. /secret is
     //     an ococ-only masked entry and keeps its trimmed match, so
     //     a stray leading space cannot send it to the model.
-    let secret_like = match super::parse_slash_head(trimmed) { Some(("secret", _)) => true, _ => false };
+    let secret_like = match super::parse_slash_head(trimmed.clone()) { Some((name, _)) if name == "secret" => true, _ => false };
     // Reply-with-quote fold: ordinary prompts carry the quote;
     //     resolvable slash/plugin commands run bare and keep the
     //     card for the next prompt. No model -> warning path in
     //     submit_prompt_inner must not eat the card either.
     let command_like = secret_like
-        || (match super::parse_slash_head(text) {
+        || (match super::parse_slash_head(text.clone()) {
         None => false,
         Some((name, _)) =>
-            name == "goal" || name == "reply" || name == "reply-clear" || crate::tui_slash::resolve(name) != None
-                || super::plugin_slash_option(state, name) != None,
+            name == "goal" || name == "reply" || name == "reply-clear" || crate::tui_slash::resolve(&name) != None
+                || super::plugin_slash_option(state.clone(), name.clone()) != None,
     });
-    let (state, text) = if command_like || trimmed == "" || super::tui(state).model == "" {
+    let (state, text) = if command_like || trimmed == "" || super::tui(state.clone()).model == "" {
         (state, text)
     } else {
-        super::fold_reply_target(state, text)
+        super::fold_reply_target(state, text.clone())
     };
-    match if secret_like { Some(("secret".to_string(), "".to_string())) } else { super::parse_slash_head(text) } {
-        Some((name, _)) if name == "secret" => super::submit_prompt_inner(files, vec![], true, false, state, text),
-        Some(("reply", _)) => super::dispatch_command(state, "messages.reply".to_string()),
-        Some(("reply-clear", _)) => super::dispatch_command(state, "messages.reply.clear".to_string()),
+    match if secret_like { Some(("secret".to_string(), "".to_string())) } else { super::parse_slash_head(text.clone()) } {
+        Some((name, _)) if name == "secret" => super::submit_prompt_inner(files, vec![], true, false, state, text.clone()),
+        Some((name, _)) if name == "reply" => super::dispatch_command(state, "messages.reply".to_string()),
+        Some((name, _)) if name == "reply-clear" => super::dispatch_command(state, "messages.reply.clear".to_string()),
         Some((name, raw_args)) => {
-            let args = crate::tui_input::trim_unicode(raw_args);
-            match crate::tui_slash::resolve(name) {
+            let args = crate::tui_input::trim_unicode(&raw_args);
+            match crate::tui_slash::resolve(&name) {
                 Some(command) =>
                     match command.id.as_str() {
-                        "session.rename" if super::is_home(state) =>
+                        "session.rename" if super::is_home(state.clone()) =>
                             (
                                 super::show_toast(None, state,
-                                    crate::tui_screens::toast_make(
-                                    crate::tui_screens::ToastVariant::Toast_warning,
-                                    "Open a session first".to_string(),
-                                ),
+                                    crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, "Open a session first".to_string()),
                                 ),
                                 super::Action::Continue,
                             ),
                         "session.rename" => {
-                            let session_id = crate::session::id(super::tui(state).session);
+                            let session_id = crate::session::id(&super::tui(state.clone()).session);
                             (
-                                if args == "" { state } else { super::rename_optimistic(state, session_id, args) },
-                                super::Action::Rename_submit(session_id, args),
+                                if args == "" { state } else { super::rename_optimistic(state, session_id.clone(), args.clone()) },
+                                super::Action::Rename_submit(session_id, args.clone()),
                             )
                         }
                         "session.cd" =>
                             if args == "" {
                                 (
                                     super::show_toast(None, state,
-                                        crate::tui_screens::toast_make(
-                                        crate::tui_screens::ToastVariant::Toast_error,
-                                        "Directory is required".to_string(),
-                                    ),
+                                        crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, "Directory is required".to_string()),
                                     ),
                                     super::Action::Continue,
                                 )
                             } else {
-                                let state = if super::is_home(state) {
-                                    let home = crate::platform::paths::current(()).home;
-                                    let expanded = crate::session_deep::expand_home(home, args);
-                                    let resolved = crate::session_deep::normalize_path(
-                                        if std::path::Path::new(expanded).is_relative() {
-                                        std::path::Path::new(super::tui(state).directory).join(expanded).to_string_lossy().into_owned()
+                                let state = if super::is_home(state.clone()) {
+                                    let home = crate::platform::paths::current().home;
+                                    let expanded = crate::session_deep::expand_home(&home, &args);
+                                    let directory = super::tui(state.clone()).directory;
+                                    let joined = if std::path::Path::new(&expanded).is_relative() {
+                                        std::path::Path::new(&directory).join(&expanded).to_string_lossy().into_owned()
                                     } else {
-                                        expanded
-                                    },
-                                    );
-                                    super::PendingPrompt { pending_directory: Some(resolved), ..state }
+                                        expanded.clone()
+                                    };
+                                    let resolved = crate::session_deep::normalize_path(&joined);
+                                    super::State { pending_directory: Some(resolved), ..state }
                                 } else {
                                     state
                                 };
-                                (state, super::Action::Cd_directory(raw_args))
+                                (state, super::Action::Cd_directory(raw_args.clone()))
                             },
                         "session.aside" =>
                             if state.plugin_disabled.contains(&"opencode.btw".to_string()) {
                                 (state, super::Action::Continue)
-                            } else if super::is_home(state) {
+                            } else if super::is_home(state.clone()) {
                                 (
                                     super::show_toast(None, state,
-                                        crate::tui_screens::toast_make(
-                                        crate::tui_screens::ToastVariant::Toast_warning,
-                                        "Open a session first".to_string(),
-                                    ),
+                                        crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, "Open a session first".to_string()),
                                     ),
                                     super::Action::Continue,
                                 )
                             } else if args == "" {
                                 (super::open_btw_prompt(state), super::Action::Continue)
                             } else {
-                                (super::start_btw(state, args), super::Action::Command(format!("{}{}", "btw:", args)))
+                                (super::start_btw(state, args.clone()), super::Action::Command(format!("{}{}", "btw:", args.clone())))
                             },
                         "icon.mean" => (super::open_panel(state, super::PanelKind::Icon_mean), super::Action::Continue),
                         "session.kill-current" => (state, super::Action::Command("kill-currentsession:".to_string())),
@@ -163,117 +155,98 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                             if args == "" {
                                 super::open_file_list(state)
                             } else {
-                                match crate::file_preview::resolve(super::tui(state).directory, args) {
+                                match crate::file_preview::resolve(&super::tui(state.clone()).directory, &args) {
                                     Some(path) => super::open_file_preview(state, path),
                                     None =>
                                         (
                                             super::show_toast(None, state,
-                                                crate::tui_screens::toast_make(
-                                                crate::tui_screens::ToastVariant::Toast_error,
-                                                format!("{}{}", "File not found: ", args),
-                                            ),
+                                                crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, format!("{}{}", "File not found: ", args.clone())),
                                             ),
                                             super::Action::Continue,
                                         ),
                                 }
                             },
-                        "memory.toggle" => (state, super::Action::Command(format!("{}{}", "memory:", args))),
-                        "fps.toggle" => (state, super::Action::Command(format!("{}{}", "fps:", args))),
+                        "memory.toggle" => (state, super::Action::Command(format!("{}{}", "memory:", args.clone()))),
+                        "fps.toggle" => (state, super::Action::Command(format!("{}{}", "fps:", args.clone()))),
                         "mcp.list" =>
                             if args == "" {
                                 super::dispatch_command(state, "mcp.list".to_string())
                             } else {
                                 match state.mcp_servers.clone()
-        .into_iter().find(|server: crate::tui_dialogs::McpServer| server.name == args) {
+        .into_iter().find(|server: &crate::tui_dialogs::McpServer| server.name == args) {
                                     Some(server) if server.status == "failed" =>
                                         super::select_dialog(
-                                            super::open_mcp_focused(state, args),
+                                            super::open_mcp_focused(state, args.clone()),
                                             super::DialogKind::Mcps,
-                                            args,
+                                            args.clone(),
                                         ),
-                                    _ => (super::open_mcp_focused(state, args), super::Action::Continue),
+                                    _ => (super::open_mcp_focused(state, args.clone()), super::Action::Continue),
                                 }
                             },
-                        id => super::dispatch_command(state, id),
+                        id => super::dispatch_command(state, id.to_string()),
                     },
                 None =>
-                    match super::plugin_slash_option(state, name) {
+                    match super::plugin_slash_option(state.clone(), name.clone()) {
                         Some(option) =>
                             (
-                                super::remember_plugin_option(state, option),
-                                super::Action::Command(format!("{}{}{}{}", "plugin.command:", option.command_id.clone().unwrap_or(name), "\n", raw_args)),
+                                super::remember_plugin_option(state, option.clone()),
+                                super::Action::Command(format!("{}{}{}{}", "plugin.command:", option.command_id.clone().unwrap_or_else(|| name.clone()), "\n", raw_args.clone())),
                             ),
-                        None if crate::tui_input::known_plugin_slash(name) =>
+                        None if crate::tui_input::known_plugin_slash(&name) =>
                             (
                                 super::show_toast(None, state,
-                                    crate::tui_screens::toast_make(
-                                    8000,
-                                    crate::tui_screens::ToastVariant::Toast_warning,
-                                    crate::tui_input::plugin_slash_install_hint(name),
-                                ),
+                                    crate::tui_screens::toast_make(None, Some(8000 as i64), None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, crate::tui_input::plugin_slash_install_hint(&name)),
                                 ),
                                 super::Action::Continue,
                             ),
                         None =>
-                            match (*super::server_command_hook().lock())(
-                                crate::session::id(super::tui(state).session),
-                                name,
-                                raw_args,
-                            ) {
-                                Some(Ok(Some(expanded))) => super::submit_prompt_inner(files, vec![], false, false, state, expanded),
+                            match (*super::server_command_hook().lock())(crate::session::id(&super::tui(state.clone()).session))(name.clone())(raw_args.clone()) {
+                                Some(Ok(Some(expanded))) => super::submit_prompt_inner(files.clone(), vec![], false, false, state, expanded),
                                 Some(Ok(None)) => (state, super::Action::Continue),
                                 Some(Err(message)) =>
                                     (
                                         super::show_toast(None, state,
-                                            crate::tui_screens::toast_make(
-                                            crate::i18n::tr("Failed to run command".to_string()),
-                                            crate::tui_screens::ToastVariant::Toast_error,
-                                            message,
-                                        ),
+                                            crate::tui_screens::toast_make(Some(crate::i18n::tr("Failed to run command")), None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, message),
                                         ),
                                         super::Action::Continue,
                                     ),
                                 None if name == "goal" =>
-                                    if super::session_drain_active(state) {
-                                        match (*super::goal_command_hook().lock()).clone() {
+                                    if super::session_drain_active(state.clone()) {
+                                        match (*super::goal_command_hook().lock()).as_ref() {
                                             Some(hook) =>
                                                 match hook(
-                                                    crate::session::id(super::tui(state).session),
-                                                    args,
-                                                    files,
-                                                    mentions,
-                                                    super::Delivery::Steer,
+                                                    crate::session::id(&super::tui(state.clone()).session),
+                                                    args.clone(),
+                                                    files.clone(),
+                                                    mentions.clone(),
+                                                    "Steer",
                                                 ) {
                                                     Ok(_) => (state, super::Action::Continue),
                                                     Err(message) =>
                                                         (
                                                             super::show_toast(None, state,
-                                                                crate::tui_screens::toast_make(
-                                                                crate::i18n::tr("Failed to run command".to_string()),
-                                                                crate::tui_screens::ToastVariant::Toast_error,
-                                                                message,
-                                                            ),
+                                                                crate::tui_screens::toast_make(Some(crate::i18n::tr("Failed to run command")), None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, message),
                                                             ),
                                                             super::Action::Continue,
                                                         ),
                                                 },
-                                            None => super::submit_prompt_inner(files, vec![], false, false, state, text),
+                                            None => super::submit_prompt_inner(files.clone(), vec![], false, false, state, text.clone()),
                                         }
                                     } else {
                                         super::stash_goal_submit(
-                                            crate::session::id(super::tui(state).session),
-                                            files,
-                                            mentions,
-                                            super::Delivery::Steer,
+                                            crate::session::id(&super::tui(state.clone()).session),
+                                            files.clone(),
+                                            mentions.clone(),
+                                            "Steer",
                                         );
-                                        super::submit_prompt_inner(files, vec![], false, false, state, text)
+                                        super::submit_prompt_inner(files.clone(), vec![], false, false, state, text.clone())
                                     },
-                                None => super::submit_prompt_inner(files, vec![], true, false, state, text),
+                                None => super::submit_prompt_inner(files, vec![], true, false, state, text.clone()),
                             },
                     },
             }
         }
-        None => super::submit_prompt_inner(files, vec![], true, false, state, text),
+        None => super::submit_prompt_inner(files, vec![], true, false, state, text.clone()),
     }
 }
 
@@ -281,21 +254,21 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
 //   ?files = vec![]
 //   ?mentions = vec![]
 pub fn submit_prompt(files: Vec<crate::tui_input::FileChip>, mentions: Vec<crate::tui_input::Mention>, state: super::State, text: String) -> (super::State, super::Action) {
-    let trimmed = crate::tui_input::trim_unicode(text);
-    match (*super::plugin_prompt_prefix_hook().lock())(trimmed) {
+    let trimmed = crate::tui_input::trim_unicode(&text);
+    match (*super::plugin_prompt_prefix_hook().lock())(trimmed.clone()) {
         Some(command_id) => (state, super::Action::Command(format!("{}{}{}{}", "plugin.command:", command_id, "\n", trimmed))),
         None => super::submit_prompt_rest(files, mentions, state, text),
     }
 }
 
-pub fn on_turn_event(state: super::State, event: crate::tui_app::notty::unescape::Event) -> super::State {
-    super::State { live: crate::tui_live::on_turn_event(state.live, event), ..state }
+pub fn on_turn_event(state: super::State, event: crate::turn::Event) -> super::State {
+    super::State { live: crate::tui_live::on_turn_event(state.live.clone(), event), ..state }
 }
 
 pub fn request_permission(state: super::State, request: crate::permission::Request) -> super::State {
     super::State {
-        live: crate::tui_live::request_permission(state.live, request),
-        permission_owner: Some(request.session_id),
+        live: crate::tui_live::request_permission(state.live.clone(), request.clone()),
+        permission_owner: Some(request.session_id.clone()),
         ..state
     }
 }
@@ -310,23 +283,23 @@ pub fn host_rows_of_metrics(m: crate::host_metrics::HostMetrics) -> Vec<Vec<(Str
     // RT-TODO: let open Tui_sidebar in -- bare names qualified to that module
     // cxu progressColor: >=85 bad, >=65 warn, else ok;
     //     unavailable muted (never invented green)
-    let level_of_percent = |__rt_arg| match __rt_arg {
+    let level_of_percent = |__rt_arg: Option<f64>| match __rt_arg {
         None => crate::tui_sidebar::HostLevel::Host_muted,
         Some(value) if value >= 85.0 => crate::tui_sidebar::HostLevel::Host_bad,
         Some(value) if value >= 65.0 => crate::tui_sidebar::HostLevel::Host_warn,
         Some(_) => crate::tui_sidebar::HostLevel::Host_ok,
     };
-    let pct = |__rt_arg| match __rt_arg { Some(value) => format!("{:.0}%", value), None => "—".to_string() };
-    let bytes = |__rt_arg| match __rt_arg {
+    let pct = |__rt_arg: Option<f64>| match __rt_arg { Some(value) => format!("{:.0}%", value), None => "—".to_string() };
+    let bytes = |__rt_arg: Option<f64>| match __rt_arg {
         Some(value) => {
             let units = vec!["B".to_string(), "KB".to_string(), "MB".to_string(), "GB".to_string(), "TB".to_string()];
-            // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
-            let go = |value, i| if value >= 1024.0 && i < 4 {
-                    go(value / 1024.0, i + 1)
-                } else {
-                    format!("{:.1} {}", value, units[i as usize].clone())
-                };
-            go(value, 0)
+            let mut value = value;
+            let mut i = 0;
+            while value >= 1024.0 && i < 4 {
+                value = value / 1024.0;
+                i = i + 1;
+            }
+            format!("{:.1} {}", value, units[i as usize].clone())
         }
         None => "—".to_string(),
     };
@@ -382,7 +355,7 @@ pub fn refresh_host_rows(now: f64, state: super::State) -> super::State {
         if rows == state.sidebar.host_rows {
             state
         } else {
-            super::State { sidebar: crate::tui_sidebar::TuiSidebar { host_rows: rows, ..state.sidebar }, ..state }
+            super::State { sidebar: crate::tui_sidebar::Sidebar { host_rows: rows, ..state.sidebar.clone() }, ..state }
         }
     }
 }
@@ -391,17 +364,17 @@ pub fn refresh_host_rows(now: f64, state: super::State) -> super::State {
 // are tick_part2 in p21 (split at source line 16353).
 pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     let now = now.clone().unwrap_or(super::rt_now_secs());
-    let state = if state.sidebar.open_ || super::width(state) >= crate::tui_sidebar::sidebar_width + 64 {
-        super::refresh_host_rows(now, state)
+    let state = if state.sidebar.open_ || super::width(state.clone()) >= crate::tui_sidebar::sidebar_width + 64 {
+        super::refresh_host_rows(now, state.clone())
     } else {
         state
     };
-    let state = match state.tab_close_hold {
+    let state = match state.tab_close_hold.clone() {
         // MOUSE_CLOSE_HOLD_MS timer / terminal resize / the held
         //       layout no longer describing the tabs (session-tabs.tsx
         //       releaseCloseHold + the heldLayout effect)
-        Some((hold, expiry, held_width)) if now >= expiry || held_width != super::width(state)
-            || crate::tui_sidebar::held_tab_layout(hold, state.tabs.tabs) == None => super::State { tab_close_hold: None, ..state },
+        Some((hold, expiry, held_width)) if now >= expiry || held_width != super::width(state.clone())
+            || crate::tui_sidebar::held_tab_layout(hold, state.tabs.tabs.clone()) == None => super::State { tab_close_hold: None, ..state },
         _ => state,
     };
     let state = super::close_find_if_prompt_replaced(state);
@@ -416,31 +389,31 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     //       already carries the completion: while it ran, rows.ts
     //       held its row pending after the non-pending messages,
     //       and completion settles it back into history position.
-    let session = super::tui(state).session;
+    let mut session = super::tui(state.clone()).session;
     // idle with nothing tracked: no scan, state identity kept
     //       (the idle loop skips the frame on physical equality)
-    let running = if state.running_compactions == vec![] && state.compaction_queued == None && !super::is_running(state) {
+    let running = if state.running_compactions == vec![] && state.compaction_queued == None && !super::is_running(state.clone()) {
         vec![]
     } else {
-        super::running_compaction_ids_of(session)
+        super::running_compaction_ids_of(session.clone())
     };
-    let completed_folded = if !super::tui(state).compaction_fold {
+    let completed_folded = if !super::tui(state.clone()).compaction_fold {
         vec![]
     } else {
         state.running_compactions.clone()
-        .into_iter().filter(|__rt_x| { let id = __rt_x.clone(); !running.contains(&id)
-                && crate::session::history(session)
-            .into_iter().any(|__rt_x| { let message = __rt_x.clone(); crate::message::id(message) == id && crate::tui_message::compaction_can_fold(message)
-                    && !super::compaction_expanded_of(state, id) }) })
+        .into_iter().filter(|__rt_x| { let id = __rt_x.clone(); let mut session = session.clone(); !running.contains(&id)
+                && crate::session::history(&mut session)
+            .into_iter().any(|__rt_x| { let message = __rt_x.clone(); crate::message::id(&message) == id && crate::tui_message::compaction_can_fold(&message)
+                    && !super::compaction_expanded_of(state.clone(), id.clone()) }) })
                 .collect::<Vec<_>>()
     };
     let state =
-        if running == state.running_compactions { state } else { super::State { running_compactions: running, ..state } };
+        if running == state.running_compactions { state.clone() } else { super::State { running_compactions: running.clone(), ..state.clone() } };
     // The optimistic queued marker clears once the compaction
     //       message lands in history (running row or settled); left
     //       set it would keep animation_active true forever.
-    let state = match state.compaction_queued {
-        Some((queued_session, _)) if queued_session == crate::session::id(session) && !super::compaction_queued_visible(state) => super::State { compaction_queued: None, ..state },
+    let state = match state.compaction_queued.clone() {
+        Some((queued_session, _)) if queued_session == crate::session::id(&session) && !super::compaction_queued_visible(state.clone()) => super::State { compaction_queued: None, ..state },
         _ => state,
     };
     // No away-from-bottom pre-gate here: after the fold the
@@ -449,45 +422,43 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     //       on the before geometry, as the original fold effect
     //       reads the pre-fold scroll state.
     if completed_folded == vec![] {
-        state
+        state.clone()
     } else {
         let before =
             completed_folded.clone()
-                    .into_iter().fold(state, |st, id| super::set_group_expanded_value(st, crate::tui_message::compaction_key(id), true));
-        let before_messages = crate::tui_live::visible_history(super::tui(state)).0.clone()
-                        .into_iter().map(|message| match message {
-                crate::message::Compaction { base, reason, status: crate::message::CompactionStatus::Compaction_completed { summary, .. } } if completed_folded.contains(&base.id) =>
-                    crate::message::Compaction(
-                        crate::tui_screens::DiffBase {
-                        base: base,
-                        reason: reason,
-                        status: crate::message::CompactionStatus::Compaction_running(crate::message::CompactionPart { summary: summary }),
+                    .into_iter().fold(state.clone(), |st, id| super::set_group_expanded_value(st, crate::tui_message::compaction_key(&id), true));
+        let before_messages = crate::tui_live::visible_history(&super::tui(state.clone())).0.clone()
+                        .into_iter().map(|message| match message.clone() {
+                crate::message::T::Compaction { base, reason, status: crate::message::CompactionStatus::Compaction_completed { summary, .. } } if completed_folded.contains(&base.id) =>
+                    crate::message::T::Compaction {
+                        base: base.clone(),
+                        reason: reason.clone(),
+                        status: crate::message::CompactionStatus::Compaction_running { summary: summary.clone() },
                     },
-                    ),
-                _ => message,
+                _ => message.clone(),
             })
                             .collect::<Vec<_>>();
-        super::anchor_after_auto_fold(before, state, Some(before_messages))
+        super::anchor_after_auto_fold(before, state.clone(), Some(before_messages))
     }
 };
     // split pane periodic refresh (stream events force it from
     //     merge_live; the tick covers tool-running silence, settle,
     //     another terminal's turns, and the Working animation)
-    let state = super::split_refresh(now, None, state);
-    let state = match (state.panel, state.shell_job) {
+    let state = super::split_refresh(now, None, state.clone());
+    let state = match (state.panel.clone(), state.shell_job.clone()) {
         // DialogShellOutput 1s poll (dialog-shell-output.tsx): while
         //       the panel is open, append pages at the cursor; a vanished
         //       job shows the missing-output error over the shown output
         (Some((super::PanelKind::Shell_output, _)), Some((job_id, last))) if now - last >= 1.0 => {
-            let session_id = super::tui(state).session.id;
-            let accum = match state.shell_accum {
+            let session_id = super::tui(state.clone()).session.id;
+            let accum = match state.shell_accum.clone() {
                 Some((id, cursor, shown, omitted)) if id == job_id => Some((cursor, shown, omitted)),
                 _ => None,
             };
-            let (view, accum) = match crate::background_jobs::find(session_id, job_id) {
-                Some(job) => super::shell_view_of_job(accum, job),
+            let (view, accum) = match crate::background_jobs::find(&session_id, &job_id) {
+                Some(job) => super::shell_view_of_job(accum.clone(), job),
                 None => {
-                    let previous = state.screens.shell_view.clone().unwrap_or(crate::tui_screens::TuiScreens {
+                    let previous = state.screens.shell_view.clone().unwrap_or(crate::tui_screens::ShellView {
                         shell_command: "".to_string(),
                         shell_status: crate::tui_screens::ShellStatus::Shell_exited(None),
                         shell_output: None,
@@ -495,9 +466,9 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
                         shell_error: None,
                     });
                     (
-                        crate::tui_screens::TuiScreens {
-                            shell_error: Some(crate::tui_screens::shell_missing),
-                            ..previous
+                        crate::tui_screens::ShellView {
+                            shell_error: Some(crate::tui_screens::shell_missing.to_string()),
+                            ..previous.clone()
                         },
                         accum,
                     )
@@ -505,10 +476,10 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
             };
             super::open_panel(
                 super::State {
-                screens: crate::tui_screens::Data { shell_view: Some(view), ..state.screens },
-                shell_job: Some((job_id, now)),
+                screens: crate::tui_screens::Data { shell_view: Some(view), ..state.screens.clone() },
+                shell_job: Some((job_id.clone(), now)),
                 shell_accum: accum.clone()
-        .map(|(cursor, shown, omitted)| (job_id, cursor, shown, omitted)),
+        .map(|(cursor, shown, omitted)| (job_id.clone(), cursor, shown, omitted)),
                 ..state
             },
                 super::PanelKind::Shell_output,
@@ -522,30 +493,30 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     //       the generated title in here. Identity when nothing
     //       changed, so
     //       the idle loop still skips the frame.
-    let session = super::tui(state).session;
+    let session = super::tui(state.clone()).session;
     let tabs = if state.tabs.tabs.clone()
-        .into_iter().any(|tab: crate::tui_sidebar::Tab| tab.session_id == crate::session::id(session) && session.title != None && tab.title != session.title) {
+        .into_iter().any(|tab: crate::tui_sidebar::Tab| tab.session_id == crate::session::id(&session) && session.title != None && tab.title != session.title) {
         state.tabs.tabs.clone()
-            .into_iter().map(|tab: crate::tui_sidebar::Tab| if tab.session_id == crate::session::id(session) && session.title != None && tab.title != session.title {
-                crate::tui_sidebar::Tab { title: session.title, draft: false, ..tab }
+            .into_iter().map(|tab: crate::tui_sidebar::Tab| if tab.session_id == crate::session::id(&session) && session.title != None && tab.title != session.title {
+                crate::tui_sidebar::Tab { title: session.title.clone(), draft: false, ..tab }
             } else {
                 tab
             })
                 .collect::<Vec<_>>()
     } else {
-        state.tabs.tabs
+        state.tabs.tabs.clone()
     };
     if tabs == state.tabs.tabs {
-        state
+        state.clone()
     } else {
-        crate::tui_sidebar::TabsState { tabs: crate::tui_sidebar::TuiSidebar { tabs: tabs, ..state.tabs }, ..state }
+        super::State { tabs: crate::tui_sidebar::TabsState { tabs: tabs, ..state.tabs.clone() }, ..state.clone() }
     }
 };
-    let state = if crate::tui_screens::toast_expired(now * 1000.0, state.toast_queue) {
+    let state = if crate::tui_screens::toast_expired(now * 1000.0, state.toast_queue.clone()) {
         // toast auto-dismiss (ui/toast.tsx: duration ?? 5000, timer
         //       dismiss; hover pauses via toast_pause). toast_expired was
         //       never consulted, so toasts stuck forever.
-        let queue = crate::tui_screens::toast_dismiss(now * 1000.0, state.toast_queue);
+        let queue = crate::tui_screens::toast_dismiss(now * 1000.0, state.toast_queue.clone());
         super::State {
             toast_queue: queue,
             toast: queue.current.clone()
@@ -556,12 +527,12 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     } else {
         state
     };
-    let state = match state.copy_icon_copied {
+    let state = match state.copy_icon_copied.clone() {
         // copy glyph check flips back after its window
         Some((_, expiry)) if now >= expiry =>
             super::State {
                 copy_icon_copied: None,
-                sidebar: crate::tui_sidebar::TuiSidebar { compaction_copied: None, ..state.sidebar },
+                sidebar: crate::tui_sidebar::Sidebar { compaction_copied: None, ..state.sidebar.clone() },
                 ..state
             },
         _ => state,
@@ -615,14 +586,14 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
         }
     }
 };
-    let state = match super::leader_deadline(state) {
+    let state = match super::leader_deadline(state.clone()) {
         // timed leader expiry (registerTimedLeader timeoutMs)
         Some(deadline) if now >= deadline => {
-            let app = state.live.app;
+            let app = state.live.app.clone();
             super::State {
                 live: crate::tui_live::State {
-                    app: crate::tui_live::App { leader: crate::tui_dialog::LeaderState::Idle, ..app },
-                    ..state.live
+                    app: crate::tui_notty::App { leader: crate::tui_dialog::LeaderState::Idle, ..app },
+                    ..state.live.clone()
                 },
                 ..state
             }
@@ -634,25 +605,25 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     //       often the loop ticks (debug-fps cadence, drive ticker).
     //       Idle tick is the physical identity so the wiring loop can
     //       skip the frame entirely (no 500ms full redraw at rest).
-    let live = crate::tui_live::tick(now, state.live);
+    let live = crate::tui_live::tick(Some(now), state.live.clone());
     // btw.tsx pending spinner steps on the same tick even
     //       while the session itself is idle; background shells/
     //       scripts/subagents likewise keep their footer and part
     //       spinners (and the 1s live-output poll) moving after the
     //       turn ends
-    let live = if (state.btw_pending > 0 || super::background_work_active(state) || state.compaction_queued != None
+    let live = if (state.btw_pending > 0 || super::background_work_active(state.clone()) || state.compaction_queued != None
         || state.running_compactions != vec![])
-        && !crate::tui_live::is_running(state.live) {
-        crate::tui_live::TuiLive { frame: crate::tui_live::animation_frame(now), ..live }
+        && !crate::tui_live::is_running(&state.live) {
+        crate::tui_live::State { frame: crate::tui_live::animation_frame(now), ..live.clone() }
     } else {
-        live
+        live.clone()
     };
-    let base = if live == state.live { state } else { super::State { live: live, ..state } };
-    if !super::tab_marquee_overflows(state) {
+    let base = if live == state.live { state.clone() } else { super::State { live: live.clone(), ..state.clone() } };
+    if !super::tab_marquee_overflows(state.clone()) {
         if state.tab_marquee_offset == 0 && !state.tab_marquee_scrolling && !state.tab_marquee_done
             && state.tab_marquee_leading == 0.0
             && state.tab_marquee_leading_at == None {
-            base
+            base.clone()
         } else {
             super::State {
                 tab_marquee_offset: 0,
@@ -662,27 +633,27 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
                 tab_marquee_leading_from: 0.0,
                 tab_marquee_leading_target: 0.0,
                 tab_marquee_leading_at: None,
-                ..base
+                ..base.clone()
             }
         }
     } else if state.tab_marquee_done {
-        super::tab_marquee_update_leading(now, base)
+        super::tab_marquee_update_leading(now, base.clone())
     } else if !state.tab_marquee_scrolling {
         if now - state.tab_marquee_at >= 0.6 {
             super::tab_marquee_animate_leading(
                 now,
-                super::State { tab_marquee_offset: 1, tab_marquee_at: now, tab_marquee_scrolling: true, ..base },
+                super::State { tab_marquee_offset: 1, tab_marquee_at: now, tab_marquee_scrolling: true, ..base.clone() },
                 1.0,
             )
         } else {
-            base
+            base.clone()
         }
     } else if now - state.tab_marquee_at >= 0.08 {
         let next = state.tab_marquee_offset + 1;
-        if next < super::tab_marquee_cycle(state) {
+        if next < super::tab_marquee_cycle(state.clone()) {
             super::tab_marquee_update_leading(
                 now,
-                super::State { tab_marquee_offset: next, tab_marquee_at: now, ..base },
+                super::State { tab_marquee_offset: next, tab_marquee_at: now, ..base.clone() },
             )
         } else {
             super::tab_marquee_animate_leading(
@@ -692,84 +663,84 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
                 tab_marquee_at: now,
                 tab_marquee_scrolling: false,
                 tab_marquee_done: true,
-                ..base
+                ..base.clone()
             },
                 0.0,
             )
         }
     } else {
-        super::tab_marquee_update_leading(now, base)
+        super::tab_marquee_update_leading(now, base.clone())
     }
 };
-    let state = match state.sel_autoscroll {
+    let state = match state.sel_autoscroll.clone() {
         // drag-selection edge autoscroll: pointer held beyond the
         //       transcript edge scrolls one line per 50ms step and the
         //       selection end stays pinned to the edge row; the anchor
         //       shifts with the content. Identity when not due / at the
         //       scroll limit so idle frames still skip.
         Some((dir, px, last)) if state.text_selecting && now - last >= 0.05 => {
-            let (_, view, _, offset) = super::transcript_metrics(state);
-            let strip = if super::layout(state).tabs_horizontal { 1 } else { 0 };
-            let next = super::set_transcript_offset(state, offset + dir);
-            let (_, _, _, offset_prime) = super::transcript_metrics(next);
+            let (_, view, _, offset) = super::transcript_metrics(state.clone());
+            let strip = if super::layout(state.clone()).tabs_horizontal { 1 } else { 0 };
+            let next = super::set_transcript_offset(state.clone(), offset + dir);
+            let (_, _, _, offset_prime) = super::transcript_metrics(next.clone());
             let moved = offset_prime - offset;
             if moved == 0 {
-                super::State { sel_autoscroll: Some((dir, px, now)), ..state }
+                super::State { sel_autoscroll: Some((dir, px, now)), ..state.clone() }
             } else {
                 let shift = |(x, y)| (x, y - moved);
                 let edge_y = if dir < 0 { strip } else { strip + view - 1 };
                 let selection =
-                    match state.text_selection { Some((anchor, _)) => Some((shift(anchor), (px, edge_y))), None => None };
+                    match state.text_selection.clone() { Some((anchor, _)) => Some((shift(anchor), (px, edge_y))), None => None };
                 super::State {
                     text_selection: selection,
                     sel_anchor_span: state.sel_anchor_span.clone()
         .map(|(a, b)| (shift(a), shift(b))),
                     sel_autoscroll: Some((dir, px, now)),
-                    ..next
+                    ..next.clone()
                 }
             }
         }
         _ => state,
     };
-    let state = match (state.dialog, state.diff_base_due) {
+    let state = match (state.dialog.clone(), state.diff_base_due.clone()) {
         (Some((super::DialogKind::Diff_base, dialog)), Some((due, query, execute))) if now >= due =>
             if !execute {
-                let loading = crate::tui_dialog::TuiDialog {
-                    filter: dialog.filter,
-                    ..super::diff_base_dialog(state, "Loading".to_string(), vec![])
+                let loading = crate::tui_dialog::State {
+                    filter: dialog.filter.clone(),
+                    ..super::diff_base_dialog(state.clone(), "Loading".to_string(), vec![])
                 };
                 super::State {
                     dialog: Some((super::DialogKind::Diff_base, loading)),
-                    diff_base_status: "Loading",
-                    diff_base_due: Some((now + 0.01, query, true)),
+                    diff_base_status: "Loading".to_string(),
+                    diff_base_due: Some((now + 0.01, query.clone(), true)),
                     ..state
                 }
             } else {
-                let (status, names) = match state.screens.diff_branch_search(query) {
+                let (status, names) = match (state.screens.diff_branch_search.clone())(query.clone()) {
                     Ok(names) => ("Idle".to_string(), names),
                     Err(_) => ("Error".to_string(), vec![]),
                 };
-                let dialog = crate::tui_dialog::TuiDialog {
-                    filter: dialog.filter,
+                let dialog = crate::tui_dialog::State {
+                    filter: dialog.filter.clone(),
                     selected: match names.clone()
         .into_iter().enumerate().map(|(index, name)| { let index = index as i64; (index, name) })
-            .collect::<Vec<_>>().into_iter().fold(None, |acc, (index, name)| match acc {
+            .collect::<Vec<_>>().into_iter().fold(None::<i64>, |acc, (index, name)| match acc {
                             Some(_) => acc,
-                            None => if super::diff_base_current(state, name) { Some(index) } else { None },
+                            None => if super::diff_base_current(state.clone(), name.clone()) { Some(index) } else { None },
                         }) {
                         Some(index) => index,
                         None => 0,
                     },
-                    ..super::diff_base_dialog(state, status, names)
+                    ..super::diff_base_dialog(state.clone(), status.clone(), names)
                 };
                 super::State {
                     dialog: Some((super::DialogKind::Diff_base, dialog)),
-                    diff_base_status: match status.as_str() { "Loading" => "Loading", "Error" => "Error", _ => "Idle" },
+                    diff_base_status: match status.clone().as_str() { "Loading" => "Loading".to_string(), "Error" => "Error".to_string(), _ => "Idle".to_string() },
                     diff_base_due: None,
                     ..state
                 }
             },
         _ => state,
     };
-    tick_part2(state, now)
+    super::tick_part2(state.clone(), now)
 }

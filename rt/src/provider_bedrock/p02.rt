@@ -129,7 +129,7 @@ pub fn media_base64(asset: &crate::ai_core::media::Asset)
             if crate::mime::is_valid_base64(&data) {
                 // decode + re-encode normalizes, as Base64.decode/encode
                 Ok(crate::ai_core::media::base64_encode(
-                    &crate::mime::base64_decode(&data)))
+                    &String::from_utf8_lossy(&crate::mime::base64_decode(&data))))
             } else {
                 Err("Bedrock Converse media data must be valid base64".into())
             }
@@ -196,9 +196,9 @@ pub fn lower_media_part(state: &mut Media_state,
             Some(filename) if filename != name => vec![
                 text_block(&format!(
                     "Attached file {} has document label {}.",
-                    crate::json::to_string(crate::json::Json::String(
+                    crate::json::to_string(&crate::json::Json::String(
                         filename.to_string())),
-                    crate::json::to_string(crate::json::Json::String(
+                    crate::json::to_string(&crate::json::Json::String(
                         name.clone())))),
                 block,
             ],
@@ -834,7 +834,7 @@ pub fn project_mistral_tool_ids(model: &str, messages: &[Message])
             | Message::User(_) | Message::User_content(_) => {}
         }
     }
-    let normalize = crate::provider_mistral::tool_id_normalizer(&ids);
+    let mut normalize = crate::provider_mistral::tool_id_normalizer(ids);
     messages.iter().map(|message| match message {
         Message::Assistant { text, reasoning, signature, redacted,
                 tool_calls } => Message::Assistant {
@@ -842,16 +842,16 @@ pub fn project_mistral_tool_ids(model: &str, messages: &[Message])
             signature: signature.clone(), redacted: redacted.clone(),
             tool_calls: tool_calls.iter().map(|call| {
                 let mut call = call.clone();
-                call.id = normalize(&call.id);
+                call.id = normalize.normalize(&call.id);
                 call
             }).collect(),
         },
         Message::Tool_result { id, content, json, is_error } =>
-            Message::Tool_result { id: normalize(id),
+            Message::Tool_result { id: normalize.normalize(id),
                 content: content.clone(), json: json.clone(),
                 is_error: *is_error },
         Message::Tool_result_content { id, content, is_error } =>
-            Message::Tool_result_content { id: normalize(id),
+            Message::Tool_result_content { id: normalize.normalize(id),
                 content: content.clone(), is_error: *is_error },
         other => other.clone(),
     }).collect()

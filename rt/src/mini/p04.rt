@@ -1,315 +1,257 @@
 // Ported from lib/mini.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn statusline_groups(width: super::RtTodo, state: super::RtTodo, queued: super::RtTodo, subagents: super::RtTodo, context: super::RtTodo, cost: super::RtTodo, spinner_glyph: super::RtTodo) {
-    let queued = queued.unwrap_or(0);
-    let subagents = subagents.unwrap_or(0);
-    {
-        let mono = state.options.mono;
-        {
-            let busy = (state.phase == Running);
-            {
-                let takeover = ((state.exit_armed || (busy && state.interrupt_armed)) || (crate::tui_util::trim_js(state.notice) != ""));
-                {
-                    let details = (state.options.footer_show && (!takeover));
-                    {
-                        let prompt = (state.mode == Normal);
-                        {
-                            let work = if (details && prompt) {
-                                { let mut v = if (queued > 0) {
-                                    vec![(Group_queued, StatuslineAction { action_key: "ctrl+x q", action_label: format!("{}{}", (queued).to_string(), " pending"), action_expanded: None })]
-                                } else {
-                                    Vec::new()
-                                }.clone(); v.extend(if (subagents > 0) {
-                                    vec![(Group_subagents, StatuslineAction { action_key: if mono {
-                                        "down"
-                                    } else {
-                                        "\\u{2193}"
-                                    }, action_label: format!("{}{}", (subagents).to_string(), " sub"), action_expanded: Some(format!("{}{}", (subagents).to_string(), format!("{}{}", " subagent", if (subagents == 1) {
-                                        ""
-                                    } else {
-                                        "s"
-                                    }))) })]
-                                } else {
-                                    Vec::new()
-                                }); v }
-                            } else {
-                                Vec::new()
-                            };
-                            {
-                                let model = if ((details && prompt) && (crate::tui_util::trim_js(state.model) != "")) {
-                                    Some((display_label)(state.model), state.variant)
-                                } else {
-                                    None
-                                };
-                                (footer_statusline_policy)(width, mono, ((status_text)(width, state), if (details && busy) {
-                                    Some("esc interrupt")
-                                } else {
-                                    None
-                                }), if ((state.mode == Shell) && (!takeover)) {
-                                    Some(StatuslineAction { action_key: "esc", action_label: "normal", action_expanded: None })
-                                } else {
-                                    None
-                                }, work, model, if (details && prompt) {
-                                    Some((display_label)(state.agent))
-                                } else {
-                                    None
-                                }, if details {
-                                    context
-                                } else {
-                                    None
-                                }, if details {
-                                    cost
-                                } else {
-                                    None
-                                }, match model {
-                                    /* shell.rs: usage is filtered by details alone, so the
-       context group survives shell mode unlike model/agent  */
-                                    Some(_) if (state.provider != "") => Some((display_label)(state.provider)),
-                                    _ => None,
-                                }, if (prompt && (!takeover)) {
-                                    Some(StatuslineAction { action_key: "ctrl+p", action_label: "menu", action_expanded: None })
-                                } else {
-                                    None
-                                }, if busy {
-                                    Some(spinner_glyph.unwrap_or(if mono {
-                                        "*"
-                                    } else {
-                                        "\\u{25aa}"
-                                    }))
-                                } else {
-                                    None
-                                }, ())
-                            }
-                        }
-                    }
-                }
-            }
+use super::{p01::*, p02::*, p03::*, p05::*, p06::*};
+
+pub fn statusline_groups(
+    queued: i64, subagents: i64,
+    context: Option<(String, String)>, cost: Option<String>,
+    spinner_glyph: Option<String>, width: i64, state: State,
+) -> Vec<StatuslineGroup> {
+    let mono = state.options.mono;
+    let busy = state.phase == Running;
+    let takeover = state.exit_armed
+        || (busy && state.interrupt_armed)
+        || !crate::tui_util::trim_js(&state.notice).is_empty();
+    let details = state.options.footer_show && !takeover;
+    let prompt = state.mode == Normal;
+    let mut work: Vec<(StatuslineGroupId, StatuslineAction)> = Vec::new();
+    if details && prompt {
+        if queued > 0 {
+            work.push((Group_queued, StatuslineAction {
+                action_key: "ctrl+x q".to_string(),
+                action_label: format!("{} pending", queued),
+                action_expanded: None,
+            }));
+        }
+        if subagents > 0 {
+            work.push((Group_subagents, StatuslineAction {
+                action_key: if mono { "down".to_string() }
+                    else { "\u{2193}".to_string() },
+                action_label: format!("{} sub", subagents),
+                action_expanded: Some(format!(
+                    "{} subagent{}", subagents,
+                    if subagents == 1 { "" } else { "s" })),
+            }));
         }
     }
+    let model = if details && prompt
+        && !crate::tui_util::trim_js(&state.model).is_empty() {
+        Some((display_label(&state.model), state.variant.clone()))
+    } else {
+        None
+    };
+    let provider = match &model {
+        Some(_) if !state.provider.is_empty() =>
+            Some(display_label(&state.provider)),
+        _ => None,
+    };
+    footer_statusline_policy(
+        width, mono,
+        Some((status_text(Some(width), &state),
+              if details && busy {
+                  Some("esc interrupt".to_string())
+              } else {
+                  None
+              })),
+        if state.mode == Shell && !takeover {
+            Some(StatuslineAction {
+                action_key: "esc".to_string(),
+                action_label: "normal".to_string(),
+                action_expanded: None,
+            })
+        } else {
+            None
+        },
+        work,
+        model,
+        if details && prompt {
+            Some(display_label(&state.agent))
+        } else {
+            None
+        },
+        // usage filtered by details alone (survives shell mode)
+        if details { context } else { None },
+        if details { cost } else { None },
+        provider,
+        if prompt && !takeover {
+            Some(StatuslineAction {
+                action_key: "ctrl+p".to_string(),
+                action_label: "menu".to_string(),
+                action_expanded: None,
+            })
+        } else {
+            None
+        },
+        if busy {
+            Some(spinner_glyph.unwrap_or_else(|| {
+                if mono { "*".to_string() }
+                else { "\u{25aa}".to_string() }
+            }))
+        } else {
+            None
+        },
+        (),
+    )
 }
 
-/* The statusline rows: the busy spinner box (one cell plus the
-   row gap, agent-colored; the animated work-spinner glyph the
-   caller ages from the turn start) beside the sections word-
-   wrapped at statusWidth, so required groups grow the footer
-   instead of being dropped or truncated.  */
-pub fn statusline_lines(width: super::RtTodo, state: super::RtTodo, queued: super::RtTodo, subagents: super::RtTodo, context: super::RtTodo, cost: super::RtTodo, spinner_glyph: super::RtTodo) {
-    {
-        let mono = state.options.mono;
-        {
-            let busy = (state.phase == Running);
-            {
-                let groups = (statusline_groups)(queued, subagents, context, cost, spinner_glyph, width, state);
-                {
-                    let (spinner, sections) = groups.iter().cloned().partition(|x| (|g| (g.group_id == Group_spinner))(x.clone()));
-                    {
-                        let separator = if mono {
-                            " - "
-                        } else {
-                            " \\u{b7} "
-                        };
-                        {
-                            let tone_color = |__arg| match __arg {
-                                Tone_text => mini_theme.text_base,
-                                Tone_muted => mini_theme.text_muted,
-                                Tone_agent => (agent_color)(state),
-                                Tone_status => (status_color)(state),
-                            };
-                            {
-                                // plain text with a color per byte, for word wrapping
-                                let mut plain = String::with_capacity((64) as usize);
-                                {
-                                    let mut colors = Box::new(Vec::new());
-                                    {
-                                        fn add(text: super::RtTodo, color: super::RtTodo) {
-                                            {
-                                                { plain.push_str(&text); };
-                                                { *colors = { let mut v = (*colors).clone(); v.extend((0..((text.len() as i64))).map(|i| (|_| color)(i)).collect::<Vec<_>>()); v }; }
-                                            }
-                                        }
-                                        {
-                                            { for (i, x) in sections.iter().cloned().enumerate() { (|index, group| {
-                                                if (index > 0) {
-                                                    (add)(separator, mini_theme.text_muted);
-                                                };
-                                                { for x in group.group_parts.iter().cloned() { (|__p0| {
-                                                    let (text, tone) = __p0;
-                                                    (add)(text, (tone_color)(tone))
-                                                })(x); } }
-                                            })(i as i64, x); } };
-                                            {
-                                                let plain = plain.clone();
-                                                {
-                                                    let colors = (*colors).clone();
-                                                    {
-                                                        let status_width = std::cmp::max(1, (width - if busy {
-                                                            2
-                                                        } else {
-                                                            0
-                                                        }));
-                                                        {
-                                                            let rows = if (plain == "") {
-                                                                vec![(0, 0)]
-                                                            } else {
-                                                                crate::tui_util::wrap_rows(status_width, plain)
-                                                            };
-                                                            rows.iter().cloned().enumerate().map(|(i, x)| (|row, __p1| {
-                                                                let (start, stop) = __p1;
-                                                                {
-                                                                    let stop = {
-                                                                        fn trim(stop: super::RtTodo) {
-                                                                            if ((stop > start) && (plain[((stop - 1)) as usize] == b' ')) {
-                                                                                (trim)((stop - 1))
-                                                                            } else {
-                                                                                stop
-                                                                            }
-                                                                        }
-                                                                        (trim)(stop)
-                                                                    };
-                                                                    {
-                                                                        let mut body = String::with_capacity((64) as usize);
-                                                                        {
-                                                                            fn emit(i: super::RtTodo) {
-                                                                                if (i < stop) {
-                                                                                    {
-                                                                                        let color = colors[(i) as usize];
-                                                                                        {
-                                                                                            let mut j = Box::new(i);
-                                                                                            {
-                                                                                                while (((*j) < stop) && (colors[((*j)) as usize] == color)) {
-                                                                                                    { *j += 1; };
-                                                                                                };
-                                                                                                {
-                                                                                                    { body.push_str(&(styled)(state, color, plain[(i) as usize..((i) + (((*j) - i))) as usize].to_string())); };
-                                                                                                    (emit)((*j))
-                                                                                                }
-                                                                                            }
-                                                                                        }
-                                                                                    };
-                                                                                }
-                                                                            }
-                                                                            {
-                                                                                (emit)(start);
-                                                                                {
-                                                                                    let prefix = if busy {
-                                                                                        if (row == 0) {
-                                                                                            format!("{}{}", (styled)(state, (agent_color)(state), match spinner {
-                                                                                                /* RT-TODO: cons pattern head/tail */ [group, ..] /* tail: _ */ => group.group_parts.iter().cloned().map(fst).collect::<Vec<_>>().join(&""),
-                                                                                                [] => if mono {
-                                                                                                    "*"
-                                                                                                } else {
-                                                                                                    "\\u{25aa}"
-                                                                                                },
-                                                                                            }), " ")
-                                                                                        } else {
-                                                                                            "  "
-                                                                                        }
-                                                                                    } else {
-                                                                                        ""
-                                                                                    };
-                                                                                    (pad)(width, format!("{}{}", prefix, body.clone()))
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            })(i as i64, x)).collect::<Vec<_>>()
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+/* The statusline rows: busy spinner box beside the sections
+   word-wrapped at statusWidth (see OCaml). */
+pub fn statusline_lines(
+    queued: i64, subagents: i64,
+    context: Option<(String, String)>, cost: Option<String>,
+    spinner_glyph: Option<String>, width: i64, state: State,
+) -> Vec<String> {
+    let mono = state.options.mono;
+    let busy = state.phase == Running;
+    let groups = statusline_groups(
+        queued, subagents, context, cost, spinner_glyph, width,
+        state.clone());
+    let (spinner, sections): (Vec<StatuslineGroup>,
+                              Vec<StatuslineGroup>) = groups.into_iter()
+        .partition(|g| g.group_id == Group_spinner);
+    let separator = if mono { " - " } else { " \u{b7} " };
+    let theme = mini_theme();
+    let tone_color = |tone: StatuslineTone| match tone {
+        Tone_text => theme.text_base.clone(),
+        Tone_muted => theme.text_muted.clone(),
+        Tone_agent => agent_color(&state),
+        Tone_status => status_color(&state),
+    };
+    // plain text with a color per byte, for word wrapping
+    let mut plain = String::new();
+    let mut colors: Vec<crate::tui_theme::Color> = Vec::new();
+    for (index, group) in sections.iter().enumerate() {
+        if index > 0 {
+            plain.push_str(separator);
+            colors.extend(vec![theme.text_muted.clone(); separator.len()]);
+        }
+        for (text, tone) in &group.group_parts {
+            plain.push_str(text);
+            colors.extend(vec![tone_color(*tone); text.len()]);
         }
     }
-}
-
-pub fn statusline(width: super::RtTodo, state: super::RtTodo, queued: super::RtTodo, subagents: super::RtTodo, context: super::RtTodo, cost: super::RtTodo, spinner_glyph: super::RtTodo) {
-    (statusline_lines)(queued, subagents, context, cost, spinner_glyph, width, state).join(&"\n")
-}
-
-pub fn footer_lines(width: super::RtTodo, height: super::RtTodo, state: super::RtTodo, queued: super::RtTodo, subagents: super::RtTodo, context: super::RtTodo, cost: super::RtTodo, spinner_glyph: super::RtTodo) {
-    { let mut v = (prompt_lines)(width, height, state).clone(); v.extend((statusline_lines)(queued, subagents, context, cost, spinner_glyph, width, state)); v }
-}
-
-/* (row, col) of the input insertion point within footer_lines,
-   so paint can park the terminal cursor there instead of at the
-   end of the statusline.  */
-pub fn prompt_cursor(width: super::RtTodo, height: super::RtTodo, state: super::RtTodo) {
-    {
-        let padding = (prompt_padding)(height);
-        {
-            let inner = std::cmp::max(1, (width - 2));
-            if (state.input == "") {
-                (padding, 2)
+    let status_width = (width - if busy { 2 } else { 0 }).max(1);
+    let rows = if plain.is_empty() {
+        vec![(0, 0)]
+    } else {
+        crate::tui_util::wrap_rows(status_width, &plain)
+    };
+    rows.into_iter().enumerate().map(|(row, (start, stop))| {
+        let mut stop = stop;
+        while stop > start
+            && plain.as_bytes()[(stop - 1) as usize] == b' ' {
+            stop -= 1;
+        }
+        let mut body = String::new();
+        let mut i = start;
+        while i < stop {
+            let color = colors[i as usize].clone();
+            let mut j = i;
+            while j < stop && colors[j as usize] == color {
+                j += 1;
+            }
+            body.push_str(&styled(
+                &state, color, &plain[i as usize..j as usize]));
+            i = j;
+        }
+        let prefix = if busy {
+            if row == 0 {
+                format!("{} ", styled(
+                    &state, agent_color(&state),
+                    &match spinner.first() {
+                        Some(group) => group.group_parts.iter()
+                            .map(|(text, _)| text.as_str())
+                            .collect::<String>(),
+                        None => if mono { "*".to_string() }
+                            else { "\u{25aa}".to_string() },
+                    }))
             } else {
-                {
-                    let byte_cursor = crate::tui_util::codepoints(state.input).iter().cloned().map(snd).collect::<Vec<_>>().iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>().iter().cloned().fold(0, |acc, x| (|acc, c| (acc + (c.len() as i64)))(acc, x));
-                    {
-                        let (row, col) = crate::tui_util::wrap_cursor(inner, state.input, byte_cursor);
-                        {
-                            let rows = (crate::tui_util::wrap_rows(inner, state.input).len() as i64);
-                            {
-                                let shown = std::cmp::min(textarea_max_rows, rows);
-                                {
-                                    let row = std::cmp::max(0, std::cmp::min((shown - 1), (row - (rows - shown))));
-                                    ((padding + row), (2 + col))
-                                }
-                            }
-                        }
-                    }
-                }
+                "  ".to_string()
             }
-        }
+        } else {
+            String::new()
+        };
+        pad(width, &format!("{}{}", prefix, body))
+    }).collect()
+}
+
+pub fn statusline(
+    queued: i64, subagents: i64,
+    context: Option<(String, String)>, cost: Option<String>,
+    spinner_glyph: Option<String>, width: i64, state: State,
+) -> String {
+    statusline_lines(queued, subagents, context, cost, spinner_glyph,
+                     width, state).join("\n")
+}
+
+pub fn footer_lines(
+    queued: i64, subagents: i64,
+    context: Option<(String, String)>, cost: Option<String>,
+    spinner_glyph: Option<String>, width: i64, height: i64,
+    state: State,
+) -> Vec<String> {
+    let mut out = prompt_lines(width, height, state.clone());
+    out.extend(statusline_lines(
+        queued, subagents, context, cost, spinner_glyph, width, state));
+    out
+}
+
+/* (row, col) of the input insertion point within footer_lines. */
+pub fn prompt_cursor(width: i64, height: i64, state: State)
+    -> (i64, i64) {
+    let padding = prompt_padding(height);
+    let inner = (width - 2).max(1);
+    if state.input.is_empty() {
+        (padding, 2)
+    } else {
+        let byte_cursor: i64 = crate::tui_util::codepoints(&state.input)
+            .into_iter().enumerate()
+            .filter(|(i, _)| *i as i64 <= state.cursor - 1)
+            .map(|(_, (_, c))| c.len() as i64).sum();
+        let (row, col) = crate::tui_util::wrap_cursor(
+            inner, &state.input, byte_cursor);
+        let rows = crate::tui_util::wrap_rows(inner, &state.input)
+            .len() as i64;
+        let shown = textarea_max_rows.min(rows);
+        let row = (row - (rows - shown)).clamp(0, shown - 1);
+        (padding + row, 2 + col)
     }
 }
 
-pub fn render_lines(width: super::RtTodo, height: super::RtTodo, state: super::RtTodo) {
-    {
-        let width = std::cmp::max(1, width);
-        let height = std::cmp::max(1, height);
-        {
-            let footer = (footer_lines)(width, height, state);
-            {
-                let body_height = std::cmp::max(0, (height - (footer.len() as i64)));
-                {
-                    let body = (take_last)(body_height, (scrollback_lines)(width, state));
-                    {
-                        let blanks = (0..((body_height - (body.len() as i64)))).map(|i| (|_| (pad)(width, ""))(i)).collect::<Vec<_>>();
-                        { let mut v = blanks.clone(); v.extend({ let mut v = body.clone(); v.extend(footer); v }); v }
-                    }
-                }
-            }
-        }
-    }
+pub fn render_lines(width: i64, height: i64, state: State)
+    -> Vec<String> {
+    let width = width.max(1);
+    let height = height.max(1);
+    let footer = footer_lines(0, 0, None, None, None, width,
+                              height, state.clone());
+    let body_height = (height - footer.len() as i64).max(0);
+    let body = take_last(body_height, scrollback_lines(width, state));
+    let mut out: Vec<String> =
+        vec![pad(width, ""); (body_height - body.len() as i64) as usize];
+    out.extend(body);
+    out.extend(footer);
+    out
 }
 
-pub fn render(width: super::RtTodo, height: super::RtTodo, state: super::RtTodo) {
-    (render_lines)(width, height, state).join(&"\r\n")
+pub fn render(width: i64, height: i64, state: State) -> String {
+    render_lines(width, height, state).join("\r\n")
 }
 
 /* Resize replay: with replay on, scrollback is repainted from the
-   newest replay-limit entries; with --no-replay it is left as-is.  */
-pub fn replay_on_resize(state: super::RtTodo) {
-    if (!state.options.replay) {
-        state
-    } else {
-        {
-            let limit = state.options.replay_limit.unwrap_or(default_replay_limit);
-            { entries: (take_last)(limit, state.entries), ..state.clone() }
-        }
+   newest replay-limit entries; with --no-replay left as-is. */
+pub fn replay_on_resize(mut state: State) -> State {
+    if !state.options.replay {
+        return state;
     }
+    let limit = state.options.replay_limit
+        .unwrap_or(default_replay_limit);
+    state.entries = take_last(limit, state.entries);
+    state
 }
 
 // --- key handling (pure step) ---
-#[derive(Clone, Debug, PartialEq)]
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Key {
     Char(String),
     Paste(String),
@@ -327,22 +269,23 @@ pub enum Key {
     Ctrl_t,
     Ctrl_u,
     Ctrl_w,
-    Ctrl_x,
+    Ctrl_x, // leader: leader+return queues the prompt
     Ctrl_f,
     Ctrl_n,
     Ctrl_space,
     Function_key(i64),
     Wheel_up,
     Wheel_down,
-    Focus_in,
-    Focus_out,
+    Focus_in, // mode 1004 CSI I
+    Focus_out, // mode 1004 CSI O
+    // SGR mouse: button, x, y (1-based), pressed (M) vs release (m)
     Mouse(i64, i64, i64, bool),
     Shift_up,
     Shift_down,
     Shift_left,
     Shift_right,
     Escape,
-    Alt_escape,
+    Alt_escape, // ESC ESC in one read; see step
     Up,
     Down,
     Left,
@@ -358,14 +301,9 @@ pub enum Key {
     Eof,
     Other,
 }
+pub use Key::*;
 
-// leader: leader+return queues the prompt
-// mode 1004 CSI I
-// mode 1004 CSI O
-/* SGR mouse: button, x, y (1-based), pressed (M) vs release (m);
-     drag motion carries button+32. Wheel stays Wheel_up/down.  */
-// ESC ESC in one read; see step
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Action {
     Continue,
     Exit,
@@ -384,463 +322,480 @@ pub enum Action {
     Variant_cycle,
     Status(String),
 }
+pub use Action::*;
 
 /* Strict decode via Tui_util: invalid bytes become U+FFFD
-   instead of a lone lead byte reaching the renderer.  */
-pub fn codepoints(s: super::RtTodo) {
-    crate::tui_util::codepoints(s).iter().cloned().map(snd).collect::<Vec<_>>()
+   instead of a lone lead byte reaching the renderer. */
+pub fn codepoints(text: String) -> Vec<String> {
+    crate::tui_util::codepoints(&text).into_iter()
+        .map(|(_, text)| text).collect()
 }
 
-pub fn insert_at_cursor(state: super::RtTodo, text: super::RtTodo) {
-    {
-        let chars = (codepoints)(state.input);
-        {
-            let before = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
-            {
-                let after = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i >= state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
-                { input: format!("{}{}", before.join(&""), format!("{}{}", text, after.join(&""))), cursor: (state.cursor + ((codepoints)(text).len() as i64)), exit_armed: false, interrupt_armed: false, ..state.clone() }
-            }
-        }
-    }
+pub fn insert_at_cursor(mut state: State, text: &str) -> State {
+    let chars = codepoints(state.input.clone());
+    let before: String = chars.iter().enumerate()
+        .filter(|(i, _)| (*i as i64) < state.cursor)
+        .map(|(_, c)| c.as_str()).collect();
+    let after: String = chars.iter().enumerate()
+        .filter(|(i, _)| (*i as i64) >= state.cursor)
+        .map(|(_, c)| c.as_str()).collect();
+    state.input = format!("{}{}{}", before, text, after);
+    state.cursor += codepoints(text.to_string()).len() as i64;
+    state.exit_armed = false;
+    state.interrupt_armed = false;
+    state
 }
 
-/* prompt.shared.ts pushPromptHistory / history.rs push: a
-   prompt with no content (blank text and no file part) leaves
-   the ring untouched, index and draft included; an adjacent
-   repeat under promptSame (mode + text + parts + command)
-   only resets the browse position. [key] is that mode+parts
-   key; the default is a plain normal prompt. A ring built by
-   hand without keys reads as plain normal prompts.  */
-pub fn push_history(state: super::RtTodo, text: super::RtTodo, has_file: super::RtTodo, key: super::RtTodo, parts: super::RtTodo) {
+/* prompt.shared.ts pushPromptHistory / history.rs push (see
+   OCaml). has_file/key/parts default to a plain normal prompt. */
+pub fn push_history(has_file: Option<bool>, key: Option<String>,
+                    parts: Option<HistoryParts>,
+                    mut state: State, text: String) -> State {
     let has_file = has_file.unwrap_or(false);
-    let key = key.unwrap_or((history_key)(false, None, None, None));
-    let parts = parts.unwrap_or(empty_history_parts);
-    if (((trim_rust)(text) == "") && (!has_file)) {
-        state
-    } else {
-        {
-            let keys = if ((state.history_keys.len() as i64) == (state.history.len() as i64)) {
-                state.history_keys
-            } else {
-                state.history.iter().cloned().map(|_| (history_key)(false, None, None, None)).collect::<Vec<_>>()
-            };
-            {
-                let parts_list = if ((state.history_parts_list.len() as i64) == (state.history.len() as i64)) {
-                    state.history_parts_list
-                } else {
-                    state.history.iter().cloned().map(|_| empty_history_parts).collect::<Vec<_>>()
-                };
-                match ({ let mut v = state.history.clone(); v.reverse(); v }, { let mut v = keys.clone(); v.reverse(); v }) {
-                    (/* RT-TODO: cons pattern head/tail */ [last, ..] /* tail: _ */, /* RT-TODO: cons pattern head/tail */ [last_key, ..] /* tail: _ */) if ((last == text) && (last_key == key)) => { history_index: None, history_draft: "", history_draft_parts: empty_history_parts, ..state.clone() },
-                    _ => { history: (take_last)(history_limit, { let mut v = state.history.clone(); v.extend(vec![text]); v }), history_keys: (take_last)(history_limit, { let mut v = keys.clone(); v.extend(vec![key]); v }), history_parts_list: (take_last)(history_limit, { let mut v = parts_list.clone(); v.extend(vec![parts]); v }), history_index: None, history_draft: "", history_draft_parts: empty_history_parts, ..state.clone() },
-                }
-            }
-        }
+    let key = key.unwrap_or_else(|| history_key(false, &None, &None,
+                                                &None));
+    let parts = parts.unwrap_or_else(empty_history_parts);
+    if trim_rust(&text).is_empty() && !has_file {
+        return state;
     }
+    let keys = if state.history_keys.len() == state.history.len() {
+        state.history_keys.clone()
+    } else {
+        vec![history_key(false, &None, &None, &None);
+             state.history.len()]
+    };
+    let parts_list =
+        if state.history_parts_list.len() == state.history.len() {
+            state.history_parts_list.clone()
+        } else {
+            vec![empty_history_parts(); state.history.len()]
+        };
+    if state.history.last() == Some(&text)
+        && keys.last() == Some(&key) {
+        state.history_index = None;
+        state.history_draft = String::new();
+        state.history_draft_parts = empty_history_parts();
+        return state;
+    }
+    let mut history = state.history.clone();
+    history.push(text);
+    state.history = take_last(history_limit, history);
+    let mut keys = keys;
+    keys.push(key);
+    state.history_keys = take_last(history_limit, keys);
+    let mut parts_list = parts_list;
+    parts_list.push(parts);
+    state.history_parts_list = take_last(history_limit, parts_list);
+    state.history_index = None;
+    state.history_draft = String::new();
+    state.history_draft_parts = empty_history_parts();
+    state
 }
 
-// --- prompt attachments (footer.prompt.tsx paste/pasteAttachment) ---
-/* promptAttachmentLabel: an identical image (same uri+name) reuses
-   its existing label; otherwise [Image/PDF/Video N] past the
-   highest existing number.  */
-pub fn attachment_label(state: super::RtTodo, uri: super::RtTodo, name: super::RtTodo) {
-    crate::prompt_attach::label_for(name, state.attachments, uri)
+// --- prompt attachments (footer.prompt.tsx paste) ---
+
+/* promptAttachmentLabel: identical image reuses its label;
+   otherwise [Image/PDF/Video N] past the highest number. */
+pub fn attachment_label(state: &State, uri: &str,
+                        name: Option<String>) -> Option<String> {
+    crate::prompt_attach::label_for(
+        name.as_deref(), None, &state.attachments, uri)
 }
 
-pub fn attach_file(state: super::RtTodo, uri: super::RtTodo, name: super::RtTodo, path: super::RtTodo) {
-    match (attachment_label)(state, uri, name) {
+pub fn attach_file(mut state: State, uri: String,
+                   name: Option<String>, path: Option<String>)
+    -> State {
+    match attachment_label(&state, &uri, name.clone()) {
         None => state,
         Some(label) => {
             let start = state.cursor;
-            {
-                let state = (insert_at_cursor)(state, format!("{}{}", label, " "));
-                { attachments: { let mut v = state.attachments.clone(); v.extend(vec![/* RT-TODO: record literal type */ { uri, name, description: None, path, server: None, label, start, stop: (start + (label.len() as i64)) }]); v }, ..state.clone() }
-            }
-        },
+            let stop = start + label.len() as i64;
+            state = insert_at_cursor(state, &format!("{} ", label));
+            state.attachments.push(crate::tui_input::FileChip {
+                uri, name, description: None, path, server: None,
+                label, start, stop,
+            });
+            state
+        }
     }
 }
 
-/* syncParts: a chip survives only while its label text is still in
-   the input; surviving mention offsets are the label's current
-   position (codepoint offsets, as the textarea extmarks report).  */
-pub fn sync_attachments(input: super::RtTodo, attachments: super::RtTodo) {
-    {
-        fn codepoint_offset(byte: super::RtTodo) {
-            ((codepoints)(input[(0) as usize..((0) + (byte)) as usize].to_string()).len() as i64)
-        }
-        {
-            fn find_from(from: super::RtTodo, label: super::RtTodo) {
-                {
-                    let n = (input.len() as i64);
-                    let m = (label.len() as i64);
-                    {
-                        fn go(i: super::RtTodo) {
-                            if ((i + m) > n) {
-                                None
-                            } else {
-                                if (input[(i) as usize..((i) + (m)) as usize].to_string() == label) {
-                                    Some(i)
-                                } else {
-                                    (go)((i + 1))
-                                }
-                            }
-                        }
-                        (go)(from)
-                    }
-                }
-            }
-            {
-                let (_, kept) = attachments.iter().cloned().fold((0, Vec::new()), |acc, x| (|__p0, chip| {
-                    let (from, acc) = __p0;
-                    match (find_from)(from, chip.label) {
-                        None => (from, acc),
-                        Some(byte) => {
-                            let start = (codepoint_offset)(byte);
-                            ((byte + (chip.label.len() as i64)), { let mut v = acc.clone(); v.extend(vec![{ start, stop: (start + (chip.label.len() as i64)), ..chip.clone() }]); v })
-                        },
-                    }
-                })(acc, x));
-                kept
+/* syncParts: a chip survives only while its label text is still
+   in the input; offsets are codepoint offsets. */
+pub fn sync_attachments(input: &str,
+                        attachments: Vec<crate::tui_input::FileChip>)
+    -> Vec<crate::tui_input::FileChip> {
+    let mut from = 0usize;
+    let mut kept: Vec<crate::tui_input::FileChip> = Vec::new();
+    for mut chip in attachments {
+        match input[from..].find(&chip.label) {
+            None => {}
+            Some(offset) => {
+                let byte = from + offset;
+                let start = codepoints(input[..byte].to_string())
+                    .len() as i64;
+                from = byte + chip.label.len();
+                chip.start = start;
+                chip.stop = start + chip.label.len() as i64;
+                kept.push(chip);
             }
         }
     }
+    kept
 }
 
 /* footer.prompt.tsx paste(): shell pastes stay text; otherwise a
-   pasted local image/PDF path becomes a chip, SVG folds in as its
-   text content, anything else inserts as text. Mini never enables
-   the video branch (resolvePastedAttachments default).  */
-pub fn paste_text(state: super::RtTodo, text: super::RtTodo) {
-    {
-        /* footer.prompt.tsx paste(): stripAnsiSequences + newline
-     normalization run before resolvePastedAttachments and
-     before the plain insert  */
-        let text = crate::tui_input::normalize_newlines(crate::tui_input::strip_ansi(text));
-        if (text == "") {
-            state
-        } else {
-            if (state.mode == Shell) {
-                (insert_at_cursor)(state, text)
-            } else {
-                match crate::prompt_attach::resolve_pasted(text) {
-                    None => (insert_at_cursor)(state, text),
-                    Some(attachments) => attachments.iter().cloned().fold(state, |acc, x| (|state, attachment| match attachment {
-                        crate::prompt_attach::Svg_text(/* RT-TODO: record pattern type */ { content, _ }) => (insert_at_cursor)(state, content),
-                        crate::prompt_attach::File_data(/* RT-TODO: record pattern type */ { uri, filename, path }) => (attach_file)(state, uri, Some(filename), Some(path)),
-                    })(acc, x)),
-                }
-            }
+   pasted local image/PDF path becomes a chip, SVG folds in as
+   its text content, anything else inserts as text. */
+pub fn paste_text(state: State, text: &str) -> State {
+    // stripAnsiSequences + newline normalization first
+    let text = crate::tui_input::normalize_newlines(
+        &crate::tui_input::strip_ansi(text));
+    if text.is_empty() {
+        state
+    } else if state.mode == Shell {
+        insert_at_cursor(state, &text)
+    } else {
+        match crate::prompt_attach::resolve_pasted(false, &text) {
+            None => insert_at_cursor(state, &text),
+            Some(attachments) => attachments.into_iter().fold(
+                state, |state, attachment| match attachment {
+                    crate::prompt_attach::Attachment::SvgText {
+                        content, .. } =>
+                        insert_at_cursor(state, &content),
+                    crate::prompt_attach::Attachment::FileData {
+                        uri, filename, path } =>
+                        attach_file(state, uri, Some(filename),
+                                    Some(path)),
+                }),
         }
     }
 }
 
-/* Empty bracketed paste reads the clipboard (onPaste with no
-   bytes): an image becomes a "clipboard" chip, unavailable in
-   shell mode with the original status wording.  */
-pub fn paste_clipboard(state: super::RtTodo) {
-    match crate::prompt_attach::read_clipboard(()) {
-        Some(crate::prompt_attach::Image(mime, data)) => if (state.mode == Shell) {
-            { notice: "image attachments are unavailable in shell mode", ..state.clone() }
-        } else {
-            (attach_file)(state, format!("{}{}", "data:", format!("{}{}", mime, format!("{}{}", ";base64,", data))), Some("clipboard"), None)
-        },
-        Some(crate::prompt_attach::Text(text)) => (paste_text)(state, text),
+/* Empty bracketed paste reads the clipboard: an image becomes a
+   "clipboard" chip, unavailable in shell mode. */
+pub fn paste_clipboard(state: State) -> State {
+    match crate::prompt_attach::read_clipboard() {
+        Some(crate::prompt_attach::ClipboardContent::Image(
+            mime, data)) => {
+            if state.mode == Shell {
+                let mut state = state;
+                state.notice =
+                    "image attachments are unavailable in shell mode"
+                        .to_string();
+                state
+            } else {
+                attach_file(
+                    state,
+                    format!("data:{};base64,{}", mime, data),
+                    Some("clipboard".to_string()), None)
+            }
+        }
+        Some(crate::prompt_attach::ClipboardContent::Text(text)) =>
+            paste_text(state, &text),
         None => state,
     }
 }
 
-pub fn submit(state: super::RtTodo, message_id: super::RtTodo, admitted_at: super::RtTodo, mentions: super::RtTodo) {
-    let mentions = mentions.unwrap_or(Vec::new());
-    {
-        let text = state.input;
-        {
-            /* a recalled draft carries its mentions in the state; the
-     live layer passes its own list explicitly when it has one  */
-            let mentions = if (mentions == Vec::new()) {
-                state.draft_mentions
-            } else {
-                mentions
-            };
-            {
-                /* the draft's promptSame key (mode + synced parts), for the
-     history push on every submit path  */
-                let draft_mentions = mentions.iter().cloned().filter(|x| (|mention| {
-                    let n = (text.len() as i64);
-                    let m = (mention.text.len() as i64);
-                    {
-                        fn go(i: super::RtTodo) {
-                            (((i + m) <= n) && ((text[(i) as usize..((i) + (m)) as usize].to_string() == mention.text) || (go)((i + 1))))
-                        }
-                        ((m == 0) || (go)(0))
-                    }
-                })(x.clone())).collect::<Vec<_>>();
-                {
-                    fn draft_key(shell: super::RtTodo) {
-                        {
-                            let mention_files = crate::prompt_attach::mention_files_json(draft_mentions);
-                            {
-                                let files = match (crate::prompt_attach::files_json((sync_attachments)(text, state.attachments)), mention_files) {
-                                    (None, []) => None,
-                                    (Some(files), []) => Some(files),
-                                    (None, mention_files) => Some(mention_files),
-                                    (Some(files), mention_files) => Some({ let mut v = files.clone(); v.extend(mention_files); v }),
-                                };
-                                (history_key)(shell, files, Some(crate::prompt_attach::agents_json(draft_mentions)), Some(crate::prompt_attach::skills_json(draft_mentions)))
-                            }
-                        }
-                    }
-                    {
-                        let draft_has_file = (((sync_attachments)(text, state.attachments) != Vec::new()) || (crate::prompt_attach::mention_files_json(draft_mentions) != Vec::new()));
-                        {
-                            // the pushed entry's restorable parts (restore on recall)
-                            fn draft_parts(shell: super::RtTodo) {
-                                HistoryParts { shell, attachments: (sync_attachments)(text, state.attachments), mentions: draft_mentions }
-                            }
-                            if ((trim_rust)(text) == "") {
-                                {
-                                    let message = if (state.phase == Running) {
-                                        "waiting for current response"
-                                    } else {
-                                        "empty prompt ignored"
-                                    };
-                                    ({ notice: message, ..state.clone() }, Status(message))
-                                }
-                            } else {
-                                if ((state.mode != Shell) && (is_exit_command)(text)) {
-                                    (state, Exit)
-                                } else {
-                                    if ((state.mode != Shell) && (is_settings_command)(text)) {
-                                        ({ input: "", cursor: 0, attachments: Vec::new(), draft_mentions: Vec::new(), ..state.clone() }, Settings)
-                                    } else {
-                                        if ((state.mode != Shell) && (is_editor_command)(text)) {
-                                            ({ input: "", cursor: 0, attachments: Vec::new(), draft_mentions: Vec::new(), ..state.clone() }, Editor)
-                                        } else {
-                                            if ((state.mode != Shell) && (is_new_command)(text)) {
-                                                {
-                                                    /* /new creates a fresh session (new id, empty history); the
-       old session keeps its history in the store. Clearing the
-       same object reused the id and destroyed the old transcript,
-       so later turns/persistence conflated the two conversations.
-       Project/location and the agent/model selection carry over.  */
-                                                    let old = state.session;
-                                                    {
-                                                        let fresh = crate::session::create_new(old.projectID, old.location, old.agent, old.model, ());
-                                                        ({ session: fresh, input: "", cursor: 0, first: true, entries: { let mut v = state.entries.clone(); v.extend(vec![Entry { kind: System, text: format!("{}{}", "new session ", crate::session::id(fresh)), detail: "" }]); v }, history: Vec::new(), history_keys: Vec::new(), history_parts_list: Vec::new(), history_index: None, history_draft: "", history_draft_parts: empty_history_parts, draft_mentions: Vec::new(), notice: "", attachments: Vec::new(), ..state.clone() }, New_session)
-                                                    }
-                                                }
-                                            } else {
-                                                if ((state.mode != Shell) && (is_compact_command)(text)) {
-                                                    ((push_history)(draft_has_file, (draft_key)(false), (draft_parts)(false), { input: "", cursor: 0, attachments: Vec::new(), draft_mentions: Vec::new(), ..state.clone() }, text), Compact)
-                                                } else {
-                                                    if ((state.mode != Shell) && (((memory_command_args)(text) != None) || ((fps_command_args)(text) != None))) {
-                                                        ((push_history)(draft_has_file, (draft_key)(false), (draft_parts)(false), { input: "", cursor: 0, attachments: Vec::new(), draft_mentions: Vec::new(), ..state.clone() }, text), match (fps_command_args)(text) {
-                                                            /* runtime.ts onNewSession: scrollback is append-only and
-           keeps the old conversation; a system row marks the
-           switch. Only the prompt history ring resets.  */
-                                                            Some(args) => Fps(args),
-                                                            None => Memory((memory_command_args)(text).unwrap_or("")),
-                                                        })
-                                                    } else {
-                                                        if ((state.mode != Shell) && (is_goal_command)(text)) {
-                                                            {
-                                                                /* server command: no user message; transport executes the
-       goal command, kickoff synthetic drives the turn  */
-                                                                let state = (push_history)(draft_has_file, (draft_key)(false), (draft_parts)(false), { input: "", cursor: 0, first: false, notice: "", attachments: Vec::new(), draft_mentions: Vec::new(), ..state.clone() }, text);
-                                                                (state, Submit(text))
-                                                            }
-                                                        } else {
-                                                            if (state.mode == Shell) {
-                                                                {
-                                                                    /* Shell turns are not user prompts: no add_user (the command
-       must never reach the model as a prompt); scrollback shows
-       "$ cmd" (tool.ts shell start body), output stays in the
-       Shell message (shell_output defaults to hide).  */
-                                                                    let state = (push_history)(draft_has_file, (draft_key)(true), (draft_parts)(true), { input: "", cursor: 0, first: false, notice: "", mode: Normal, attachments: Vec::new(), draft_mentions: Vec::new(), entries: { let mut v = state.entries.clone(); v.extend(vec![Entry { kind: System, text: format!("{}{}", "$ ", text), detail: "" }]); v }, ..state.clone() }, text);
-                                                                    (state, Shell_submit(text))
-                                                                }
-                                                            } else {
-                                                                {
-                                                                    let files = (sync_attachments)(text, state.attachments);
-                                                                    {
-                                                                        /* @mention parts (footer.prompt.tsx select): file/reference
-       mentions ride as file parts beside pasted chips, agent
-       mentions as agent parts; a mention whose text was edited
-       away drops out, like syncParts.  */
-                                                                        let mentions = mentions.iter().cloned().filter(|x| (|mention| {
-                                                                            let n = (text.len() as i64);
-                                                                            let m = (mention.text.len() as i64);
-                                                                            {
-                                                                                fn go(i: super::RtTodo) {
-                                                                                    (((i + m) <= n) && ((text[(i) as usize..((i) + (m)) as usize].to_string() == mention.text) || (go)((i + 1))))
-                                                                                }
-                                                                                ((m == 0) || (go)(0))
-                                                                            }
-                                                                        })(x.clone())).collect::<Vec<_>>();
-                                                                        {
-                                                                            let mention_files = crate::prompt_attach::mention_files_json(mentions);
-                                                                            {
-                                                                                let files_json = match (crate::prompt_attach::files_json(files), mention_files) {
-                                                                                    (None, []) => None,
-                                                                                    (Some(files), []) => Some(files),
-                                                                                    (None, mention_files) => Some(mention_files),
-                                                                                    (Some(files), mention_files) => Some({ let mut v = files.clone(); v.extend(mention_files); v }),
-                                                                                };
-                                                                                {
-                                                                                    let agents_json = crate::prompt_attach::agents_json(mentions);
-                                                                                    {
-                                                                                        { let _ = crate::session::add_message(state.session, crate::message::user(message_id, admitted_at, files_json, if (agents_json == Vec::new()) {
-                                                                                            None
-                                                                                        } else {
-                                                                                            Some(agents_json)
-                                                                                        }, text)); };
-                                                                                        {
-                                                                                            let state = (push_history)(draft_has_file, (draft_key)(false), (draft_parts)(false), { input: "", cursor: 0, first: false, notice: "", attachments: Vec::new(), draft_mentions: Vec::new(), entries: { let mut v = state.entries.clone(); v.extend({ let mut v = vec![Entry { kind: User, text, detail: "" }].clone(); v.extend((user_image_entries)(crate::prompt_attach::files_json(files))); v }); v }, ..state.clone() }, text);
-                                                                                            (state, Submit(text))
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-pub fn request_exit(state: super::RtTodo) {
-    if (state.input != "") {
-        ({ input: "", cursor: 0, exit_armed: false, attachments: Vec::new(), draft_mentions: Vec::new(), ..state.clone() }, Continue)
+pub fn submit(message_id: Option<String>,
+              admitted_at: Option<i64>,
+              mentions: Vec<crate::tui_input::Mention>,
+              mut state: State) -> (State, Action) {
+    let text = state.input.clone();
+    // a recalled draft carries its mentions in the state
+    let mentions = if mentions.is_empty() {
+        state.draft_mentions.clone()
     } else {
-        if state.exit_armed {
-            (state, Exit)
+        mentions
+    };
+    let draft_mentions: Vec<crate::tui_input::Mention> = mentions
+        .iter()
+        .filter(|mention| mention.text.is_empty()
+            || text.contains(&mention.text))
+        .cloned().collect();
+    let draft_key = |shell: bool, state: &State| -> String {
+        let mention_files =
+            crate::prompt_attach::mention_files_json(&draft_mentions);
+        let files = match (
+            crate::prompt_attach::files_json(
+                &sync_attachments(&text, state.attachments.clone())),
+            mention_files,
+        ) {
+            (None, files) if files.is_empty() => None,
+            (Some(files), mention) if mention.is_empty() =>
+                Some(files),
+            (None, mention_files) => Some(mention_files),
+            (Some(mut files), mention_files) => {
+                files.extend(mention_files);
+                Some(files)
+            }
+        };
+        history_key(
+            shell,
+            &files.map(|files| files.into_iter()
+                .map(|f| message_json_of_json(f)).collect()),
+            &Some(crate::prompt_attach::agents_json(&draft_mentions)
+                .into_iter().map(message_json_of_json).collect()),
+            &Some(crate::prompt_attach::skills_json(&draft_mentions)
+                .into_iter().map(message_json_of_json).collect()))
+    };
+    let draft_has_file =
+        !sync_attachments(&text, state.attachments.clone()).is_empty()
+        || !crate::prompt_attach::mention_files_json(&draft_mentions)
+            .is_empty();
+    let draft_parts = |shell: bool, state: &State| HistoryParts {
+        shell,
+        attachments: sync_attachments(&text, state.attachments.clone()),
+        mentions: draft_mentions.clone(),
+    };
+    let clear_draft = |mut state: State| -> State {
+        state.input = String::new();
+        state.cursor = 0;
+        state.attachments = Vec::new();
+        state.draft_mentions = Vec::new();
+        state
+    };
+    if trim_rust(&text).is_empty() {
+        let message = if state.phase == Running {
+            "waiting for current response"
         } else {
-            ({ exit_armed: true, interrupt_armed: false, ..state.clone() }, Continue)
+            "empty prompt ignored"
+        }.to_string();
+        state.notice = message.clone();
+        return (state, Status(message));
+    }
+    if state.mode != Shell && is_exit_command(&text) {
+        return (state, Exit);
+    }
+    if state.mode != Shell && is_settings_command(&text) {
+        return (clear_draft(state), Settings);
+    }
+    if state.mode != Shell && is_editor_command(&text) {
+        return (clear_draft(state), Editor);
+    }
+    if state.mode != Shell && is_new_command(&text) {
+        /* /new creates a fresh session; project/location and the
+           agent/model selection carry over (see OCaml). */
+        let old = state.session.clone();
+        let fresh = crate::session::create_new(
+            None, None, Some(old.projectID.clone()), old.agent.clone(),
+            old.model.clone(), None, None, None, None,
+            Some(old.location.clone()), None, None, None, None);
+        let fresh_id = crate::session::id(&fresh);
+        state.session = fresh;
+        state = clear_draft(state);
+        state.first = true;
+        // scrollback is append-only; only the history ring resets
+        state.entries.push(Entry {
+            kind: System,
+            text: format!("new session {}", fresh_id),
+            detail: String::new(),
+        });
+        state.history = Vec::new();
+        state.history_keys = Vec::new();
+        state.history_parts_list = Vec::new();
+        state.history_index = None;
+        state.history_draft = String::new();
+        state.history_draft_parts = empty_history_parts();
+        state.notice = String::new();
+        return (state, New_session);
+    }
+    if state.mode != Shell && is_compact_command(&text) {
+        let key = draft_key(false, &state);
+        let parts = draft_parts(false, &state);
+        let state = push_history(
+            Some(draft_has_file), Some(key), Some(parts),
+            clear_draft(state), text);
+        return (state, Compact);
+    }
+    if state.mode != Shell
+        && (memory_command_args(&text).is_some()
+            || fps_command_args(&text).is_some()) {
+        let action = match fps_command_args(&text) {
+            Some(args) => Fps(args),
+            None => Memory(memory_command_args(&text)
+                .unwrap_or_default()),
+        };
+        let key = draft_key(false, &state);
+        let parts = draft_parts(false, &state);
+        let state = push_history(
+            Some(draft_has_file), Some(key), Some(parts),
+            clear_draft(state), text);
+        return (state, action);
+    }
+    if state.mode != Shell && is_goal_command(&text) {
+        // server command: no user message
+        let key = draft_key(false, &state);
+        let parts = draft_parts(false, &state);
+        state = clear_draft(state);
+        state.first = false;
+        state.notice = String::new();
+        let state = push_history(
+            Some(draft_has_file), Some(key), Some(parts), state,
+            text.clone());
+        return (state, Submit(text));
+    }
+    if state.mode == Shell {
+        /* Shell turns are not user prompts: no add_user. */
+        let key = draft_key(true, &state);
+        let parts = draft_parts(true, &state);
+        state = clear_draft(state);
+        state.first = false;
+        state.notice = String::new();
+        state.mode = Normal;
+        state.entries.push(Entry {
+            kind: System,
+            text: format!("$ {}", text),
+            detail: String::new(),
+        });
+        let state = push_history(
+            Some(draft_has_file), Some(key), Some(parts), state,
+            text.clone());
+        return (state, Shell_submit(text));
+    }
+    let files = sync_attachments(&text, state.attachments.clone());
+    let mentions: Vec<crate::tui_input::Mention> = mentions.into_iter()
+        .filter(|mention| mention.text.is_empty()
+            || text.contains(&mention.text))
+        .collect();
+    let mention_files =
+        crate::prompt_attach::mention_files_json(&mentions);
+    let files_json = match (
+        crate::prompt_attach::files_json(&files), mention_files,
+    ) {
+        (None, files) if files.is_empty() => None,
+        (Some(files), mention) if mention.is_empty() => Some(files),
+        (None, mention_files) => Some(mention_files),
+        (Some(mut files), mention_files) => {
+            files.extend(mention_files);
+            Some(files)
         }
+    };
+    let agents_json = crate::prompt_attach::agents_json(&mentions);
+    let _ = crate::session::add_message(
+        &mut state.session,
+        crate::message::user(
+            message_id, None,
+            files_json.clone().map(|files| files.into_iter()
+                .map(message_json_of_json).collect()),
+            if agents_json.is_empty() {
+                None
+            } else {
+                Some(agents_json.into_iter()
+                    .map(message_json_of_json).collect())
+            },
+            None, admitted_at, text.clone()));
+    let key = draft_key(false, &state);
+    let parts = draft_parts(false, &state);
+    state = clear_draft(state);
+    state.first = false;
+    state.notice = String::new();
+    state.entries.push(Entry {
+        kind: User, text: text.clone(), detail: String::new(),
+    });
+    state.entries.extend(user_image_entries(
+        crate::prompt_attach::files_json(&files)
+            .map(|files| files.into_iter()
+                .map(message_json_of_json).collect())));
+    let state = push_history(
+        Some(draft_has_file), Some(key), Some(parts), state,
+        text.clone());
+    (state, Submit(text))
+}
+
+pub fn request_exit(mut state: State) -> (State, Action) {
+    // prompt.clear: ctrl+c clears a live draft first
+    if !state.input.is_empty() {
+        state.input = String::new();
+        state.cursor = 0;
+        state.exit_armed = false;
+        state.attachments = Vec::new();
+        state.draft_mentions = Vec::new();
+        (state, Continue)
+    } else if state.exit_armed {
+        (state, Exit)
+    } else {
+        state.exit_armed = true;
+        state.interrupt_armed = false;
+        (state, Continue)
     }
 }
 
-/* prompt.clear: ctrl+c clears a live draft first; otherwise the
-     two-press exit pattern (5s window in the terminal loop).  */
-pub fn delete_word_before(state: super::RtTodo) {
-    {
-        let chars = (codepoints)(state.input);
-        {
-            let before = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
-            {
-                let after = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i >= state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
-                {
-                    fn drop_spaces(__arg: super::RtTodo) {
-                        match __arg {
-                            /* RT-TODO: cons pattern head/tail */ [" ", ..] /* tail: rest */ => (drop_spaces)(rest),
-                            other => other,
-                        }
-                    }
-                    {
-                        fn drop_word(__arg: super::RtTodo) {
-                            match __arg {
-                                [] => Vec::new(),
-                                /* RT-TODO: cons pattern head/tail */ [" ", ..] /* tail: other @ _ */ => other,
-                                /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: rest */ => (drop_word)(rest),
-                            }
-                        }
-                        {
-                            let kept = { let mut v = (drop_word)((drop_spaces)({ let mut v = before.clone(); v.reverse(); v })).clone(); v.reverse(); v };
-                            { input: { let mut v = kept.clone(); v.extend(after); v }.join(&""), cursor: (kept.len() as i64), ..state.clone() }
-                        }
-                    }
-                }
-            }
-        }
+pub fn delete_word_before(mut state: State) -> State {
+    let chars = codepoints(state.input.clone());
+    let before: Vec<String> = chars.iter().enumerate()
+        .filter(|(i, _)| (*i as i64) < state.cursor)
+        .map(|(_, c)| c.clone()).collect();
+    let after: String = chars.iter().enumerate()
+        .filter(|(i, _)| (*i as i64) >= state.cursor)
+        .map(|(_, c)| c.as_str()).collect();
+    let mut kept: Vec<String> = before.into_iter().rev().collect();
+    while kept.first().map(|c| c.as_str()) == Some(" ") {
+        kept.remove(0);
     }
+    while !kept.is_empty()
+        && kept.first().map(|c| c.as_str()) != Some(" ") {
+        kept.remove(0);
+    }
+    kept.reverse();
+    state.cursor = kept.len() as i64;
+    state.input = format!("{}{}", kept.concat(), after);
+    state
 }
 
-/* mini prompt/mod.rs history(): when the history step does not
-   apply, Up/Down move by line first (EditorAction::MoveUp /
-   MoveDown, keeping the display column), and only on the first
-   / last line jump to the start / end. The composer state here
-   carries no width, so lines are the logical (newline) lines.  */
-pub fn move_line(state: super::RtTodo, up: super::RtTodo) {
-    {
-        let chars = (codepoints)(state.input);
-        {
-            let cursor = std::cmp::max(0, std::cmp::min((chars.len() as i64), state.cursor));
-            {
-                let lines = {
-                    fn go(start: super::RtTodo, current: super::RtTodo, index: super::RtTodo, __arg: super::RtTodo) {
-                        match __arg {
-                            [] => vec![(start, { let mut v = current.clone(); v.reverse(); v })],
-                            /* RT-TODO: cons pattern head/tail */ ["\n", ..] /* tail: rest */ => { let mut v = vec![(start, { let mut v = current.clone(); v.reverse(); v })]; v.extend((go)((index + 1), Vec::new(), (index + 1), rest)); v },
-                            /* RT-TODO: cons pattern head/tail */ [char, ..] /* tail: rest */ => (go)(start, { let mut v = vec![char]; v.extend(current); v }, (index + 1), rest),
-                        }
-                    }
-                    (go)(0, Vec::new(), 0, chars)
-                };
-                {
-                    let (line_index, line_start, line) = {
-                        fn find(index: super::RtTodo, __arg: super::RtTodo) {
-                            match __arg {
-                                [] => (0, 0, Vec::new()),
-                                /* RT-TODO: cons pattern head/tail */ [(start, line), ..] /* tail: rest */ => if (cursor <= (start + (line.len() as i64))) {
-                                    (index, start, line)
-                                } else {
-                                    (find)((index + 1), rest)
-                                },
-                            }
-                        }
-                        (find)(0, lines)
-                    };
-                    {
-                        let column = line.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < (cursor - line_start)))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>().iter().cloned().fold(0, |acc, x| (|width, char| (width + (text_width)(char)))(acc, x));
-                        {
-                            let target = if up {
-                                if (line_index == 0) {
-                                    None
-                                } else {
-                                    lines.get(((line_index - 1)) as usize).cloned()
-                                }
-                            } else {
-                                lines.get(((line_index + 1)) as usize).cloned()
-                            };
-                            match target {
-                                None => { cursor: if up {
-                                    0
-                                } else {
-                                    (chars.len() as i64)
-                                }, ..state.clone() },
-                                Some(start, line) => {
-                                    fn place(width: super::RtTodo, offset: super::RtTodo, __arg: super::RtTodo) {
-                                        match __arg {
-                                            [] => offset,
-                                            /* RT-TODO: cons pattern head/tail */ [char, ..] /* tail: rest */ => {
-                                                let next = (width + (text_width)(char));
-                                                if (next > column) {
-                                                    offset
-                                                } else {
-                                                    (place)(next, (offset + 1), rest)
-                                                }
-                                            },
-                                        }
-                                    }
-                                    { cursor: (start + (place)(0, 0, line)), ..state.clone() }
-                                },
-                            }
-                        }
-                    }
+/* mini prompt/mod.rs history(): Up/Down move by logical line
+   first, keeping the display column (see OCaml). */
+pub fn move_line(mut state: State, up: bool) -> State {
+    let chars = codepoints(state.input.clone());
+    let cursor = state.cursor.clamp(0, chars.len() as i64);
+    let mut lines: Vec<(i64, Vec<String>)> = Vec::new();
+    let mut start = 0i64;
+    let mut current: Vec<String> = Vec::new();
+    for (index, char) in chars.iter().enumerate() {
+        if char == "\n" {
+            lines.push((start, std::mem::take(&mut current)));
+            start = index as i64 + 1;
+        } else {
+            current.push(char.clone());
+        }
+    }
+    lines.push((start, current));
+    let (line_index, line_start, line) = lines.iter().enumerate()
+        .find(|(_, (start, line))| {
+            cursor <= start + line.len() as i64
+        })
+        .map(|(index, (start, line))| (index, *start, line.clone()))
+        .unwrap_or((0, 0, Vec::new()));
+    let column: i64 = line.iter().enumerate()
+        .filter(|(i, _)| (*i as i64) < cursor - line_start)
+        .map(|(_, char)| text_width(char)).sum();
+    let target = if up {
+        if line_index == 0 {
+            None
+        } else {
+            lines.get(line_index - 1)
+        }
+    } else {
+        lines.get(line_index + 1)
+    };
+    match target {
+        None => {
+            state.cursor = if up { 0 } else { chars.len() as i64 };
+            state
+        }
+        Some((start, line)) => {
+            let mut width = 0i64;
+            let mut offset = 0i64;
+            for char in line {
+                let next = width + text_width(char);
+                if next > column {
+                    break;
                 }
+                width = next;
+                offset += 1;
             }
+            state.cursor = start + offset;
+            state
         }
     }
 }

@@ -2,14 +2,18 @@
 // part 06 of tui_screens
 use super::*;
 use super::{p01::*, p02::*, p03::*, p04::*, p05::*, p07::*};
-
-pub fn go_upsell_store_to_json(store: GoUpsellStore) -> Vec<String> {
-  crate::json::Json::Object
-    (rt_append((match store.last_seen_at {
-      Some(n) => vec![ ("lastSeenAt".to_string(), crate::json::Json::Number((go_upsell_last_seen_text(n)))) ],
-      None => Vec::new()),
-    }, if store.dont_show { vec![ ("dontShow".to_string(), crate::json::Json::Bool(true)) ] } else { Vec::new())
-
+pub fn go_upsell_store_to_json(
+    store: GoUpsellStore, ) -> crate::json::Json {
+    let mut fields: Vec<(String, crate::json::Json)> = Vec::new();
+    if let Some(n) = store.last_seen_at {
+        fields.push((
+            "lastSeenAt".to_string(), crate::json::Json::Number(go_upsell_last_seen_text(n)), ));
+    }
+    if store.dont_show {
+        fields.push(("dontShow".to_string(), crate::json::Json::Bool(true)));
+    }
+    crate::json::Json::Object(fields)
+}
 // dialogs/go_upsell.rs claim/dont_show_again (and the TS
 // updateGoUpsell drafts in routes/session/index.tsx) mutate the
 // stored object in place: claiming sets only lastSeenAt and
@@ -19,107 +23,102 @@ pub fn go_upsell_store_to_json(store: GoUpsellStore) -> Vec<String> {
 // starts over from {} in both, as does a draft the serde read
 // rejects (a number past the f64 range anywhere in it); the
 // surviving fields write back normalized as above.
-)}
-
-
-}
-pub fn go_upsell_store_set<T0: Clone + Drop, T2: Clone + Drop>(json: T0, key: String, value: T2) -> Vec<String> {
-  let fields =
-    match go_upsell_normalize_json(json) {
-    Some(crate::json::Json::Object(fields)) => fields,
-    _ => Vec::new(),
+pub fn go_upsell_store_set(
+    json: crate::json::Json, key: String, value: crate::json::Json, ) -> crate::json::Json {
+    let fields = match go_upsell_normalize_json(json) {
+        Some(crate::json::Json::Object(fields)) => fields, _ => Vec::new(), };
+    let mut out: Vec<(String, crate::json::Json)> = Vec::new();
+    let mut replaced = false;
+    for (name, field_value) in fields {
+        if name == key {
+            if !replaced {
+                out.push((key.clone(), value.clone()));
+                replaced = true;
+            }
+        } else {
+            out.push((name, field_value));
+        }
     }
-  ;
-  let go = |arg0| match arg0 {
-    [] => vec![ (key, value) ],
-    rt_cons((name, _), rest) if name == key =>
-        rt_cons((key, value), rt_list_filter, (|(name, _)| name != key), rest),
-    [field, rest @ ..] => rt_cons(field, go) rest,
-  }
-  ;
-  crate::json::Json::Object((go(fields)))
+    if !replaced {
+        out.push((key, value));
+    }
+    crate::json::Json::Object(out)
 }
-
-
-pub fn go_upsell_claim_json<T1: Clone + Drop>(now_ms: f64, json: T1) -> String {
-  go_upsell_store_set(json, "lastSeenAt")
-    (crate::json::Json::Number((go_upsell_last_seen_text(now_ms))))
+pub fn go_upsell_claim_json(
+    now_ms: f64, json: crate::json::Json, ) -> crate::json::Json {
+    go_upsell_store_set(
+        json, "lastSeenAt".to_string(), crate::json::Json::Number(go_upsell_last_seen_text(now_ms)), )
 }
-
-
-pub fn go_upsell_dont_show_json<T0: Clone + Drop>(json: T0) -> String {
-  go_upsell_store_set(json, "dontShow", (crate::json::Json::Bool(true)))
-
+pub fn go_upsell_dont_show_json(json: crate::json::Json) -> crate::json::Json {
+    go_upsell_store_set(
+        json, "dontShow".to_string(), crate::json::Json::Bool(true), )
+}
 // routes/session/index.tsx session.step.failed handler: restore
 // the recalled prompt when free/go limit stops the turn (only
 // into an empty normal-mode prompt), and offer Go on the first
 // free-limit hit per day with no dialog open.
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum LimitRestore {
-    Skip,
-    Restore_only,
-    Restore_and_offer,
-}
-
-
-pub fn limit_restore_decision<T5: Clone + Drop>(error_type: String, input_empty: String, mode_normal: String, dialog_open: bool, now_ms: f64, store: T5) -> String {
-  if
-    error_type != "provider.free-limit"
-    && error_type != "provider.go-limit"
-    && error_type != "provider.go-access"
-  { LimitRestore::Skip
-  } else { if !(input_empty && mode_normal) { LimitRestore::Skip
-  } else { if
-    error_type:  "provider.free-limit" && (!dialog_open)
-    && go_upsell_should_show(now_ms, store)
-  { LimitRestore::Restore_and_offer
-  } else { LimitRestore::Restore_only
-}
-
-
-}}}
-#[derive(Clone, PartialEq, Drop)]
-pub struct GoUpsellAttempt {
-    pub go_url: String,
-    pub go_instructions: Option<String>,
-}
-
-
-pub fn go_upsell_code(instructions: String) -> i64 {
-  let len = rt_string_length(instructions) ;
-  let is_code_char = |c| 
-    (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9')
-  ;
-  let scan = |i| 
-    if i + 9 > len( { None
-    }) else { if
-      is_code_char(instructions[i])
-      && is_code_char(instructions[i + 1])
-      && is_code_char(instructions[i + 2])
-      && is_code_char(instructions[i + 3])
-      && instructions[i + 4] == b'-'
-      && is_code_char(instructions[i + 5])
-      && is_code_char(instructions[i + 6])
-      && is_code_char(instructions[i + 7])
-      && is_code_char(instructions[i + 8])
+    Skip, Restore_only, Restore_and_offer, }
+pub fn limit_restore_decision(
+    error_type: String, input_empty: bool, mode_normal: bool, dialog_open: bool, now_ms: f64, store: GoUpsellStore, ) -> LimitRestore {
+    if error_type != "provider.free-limit"
+        && error_type != "provider.go-limit"
+        && error_type != "provider.go-access"
     {
-      let tail =
-        if i + 9 < len && is_code_char(instructions[i + 9]) { 10 } else { 9
-      ;
-      Some(rt_string_sub(instructions, i, tail))
-    } else { scan((i + 1))
-  ;
-  scan(0)
+        LimitRestore::Skip
+    } else if !(input_empty && mode_normal) {
+        LimitRestore::Skip
+    } else if error_type == "provider.free-limit"
+        && !dialog_open
+        && go_upsell_should_show(now_ms, store)
+    {
+        LimitRestore::Restore_and_offer
+    } else {
+        LimitRestore::Restore_only
+    }
 }
-
-
-}}}
-pub fn go_upsell_has_code(instructions: Vec<RtTodo>) -> i64 {
- go_upsell_code(instructions) != None
-
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct GoUpsellAttempt {
+    pub go_url: String, pub go_instructions: Option<String>, }
+// OAUTH_CODE /[A-Z0-9]{4}-[A-Z0-9]{4,5}/ in the instructions
+// switches the copy action from copy link to copy code, and the
+// match itself is what gets copied: exactly four chars, the
+// dash, then four or five (greedy), wherever it starts — a
+// longer run on either side still matches its first window.
+pub fn go_upsell_code(instructions: String) -> Option<String> {
+    let len = rt_string_length(instructions.clone());
+    let is_code_char =
+        |c: u8| (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9');
+    let mut i = 0;
+    let mut found: Option<String> = None;
+    while i + 9 <= len {
+        let at = |offset: i64| instructions.as_bytes()[(i + offset) as usize];
+        if is_code_char(at(0))
+            && is_code_char(at(1))
+            && is_code_char(at(2))
+            && is_code_char(at(3))
+            && at(4) == b'-'
+            && is_code_char(at(5))
+            && is_code_char(at(6))
+            && is_code_char(at(7))
+            && is_code_char(at(8))
+        {
+            let tail = if i + 9 < len && is_code_char(at(9)) {
+                10
+            } else {
+                9
+            };
+            found = Some(rt_string_sub(instructions.clone(), i, tail));
+            break;
+        }
+        i += 1;
+    }
+    found
+}
+pub fn go_upsell_has_code(instructions: String) -> bool {
+    go_upsell_code(instructions) != None
+}
 // ---------- UsageLimitNotice (component/usage.tsx useLimitNotice
 // + goNotice, util/usage-limits.ts) ----------
 //
@@ -130,277 +129,255 @@ pub fn go_upsell_has_code(instructions: Vec<RtTodo>) -> i64 {
 // Without an offered step it is left to the error line shown
 // before, except that a limit or empty balance names who can take
 // the step.
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct LimitNotice {
-    pub notice_title: String,
-    pub notice_body: String,
-    pub notice_key: Option<String>,
-    pub notice_links: Vec<(String, String)>,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    pub notice_title: String, pub notice_body: String, pub notice_key: Option<String>, pub notice_links: Vec<(String, String)>, }
+// util/usage-limits.ts: a model as the limits read it
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct LimitedModel {
-    pub limited_id: String,
-    pub limited_provider_id: String,
-    pub limited_cost_input: Vec<f64>,
-    pub limited_context: i64,
-}
-
-
-#[derive(Clone, Drop)]
+    pub limited_id: String, pub limited_provider_id: String, pub limited_cost_input: Vec<f64>, pub limited_context: i64, }
+#[derive(Clone, Debug, Drop)]
 pub struct ModelLimit {
-    pub limit_budget: crate::usage_limits::Budget,
-    pub limit_spent: f64,
-    pub limit_left: f64,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    pub limit_budget: crate::usage_limits::Budget, pub limit_spent: f64, pub limit_left: f64, }
+#[derive(Clone, Debug, Drop)]
 pub struct ModelUsage {
-    pub usage_left: f64,
-    pub usage_reached: bool,
-    pub usage_resets_at: i64,
-    pub usage_limits: Vec<ModelLimit>,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    pub usage_left: f64, pub usage_reached: bool, pub usage_resets_at: i64, pub usage_limits: Vec<ModelLimit>, }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum UsageLevel {
-    Usage_plenty,
-    Usage_low,
-    Usage_out,
-    Usage_reached,
+    Usage_plenty, Usage_low, Usage_out, Usage_reached, }
+// servedByConsole: Console serves the model, so the
+// workspace's limits can apply; Go bills its own allowance
+pub fn served_by_console(provider: Option<(String, Option<String>)>) -> bool {
+    match provider {
+        Some((id, Some(kind))) if kind == "opencode" => id != "opencode-go", _ => false, }
 }
-
-
-pub fn served_by_console(provider: Option<RtTodo>) -> bool {
-  match provider {
-  Some(id, Some("opencode".to_string())) => id != "opencode-go",
-  _ => false
-
 // modelUsage: the limits on a paid model; free models stay
 // usable whatever is spent. The limit closest to running out
 // sets what is left.
-}}
-
-
-pub fn model_usage_of(info: bool, model: LimitedModel, provider: String) -> Option<RtTodo> {
-  if
-    model.limited_cost_input != Vec::new()
-    && rt_list_for_all((|input| input == 0.0), model.limited_cost_input)
-  { None
-  } else {
-    let limits =rt_list_filter_map|budget, :, crate::usage_limits::budget| {
-             let make = |spent| 
-               {
-                 limit_budget:  budget,
-                 limit_spent:  spent,
-                 // dialogs/usage.rs (limit - spent).max(0.0):
-// Rust f64::max returns the non-NaN side, so
-// an infinite limit met by infinite spend
-// (1e999 in the payload) leaves 0, not NaN
-                 limit_left: 
-                   (let left = budget.limit - spent ;
-                    if rt_float_is_nan(left) { 0.0 } else { max(0.0, left));
-               }
-             ;
-             if budget.coverage == "all" {
-               if served_by_console(provider) { Some(make(budget.spent))
-               } else { None
-             } else {
-               match
-                 rt_list_find_opt
-                   (|entry, :, crate::usage_limits::budget_model|
-                     entry.provider_id == model.limited_provider_id
-                     && entry.model_id == model.limited_id)
-                   budget.models
-               /*RT-TODO with*/
-               None => None
-               Some(entry) ==rt_list_sort((|a, b| compare(a.limit_left, b.limit_left)), >
-                   Some
-                     (make
-                        (if budget.per == "model" {
-                           rt_option_value(entry.spent, 0.0)} else { budget.spent)), info.budgets)
-    ;
-    match limits {
-    [] => None,
-    [binding, ..] =>
-        Some(
-          ModelUsage) { usage_left:  binding.limit_left, usage_reached: 
-              rt_list_exists
-                (|item| item.limit_spent >= item.limit_budget.limit)
-                limits, usage_resets_at: 
-              rt_list_fold_left
-                (|acc, item| min(acc, item.limit_budget.resets_at))
-                binding.limit_budget.resets_at limits, usage_limits:  limits }
-
+pub fn model_usage_of(
+    info: crate::usage_limits::Info, model: LimitedModel, provider: Option<(String, Option<String>)>, ) -> Option<ModelUsage> {
+    if !model.limited_cost_input.is_empty()
+        && rt_list_for_all(
+            |input: &f64| *input == 0.0, model.limited_cost_input.clone(), )
+    {
+        None
+    } else {
+        let mut limits: Vec<ModelLimit> = Vec::new();
+        for budget in info.budgets.clone() {
+            let make = |spent: f64| ModelLimit {
+                limit_budget: budget.clone(), limit_spent: spent,
+                // dialogs/usage.rs (limit - spent).max(0.0):
+                // Rust f64::max returns the non-NaN side, so
+                // an infinite limit met by infinite spend
+                // (1e999 in the payload) leaves 0, not NaN
+                limit_left: {
+                    let left = budget.limit - spent;
+                    if rt_float_is_nan(left) {
+                        0.0
+                    } else if left > 0.0 {
+                        left
+                    } else {
+                        0.0
+                    }
+                }, };
+            if budget.coverage == "all" {
+                if served_by_console(provider.clone()) {
+                    limits.push(make(budget.spent));
+                }
+            } else {
+                let entry = rt_list_find_map(
+                    |entry: crate::usage_limits::BudgetModel| {
+                        if entry.provider_id == model.limited_provider_id
+                            && entry.model_id == model.limited_id
+                        {
+                            Some(entry)
+                        } else {
+                            None
+                        }
+                    }, budget.models.clone(), );
+                if let Some(entry) = entry {
+                    limits.push(make(if budget.per == "model" {
+                        rt_option_value(entry.spent, 0.0)
+                    } else {
+                        budget.spent
+                    }));
+                }
+            }
+        }
+        let limits = rt_list_sort(
+            |a: &ModelLimit, b: &ModelLimit| {
+                if a.limit_left < b.limit_left {
+                    -1
+                } else if a.limit_left > b.limit_left {
+                    1
+                } else {
+                    0
+                }
+            }, limits, );
+        match limits.split_first() {
+            None => None, Some((binding, _)) => Some(ModelUsage {
+                usage_left: binding.limit_left, usage_reached: rt_list_exists(
+                    |item: &ModelLimit| {
+                        item.limit_spent >= item.limit_budget.limit
+                    }, limits.clone(), ), usage_resets_at: rt_list_fold_left(
+                    |acc: i64, item: ModelLimit| {
+                        min(acc, item.limit_budget.resets_at)
+                    }, binding.limit_budget.resets_at, limits.clone(), ), usage_limits: limits, }), }
+    }
+}
 // usageLevel: low = what's left won't cover three requests
 // that fill the context, out = won't cover one
-}}
-
-
-}}}}}}
-pub fn usage_level_of(usage: ModelUsage, model: LimitedModel) -> String {
-  if usage.usage_reached || usage.usage_left <= 0.0 { UsageLevel::Usage_reached
-  } else {
-    let request =
-      float_of_int(model.limited_context) / 1_000_000.0
-      * (match model.limited_cost_input {
-          [first, ..] => first,
-          [] => 0.0),
-      }
-    ;
-    if usage.usage_left < request( { UsageLevel::Usage_out
-    }) else { if usage.usage_left < request * 3.0 { UsageLevel::Usage_low
-    } else { UsageLevel::Usage_plenty
-
-// component/usage.tsx limitLabel: nothing while plenty
+pub fn usage_level_of(usage: ModelUsage, model: LimitedModel) -> UsageLevel {
+    if usage.usage_reached || usage.usage_left <= 0.0 {
+        UsageLevel::Usage_reached
+    } else {
+        let request = model.limited_context as f64 / 1_000_000.0
+            * match model.limited_cost_input.split_first() {
+                Some((first, _)) => *first, None => 0.0, };
+        if usage.usage_left < request {
+            UsageLevel::Usage_out
+        } else if usage.usage_left < request * 3.0 {
+            UsageLevel::Usage_low
+        } else {
+            UsageLevel::Usage_plenty
+        }
+    }
 }
-
-
-}}}
-pub fn limit_label(usage: UsageLevel, model: String) -> String {
-  match usage {
-  None => None,
-  Some(usage) => (
-      match usage_level_of(usage, model) {
-      UsageLevel::Usage_plenty => None,
-      UsageLevel::Usage_reached => Some("Limit reached".to_string(), true),
-      }
-      level =>
-          Some
-            ( crate::tui_util::format_dollars(usage.usage_left)  +  " left",
-              level:  UsageLevel::Usage_out ))
-
+// component/usage.tsx limitLabel: nothing while plenty
+pub fn limit_label(
+    usage: Option<ModelUsage>, model: LimitedModel, ) -> Option<(String, bool)> {
+    match usage {
+        None => None, Some(usage) => match usage_level_of(usage.clone(), model) {
+            UsageLevel::Usage_plenty => None, UsageLevel::Usage_reached => {
+                Some(("Limit reached".to_string(), true))
+            }
+            level => {
+                let dollars: String =
+                    crate::tui_util::format_dollars(usage.usage_left);
+                Some((
+                    dollars + " left", level == UsageLevel::Usage_out, ))
+            }
+        }, }
+}
 // util/usage-limits.ts limitScope: who spends from a limit
 // and, when it pools spend across models, which ones
-}}
-
-
-pub fn limit_scope(budget: i64, workspace: Option<RtTodo>) -> String {
-  let who =
-    if budget.scope == "each" { "Only you".to_string()
-    } else { if budget.shared {
-      "Everyone in ".to_string() +  rt_option_value(workspace, )} else { "You and others"
-  ;
-  if budget.per == "model" { who
-  } else {
-    let models =
-      if budget.coverage == "all" { "All models".to_string()
-      } else {
-        let vendors =
-          match budget.vendors {
-          [] => None,
-          [ one ] => Some(one),
-          [ one, two ] => Some(one  +  " and ".to_string() +  two),
-          }
-          many => { let join = |arg0| match arg0 {
-                [ last ] => "and ".to_string() +  last,
-                [head, rest @ ..] => head  +  ", ".to_string() +  join(rest),
-                [] => "".to_string(),
-              }
-              ;
-              Some(join(many))
-        ;
-        let price =
-          rt_option_map
-            (|at_least|
-              crate::tui_util::format_dollars(at_least)  +  " per 1M")
-            budget.input_price_at_least
-        ;
-        match (vendors, price) {
-        (Some(vendors), Some(price)) => vendors  +  " models over ".to_string() +  price,
-        Some(vendors), None => "All ".to_string() +  vendors  +  " models",
-        None, Some(price) => "Models over ".to_string() +  price,
-        None, None => { let names =
-              rt_list_map
-                (|entry, :, crate::usage_limits::budget_model| entry.name)
-                budget.models
-            ;
-            if rt_list_length(&names) > 3 {
-              rt_string_concat(", ")
-                (rt_list_filteri((|index_, _| index_ < 3), names))
-               +  " +".to_string() +  string_of_int((rt_list_length(&names) - 3))  +  " more"
-            } else { rt_string_concat(", ".to_string(), names),
-        }
-    ;
-    who  +  " · ".to_string() +  models
-
+pub fn limit_scope(
+    budget: crate::usage_limits::Budget, workspace: Option<String>, ) -> String {
+    let who = if budget.scope == "each" {
+        "Only you".to_string()
+    } else if budget.shared {
+        "Everyone in ".to_string()
+            + &rt_option_value(workspace, "the workspace".to_string())
+    } else {
+        "You and others".to_string()
+    };
+    if budget.per == "model" {
+        who
+    } else {
+        let models = if budget.coverage == "all" {
+            "All models".to_string()
+        } else {
+            let vendors = match budget.vendors.clone().as_slice() {
+                [] => None, [one] => Some(one.clone()), [one, two] => Some(one.clone() + " and " + two), many => {
+                    let mut joined = String::new();
+                    for (index, vendor) in many.iter().enumerate() {
+                        if index == many.len() - 1 {
+                            joined = joined + "and " + vendor;
+                        } else {
+                            joined = joined + vendor + ", ";
+                        }
+                    }
+                    Some(joined)
+                }
+            };
+            let price = rt_option_map(
+                |at_least: f64| {
+                    let dollars: String =
+                        crate::tui_util::format_dollars(at_least);
+                    dollars + " per 1M"
+                }, budget.input_price_at_least, );
+            match (vendors, price) {
+                (Some(vendors), Some(price)) => {
+                    vendors + " models over " + &price
+                }
+                (Some(vendors), None) => "All ".to_string() + &vendors + " models", (None, Some(price)) => "Models over ".to_string() + &price, (None, None) => {
+                    let names = rt_list_map(
+                        |entry: crate::usage_limits::BudgetModel| entry.name, budget.models.clone(), );
+                    if rt_list_length(&names) > 3 {
+                        let first: Vec<String> = names[0..3].to_vec();
+                        rt_string_concat(", ".to_string(), first)
+                            + " +"
+                            + &(rt_list_length(&names) - 3).to_string()
+                            + " more"
+                    } else {
+                        rt_string_concat(", ".to_string(), names)
+                    }
+                }
+            }
+        };
+        who + " · " + &models
+    }
+}
 // util/usage-limits.ts goActionLabel: naming [plan] where it
 // renews or resumes
- }}
-
-
- }}}}}}
-pub fn go_action_label(plan: String, arg0: String) -> String {
- match arg0 {
-  "renew" => "Renew ".to_string() +  plan,
-  "pay" => "Pay for next month".to_string(),
-  "update_payment" => "Update payment method".to_string(),
-  "resume" => "Resume ".to_string() +  plan,
-  "extra_usage" => "Turn on Use balance".to_string(),
-  "upgrade" => "Upgrade to Go Plus".to_string(),
-  "add_balance" => "Add balance"
-  kind => kind
-
+pub fn go_action_label(plan: String, kind: String) -> String {
+    match kind.as_str() {
+        "renew" => "Renew ".to_string() + &plan, "pay" => "Pay for next month".to_string(), "update_payment" => "Update payment method".to_string(),
+        "resume" => "Resume ".to_string() + &plan, "extra_usage" => "Turn on Use balance".to_string(), "upgrade" => "Upgrade to Go Plus".to_string(),
+        "add_balance" => "Add balance".to_string(), _ => kind, }
+}
 // util/usage-limits.ts goWindowName
-}}
-
-
-pub fn go_window_name() -> String {
- match /*RT-TODO function*/ Some("5 hour") => Some("5-hour".to_string()), name => name
-} // RT-TODO: value binding, call-site shape
-
-
+pub fn go_window_name(name: Option<String>) -> Option<String> {
+    match name {
+        Some(name) if name == "5 hour" => Some("5-hour".to_string()), name => name, }
+}
 pub fn month_abbrev() -> Vec<String> {
-  vec![
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
-    "Nov", "Dec",
-  ]
-
-// util/usage-limits.ts formatDay: "Dec 20".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn format_day(ms: i64) -> String {
-  let tm = rt_unix_localtime((ms / 1000.0)) ;
-  format!("{{}} {{}}".to_string(), month_abbrev).(tm.tm_mon) tm.tm_mday
-
+    vec![
+        "Jan".to_string(), "Feb".to_string(), "Mar".to_string(), "Apr".to_string(), "May".to_string(), "Jun".to_string(), "Jul".to_string(), "Aug".to_string(),
+        "Sep".to_string(), "Oct".to_string(), "Nov".to_string(), "Dec".to_string(), ]
+}
+// util/usage-limits.ts formatDay: "Dec 20"
+pub fn format_day(ms: f64) -> String {
+    let tm = rt_unix_localtime(ms / 1000.0);
+    format!("{} {}", month_abbrev()[tm.4 as usize], tm.3)
+}
 // dialogs/usage.rs format_reset: the day, with the time unless
 // it is midnight here, or just the time when that is today; an
 // instant with no Zone::Local reading (past the chrono years,
 // an infinite resetsAt) reads "Invalid Date" where the C
 // library reading wrapped it to some other day
-}
-
-
-pub fn format_reset<T0: Clone + Drop, T1: Clone + Drop>(arg0: T0, ms: T1) -> String {
-  match crate::tui_dialog::local_at_opt(ms) {
-  None => "Invalid Date".to_string(),
-  Some((year, month, day, hour, minute)) => { let hour12 = match hour % 12 { 0 => 12, h => h };
-      let time =
-        format!("{{}}:{{}} {{}}".to_string(), hour12, minute)
-          (if hour < 12 { "AM".to_string() } else { "PM")
-      ;
-      let today =
-        match crate::tui_dialog::local_at_opt(now_ms) {
-        Some((today_year, today_month, today_day, _, _)) =>
-            (year, month, day) == (today_year, today_month, today_day),
-        None => false,
+pub fn format_reset(now_ms: Option<f64>, ms: f64) -> String {
+    let now_ms = rt_option_value(now_ms, rt_unix_gettimeofday() * 1000.0);
+    let local: Option<(i64, i64, i64, i64, i64)> =
+        crate::tui_dialog::local_at_opt(ms);
+    match local {
+        None => "Invalid Date".to_string(), Some((year, month, day, hour, minute)) => {
+            let hour12 = match hour % 12 {
+                0 => 12, h => h, };
+            let time = format!(
+                "{}:{:02} {}", hour12, minute, if hour < 12 { "AM" } else { "PM" }
+            );
+            let today_local: Option<(i64, i64, i64, i64, i64)> =
+                crate::tui_dialog::local_at_opt(now_ms);
+            let today = match today_local {
+                Some((today_year, today_month, today_day, _, _)) => {
+                    (year, month, day) == (today_year, today_month, today_day)
+                }
+                None => false, };
+            if today {
+                time + " today"
+            } else {
+                let day_text =
+                    format!("{} {}", month_abbrev()[(month - 1) as usize], day);
+                if hour == 0 && minute == 0 {
+                    day_text
+                } else {
+                    day_text + ", " + &time
+                }
+            }
         }
-      ;
-      if today { time  +  " today"
-      } else {
-        let day_text =
-          format!("{{}} {{}}".to_string(), month_abbrev).(month - 1) day
-        ;
-        if hour == 0 && minute == 0 { day_text
-        } else { day_text  +  ", ".to_string() +  time
-
+    }
+}
 // util/usage-limits.ts field scans over the raw response body:
 // quoted name, \s*, colon, \s*, quoted non-empty value --
 // \s is the full JS whitespace set
@@ -409,468 +386,460 @@ pub fn format_reset<T0: Clone + Drop, T1: Clone + Drop>(arg0: T0, ms: T1) -> Str
 // value shape (goLimitLink org_/wrk_ word chars) skips a value
 // that does not fit and the regex engine moves on to the next
 // field, while refusalReset/goLimitName take the first match.
-}}
-
-
-} }}}
-pub fn body_string_fields(body: String, name: String) -> Vec<String> {
-  match body( {
-  None => Vec::new(),
-  Some(body) => { let needle = "\"".to_string() +  name  +  "\"" ;
-      let n = rt_string_length(body); let m = rt_string_length(needle) ;
-      let skip_space = |j| 
-        let j = j ;
-        let continue = true ;
-        while continue && j < n { /*RT-TODO do*/
-          let (cp, step) = crate::tui_util::decode(body, j) ;
-          if crate::tui_util::is_js_whitespace(cp) { j = j + step
-          } else { continue = false
-        };
-        j
-      ;
-      let scan = |i, acc| 
-        if i + m > n { rt_list_rev(acc)
-        } else { if rt_string_sub(body, i, m) != needle { scan((i + 1), acc)
-        } else {
-          let j = skip_space((i + m)) ;
-          if j >= n || body(vec![j]) != b':' { scan((i + 1), acc)
-          } else {
-            let j = skip_space((j + 1)) ;
-            if j >= n || body(vec![j]) != b'"' { scan((i + 1), acc)
-            } else {
-              let start = j + 1 ;
-              match rt_string_index_from_opt(body, start, b'"') {
-              Some(stop) if stop > start =>
-                  scan((stop + 1))
-                    (rt_string_sub(body, start, (stop - start)) /*RT-TODO(cons)*/ :: acc),
-              _ => scan((i + 1), acc),
-              }
-      ;
-      scan(0, Vec::new()),
-}}
-
-
-}}} }})
-} // RT-TODO: brace balance, missing close(s) before next item
-pub fn body_string_field(body: String, name: String) -> Option<RtTodo> {
-  match body_string_fields(body, name) {
-  [first, ..] => Some(first),
-  [] => None
-
+pub fn body_string_fields(
+    body: Option<String>, name: String, ) -> Vec<String> {
+    match body {
+        None => Vec::new(), Some(body) => {
+            let needle = "\"".to_string() + &name + "\"";
+            let n = rt_string_length(body.clone());
+            let m = rt_string_length(needle.clone());
+            let skip_space = |mut j: i64| -> i64 {
+                let mut continue_ = true;
+                while continue_ && j < n {
+                    let (cp, step): (i64, i64) =
+                        crate::tui_util::decode(&body, j);
+                    let whitespace: bool =
+                        crate::tui_util::is_js_whitespace(cp);
+                    if whitespace {
+                        j += step;
+                    } else {
+                        continue_ = false;
+                    }
+                }
+                j
+            };
+            let mut acc: Vec<String> = Vec::new();
+            let mut i = 0;
+            while i + m <= n {
+                if rt_string_sub(body.clone(), i, m) != needle {
+                    i += 1;
+                    continue;
+                }
+                let j = skip_space(i + m);
+                if j >= n || body.as_bytes()[j as usize] != b':' {
+                    i += 1;
+                    continue;
+                }
+                let j = skip_space(j + 1);
+                if j >= n || body.as_bytes()[j as usize] != b'"' {
+                    i += 1;
+                    continue;
+                }
+                let start = j + 1;
+                match rt_string_index_from_opt(body.clone(), start, b'"') {
+                    Some(stop) if stop > start => {
+                        acc.push(rt_string_sub(body.clone(), start, stop - start));
+                        i = stop + 1;
+                    }
+                    _ => {
+                        i += 1;
+                    }
+                }
+            }
+            acc
+        }
+    }
+}
+pub fn body_string_field(
+    body: Option<String>, name: String, ) -> Option<String> {
+    match body_string_fields(body, name).split_first() {
+        Some((first, _)) => Some(first.clone()), None => None, }
+}
 // util/usage-limits.ts refusalReset: Console names it resetsAt in
 // every protocol's error envelope
-}}
-
-
-pub fn refusal_reset_ms(body: String) -> i64 {
-  rt_option_bind((body_string_field(body, "resetsAt")), crate::schema_contracts::parse_iso_ms
-
-// util/usage-limits.ts goLimitName / goLimitLink
-}
-
-
-pub fn go_limit_name(body: String) -> String {
- body_string_field(body, "limitName")
-}
-
-
-pub fn go_limit_link(body: String) -> String {
-  // the org_/wrk_ shape is inside the regex, so an earlier
-// workspace value that does not fit does not end the scan
-  match
-    rt_list_find_opt( crate::schema_contracts::go_workspace_valid)
-      (body_string_fields(body, "workspace"))
-  /*RT-TODO with*/
-  Some(workspace) => "https://opencode.ai/console/".to_string() +  workspace  +  "/go"
-  None => "https://opencode.ai/console".to_string()
-}
-
-
-pub fn limit_notice<T2: Clone + Drop, T3: Clone + Drop, T7: Clone + Drop>(now_ms: f64, workspace_name: Option<RtTodo>, from_console: T2, served: T3, key: String, model_name: String, base_ms: i64, error: T7) -> String {
-  // util/usage-limits.ts retryReset: nothing past 45 days, as a
-// bad header
-  let reset =
-    match refusal_reset_ms(error.response_body) {
-    reset @ Some(_) => reset,
-    None => (
-        match error.retryAfterMs {
-        Some(delay) if delay >= 0 && delay <= 45 * 86_400_000 =>
-            Some(base_ms + float_of_int(delay)),
-        _ => None),
-        },
-    }
-  ;
-  let resets =
-    match reset {
-    None => "".to_string(),
-    Some(at) => "Resets ".to_string() +  format_reset(now_ms, at)  +  ". ",
-    }
-  ;
-  let notice = |title, body, links| 
-    Some
-      LimitNotice { notice_title:  title, notice_body:  body, notice_key:  Some(key), notice_links:  links }
-  ;
-  // component/usage.tsx goNotice
-  let mut go_notice = ||
-    // Console's free limit says the workspace has Go while this
-// client is still on a free model: the fix is to pick a Go
-// model, not a step in Console's metadata.
-    if error.type_ == "provider.go-active" {
-      notice("OpenCode Go is active".to_string(), "Switch to an OpenCode Go model with", Vec::new())
-    } else {
-      // Any provider can answer 402 with a body, so only OpenCode
-// Console's own gets Go's wording.
-      let funding = error.status == Some(402) && from_console ;
-      if
-        (!funding) && error.type_ != "provider.go-limit"
-        && error.type_ != "provider.go-access"
-      { None
-      } else {
-        match crate::schema_contracts::go_refusal_decode(error.response_body) {
-        None => None,
-        Some(refusal) => { let plan = crate::schema_contracts::go_plan_name(refusal.product) ;
-            let links =
-              rt_list_filter_map
-                (|action|
-                  rt_option_map
-                    (|action, :, crate::schema_contracts::go_action|
-                      (go_action_label(plan, action.kind)  +  ":", action.url))
-                    action), vec![ refusal.action, refusal.secondary ]
-            ;
-            // Console offers no step to a plain member or a service
-// key, only who can take it, so the notice says the
-// same.
-            let admin = |text| if links != Vec::new() { "".to_string() } else { text  +  " " ;
-            if funding {
-              if
-                refusal.source == None
-                || (links == Vec::new() && refusal.workspace == None)
-              { None
-              } else {
-                let title =
-                  if refusal.source == Some("go_balance".to_string()) {
-                    "OpenCode Go limit used up".to_string()
-                  } else { "Your balance is empty"
-                ;
-                let empty =
-                  if refusal.source == Some("go_balance".to_string()) {
-                    "Your balance has run out. ".to_string()
-                  } else { ""
-                ;
-                notice(title)
-                  (empty
-                   +  admin("An owner or admin can add balance.")
-                   +  "Switch to a free model with")
-                  links
-            } else { if error.type_ == "provider.go-limit" {
-              if links == Vec::new() && refusal.workspace == None { None
-              } else {
-                let window =
-                  match go_window_name(refusal.limit_name) {
-                  Some(window) => window  +  " ",
-                  None => "".to_string(),
-                  }
-                ;
-                notice
-                  ("OpenCode ".to_string() +  plan  +  " ".to_string() +  window  +  "limit reached")
-                  (resets
-                   +  admin("An owner or admin can turn on Use balance.")
-                   +  "Switch to a free model with")
-                  links
-            } else { if links == Vec::new() { None
-            } else {
-              let body = |text| text  +  " Switch to a free model with" ;
-              match refusal.reason {
-              Some("ended") =>
-                  notice
-                    ("OpenCode ".to_string() +  plan  +  " has ended")
-                    (body("Your sessions and settings are unchanged."))
-                    links,
-              Some("paused") => (
-                  match refusal.resumes_at_ms {
-                  None =>
-                      notice
-                        ("OpenCode ".to_string() +  plan  +  " is paused")
-                        (body("It resumes on its own at the end of the pause."))
-                        links,
-                  Some(resumes_at) =>
-                      notice
-                        ("OpenCode ".to_string() +  plan  +  " is paused until ".to_string() +  format_day(resumes_at))
-                        (body("It resumes on its own then."))
-                        links),
-                  },
-              Some("lapsed") =>
-                  notice
-                    ("OpenCode ".to_string() +  plan  +  " is waiting for its renewal")
-                    (body
-                       (match refusal.action {
-                       Some( { kind:  "pay".to_string(), _ }) =>
-                           plan  +  " comes back as soon as next month is paid.",
-                       _ =>
-                           plan
-                            +  " comes back once the payment method is updated.")),
-                       }
-                    links,
-              _ => None,
-              },
+pub fn refusal_reset_ms(body: Option<String>) -> Option<f64> {
+    match body_string_field(body, "resetsAt".to_string()) {
+        Some(text) => {
+            let parsed: Option<f64> =
+                crate::schema_contracts::parse_iso_ms(&text);
+            parsed
         }
-  ;
-  match go_notice(()) {
-  found @ Some(_) => found,
-  None =>
-      if error.type_ == "provider.go-limit" {
-        let window =
-          match go_limit_name(error.response_body) {
-          Some(name) => name  +  " ",
-          None => "".to_string(),
-          }
-        ;
-        notice
-          ("OpenCode Go ".to_string() +  window  +  "usage limit reached")
-          (resets  +  "Switch to a free model with"), vec![
-            ( "Or turn on Extra Usage on your Go page to keep going now:".to_string(),
-              go_limit_link(error.response_body) ),
-          ]
-      } else { if error.type_ == "provider.model-budget-limit" {
-        notice
-          (model_name  +  " usage limit reached")
-          (resets  +  "Switch model with") Vec::new()
-      } else { if error.type_ == "provider.budget-limit" {
-        notice("Usage limit reached")
-          (resets  +  "Paid models are paused. Switch to a free model with")
-          Vec::new()
-      } else { if error.status == Some(402) && served {
-        Some(
-          {
-            notice_title: 
-              rt_option_value(workspace_name, "".to_string() + " is out of credits");
-            notice_body: 
-              "Paid models are paused until an admin adds credits in \
-               OpenCode Console.";
-            notice_key:  None;
-            notice_links:  Vec::new();
-          })
-      } else { None
-
+        None => None, }
+}
+// util/usage-limits.ts goLimitName / goLimitLink
+pub fn go_limit_name(body: Option<String>) -> Option<String> {
+    body_string_field(body, "limitName".to_string())
+}
+pub fn go_limit_link(body: Option<String>) -> String {
+    // the org_/wrk_ shape is inside the regex, so an earlier
+    // workspace value that does not fit does not end the scan
+    let mut found: Option<String> = None;
+    for workspace in body_string_fields(body, "workspace".to_string()) {
+        let valid: bool =
+            crate::schema_contracts::go_workspace_valid(&workspace);
+        if valid {
+            found = Some(workspace);
+            break;
+        }
+    }
+    match found {
+        Some(workspace) => {
+            "https://opencode.ai/console/".to_string() + &workspace + "/go"
+        }
+        None => "https://opencode.ai/console".to_string(),
+    }
+}
+pub fn limit_notice(
+    now_ms: Option<f64>, workspace_name: Option<String>, from_console: bool, served: bool, key: String, model_name: String, base_ms: f64, error: crate::message::Error,
+) -> Option<LimitNotice> {
+    // util/usage-limits.ts retryReset: nothing past 45 days, as a
+    // bad header
+    let reset = match refusal_reset_ms(error.response_body.clone()) {
+        Some(reset) => Some(reset), None => match error.retryAfterMs {
+            Some(delay) if delay >= 0 && delay <= 45 * 86_400_000 => {
+                Some(base_ms + delay as f64)
+            }
+            _ => None, }, };
+    let resets = match reset {
+        None => "".to_string(), Some(at) => "Resets ".to_string() + &format_reset(now_ms, at) + ". ", };
+    let notice = |title: String, body: String, links: Vec<(String, String)>|
+     -> Option<LimitNotice> {
+        Some(LimitNotice {
+            notice_title: title, notice_body: body, notice_key: Some(key.clone()), notice_links: links, })
+    };
+    // component/usage.tsx goNotice
+    let go_notice = |notice: &dyn Fn(
+        String, String, Vec<(String, String)>, ) -> Option<LimitNotice>|
+     -> Option<LimitNotice> {
+        // Console's free limit says the workspace has Go while this
+        // client is still on a free model: the fix is to pick a Go
+        // model, not a step in Console's metadata.
+        if error.type_ == "provider.go-active" {
+            notice(
+                "OpenCode Go is active".to_string(), "Switch to an OpenCode Go model with".to_string(), Vec::new(), )
+        } else {
+            // Any provider can answer 402 with a body, so only OpenCode
+            // Console's own gets Go's wording.
+            let funding = error.status == Some(402) && from_console;
+            if !funding
+                && error.type_ != "provider.go-limit"
+                && error.type_ != "provider.go-access"
+            {
+                None
+            } else {
+                let refusal: Option<crate::schema_contracts::GoRefusal> =
+                    crate::schema_contracts::go_refusal_decode(
+                        error.response_body.as_deref(), );
+                match refusal {
+                    None => None, Some(refusal) => {
+                        let plan: &str =
+                            crate::schema_contracts::go_plan_name(
+                                refusal.product.as_deref(), );
+                        let plan = plan.to_string();
+                        let mut links: Vec<(String, String)> = Vec::new();
+                        for action in
+                            vec![refusal.action.clone(), refusal.secondary.clone()]
+                        {
+                            if let Some(action) = action {
+                                links.push((
+                                    go_action_label(plan.clone(), action.kind)
+                                        + ":", action.url, ));
+                            }
+                        }
+                        // Console offers no step to a plain member or a service
+                        // key, only who can take it, so the notice says the
+                        // same.
+                        let admin = |text: &str| -> String {
+                            if !links.is_empty() {
+                                "".to_string()
+                            } else {
+                                text.to_string() + " "
+                            }
+                        };
+                        if funding {
+                            if refusal.source == None
+                                || (links.is_empty()
+                                    && refusal.workspace == None)
+                            {
+                                None
+                            } else {
+                                let title = if refusal.source
+                                    == Some("go_balance".to_string())
+                                {
+                                    "OpenCode Go limit used up".to_string()
+                                } else {
+                                    "Your balance is empty".to_string()
+                                };
+                                let empty = if refusal.source
+                                    == Some("go_balance".to_string())
+                                {
+                                    "Your balance has run out. ".to_string()
+                                } else {
+                                    "".to_string()
+                                };
+                                notice(
+                                    title, empty
+                                        + &admin(
+                                            "An owner or admin can add balance.", )
+                                        + "Switch to a free model with", links, )
+                            }
+                        } else if error.type_ == "provider.go-limit" {
+                            if links.is_empty() && refusal.workspace == None {
+                                None
+                            } else {
+                                let window =
+                                    match go_window_name(refusal.limit_name.clone()) {
+                                        Some(window) => window + " ", None => "".to_string(), };
+                                notice(
+                                    "OpenCode ".to_string()
+                                        + &plan
+                                        + " "
+                                        + &window
+                                        + "limit reached", resets.clone()
+                                        + &admin(
+                                            "An owner or admin can turn on Use balance.", )
+                                        + "Switch to a free model with", links, )
+                            }
+                        } else if links.is_empty() {
+                            None
+                        } else {
+                            let body = |text: String| -> String {
+                                text + " Switch to a free model with"
+                            };
+                            match refusal.reason.clone() {
+                                Some(reason) if reason == "ended" => notice(
+                                    "OpenCode ".to_string()
+                                        + &plan
+                                        + " has ended", body(
+                                        "Your sessions and settings are unchanged."
+                                            .to_string(), ), links, ), Some(reason) if reason == "paused" => {
+                                    match refusal.resumes_at_ms {
+                                        None => notice(
+                                            "OpenCode ".to_string()
+                                                + &plan
+                                                + " is paused", body(
+                                                "It resumes on its own at the end of the pause."
+                                                    .to_string(), ), links, ), Some(resumes_at) => notice(
+                                            "OpenCode ".to_string()
+                                                + &plan
+                                                + " is paused until "
+                                                + &format_day(resumes_at), body(
+                                                "It resumes on its own then."
+                                                    .to_string(), ), links, ), }
+                                }
+                                Some(reason) if reason == "lapsed" => notice(
+                                    "OpenCode ".to_string()
+                                        + &plan
+                                        + " is waiting for its renewal", body(match refusal.action.clone() {
+                                        Some(action) if action.kind == "pay" => {
+                                            plan.clone()
+                                                + " comes back as soon as next month is paid."
+                                        }
+                                        _ => {
+                                            plan.clone()
+                                                + " comes back once the payment method is updated."
+                                        }
+                                    }), links, ), _ => None, }
+                        }
+                    }
+                }
+            }
+        }
+    };
+    match go_notice(&notice) {
+        Some(found) => Some(found), None => {
+            if error.type_ == "provider.go-limit" {
+                let window = match go_limit_name(error.response_body.clone()) {
+                    Some(name) => name + " ", None => "".to_string(), };
+                notice(
+                    "OpenCode Go ".to_string() + &window + "usage limit reached", resets.clone() + "Switch to a free model with", vec![(
+                        "Or turn on Extra Usage on your Go page to keep going now:"
+                            .to_string(), go_limit_link(error.response_body.clone()), )], )
+            } else if error.type_ == "provider.model-budget-limit" {
+                notice(
+                    model_name.clone() + " usage limit reached", resets.clone() + "Switch model with", Vec::new(), )
+            } else if error.type_ == "provider.budget-limit" {
+                notice(
+                    "Usage limit reached".to_string(), resets.clone()
+                        + "Paid models are paused. Switch to a free model with", Vec::new(), )
+            } else if error.status == Some(402) && served {
+                Some(LimitNotice {
+                    notice_title: rt_option_value(
+                        workspace_name, "Your workspace".to_string(), ) + " is out of credits", notice_body:
+                        "Paid models are paused until an admin adds credits in OpenCode Console."
+                            .to_string(), notice_key: None, notice_links: Vec::new(), })
+            } else {
+                None
+            }
+        }
+    }
+}
 // ---------- DialogWorkspaceFileChanges ----------
-}}
-
-
-}}}}}}}}}} }}}}}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct WorkspaceFileChange {
     pub change_file: String,
-    pub change_status: String,
-    pub change_additions: i64,
-    pub change_deletions: i64,
-}
-
-
+    pub change_status: String, // added / deleted / modified
+    pub change_additions: i64, pub change_deletions: i64, }
 pub fn workspace_file_changes_title() -> String {
- "File Changes Found".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
+    "File Changes Found".to_string()
+}
 pub fn workspace_file_changes_message() -> String {
-  "Do you want to move these changes with the session?".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn workspace_change_status_label(arg0: String) -> String { match arg0 {
-  "added" => "A".to_string(),
-  "deleted" => "D".to_string(),
-  _ => "M"
-
+    "Do you want to move these changes with the session?".to_string()
+}
+pub fn workspace_change_status_label(status: String) -> String {
+    match status.as_str() {
+        "added" => "A".to_string(), "deleted" => "D".to_string(), _ => "M".to_string(), }
+}
 // ---------- /btw Answer (feature-plugins/prompt/btw.tsx) ----------
- }
-} // RT-TODO: value binding, call-site shape
-
-
 pub fn btw_title() -> String {
- "/btw".to_string()
-} // RT-TODO: value binding, call-site shape
-
-
+    "/btw".to_string()
+}
 pub fn btw_max_height(terminal_height: i64) -> i64 {
-  max(8, (terminal_height * 60 / 100))
-
+    max(8, terminal_height * 60 / 100)
+}
 // ---------- GoalDialog (feature-plugins/prompt/goal.tsx) ----------
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum GoalStatus {
-    Goal_active,
-    Goal_paused,
-    Goal_complete,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    Goal_active, Goal_paused, Goal_complete, }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct GoalView {
-    pub goal_objective: String,
-    pub goal_status: GoalStatus,
-    pub goal_reason: Option<String>,
-}
-
-
+    pub goal_objective: String, pub goal_status: GoalStatus, pub goal_reason: Option<String>, }
 pub fn goal_title() -> String {
- "Goal".to_string()
+    "Goal".to_string()
+}
 // footer.tsx GoalStatus label
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn goal_footer_label(arg0: GoalStatus) -> String { match arg0 {
-  GoalStatus::Goal_active => "◎ goal".to_string(),
-  GoalStatus::Goal_paused => "◎ goal paused".to_string(),
-  GoalStatus::Goal_complete => "◎ goal met".to_string(),
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn goal_status_label(arg0: GoalStatus) -> String { match arg0 {
-  GoalStatus::Goal_active => "Active".to_string(),
-  GoalStatus::Goal_paused => "Paused".to_string(),
-  GoalStatus::Goal_complete => "Met"
-
+pub fn goal_footer_label(status: GoalStatus) -> String {
+    match status {
+        GoalStatus::Goal_active => "◎ goal".to_string(), GoalStatus::Goal_paused => "◎ goal paused".to_string(), GoalStatus::Goal_complete => "◎ goal met".to_string(), }
+}
+pub fn goal_status_label(status: GoalStatus) -> String {
+    match status {
+        GoalStatus::Goal_active => "Active".to_string(), GoalStatus::Goal_paused => "Paused".to_string(), GoalStatus::Goal_complete => "Met".to_string(), }
+}
 // actions(): pause/resume by status, clear always
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn goal_actions(arg0: GoalStatus) -> Vec<String> { match arg0 {
-  GoalStatus::Goal_active => vec![ ("pause".to_string(), "p"), ("clear".to_string(), "x") ],
-  GoalStatus::Goal_paused => vec![ ("resume".to_string(), "r"), ("clear".to_string(), "x") ],
-  GoalStatus::Goal_complete => vec![ ("clear".to_string(), "x") ],
- }
-} // RT-TODO: value binding, call-site shape
-
-
+pub fn goal_actions(status: GoalStatus) -> Vec<(String, String)> {
+    match status {
+        GoalStatus::Goal_active => vec![
+            ("pause".to_string(), "p".to_string()), ("clear".to_string(), "x".to_string()), ], GoalStatus::Goal_paused => vec![
+            ("resume".to_string(), "r".to_string()), ("clear".to_string(), "x".to_string()), ], GoalStatus::Goal_complete => {
+            vec![("clear".to_string(), "x".to_string())]
+        }
+    }
+}
 pub fn goal_max_height(terminal_height: i64) -> i64 {
-  max(3)
-    (min((terminal_height * 60 / 100))
-       (terminal_height
-        - int_of_float((rt_float_ceil((float_of_int( terminal_height) / 4.0))))
-        - 8))
-
+    max(
+        3, min(
+            terminal_height * 60 / 100, terminal_height
+                - rt_float_ceil(terminal_height as f64 / 4.0) as i64
+                - 8, ), )
+}
 // ---------- DialogExecute (routes/session/dialog-execute.tsx) ----------
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ExecuteCopy {
-    Execute_copy_code,
-    Execute_copy_output,
-}
-
-
-#[derive(Clone, PartialEq, Drop)]
+    Execute_copy_code, Execute_copy_output, }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ExecuteView {
-    pub execute_code: Option<String>,
-    pub execute_output: Option<String>,
-    pub execute_status: String,
-    pub execute_failed: bool,
-    pub execute_completed: bool,
-}
-
-
+    pub execute_code: Option<String>, pub execute_output: Option<String>, pub execute_status: String, pub execute_failed: bool, pub execute_completed: bool, }
 pub fn execute_title() -> String {
- "execute".to_string()
+    "execute".to_string()
+}
 // dialog-execute.tsx: Math.max(3, Math.floor(height * 0.7) - 6).
 // The 0.7 double sits just below 7/10, so at heights 90, 170 and
 // 180 the product lands just under the integer (62.999...) and
 // floors one below height * 70 / 100; integer arithmetic gave
 // the execute dialog one row too many there.
-} // RT-TODO: value binding, call-site shape
-
-
 pub fn execute_max_height(terminal_height: i64) -> i64 {
-  max(3)
-    (int_of_float((rt_float_floor((float_of_int( terminal_height) * 0.7))))
-    - 6)
-
+    max(3, rt_float_floor(terminal_height as f64 * 0.7) as i64 - 6)
+}
 // util/execute-output.ts formatExecuteOutput: a JSON result
 // (compact, first line) comes back indented as [json], the
 // optional Warnings:/Logs: sections after a blank line as
 // [rest]; anything else has no json.  DialogExecute gutters
 // the json, indents the rest under it, and shows a non-JSON
 // output as plain wrapped text with no gutter.
-}
-
-
-pub fn format_execute_output(output: String) -> Option<RtTodo> {
-  let find = |needle| 
-    let n = rt_string_length(output); let m = rt_string_length(needle) ;
-    let go = |i| 
-      if i + m > n( { None
-      }) else { if rt_string_sub(output, i, m) == needle( { Some(i)
-      }) else { go((i + 1))
-    ;
-    go(0)
-  ;
-  let end_ =
-    match (find("\n\nWarnings:\n"), find("\n\nLogs:\n")) {
-    (Some(a), Some(b)) => Some(min(a, b)),
-    Some(_) as v, None | None, (Some(_) as v) => v,
-    None, None => None,
-    }
-  ;
-  let (result, rest) =
-    match end_ {
-    None => (output, None),
-    Some(index_) => { let js_trim = |text| 
-          let whitespace = |cp| 
-            rt_list_mem(cp, vec![
-                0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0xa0, 0x1680, 0x2000,
-                0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007,
-                0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f,
-                0x3000, 0xfeff,
-              ])
-          ;
-          let drop = |arg0| match arg0 {
-            [cp, rest @ ..] if whitespace(cp) => drop(rest)
-            codepoints => codepoints,
-          }
-          ;
-          let mut buffer = rt_buffer_create((rt_string_length(text))) ;rt_list_iter((crate::fuzzy::encode_cp(buffer)), rt_list_rev(drop(rt_list_rev(drop(crate::fuzzy::codepoints(text))))));
-          rt_buffer_contents(&buffer)
-        ;
-        ( rt_string_sub(output, 0, index_),
-          Some
-            (js_trim
-               (rt_string_sub(output, index_, (rt_string_length(output) - index_))))
-        ) },
-    }
-  ;
-  let json =
-    if
-      rt_string_length(result) == 0
-      || (result(vec![0]) != b'{' && result(vec![0]) != b'[')
-    { None
-    } else {
-      match crate::json::parse_strict(result) {
-      Err(_) => None,
-      Ok(value) => { let normalize = |arg0| match arg0 {
-            crate::json::Json::Number(text) => (
-                match float_of_string_opt(text) {
-                Some(value) if rt_float_is_finite(value) =>
-                    crate::json::Json::Number((crate::json::js_number_text(value))),
-                _ => crate::json::Json::Null),
+pub fn format_execute_output(
+    output: String, ) -> (Option<String>, Option<String>) {
+    let find = |needle: &str| -> Option<i64> {
+        let n = rt_string_length(output.clone());
+        let m = rt_string_length(needle);
+        let mut i = 0;
+        let mut found = None;
+        while i + m <= n {
+            if rt_string_sub(output.clone(), i, m) == needle {
+                found = Some(i);
+                break;
+            }
+            i += 1;
+        }
+        found
+    };
+    let end_ = match (find("\n\nWarnings:\n"), find("\n\nLogs:\n")) {
+        (Some(a), Some(b)) => Some(min(a, b)), (Some(value), None) => Some(value), (None, Some(value)) => Some(value), (None, None) => None, };
+    let (result, rest) = match end_ {
+        None => (output.clone(), None), Some(index) => {
+            let js_trim = |text: String| -> String {
+                let whitespace = |cp: i64| {
+                    rt_list_mem(
+                        cp, vec![
+                            0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005,
+                            0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff, ], )
+                };
+                let points: Vec<i64> =
+                    crate::fuzzy::codepoints(text.clone());
+                let mut first = 0;
+                let mut last = rt_list_length(&points);
+                while first < last && whitespace(points[first as usize]) {
+                    first += 1;
                 }
-            crate::json::Json::Array(items) => crate::json::Json::Array((rt_list_map(normalize, items))),
-            crate::json::Json::Object(fields) =>
-                crate::json::Json::Object
-                  (rt_list_map
-                     (|(key, item)| (key, normalize(item)))
-                     (crate::json::js_entries(fields)))
-            value => value,
-          }
-          ;
-          Some(crate::json::to_string_pretty((normalize(value)))) },
-      }
-  ;
-  (json, rest)
-
+                while last > first && whitespace(points[(last - 1) as usize]) {
+                    last -= 1;
+                }
+                let mut buffer = rt_buffer_create(rt_string_length(text));
+                for index in first..last {
+                    let _: () = crate::fuzzy::encode_cp(
+                        &mut buffer, points[index as usize], );
+                }
+                buffer
+            };
+            (
+                rt_string_sub(output.clone(), 0, index), Some(js_trim(rt_string_sub(
+                    output.clone(), index, rt_string_length(output.clone()) - index, ))), )
+        }
+    };
+    let json = if rt_string_length(result.clone()) == 0
+        || (result.as_bytes()[0] != b'{' && result.as_bytes()[0] != b'[')
+    {
+        None
+    } else {
+        let parsed: Result<crate::json::Json, crate::json::Error> =
+            crate::json::parse_strict(&result);
+        match parsed {
+            Err(_) => None, Ok(value) => {
+                // JSON.stringify(JSON.parse x, null, 2): JS own-key
+                // order, non-finite numbers (1e400) as null
+                fn normalize(value: crate::json::Json) -> crate::json::Json {
+                    match value {
+                        crate::json::Json::Number(text) => {
+                            match float_of_string_opt(text) {
+                                Some(value) if rt_float_is_finite(value) => {
+                                    let text: String =
+                                        crate::json::js_number_text(value);
+                                    crate::json::Json::Number(text)
+                                }
+                                _ => crate::json::Json::Null, }
+                        }
+                        crate::json::Json::Array(items) => {
+                            crate::json::Json::Array(rt_list_map(
+                                |item: crate::json::Json| normalize(item), items, ))
+                        }
+                        crate::json::Json::Object(fields) => {
+                            let entries: Vec<(String, crate::json::Json)> =
+                                crate::json::js_entries(fields);
+                            crate::json::Json::Object(rt_list_map(
+                                |(key, item): (String, crate::json::Json)| {
+                                    (key, normalize(item))
+                                }, entries, ))
+                        }
+                        value => value, }
+                }
+                let pretty: String =
+                    crate::json::to_string_pretty(&normalize(value));
+                Some(pretty)
+            }
+        }
+    };
+    (json, rest)
+}
 // dialog-execute.tsx wrappedRows: the scrollbox height is
 // sized up front from a char-count estimate, not the rendered
 // rows -- each line costs ceil(line.length / width) rows with
@@ -881,78 +850,61 @@ pub fn format_execute_output(output: String) -> Option<RtTodo> {
 // rendered content height instead opened the dialog taller
 // than the original for wide code and shorter for
 // combining-heavy code.
+pub fn execute_wrapped_rows(text: Option<String>, width: i64) -> i64 {
+    match text {
+        None => 0, Some(text) if text == "" => 0, Some(text) => {
+            let mut total = 0;
+            for line in rt_string_split_on_char(b'\n', text) {
+                let points: Vec<i64> = crate::fuzzy::codepoints(line);
+                let utf16_length = rt_list_fold_left(
+                    |acc: i64, cp: i64| acc + if cp >= 0x10000 { 2 } else { 1 }, 0, points, );
+                total += max(1, (utf16_length + width - 1) / width);
+            }
+            total
+        }
+    }
 }
-
-
-}}}
-pub fn execute_wrapped_rows(text: Option<RtTodo>, width: i64) -> Vec<String> {
-  match text {
-  None | Some("") => 0,
-  Some(text) => { let utf16_length = |line| 
-        rt_list_fold_left
-          (|acc, cp| acc + if cp >= 0x10000 { 2 } else { 1)
-          0 (crate::fuzzy::codepoints(line))
-      ;rt_list_fold_left|acc, line|
-             acc + max(1, ((utf16_length( line) + width - 1) / width)), rt_string_split_on_char(b'\n', text)
-           0
-
 // dialog-execute.tsx height memo: min(maxHeight, code rows
 // (or 1 while waiting) + output rows + 5).  The estimate
 // width floors at 20 even when the terminal is narrower than
 // the dialog, plain output estimates at the full inner width
 // (no gutter), and the JSON rest estimates at the guttered
 // code width although it word-wraps in the render.
-} }}
-
-
+pub fn execute_dialog_height(
+    terminal_width: i64, terminal_height: i64, digits: i64, code: Option<String>, output: Option<String>, ) -> i64 {
+    let dialog_width: i64 =
+        crate::tui_dialog::dialog_width(crate::tui_dialog::Size::Xlarge);
+    let inset: i64 = crate::tui_dialog::dialog_inset();
+    let width = max(20, min(dialog_width, terminal_width - 2) - 2 * inset);
+    let code_width = max(1, width - digits - 1);
+    let output_rows = match output {
+        Some(output) if output != "" => {
+            match format_execute_output(output.clone()) {
+                (Some(json), rest) => {
+                    execute_wrapped_rows(Some(json), code_width)
+                        + execute_wrapped_rows(rest, code_width)
+                }
+                (None, _) => {
+                    max(1, execute_wrapped_rows(Some(output), width))
+                }
+            }
+        }
+        _ => 1, };
+    min(
+        execute_max_height(terminal_height), max(1, execute_wrapped_rows(code, code_width)) + output_rows + 5, )
 }
-pub fn execute_dialog_height(terminal_width: i64, terminal_height: String, digits: Vec<RtTodo>, code: i64, output: Option<RtTodo>) -> i64 {
-  let width =
-    max(20)
-      (min((crate::tui_dialog::dialog_width( crate::tui_dialog::xlarge)))
-         (terminal_width - 2)
-      - (2 * crate::tui_dialog::dialog_inset))
-  ;
-  let code_width = max(1, (width - digits, - 1)) ;
-  let output_rows =
-    match output {
-    Some(output) if output != "" => (
-        match format_execute_output(output) {
-        Some(json), rest =>
-            execute_wrapped_rows((Some(json)), code_width)
-            + execute_wrapped_rows(rest, code_width),
-        None, _ => max(1, (execute_wrapped_rows (Some(output)) width))),
-        },
-    _ => 1,
+pub fn execute_copy_action(
+    label: String, copied: Option<ExecuteCopy>, kind: ExecuteCopy, ) -> (String, String) {
+    let name = match kind {
+        ExecuteCopy::Execute_copy_code => rt_string_lowercase_ascii(label), ExecuteCopy::Execute_copy_output => "output".to_string(), };
+    if copied == Some(kind.clone()) {
+        ("✓ copied".to_string(), "".to_string())
+    } else {
+        (
+            "copy ".to_string() + &name, match kind {
+                ExecuteCopy::Execute_copy_code => "c".to_string(), ExecuteCopy::Execute_copy_output => "o".to_string(), }, )
     }
-  ;
-  min
-    (execute_max_height(terminal_height))
-    (max(1, (execute_wrapped_rows( code, code_width))) + output_rows + 5)
 }
-
-
-pub fn execute_copy_action(label: String, copied: bool, kind: ExecuteCopy) -> String {
-  let name =
-    match kind {
-    Execute_copy_code => rt_string_lowercase_ascii(label),
-    Execute_copy_output => "output".to_string(),
-    }
-  ;
-  if copied == Some(kind) { ("✓ copied".to_string(), "")
-  } else {
-    ( "copy ".to_string() +  name,
-      match kind { ExecuteCopy::Execute_copy_code => "c".to_string(), ExecuteCopy::Execute_copy_output => "o".to_string()  })
-
-// ---------- DialogAlert / export (ui/dialog-alert.tsx,
-// ui/dialog-export-options.tsx, ui/dialog-export-result.tsx) ----------
-}
-
-
-}
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ExportFormat {
-    Export_markdown,
-    Export_json,
-}
-
+    Export_markdown, Export_json, }

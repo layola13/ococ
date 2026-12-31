@@ -1,146 +1,160 @@
 // Ported from lib/catalog_fetch.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+// Round 4: real signatures from the OCaml source; bodies fixed.
+use super::p01::*;
 
-pub fn parse_http_response(raw: super::RtTodo) {
-    {
-        /* curl -i -L: one header block per response (proxy CONNECT,
-     redirects, the final response); the last one wins. Works on
-     offsets and copies only the final head and the body once: the
-     previous version copied the whole remaining text per header
-     block (3 x 7 MB for the models.dev catalog behind a proxy).  */
-        let length = (raw.len() as i64);
-        {
-            fn find_blank(from: super::RtTodo) {
-                if ((from + 4) > length) {
-                    None
-                } else {
-                    if ((((raw.as_bytes()[(from) as usize] == b'\r') && (raw.as_bytes()[((from + 1)) as usize] == b'\n')) && (raw.as_bytes()[((from + 2)) as usize] == b'\r')) && (raw.as_bytes()[((from + 3)) as usize] == b'\n')) {
-                        Some(from)
-                    } else {
-                        (find_blank)((from + 1))
-                    }
-                }
+pub fn parse_http_response(raw: &str) -> Option<(i64, Vec<(String, String)>, String)> {
+    /* curl -i -L: one header block per response (proxy CONNECT,
+       redirects, the final response); the last one wins. Works on
+       offsets and copies only the final head and the body once: the
+       previous version copied the whole remaining text per header
+       block (3 x 7 MB for the models.dev catalog behind a proxy). */
+    let bytes = raw.as_bytes();
+    let length = bytes.len();
+    fn find_blank(bytes: &[u8], from: usize) -> Option<usize> {
+        let length = bytes.len();
+        let mut i = from;
+        loop {
+            if i + 4 > length {
+                return None;
+            } else if bytes[i] == b'\r' && bytes[i + 1] == b'\n' && bytes[i + 2] == b'\r' && bytes[i + 3] == b'\n' {
+                return Some(i);
+            } else {
+                i += 1;
             }
-            {
-                fn last_block(start: super::RtTodo) {
-                    if (!raw[(start) as usize..].contains(b'\n' as char)) {
-                        None
-                    } else {
-                        match (find_blank)(start) {
-                            None => None,
-                            Some(at) => {
-                                let body = (at + 4);
-                                if (((body + 5) <= length) && (raw[(body) as usize..((body) + (5)) as usize].to_string() == "HTTP/")) {
-                                    (last_block)(body)
-                                } else {
-                                    Some(start, at, body)
-                                }
-                            },
-                        }
-                    }
-                }
-                match if (length == 0) {
-                    None
+        }
+    }
+    fn last_block(raw: &str, start: usize) -> Option<(usize, usize, usize)> {
+        let bytes = raw.as_bytes();
+        let length = bytes.len();
+        if !raw[start..].contains('\n') {
+            return None;
+        }
+        match find_blank(bytes, start) {
+            None => None,
+            Some(at) => {
+                let body = at + 4;
+                if body + 5 <= length && &raw[body..body + 5] == "HTTP/" {
+                    last_block(raw, body)
                 } else {
-                    (last_block)(0)
-                } {
-                    None => None,
-                    Some(start, at, body_start) => {
-                        let head = raw[(start) as usize..((start) + ((at - start))) as usize].to_string();
-                        {
-                            let body = if (body_start == 0) {
-                                raw
-                            } else {
-                                raw[(body_start) as usize..((body_start) + ((length - body_start))) as usize].to_string()
-                            };
-                            {
-                                let lines = head.split(b'\n' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(|s| s.trim().to_string()).collect::<Vec<_>>();
-                                match lines {
-                                    [] => None,
-                                    /* RT-TODO: cons pattern head/tail */ [status_line, ..] /* tail: header_lines */ => {
-                                        let status = /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(stub_scanf_sscanf(status_line, "HTTP/%s %d", |_, code| code)) })() {
-                                            Ok(__v) => __v,
-                                            Err(__exn) => match __exn {
-                                                crate::scanf::Scan_failure(_) | End_of_file => 0,
-                                            },
-                                        };
-                                        {
-                                            let headers = header_lines.iter().cloned().filter_map(|line| match line.find(b':' as char).map(|i| i as i64) {
-                                                Some(at) => Some(line[(0) as usize..((0) + (at)) as usize].to_string().trim().to_string().to_ascii_lowercase(), line[((at + 1)) as usize..(((at + 1)) + ((((line.len() as i64) - at) - 1))) as usize].to_string().trim().to_string()),
-                                                None => None,
-                                            }).collect::<Vec<_>>();
-                                            Some(status, headers, body)
-                                        }
-                                    },
-                                }
-                            }
-                        }
-                    },
+                    Some((start, at, body))
                 }
             }
         }
     }
+    let (start, at, body_start) = if length == 0 { None } else { last_block(raw, 0) }?;
+    let head = &raw[start..at];
+    let body = if body_start == 0 { raw.to_string() } else { raw[body_start..].to_string() };
+    let mut lines = head.split('\n').map(|line| line.trim().to_string());
+    let status_line = lines.next()?;
+    // Scanf.sscanf status_line "HTTP/%s %d", failure is 0.
+    let status = {
+        let mut parts = status_line.split_whitespace();
+        match (parts.next(), parts.next()) {
+            (Some(version), Some(code)) if version.starts_with("HTTP/") => code.parse::<i64>().unwrap_or(0),
+            _ => 0,
+        }
+    };
+    let headers: Vec<(String, String)> = lines.filter_map(|line| {
+        line.find(':').map(|at| {
+            (
+                line[..at].trim().to_ascii_lowercase(),
+                line[at + 1..].trim().to_string(),
+            )
+        })
+    }).collect();
+    Some((status, headers, body))
 }
 
-pub fn curl_once(t: super::RtTodo, url: super::RtTodo, etag: super::RtTodo) {
-    {
-        let headers = { let mut v = vec![("Accept", "*/*"), ("User-Agent", t.options.user_agent)].clone(); v.extend(match etag {
-            Some(etag) => vec![("If-None-Match", etag)],
-            None => Vec::new(),
-        }); v };
-        {
-            fn curl_argv(_config: super::RtTodo) {
-                { let mut v = vec![t.options.curl_path]; v.extend({ let mut v = vec!["-sS", "-i", "-L", "--max-redirs", "20", "--compressed", "--max-time", (t.options.timeout_seconds).to_string()].clone(); v.extend({ let mut v = headers.iter().cloned().flat_map(|__p0| {
-                    let (name, value) = __p0;
-                    vec!["-H", format!("{}{}", name, format!("{}{}", ": ", value))]
-                }).collect::<Vec<_>>().clone(); v.extend(vec![url]); v }); v }); v }
-            }
-            match crate::http_engine::request(t.options.curl_path, "GET", url, headers, None, 20, curl_argv, (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) + (t.options.timeout_seconds as f64)), true, ()) {
-                Error(message) => Error(FetchError { message, status: None }),
-                Ok(collected) if collected.timed_out => Error(FetchError { message: format!("models.dev fetch timed out after {} seconds", t.options.timeout_seconds), status: None }),
-                /* Effect.timeout("10 seconds") covers the body read in the
-         original: a deadline kill mid-body is a transport error
-         (retryTransient retries it), never a truncated 200.  */
-                Ok(collected) if (collected.status != crate::unix::WEXITED(0)) => {
-                    /* Neither engine exits nonzero for an HTTP error status
-         (curl runs without -f, sqrequest exits 1 only on
-         transport error), so a nonzero/signal exit means the
-         body may be truncated: transport error, retried.  */
-                    let code = crate::http_engine::exit_code(collected.status);
-                    {
-                        let err = collected.stderr.trim().to_string();
-                        Error(FetchError { message: if (err != "") {
-                            err
-                        } else {
-                            format!("curl exited with code {}", code)
-                        }, status: None })
-                    }
+pub fn curl_once(t: &CatalogFetch, url: &str, etag: Option<String>) -> Result<crate::free_models::FetchResponse, FetchError> {
+    let mut headers: Vec<(String, String)> = vec![
+        ("Accept".to_string(), "*/*".to_string()),
+        ("User-Agent".to_string(), t.options.user_agent.clone()),
+    ];
+    if let Some(etag) = etag {
+        headers.push(("If-None-Match".to_string(), etag));
+    }
+    let curl_path = t.options.curl_path.clone();
+    let timeout_seconds = t.options.timeout_seconds;
+    let argv_headers = headers.clone();
+    let argv_url = url.to_string();
+    let curl_argv = move |_config: &str| -> Vec<String> {
+        let mut argv: Vec<String> = vec![
+            curl_path.clone(),
+            "-sS".to_string(),
+            "-i".to_string(),
+            "-L".to_string(),
+            "--max-redirs".to_string(),
+            "20".to_string(),
+            "--compressed".to_string(),
+            "--max-time".to_string(),
+            timeout_seconds.to_string(),
+        ];
+        for (name, value) in &argv_headers {
+            argv.push("-H".to_string());
+            argv.push(format!("{}: {}", name, value));
+        }
+        argv.push(argv_url.clone());
+        argv
+    };
+    let deadline = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+        + t.options.timeout_seconds as f64;
+    match crate::http_engine::request(
+        Some(t.options.curl_path.clone()),
+        None,
+        Some(deadline),
+        None,
+        Some(true),
+        "GET",
+        url,
+        &headers,
+        None,
+        20,
+        &curl_argv,
+    ) {
+        Err(message) => Err(FetchError { message, status: None }),
+        Ok(collected) if collected.timed_out => {
+            /* Effect.timeout("10 seconds") covers the body read in the
+               original: a deadline kill mid-body is a transport error
+               (retryTransient retries it), never a truncated 200. */
+            Err(FetchError {
+                message: format!("models.dev fetch timed out after {} seconds", t.options.timeout_seconds),
+                status: None,
+            })
+        }
+        Ok(collected) if collected.status != crate::http_engine::ProcessStatus::WEXITED(0) => {
+            /* Neither engine exits nonzero for an HTTP error status
+               (curl runs without -f, sqrequest exits 1 only on
+               transport error), so a nonzero/signal exit means the
+               body may be truncated: transport error, retried. */
+            let code = crate::http_engine::exit_code(collected.status);
+            let err = collected.stderr.trim().to_string();
+            Err(FetchError {
+                message: if err != "" { err } else { format!("curl exited with code {}", code) },
+                status: None,
+            })
+        }
+        Ok(collected) => {
+            let code = crate::http_engine::exit_code(collected.status);
+            let err = collected.stderr.clone();
+            /* split_head: the ~7 MB catalog body arrives as its own
+               string instead of being cut out of a head+body copy */
+            let parsed = match &collected.head {
+                Some(head) => match parse_http_response(&format!("{}\r\n\r\n", head)) {
+                    Some((status, headers, _)) => Some((status, headers, collected.raw.clone())),
+                    None => None,
                 },
-                Ok(collected) => {
-                    let code = crate::http_engine::exit_code(collected.status);
-                    {
-                        let err = collected.stderr;
-                        {
-                            /* split_head: the ~7 MB catalog body arrives as its own
-         string instead of being cut out of a head+body copy  */
-                            let parsed = match collected.head {
-                                Some(head) => match (parse_http_response)(format!("{}{}", head, "\r\n\r\n")) {
-                                    Some(status, headers, _) => Some(status, headers, collected.raw),
-                                    None => None,
-                                },
-                                None => (parse_http_response)(collected.raw),
-                            };
-                            match parsed {
-                                Some(status, headers, body) => Ok(/* RT-TODO: record literal type */ { status, etag: headers.iter().find(|(k, _)| *k == "etag").map(|(_, v)| v.clone()), body }),
-                                None => Error(FetchError { message: if (err.trim().to_string() != "") {
-                                    err.trim().to_string()
-                                } else {
-                                    format!("curl exited with code {}", code)
-                                }, status: None }),
-                            }
-                        }
-                    }
-                },
+                None => parse_http_response(&collected.raw),
+            };
+            match parsed {
+                Some((status, headers, body)) => Ok(crate::free_models::FetchResponse {
+                    status,
+                    etag: headers.iter().find(|(name, _)| name == "etag").map(|(_, value)| value.clone()),
+                    body,
+                }),
+                None => Err(FetchError {
+                    message: if err.trim() != "" { err.trim().to_string() } else { format!("curl exited with code {}", code) },
+                    status: None,
+                }),
             }
         }
     }
@@ -148,94 +162,114 @@ pub fn curl_once(t: super::RtTodo, url: super::RtTodo, etag: super::RtTodo) {
 
 /* HttpClient.retryTransient: errors and transient responses, 2
    retries, exponential 200ms jittered. Jitter is deterministic
-   here (factor 1) so tests stay reproducible.  */
-pub fn curl_fetch(t: super::RtTodo, url: super::RtTodo, etag: super::RtTodo) {
-    {
-        fn attempt(n: super::RtTodo) {
-            match (curl_once)(t, url, etag) {
-                Ok(response) if (((response.status >= 500) || (response.status == 429)) && (n < t.options.retries)) => {
-                    std::thread::sleep(std::time::Duration::from_secs_f64((((t.options.retry_base_ms * (1 << n)) as f64) / 1000.0)));
-                    (attempt)((n + 1))
-                },
-                Error(_) if (n < t.options.retries) => {
-                    std::thread::sleep(std::time::Duration::from_secs_f64((((t.options.retry_base_ms * (1 << n)) as f64) / 1000.0)));
-                    (attempt)((n + 1))
-                },
-                result => result,
-            }
+   here (factor 1) so tests stay reproducible. */
+pub fn curl_fetch(t: &CatalogFetch, url: &str, etag: Option<String>) -> Result<crate::free_models::FetchResponse, FetchError> {
+    let mut n: i64 = 0;
+    loop {
+        let result = curl_once(t, url, etag.clone());
+        let retry = match &result {
+            Ok(response) => (response.status >= 500 || response.status == 429) && n < t.options.retries,
+            Err(_) => n < t.options.retries,
+        };
+        if !retry {
+            return result;
         }
-        (attempt)(0)
+        // Unix.sleepf (retry_base_ms * (1 lsl n)) / 1000.
+        std::thread::sleep(std::time::Duration::from_secs_f64(
+            (t.options.retry_base_ms * (1i64 << n)) as f64 / 1000.0,
+        ));
+        n += 1;
     }
 }
 
 /* fetchApi: 304 (only when an ETag was sent) is None; non-2xx is an
-   error; a 404 from a non-default source falls back to /api.json.  */
-pub fn fetch_api(t: super::RtTodo, etag: super::RtTodo) {
-    {
-        let url = crate::free_models::catalog_url(t.options.source, ());
-        match (curl_fetch)(t, url, etag) {
-            error @ Error(_) => error,
-            Ok(response) => if ((etag != None) && (response.status == 304)) {
+   error; a 404 from a non-default source falls back to /api.json. */
+pub fn fetch_api(t: &CatalogFetch, etag: Option<String>) -> Result<Option<crate::free_models::FetchResponse>, FetchError> {
+    let url = crate::free_models::catalog_url(Some(t.options.source.clone()));
+    match curl_fetch(t, &url, etag.clone()) {
+        Err(error) => Err(error),
+        Ok(response) => {
+            if etag.is_some() && response.status == 304 {
                 Ok(None)
-            } else {
-                if (response.status == 404) {
-                    match crate::free_models::fallback_url(t.options.source, ()) {
-                        Some(fallback) => match (curl_fetch)(t, fallback, etag) {
-                            Ok(response) if ((etag != None) && (response.status == 304)) => Ok(None),
-                            Ok(response) if ((response.status >= 200) && (response.status < 300)) => Ok(Some(response)),
-                            Ok(response) => Error(FetchError { message: format!("models.dev fetch failed with status {}", response.status), status: Some(response.status) }),
-                            error @ Error(_) => error,
-                        },
-                        None => Error(FetchError { message: "models.dev fetch failed with status 404", status: Some(404) }),
-                    }
-                } else {
-                    if ((response.status < 200) || (response.status >= 300)) {
-                        Error(FetchError { message: format!("models.dev fetch failed with status {}", response.status), status: Some(response.status) })
-                    } else {
-                        Ok(Some(response))
-                    }
+            } else if response.status == 404 {
+                match crate::free_models::fallback_url(Some(t.options.source.clone())) {
+                    Some(fallback) => match curl_fetch(t, &fallback, etag.clone()) {
+                        Ok(response) if etag.is_some() && response.status == 304 => Ok(None),
+                        Ok(response) if response.status >= 200 && response.status < 300 => Ok(Some(response)),
+                        Ok(response) => Err(FetchError {
+                            message: format!("models.dev fetch failed with status {}", response.status),
+                            status: Some(response.status),
+                        }),
+                        Err(error) => Err(error),
+                    },
+                    None => Err(FetchError {
+                        message: "models.dev fetch failed with status 404".to_string(),
+                        status: Some(404),
+                    }),
                 }
-            },
+            } else if response.status < 200 || response.status >= 300 {
+                Err(FetchError {
+                    message: format!("models.dev fetch failed with status {}", response.status),
+                    status: Some(response.status),
+                })
+            } else {
+                Ok(Some(response))
+            }
         }
     }
 }
 
 // --- bundled snapshot ---
-pub fn decode_bundled(__arg: super::RtTodo) {
-    match __arg {
-        Raw_gzip_base64(encoded) => match (base64_decode)(encoded).and_then(|gz| (gunzip_stream)(gz, |ic| crate::models_catalog::decode_catalog_channel(ic))) {
-            streamed @ Some(_) => streamed,
-            None => match (base64_decode)(encoded).and_then(gunzip_text) {
+
+pub fn decode_bundled(bundled: &Bundled) -> Option<crate::models_catalog::Catalog> {
+    match bundled {
+        Bundled::Raw_gzip_base64(encoded) => {
+            let streamed = base64_decode(encoded).and_then(|gz| {
+                gunzip_stream(gz, |ic: &mut std::fs::File| crate::models_catalog::decode_catalog_channel(ic))
+            });
+            if streamed.is_some() {
+                return streamed;
+            }
+            match base64_decode(encoded).and_then(gunzip_text) {
                 Some(text) => match crate::models_catalog::decode_catalog_text(text) {
                     Ok(catalog) => Some(catalog),
-                    Error(_) => None,
+                    Err(_) => None,
                 },
                 None => None,
-            },
-        },
-        Raw_text(text) => match crate::models_catalog::decode_catalog_text(text) {
+            }
+        }
+        Bundled::Raw_text(text) => match crate::models_catalog::decode_catalog_text(text.clone()) {
             Ok(catalog) => Some(catalog),
-            Error(_) => None,
+            Err(_) => None,
         },
-        Compiled(/* RT-TODO: record pattern type */ { base, date_costs }) => (decode_base)(base).map(|catalog| match crate::models_catalog::date_costs_of_json(date_costs) {
-            Some(overrides) => crate::models_catalog::apply_date_costs(catalog, overrides),
-            None => catalog,
-        }),
+        Bundled::Compiled { base, date_costs } => {
+            decode_base(base).map(|catalog| {
+                match crate::models_catalog::date_costs_of_json(date_costs.clone()) {
+                    Some(overrides) => crate::models_catalog::apply_date_costs(catalog, overrides),
+                    None => catalog,
+                }
+            })
+        }
     }
 }
 
-pub fn bundled_of_json(value: super::RtTodo) {
-    match (crate::json::find("base", value).and_then(crate::json::as_string), crate::json::find("dateCosts", value)) {
-        (Some(base), Some(date_costs)) => Some(Compiled(/* RT-TODO: record literal type */ { base, date_costs })),
+pub fn bundled_of_json(value: &crate::json::Json) -> Option<Bundled> {
+    let base = crate::json::find("base", value).and_then(|v| crate::json::as_string(&v));
+    let date_costs = crate::json::find("dateCosts", value);
+    match (base, date_costs) {
+        (Some(base), Some(date_costs)) => Some(Bundled::Compiled { base, date_costs }),
         _ => None,
     }
 }
 
-pub fn bundled_to_json(__arg: super::RtTodo) {
-    match __arg {
-        Raw_text(text) => crate::json::Json::Object(vec![("raw", crate::json::Json::String(text))]),
-        Raw_gzip_base64(encoded) => crate::json::Json::Object(vec![("rawGzipBase64", crate::json::Json::String(encoded))]),
-        Compiled(/* RT-TODO: record pattern type */ { base, date_costs }) => crate::json::Json::Object(vec![("base", crate::json::Json::String(base)), ("dateCosts", date_costs)]),
+pub fn bundled_to_json(bundled: Bundled) -> crate::json::Json {
+    match bundled {
+        Bundled::Raw_text(text) => crate::json::Json::Object(vec![("raw".to_string(), crate::json::Json::String(text))]),
+        Bundled::Raw_gzip_base64(encoded) => crate::json::Json::Object(vec![("rawGzipBase64".to_string(), crate::json::Json::String(encoded))]),
+        Bundled::Compiled { base, date_costs } => crate::json::Json::Object(vec![
+            ("base".to_string(), crate::json::Json::String(base)),
+            ("dateCosts".to_string(), date_costs),
+        ]),
     }
 }
 
@@ -257,203 +291,162 @@ pub fn bundled_to_json(__arg: super::RtTodo) {
    it would put a ~0.9MB marshal+write back on the clean-start
    path this removes it from, but without it every start before
    the first refresh lands a KV entry would re-pay the embedded
-   decode (~125ms) instead of the warm disk read (~46ms).  */
-pub fn embedded_bundled_catalog(options: super::RtTodo, encoded: super::RtTodo) {
-    if (std::env::var("OPENCODE_DISABLE_CATALOG_EMBED").ok() == Some("1")) {
-        None
-    } else {
-        match crate::catalog_marshal::decode(decoded_cache_schema, encoded, decoded_cache_shape_ok) {
-            Ok(catalog, date_costs) => {
-                let catalog = crate::models_catalog::apply_date_costs(catalog, date_costs);
-                {
-                    { let _ = stub_thread_create(|()| {
-                        stub_thread_delay(2.0);
-                        (decoded_cache_write)(options, encoded, catalog)
-                    }, ()); };
-                    if ((*crate::models_catalog::snapshot_filter) != None) {
-                        Some(catalog.iter().cloned().filter(|x| (crate::models_catalog::keep_snapshot)(x.clone())).collect::<Vec<_>>())
-                    } else {
-                        Some(catalog)
-                    }
-                }
-            },
-            Error(reason) => {
-                eprint!("catalog embedded marshal rejected: {}; falling back to bundled snapshot decode\n%!", reason);
-                None
-            },
+   decode (~125ms) instead of the warm disk read (~46ms). */
+pub fn embedded_bundled_catalog(options: &Options, encoded: &str) -> Option<crate::models_catalog::Catalog> {
+    if std::env::var("OPENCODE_DISABLE_CATALOG_EMBED").ok().as_deref() == Some("1") {
+        return None;
+    }
+    match crate::catalog_marshal::decode(decoded_cache_schema, encoded, &decoded_cache_shape_ok) {
+        Ok((catalog, date_costs)) => {
+            let catalog = crate::models_catalog::apply_date_costs(catalog, date_costs);
+            // Thread.create (delay 2.0; decoded_cache_write): the
+            // write is the RT-STUB no-op above, so no thread is
+            // spawned; restore the delayed thread with the cache.
+            let _ = options;
+            if crate::models_catalog::snapshot_filter_active() {
+                Some(catalog.into_iter().filter(|s| crate::models_catalog::keep_snapshot(s)).collect())
+            } else {
+                Some(catalog)
+            }
+        }
+        Err(reason) => {
+            eprintln!("catalog embedded marshal rejected: {}; falling back to bundled snapshot decode", reason);
+            None
         }
     }
 }
 
-// Cached once per isolate, invalidated on UTC day rollover.
-pub fn bundled_snapshot(t: super::RtTodo) {
-    if (!t.options.snapshot_enabled) {
-        None
-    } else {
-        match t.options.bundled {
-            None => None,
-            Some(bundled) => {
-                let day = (utc_day)(());
-                match t.bundled_cache {
-                    Some(cached_day, catalog) if (cached_day == day) => Some(catalog),
-                    _ => {
-                        let catalog = match bundled {
-                            Raw_gzip_base64(encoded) => match (decoded_cache_read)(t.options, encoded) {
-                                hit @ Some(_) => hit,
-                                None => match (embedded_bundled_catalog)(t.options, encoded) {
-                                    embedded @ Some(_) => embedded,
-                                    None => {
-                                        let decoded = (decode_bundled)(bundled);
-                                        {
-                                            match decoded {
-                                                Some(catalog) => (decoded_cache_write)(t.options, encoded, catalog),
-                                                None => (),
-                                            };
-                                            decoded
-                                        }
-                                    },
-                                },
-                            },
-                            _ => (decode_bundled)(bundled),
-                        };
-                        {
-                            match catalog {
-                                Some(catalog) => { t.bundled_cache = Some(day, catalog); },
-                                None => (),
-                            };
-                            catalog
-                        }
-                    },
-                }
-            },
+/* Cached once per isolate, invalidated on UTC day rollover. */
+pub fn bundled_snapshot(t: &CatalogFetch) -> Option<crate::models_catalog::Catalog> {
+    if !t.options.snapshot_enabled {
+        return None;
+    }
+    let bundled = t.options.bundled.as_ref()?;
+    let day = utc_day();
+    if let Some((cached_day, catalog)) = &*t.bundled_cache.lock() {
+        if *cached_day == day {
+            return Some(catalog.clone());
         }
     }
+    let catalog = match bundled {
+        Bundled::Raw_gzip_base64(encoded) => {
+            match decoded_cache_read(&t.options, encoded) {
+                Some(hit) => Some(hit),
+                None => match embedded_bundled_catalog(&t.options, encoded) {
+                    Some(embedded) => Some(embedded),
+                    None => {
+                        let decoded = decode_bundled(bundled);
+                        if let Some(catalog) = &decoded {
+                            decoded_cache_write(&t.options, encoded, catalog);
+                        }
+                        decoded
+                    }
+                },
+            }
+        }
+        _ => decode_bundled(bundled),
+    };
+    if let Some(catalog) = &catalog {
+        *t.bundled_cache.lock() = Some((day, catalog.clone()));
+    }
+    catalog
 }
 
 // --- populate / get ---
-pub fn read_file_catalog(path: super::RtTodo) {
-    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
-        let channel = (open_in_bin)(path);
-        { let __r = (|()| match crate::models_catalog::decode_catalog_channel(channel) {
-            streamed @ Some(_) => streamed,
-            None => {
-                (seek_in)(channel, 0);
-                {
-                    let text = (really_input_string)(channel, (in_channel_length)(channel));
-                    match crate::models_catalog::decode_catalog_text(text) {
-                        Ok(catalog) => Some(catalog),
-                        Error(_) => None,
-                    }
-                }
-            },
-        })(); (|()| (close_in_noerr)(channel))(); __r }
-    }) })() {
-        Ok(__v) => __v,
-        Err(__exn) => match __exn {
-            Sys_error(_) => None,
-        },
+
+pub fn read_file_catalog(path: &str) -> Option<crate::models_catalog::Catalog> {
+    use std::io::{Read, Seek};
+    let mut channel = std::fs::File::open(path).ok()?;
+    if let Some(streamed) = crate::models_catalog::decode_catalog_channel(&mut channel) {
+        return Some(streamed);
+    }
+    channel.seek(std::io::SeekFrom::Start(0)).ok()?;
+    let mut text = String::new();
+    channel.read_to_string(&mut text).ok()?;
+    match crate::models_catalog::decode_catalog_text(text) {
+        Ok(catalog) => Some(catalog),
+        Err(_) => None,
     }
 }
 
-// consumePending: apply the pending date costs for today.
-pub fn consume_pending(t: super::RtTodo) {
-    {
-        let pending = t.pending;
-        {
-            { t.pending = None; };
-            pending.map(|__p0| {
-                let (catalog, date_costs) = __p0;
-                crate::models_catalog::apply_date_costs(catalog, date_costs)
-            })
-        }
-    }
+/* consumePending: apply the pending date costs for today. */
+pub fn consume_pending(t: &CatalogFetch) -> Option<crate::models_catalog::Catalog> {
+    let pending = t.pending.lock().take();
+    pending.map(|(catalog, date_costs)| crate::models_catalog::apply_date_costs(catalog, date_costs))
 }
 
 /* decodeSnapshotForCompile + gzipJson: the production bundled
-   payload. [None] when the raw text is not a catalog object.  */
-pub fn compile_snapshot(text: super::RtTodo) {
+   payload. [None] when the raw text is not a catalog object. */
+pub fn compile_snapshot(text: String) -> Option<Bundled> {
     match crate::models_catalog::decode_catalog_text_collect(true, text) {
-        Ok(catalog, date_costs, providers) if (providers >= 0) => Some(Compiled(/* RT-TODO: record literal type */ { base: (encode_base)(catalog), date_costs: crate::models_catalog::date_costs_to_json(date_costs) })),
+        Ok((catalog, date_costs, providers)) if providers >= 0 => Some(Bundled::Compiled {
+            base: encode_base(&catalog),
+            date_costs: crate::models_catalog::date_costs_to_json(date_costs),
+        }),
         _ => None,
     }
 }
 
-pub fn decode_compiled_snapshot(compiled: crate::models_catalog::CompiledSnapshot, today: super::RtTodo) {
-    (decode_base)(compiled.base).map(|catalog| crate::models_catalog::apply_date_costs(today, catalog, compiled.date_costs))
+pub fn decode_compiled_snapshot(compiled: &crate::models_catalog::CompiledSnapshot, today: Option<String>) -> Option<crate::models_catalog::Catalog> {
+    decode_base(&compiled.base).map(|catalog| {
+        crate::models_catalog::apply_date_costs_today(today, catalog, compiled.date_costs.clone())
+    })
 }
 
-pub fn populate(t: super::RtTodo, now_ms: super::RtTodo) {
-    let now_ms = now_ms.unwrap_or((now_ms)(()));
-    {
-        fn first_some(options: super::RtTodo) {
-            options.iter().cloned().fold(None, |acc, x| (|acc, f| match acc {
-                Some(_) => acc,
-                None => (f)(()),
-            })(acc, x))
-        }
-        {
-            let local = (first_some)(vec![|()| t.options.file.and_then(read_file_catalog), |()| if (t.options.file == None) {
-                (consume_pending)(t)
-            } else {
-                None
-            }, |()| (load_from_cache)(t), |()| (bundled_snapshot)(t)]);
-            match local {
+pub fn populate(t: &CatalogFetch, now_ms: Option<f64>) -> Result<crate::models_catalog::Catalog, FetchError> {
+    let now_ms = now_ms.unwrap_or_else(super::p01::now_ms);
+    // first_some [file; pending (no file); cache; bundled]
+    let local = t.options.file.as_deref().and_then(read_file_catalog)
+        .or_else(|| if t.options.file.is_none() { consume_pending(t) } else { None })
+        .or_else(|| load_from_cache(t))
+        .or_else(|| bundled_snapshot(t));
+    match local {
+        Some(catalog) => Ok(catalog),
+        None => {
+            if !t.options.fetch_enabled {
+                return Ok(Vec::new());
+            }
+            /* Recheck under the lock in the original; this shell is
+               single-threaded, so recheck pending and cache first. */
+            let stored = consume_pending(t).or_else(|| load_from_cache(t));
+            match stored {
                 Some(catalog) => Ok(catalog),
-                None => if (!t.options.fetch_enabled) {
-                    Ok(Vec::new())
-                } else {
-                    {
-                        /* Recheck under the lock in the original; this shell is
-           single-threaded, so recheck pending and cache first.  */
-                        let stored = match (consume_pending)(t) {
-                            Some(catalog) => Some(catalog),
-                            None => (load_from_cache)(t),
-                        };
-                        match stored {
-                            Some(catalog) => Ok(catalog),
-                            None => match (fetch_api)(t, None) {
-                                Error(error) => Error(error),
-                                Ok(None) => Ok(Vec::new()),
-                                Ok(Some(response)) => match crate::free_models::decode_fetch_response(response) {
-                                    Error(message) => Error(FetchError { message, status: None }),
-                                    Ok(crate::free_models::Empty_catalog) => Ok(Vec::new()),
-                                    Ok(crate::free_models::Not_modified) => Ok(Vec::new()),
-                                    Ok(crate::free_models::Updated(/* RT-TODO: record pattern type */ { catalog, date_costs, etag, digest })) => {
-                                        { let _ = (write_cache)(date_costs, t, now_ms, catalog, etag, digest); };
-                                        Ok(crate::models_catalog::apply_date_costs(catalog, date_costs))
-                                    },
-                                },
-                            },
+                None => match fetch_api(t, None) {
+                    Err(error) => Err(error),
+                    Ok(None) => Ok(Vec::new()),
+                    Ok(Some(response)) => match crate::free_models::decode_fetch_response(response) {
+                        Err(message) => Err(FetchError { message, status: None }),
+                        Ok(crate::free_models::FetchOutcome::Empty_catalog) => Ok(Vec::new()),
+                        Ok(crate::free_models::FetchOutcome::Not_modified) => Ok(Vec::new()),
+                        Ok(crate::free_models::FetchOutcome::Updated { catalog, date_costs, etag, digest }) => {
+                            let _ = write_cache(t, now_ms, &catalog, etag, digest, Some(date_costs.clone()));
+                            Ok(crate::models_catalog::apply_date_costs(catalog, date_costs))
                         }
-                    }
+                    },
                 },
             }
         }
     }
 }
 
-pub fn get(t: super::RtTodo, now_ms: super::RtTodo) {
-    {
-        stub_mutex_lock(t.get_mutex);
-        { let __r = (|()| match t.cached {
-            Some(catalog) => Ok(catalog),
-            None => match (populate)(now_ms, t) {
-                Ok(catalog) => {
-                    { t.cached = Some(catalog); };
-                    {
-                        crate::gc_policy::compact_if_heap_over(24);
-                        Ok(catalog)
-                    }
-                },
-                /* Catalog decode churn (11MB JSON text + Json tree)
-                 expands the major heap far past the ~13MiB live
-                 catalog; without compaction those pages stay in
-                 RSS for the process lifetime (TUI idle ~71MiB).
-                 One compaction on first load returns them; ~50ms
-                 on the catalog thread, before steady state.  */
-                error @ Error(_) => error,
-            },
-        })(); (|()| stub_mutex_unlock(t.get_mutex))(); __r }
+pub fn get(t: &CatalogFetch, now_ms: Option<f64>) -> Result<crate::models_catalog::Catalog, FetchError> {
+    let _guard = t.get_mutex.lock();
+    if let Some(catalog) = &*t.cached.lock() {
+        return Ok(catalog.clone());
+    }
+    match populate(t, now_ms) {
+        Ok(catalog) => {
+            *t.cached.lock() = Some(catalog.clone());
+            /* Catalog decode churn (11MB JSON text + Json tree)
+               expands the major heap far past the ~13MiB live
+               catalog; without compaction those pages stay in
+               RSS for the process lifetime (TUI idle ~71MiB).
+               One compaction on first load returns them; ~50ms
+               on the catalog thread, before steady state. */
+            crate::gc_policy::compact_if_heap_over(24);
+            Ok(catalog)
+        }
+        Err(error) => Err(error),
     }
 }
 
@@ -461,210 +454,135 @@ pub fn get(t: super::RtTodo, now_ms: super::RtTodo) {
    thread while TUI/turn threads call [get]; unsynchronized
    pending/cached writes raced populate's consume_pending. The
    lock is only held for the field writes, never across fetch
-   or callbacks (callbacks may re-enter [get]).  */
-pub fn with_state_lock(t: super::RtTodo, f: super::RtTodo) {
-    {
-        stub_mutex_lock(t.get_mutex);
-        { let __r = (f)(); (|()| stub_mutex_unlock(t.get_mutex))(); __r }
-    }
+   or callbacks (callbacks may re-enter [get]). */
+pub fn with_state_lock<R: Drop, F: FnOnce() -> R + Drop>(t: &CatalogFetch, f: F) -> R {
+    let _guard = t.get_mutex.lock();
+    f()
 }
 
-pub fn invalidate(t: super::RtTodo) {
-    (with_state_lock)(t, |()| { t.cached = None; })
+pub fn invalidate(t: &CatalogFetch) {
+    with_state_lock(t, || {
+        *t.cached.lock() = None;
+    })
 }
 
 /* After a refreshed catalog has been applied by the caller, the
    raw pending copy and the bundled decode are duplicate full
    catalogs held only by this fetch object (the refresh thread
    closure keeps it alive for the process lifetime). Dropping
-   them keeps steady-state at one raw catalog (cached).  */
-pub fn release_transient(t: super::RtTodo) {
-    (with_state_lock)(t, |()| {
-        { t.pending = None; };
-        { t.bundled_cache = None; }
+   them keeps steady-state at one raw catalog (cached). */
+pub fn release_transient(t: &CatalogFetch) {
+    with_state_lock(t, || {
+        *t.pending.lock() = None;
+        *t.bundled_cache.lock() = None;
     })
 }
 
 // --- refresh ---
-#[derive(Clone, Debug, PartialEq)]
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum RefreshOutcome {
     Skipped_fresh,
     Unchanged,
     Refreshed_catalog(crate::models_catalog::Catalog),
     Ignored_empty,
-    Failed(super::FetchError),
+    Failed(FetchError),
 }
 
 /* refresh(): TTL skip, ETag revalidation only when a digest backs
    the cache, byte-identical/304 updates metadata only, empty
    catalog ignored, changed catalog writes cache, sets pending,
    invalidates, and publishes models-dev.refreshed. Errors are
-   logged and swallowed in the original; here they are returned.  */
-pub fn refresh(t: super::RtTodo, force: super::RtTodo, now_ms: super::RtTodo, on_event: super::RtTodo) {
+   logged and swallowed in the original; here they are returned. */
+pub fn refresh(t: &CatalogFetch, force: Option<bool>, now_ms: Option<f64>, on_event: Option<&dyn Fn(Event)>) -> RefreshOutcome {
     let force = force.unwrap_or(false);
-    let now_ms = now_ms.unwrap_or((now_ms)(()));
-    {
-        let stored = match t.memory_meta {
-            Some(meta) => Some(meta),
-            None => match (read_meta)(t) {
-                Some(meta) if (meta.version == Some(t.options.app_version)) => Some(meta),
-                _ => None,
-            },
-        };
-        if ((!force) && match stored {
-            Some(meta) => ((now_ms - meta.updated_at) < (crate::models_catalog::cache_ttl_ms as f64)),
-            None => false,
-        }) {
-            Skipped_fresh
-        } else {
-            {
-                let etag = if (!force) {
-                    match stored {
-                        Some(meta) if (meta.digest != None) => meta.etag,
-                        _ => None,
+    let now_ms = now_ms.unwrap_or_else(super::p01::now_ms);
+    let stored = match &*t.memory_meta.lock() {
+        Some(meta) => Some(meta.clone()),
+        None => match read_meta(t) {
+            Some(meta) if meta.version == Some(t.options.app_version.clone()) => Some(meta),
+            _ => None,
+        },
+    };
+    if !force {
+        if let Some(meta) = &stored {
+            if now_ms - meta.updated_at < crate::models_catalog::cache_ttl_ms() as f64 {
+                return RefreshOutcome::Skipped_fresh;
+            }
+        }
+    }
+    let etag = if !force {
+        match &stored {
+            Some(meta) if meta.digest.is_some() => meta.etag.clone(),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    crate::gc_policy::trace("refresh.fetch_start");
+    match fetch_api(t, etag) {
+        Err(error) => RefreshOutcome::Failed(error),
+        Ok(response) => {
+            crate::gc_policy::trace("refresh.fetched");
+            /* the read chunks are garbage now; let the decode reuse
+               their pages instead of growing the heap past them */
+            if response.is_some() {
+                crate::gc_policy::reclaim_gently();
+                crate::gc_policy::trace("refresh.reclaimed");
+            }
+            let digest = response.as_ref().map(|r| crate::free_models::body_digest(r.body.clone()));
+            if !force {
+                if let Some(meta) = &stored {
+                    if response.is_none() || meta.digest == digest {
+                        with_state_lock(t, || {
+                            *t.pending.lock() = None;
+                        });
+                        let meta = meta.clone();
+                        let _ = write_meta(t, crate::models_catalog::CacheMeta {
+                            updated_at: now_ms,
+                            version: Some(t.options.app_version.clone()),
+                            etag: match &response {
+                                Some(r) if r.etag.is_some() => r.etag.clone(),
+                                _ => meta.etag.clone(),
+                            },
+                            digest: meta.digest.clone(),
+                        });
+                        return RefreshOutcome::Unchanged;
                     }
-                } else {
-                    None
-                };
-                {
-                    crate::gc_policy::trace("refresh.fetch_start");
-                    match (fetch_api)(t, etag) {
-                        Error(error) => Failed(error),
-                        Ok(response) => {
-                            crate::gc_policy::trace("refresh.fetched");
-                            {
-                                if response.is_some() {
-                                    {
-                                        crate::gc_policy::reclaim_gently(());
-                                        crate::gc_policy::trace("refresh.reclaimed")
-                                    };
-                                };
-                                {
-                                    /* the read chunks are garbage now; let the decode reuse
-           their pages instead of growing the heap past them  */
-                                    let digest = response.map(|r| crate::free_models::body_digest(r.body));
-                                    if ((!force) && match stored {
-                                        Some(meta) => ((response == None) || (meta.digest == digest)),
-                                        None => false,
-                                    }) {
-                                        {
-                                            (with_state_lock)(t, |()| { t.pending = None; });
-                                            {
-                                                let meta = stored.unwrap_or_else(|| panic!("Invalid_argument Option.get"));
-                                                {
-                                                    { let _ = (write_meta)(t, { updated_at: now_ms, version: Some(t.options.app_version), etag: match response {
-                                                        Some(r) if (r.etag != None) => r.etag,
-                                                        _ => meta.etag,
-                                                    }, ..meta.clone() }); };
-                                                    Unchanged
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        match (response, digest) {
-                                            (None, _ | _, None) => Unchanged,
-                                            (Some(response), Some(digest)) => match crate::free_models::decode_fetch_response(response) {
-                                                Error(message) => Failed(FetchError { message, status: None }),
-                                                Ok(crate::free_models::Empty_catalog) => Ignored_empty,
-                                                Ok(crate::free_models::Not_modified) => Unchanged,
-                                                Ok(crate::free_models::Updated(/* RT-TODO: record pattern type */ { catalog, date_costs, etag, digest: _ })) => {
-                                                    crate::gc_policy::trace("refresh.decoded");
-                                                    {
-                                                        /* stays resident (pending, callbacks): share it
-                     like the startup decode  */
-                                                        let catalog = crate::hashcons_obj::share(catalog);
-                                                        {
-                                                            crate::gc_policy::trace("refresh.shared");
-                                                            {
-                                                                { let _ = (write_cache)(date_costs, t, now_ms, catalog, etag, digest); };
-                                                                {
-                                                                    crate::gc_policy::trace("refresh.cache_written");
-                                                                    {
-                                                                        (with_state_lock)(t, |()| {
-                                                                            { t.pending = Some(catalog, date_costs); };
-                                                                            {
-                                                                                { t.bundled_cache = None; };
-                                                                                { t.cached = None; }
-                                                                            }
-                                                                        });
-                                                                        {
-                                                                            match on_event {
-                                                                                /* The refreshed catalog supersedes the
-                         bundled decode; do not keep both raw
-                         copies resident.  */
-                                                                                Some(publish) => (publish)(Refreshed),
-                                                                                None => (),
-                                                                            };
-                                                                            Refreshed_catalog(catalog)
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                },
-                                            },
-                                        }
-                                    }
-                                }
+                }
+            }
+            match (response, digest) {
+                (None, _) | (_, None) => RefreshOutcome::Unchanged,
+                (Some(response), Some(digest)) => {
+                    match crate::free_models::decode_fetch_response(response) {
+                        Err(message) => RefreshOutcome::Failed(FetchError { message, status: None }),
+                        Ok(crate::free_models::FetchOutcome::Empty_catalog) => RefreshOutcome::Ignored_empty,
+                        Ok(crate::free_models::FetchOutcome::Not_modified) => RefreshOutcome::Unchanged,
+                        Ok(crate::free_models::FetchOutcome::Updated { catalog, date_costs, etag, digest: _ }) => {
+                            /* stays resident (pending, callbacks): share it
+                               like the startup decode */
+                            crate::gc_policy::trace("refresh.decoded");
+                            let catalog = crate::hashcons_obj::share(catalog);
+                            crate::gc_policy::trace("refresh.shared");
+                            let _ = write_cache(t, now_ms, &catalog, etag, digest, Some(date_costs.clone()));
+                            crate::gc_policy::trace("refresh.cache_written");
+                            let pending_catalog = catalog.clone();
+                            with_state_lock(t, move || {
+                                *t.pending.lock() = Some((pending_catalog, date_costs));
+                                /* The refreshed catalog supersedes the
+                                   bundled decode; do not keep both raw
+                                   copies resident. */
+                                *t.bundled_cache.lock() = None;
+                                *t.cached.lock() = None;
+                            });
+                            if let Some(publish) = on_event {
+                                publish(Event::Refreshed);
                             }
-                        },
+                            RefreshOutcome::Refreshed_catalog(catalog)
+                        }
                     }
                 }
             }
         }
     }
 }
-
-// RT-STUB: Digest.string
-pub fn stub_digest_string(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Digest.string") }
-// RT-STUB: Digest.to_hex
-pub fn stub_digest_to_hex(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Digest.to_hex") }
-// RT-STUB: Marshal.from_channel
-pub fn stub_marshal_from_channel(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Marshal.from_channel") }
-// RT-STUB: Marshal.to_channel
-pub fn stub_marshal_to_channel(_a0: super::RtTodo, _a1: super::RtTodo, _a2: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Marshal.to_channel") }
-// RT-STUB: Mutex.create
-pub fn stub_mutex_create(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Mutex.create") }
-// RT-STUB: Mutex.lock
-pub fn stub_mutex_lock(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Mutex.lock") }
-// RT-STUB: Mutex.unlock
-pub fn stub_mutex_unlock(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Mutex.unlock") }
-// RT-STUB: Obj.field
-pub fn stub_obj_field(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Obj.field") }
-// RT-STUB: Obj.is_block
-pub fn stub_obj_is_block(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Obj.is_block") }
-// RT-STUB: Obj.is_int
-pub fn stub_obj_is_int(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Obj.is_int") }
-// RT-STUB: Obj.obj
-pub fn stub_obj_obj(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Obj.obj") }
-// RT-STUB: Obj.repr
-pub fn stub_obj_repr(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Obj.repr") }
-// RT-STUB: Obj.size
-pub fn stub_obj_size(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Obj.size") }
-// RT-STUB: Obj.tag
-pub fn stub_obj_tag(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Obj.tag") }
-// RT-STUB: Scanf.sscanf
-pub fn stub_scanf_sscanf(_a0: super::RtTodo, _a1: super::RtTodo, _a2: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Scanf.sscanf") }
-// RT-STUB: Thread.create
-pub fn stub_thread_create(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Thread.create") }
-// RT-STUB: Thread.delay
-pub fn stub_thread_delay(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Thread.delay") }
-// RT-STUB: Unix.close
-pub fn stub_unix_close(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.close") }
-// RT-STUB: Unix.error_message
-pub fn stub_unix_error_message(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.error_message") }
-// RT-STUB: Unix.gmtime
-pub fn stub_unix_gmtime(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.gmtime") }
-// RT-STUB: Unix.in_channel_of_descr
-pub fn stub_unix_in_channel_of_descr(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.in_channel_of_descr") }
-// RT-STUB: Unix.openfile
-pub fn stub_unix_openfile(_a0: super::RtTodo, _a1: super::RtTodo, _a2: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.openfile") }
-// RT-STUB: Unix.out_channel_of_descr
-pub fn stub_unix_out_channel_of_descr(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.out_channel_of_descr") }
-// RT-STUB: Unix.pipe
-pub fn stub_unix_pipe(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.pipe") }
-// RT-STUB: Unix.waitpid
-pub fn stub_unix_waitpid(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.waitpid") }
-// RT-STUB: Unix.write
-pub fn stub_unix_write(_a0: super::RtTodo, _a1: super::RtTodo, _a2: super::RtTodo, _a3: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.write") }

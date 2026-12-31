@@ -97,7 +97,7 @@ pub fn video_result_of(
             &format!(
                 "{} reported an unknown job status: {}",
                 name,
-                crate::json::to_string(Json::String(raw_status.clone()))
+                crate::json::to_string(&Json::String(raw_status.clone()))
             ),
         ),
         Some("running") => {

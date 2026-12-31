@@ -6,71 +6,89 @@
    touched, by rename to a timestamped backup, never deletion;
    other plugins and config are left alone. */
 
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn timestamp() {
-  let t = unix::localtime (unix::gettimeofday ());
-  format! "%04d%02d%02d-%02d%02d%02d" (t.unix::tm_year + 1900)
-    (t.unix::tm_mon + 1) t.unix::tm_mday t.unix::tm_hour t.unix::tm_min
-    t.unix::tm_sec
-
-
+fn concat(dir: &str, name: &str) -> String {
+    // Filename.concat
+    if dir.is_empty() || dir == "." {
+        name.to_string()
+    } else if dir.ends_with('/') {
+        format!("{}{}", dir, name)
+    } else {
+        format!("{}/{}", dir, name)
+    }
 }
-pub fn backup_path(path: RtAny, stamp: RtAny) {
-  pub fn go(n: RtAny) {  };
-    let mut candidate = 
-      if n = 0 { path + ".bak-" + stamp
-      } else { format! "%s.bak-%s-%d" path stamp n
-    if sys::file_exists candidate { go (n + 1) } else { candidate
-  go 0
 
+pub fn timestamp() -> String {
+    // RT-STUB: Unix.localtime has no std equivalent and crate::cshim
+    // has no localtime entry yet (rt/C-SHIM.md); loud panic rather
+    // than a UTC stamp masquerading as local time.
+    panic!("RT-STUB: Unix.localtime (crate::cshim localtime missing)")
+}
 
+pub fn backup_path(path: &str, stamp: &str) -> String {
+    let mut n = 0i64;
+    loop {
+        let candidate = if n == 0 {
+            format!("{}.bak-{}", path, stamp)
+        } else {
+            format!("{}.bak-{}-{}", path, stamp, n)
+        };
+        if !std::path::Path::new(&candidate).exists() {
+            return candidate;
+        }
+        n += 1;
+    }
+}
 
-}}}
-pub fn targets(config: RtAny, cwd: RtAny) {
-  [
-    filename::concat config "codex-skin.json",
-    filename::concat (filename::concat config "plugin") "codex-skin",
-    filename::concat (filename::concat cwd ".opencode") "codex-skin.json",
-    filename::concat
-      (filename::concat (filename::concat cwd ".opencode") "plugin")
-      "codex-skin";
-  ]
+pub fn targets(config: &str, cwd: &str) -> Vec<String> {
+    vec![
+        concat(config, "codex-skin.json"),
+        concat(&concat(config, "plugin"), "codex-skin"),
+        concat(&concat(cwd, ".opencode"), "codex-skin.json"),
+        concat(
+            &concat(&concat(cwd, ".opencode"), "plugin"),
+            "codex-skin",
+        ),
+    ]
+}
 
 /* Returns the lines to print. */
-
+pub fn run_with(config: Option<String>, cwd: Option<String>) -> Vec<String> {
+    let config = match config {
+        Some(config) => config,
+        None => crate::platform::paths::current().config,
+    };
+    let cwd = cwd.unwrap_or_else(|| {
+        std::env::current_dir()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    });
+    let stamp = timestamp();
+    let mut seen: Vec<String> = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
+    for path in targets(&config, &cwd) {
+        if seen.contains(&path) {
+            continue;
+        }
+        seen.push(path.clone());
+        if std::path::Path::new(&path).exists() {
+            let backup = backup_path(&path, &stamp);
+            match std::fs::rename(&path, &backup) {
+                Ok(()) => {
+                    lines.push(format!("cleaned {} -> {}", path, backup))
+                }
+                Err(error) => {
+                    lines.push(format!("failed {}: {}", path, error))
+                }
+            }
+        }
+    }
+    if lines.is_empty() {
+        vec!["no legacy codex state found".to_string()]
+    } else {
+        lines
+    }
 }
-pub fn run(config: Option<RtAny>, cwd: Option<RtAny>) {
-  let mut config =
-    match config {
-    Some(config) => config
-    None => (crate::platform::paths::current ()).crate::platform::paths::config
-  let mut cwd = option::value cwd /*~*/default: (sys::getcwd ());
-  let mut stamp = timestamp ();
-  let mut seen = hashtbl::create 8;
-  let mut lines = ref [];
-  list::iter
-    (|path|
-      if !(hashtbl::mem seen path) { {
-        hashtbl::add seen path (),
-        if sys::file_exists path { {
-          let mut backup = backup_path path stamp;
-          /*RT-TODO: try*/
-            unix::rename path backup,
-            lines =
-              format! "cleaned %s -> %s" path backup /*RT-TODO: cons ::*/ , *lines
-          { // RT-TODO: with unix::Unix_error (error, _, _) ->
-            lines =
-              format! "failed %s: %s" path
-                (unix::error_message error)
-              /*RT-TODO: cons ::*/ , *lines
 
-      })
-    (targets config cwd);
-  Vec<Match>::rev *lines {
-  [] => [ "no legacy codex state found" ]
-  lines => lines
-
-
-
-
-}}}}}}}
+pub fn run() -> Vec<String> {
+    run_with(None, None)
+}

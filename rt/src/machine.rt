@@ -92,15 +92,15 @@ pub fn status_type(status: &Status) -> &'static str {
 // --- decoding ---
 
 pub fn string_field(json: &crate::json::Json, key: &str) -> Option<String> {
-    match crate::json::find(key, json.clone()) {
+    match crate::json::find(key, json) {
         Some(crate::json::Json::String(s)) => Some(s),
         _ => None,
     }
 }
 
 pub fn int_field(json: &crate::json::Json, key: &str) -> Option<i64> {
-    match crate::json::find(key, json.clone()) {
-        Some(value) => crate::json::as_int(value),
+    match crate::json::find(key, json) {
+        Some(value) => crate::json::as_int(&value),
         None => None,
     }
 }
@@ -118,13 +118,13 @@ pub fn decode_refusal(json: &crate::json::Json) -> Option<Refusal> {
 
 pub fn decode_connection(json: &crate::json::Json) -> Option<Connection> {
     let kind = string_field(json, "type")?;
-    let route = crate::json::find("route", json.clone());
+    let route = crate::json::find("route", json);
     Some(Connection {
         kind,
         route_path: route.as_ref().and_then(|route| string_field(route, "path")),
         rtt: route.as_ref().and_then(|route| {
-            crate::json::find("rtt", route.clone())
-                .and_then(crate::json::as_float)
+            crate::json::find("rtt", route)
+                .and_then(|value| crate::json::as_float(&value))
         }),
     })
 }
@@ -137,11 +137,11 @@ pub fn decode_status(json: &crate::json::Json) -> Option<Status> {
             os: string_field(json, "os").unwrap_or_default(),
             arch: string_field(json, "arch").unwrap_or_default(),
             version: string_field(json, "version"),
-            connection: crate::json::find("connection", json.clone())
+            connection: crate::json::find("connection", json)
                 .and_then(|value| decode_connection(&value)),
         }),
         Some("incompatible") => {
-            let reason = crate::json::find("reason", json.clone())?;
+            let reason = crate::json::find("reason", json)?;
             decode_refusal(&reason).map(Status::Incompatible)
         }
         _ => None,
@@ -150,7 +150,7 @@ pub fn decode_status(json: &crate::json::Json) -> Option<Status> {
 
 pub fn decode_info(json: &crate::json::Json) -> Option<Info> {
     let id = string_field(json, "id")?;
-    let status = crate::json::find("status", json.clone())?;
+    let status = crate::json::find("status", json)?;
     decode_status(&status).map(|status| Info { id, status })
 }
 
@@ -166,7 +166,7 @@ pub fn decode_invite(json: &crate::json::Json) -> Option<Invite> {
     let name = string_field(json, "name")?;
     let join = string_field(json, "join")?;
     let expires = int_field(json, "expires")?;
-    let reach = match crate::json::find("reach", json.clone()) {
+    let reach = match crate::json::find("reach", json) {
         Some(crate::json::Json::Array(items)) => Some(
             items.iter().filter_map(decode_reach).collect()),
         _ => None,
@@ -185,7 +185,7 @@ pub fn decode_update_result(json: &crate::json::Json) -> Option<UpdateResult> {
 }
 
 pub fn decode_error(status: i64, body: String) -> ApiError {
-    match crate::json::parse(body) {
+    match crate::json::parse(&body) {
         Ok(json) => match string_field(&json, "_tag") {
             Some(tag) => ApiError {
                 tag,
@@ -340,7 +340,7 @@ pub fn format_add(name: &str, join: &str, expires: i64, reach: &[Reach],
 }
 
 pub fn json_string(s: &str) -> String {
-    crate::json::to_string(crate::json::Json::String(s.to_string()))
+    crate::json::to_string(&crate::json::Json::String(s.to_string()))
 }
 
 pub fn format_error(name: Option<String>, error: &ApiError) -> String {
@@ -420,7 +420,7 @@ pub fn machine_reach(urls: &[String]) -> Vec<Reach> {
     let mut parsed: Vec<(String, bool)> = Vec::new();
     for raw in urls {
         let split: Option<(String, String, String)> =
-            crate::service::split_url(raw.clone());
+            crate::service::split_url(raw);
         if let Some((scheme, authority, _)) = split {
             if !authority.is_empty() {
                 let ws_scheme = if scheme == "https" { "wss" } else { "ws" };
@@ -457,8 +457,8 @@ pub struct Client {
 }
 
 pub fn data_of(body: String) -> Option<crate::json::Json> {
-    match crate::json::parse(body) {
-        Ok(json) => crate::json::find("data", json),
+    match crate::json::parse(&body) {
+        Ok(json) => crate::json::find("data", &json),
         Err(_) => None,
     }
 }
@@ -494,8 +494,8 @@ pub fn list(client: &Client) -> Result<Vec<Info>, ApiError> {
 
 pub fn info_urls(client: &Client) -> Result<Vec<String>, ApiError> {
     call(client, "GET".to_string(), "/api/info".to_string(), None,
-        &|body| match crate::json::parse(body) {
-            Ok(json) => match crate::json::find("urls", json) {
+        &|body| match crate::json::parse(&body) {
+            Ok(json) => match crate::json::find("urls", &json) {
                 Some(crate::json::Json::Array(items)) => Some(items.into_iter()
                     .filter_map(|item| match item {
                         crate::json::Json::String(s) => Some(s),
@@ -770,7 +770,7 @@ pub fn http_client(endpoint: crate::service::Endpoint) -> Client {
             let url = format!("{}{}", base, path);
             let mut headers: Vec<(String, String)> = {
                 let auth: Vec<(String, String)> =
-                    crate::service::auth_headers(endpoint.clone());
+                    crate::service::auth_headers(&endpoint);
                 auth
             };
             headers.push(("accept".to_string(), "application/json".to_string()));
@@ -779,22 +779,21 @@ pub fn http_client(endpoint: crate::service::Endpoint) -> Client {
                     "application/json".to_string()));
             }
             let body_text = match body {
-                Some(json) => crate::json::to_string(json),
+                Some(json) => crate::json::to_string(&json),
                 None => String::new(),
             };
             let curl_url = url.clone();
             let curl_method = method_name.clone();
-            let curl_argv = move |config: String| vec![
+            let curl_argv = move |config: &str| vec![
                 "curl".to_string(), "-sS".to_string(), "-i".to_string(),
-                "-X".to_string(), curl_method.clone(), "-K".to_string(), config,
+                "-X".to_string(), curl_method.clone(), "-K".to_string(),
+                config.to_string(),
                 "--data-binary".to_string(), "@-".to_string(), curl_url.clone(),
             ];
-            let deadline = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs_f64()).unwrap_or(0.0) + 30.0;
             let collected: Result<crate::http_engine::Collected, String> =
-                crate::http_engine::request(method_name, url, headers,
-                    Some(body_text), 0, curl_argv, deadline, true);
+                crate::http_engine::request(None, None, None, None, None,
+                    &method_name, &url, &headers, Some(&body_text), 0,
+                    &curl_argv);
             match collected {
                 Err(message) => Err(plain_error(message)),
                 Ok(collected) => {

@@ -1,322 +1,374 @@
 // Ported from lib/server_media.ml (ococ 0.1.249)
 // part 02 of server_media
-
 use super::*;
-pub fn gen_error_response(arg0: RtTodo) -> crate::http_server::Response { match arg0 {
-  Model_not_found { provider, model, message } =>
-      error( "ModelNotFoundError"
-        [
-          ("providerID".to_string(), crate::json::Json::String(provider)),
-          ("modelID".to_string(), crate::json::Json::String(model)),
-        ], message),
-  Unsupported_model { provider, model, capability, message } =>
-      error( "UnsupportedModelError"
-        [
-          ("providerID".to_string(), crate::json::Json::String(provider)),
-          ("modelID".to_string(), crate::json::Json::String(model)),
-          ("capability".to_string(), crate::json::Json::String(capability)),
-        ], message),
-  Invalid_request { message, field } => invalid field message,
-  Provider_request { provider, reason, message, status, retry_after_ms } =>
-      error( "ProviderRequestError"
-        (vec!rt_append(rt_append([ ("providerID".to_string(), crate::json::Json::String(provider)), ("reason".to_string(), crate::json::Json::String(reason)) ], (match status {
-           Some(status) => vec![ ("status".to_string(), crate::json::Json::Number((string_of_int status))) ],
-           None => Vec::new())),
-        }, match) retry_after_ms {
-        Some(ms) => vec![ ("retryAfterMs".to_string(), crate::json::Json::Number((string_of_int ms))) ],
-        None => Vec::new())),
+use crate::http_server::{Request, Response};
+use crate::json::Json;
+pub fn gen_error_response(gen_error: GenError) -> Response {
+    match gen_error {
+        GenError::Model_not_found { provider, model, message } => error(
+            "ModelNotFoundError".to_string(),
+            vec![
+                ("providerID".to_string(), Json::String(provider)),
+                ("modelID".to_string(), Json::String(model)),
+            ],
+            message,
+        ),
+        GenError::Unsupported_model { provider, model, capability, message } => error(
+            "UnsupportedModelError".to_string(),
+            vec![
+                ("providerID".to_string(), Json::String(provider)),
+                ("modelID".to_string(), Json::String(model)),
+                ("capability".to_string(), Json::String(capability)),
+            ],
+            message,
+        ),
+        GenError::Invalid_request { message, field } => invalid(field, None, message),
+        GenError::Provider_request { provider, reason, message, status, retry_after_ms } => {
+            let mut fields = vec![
+                ("providerID".to_string(), Json::String(provider)),
+                ("reason".to_string(), Json::String(reason)),
+            ];
+            if let Some(status) = status {
+                fields.push(("status".to_string(), Json::Number(string_of_int(status))));
+            }
+            if let Some(ms) = retry_after_ms {
+                fields.push(("retryAfterMs".to_string(), Json::Number(string_of_int(ms))));
+            }
+            error("ProviderRequestError".to_string(), fields, message)
         }
-        message,
-  Unavailable { message, service } => unavailable service message,
-  Video_not_found { id, message } =>
-      error( "VideoNotFoundError" [ ("videoID".to_string(), crate::json::Json::String(id)) ], message)
-
+        GenError::Unavailable { message, service } => unavailable(service, message),
+        GenError::Video_not_found { id, message } => error(
+            "VideoNotFoundError".to_string(),
+            vec![("videoID".to_string(), Json::String(id))],
+            message,
+        ),
+    }
+}
 // Model.Ref { id, providerID, variant? }
- }
-} // RT-TODO: value binding, call-site shape
-
-
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub struct ModelRef {
     pub provider: String,
     pub id: String,
     pub variant: Option<String>,
 }
-
-
-pub fn model_ref_of_json(arg0: crate::json::Json) -> (RtTodo, RtTodo) { match arg0 {
-  value @ crate::json::Json::Object(_) => (
-      match (string_field( value, "providerID".to_string()), string_field( value, "id".to_string())) {
-      Some(provider), Some( id, if, provider) != "" && id != "" =>
-          Some ModelRef { provider, id, variant:  string_field( value, "variant".to_string()) },
-      _ => None,
-      }
-  _ => None,
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn model_ref(payload: crate::json::Json) -> Option<RtTodo> {
-  match rt_json_find("model".to_string(), &payload) {
-  Some(value) => model_ref_of_json( value),
-  None => None,
-}}
-
-
+pub fn model_ref_of_json(value: &Json) -> Option<ModelRef> {
+    if !matches!(value, Json::Object(_)) {
+        return None;
+    }
+    match (
+        string_field(value, "providerID".to_string()),
+        string_field(value, "id".to_string()),
+    ) {
+        (Some(provider), Some(id)) if provider != "" && id != "" => Some(ModelRef {
+            provider,
+            id,
+            variant: string_field(value, "variant".to_string()),
+        }),
+        _ => None,
+    }
+}
+pub fn model_ref(payload: &Json) -> Option<ModelRef> {
+    rt_json_find("model".to_string(), payload)
+        .and_then(|value| model_ref_of_json(&value))
+}
 #[derive(Drop)]
 pub struct GenerateOps {
-    pub text: Box<dyn Fn(String, Option<ModelRef>) -> Result<String, crate::server_media::GenError> + Drop>,
-    pub image: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, crate::server_media::GenError> + Drop>,
-    pub decisions: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, crate::server_media::GenError> + Drop>,
-    pub transcription: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, crate::server_media::GenError> + Drop>,
-    pub speech: Box<dyn Fn(crate::json::Json) -> Result<(String, String), crate::server_media::GenError> + Drop>,
-    pub video_create: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, crate::server_media::GenError> + Drop>,
-    pub video_get: Box<dyn Fn(String) -> Result<crate::json::Json, crate::server_media::GenError> + Drop>,
+    pub text: Box<dyn Fn(String, Option<ModelRef>) -> Result<String, GenError> + Send + Drop>,
+    pub image: Box<dyn Fn(Json) -> Result<Json, GenError> + Send + Drop>,
+    pub decisions: Box<dyn Fn(Json) -> Result<Json, GenError> + Send + Drop>,
+    pub transcription: Box<dyn Fn(Json) -> Result<Json, GenError> + Send + Drop>,
+    pub speech: Box<dyn Fn(Json) -> Result<(String, String), GenError> + Send + Drop>,
+    pub video_create: Box<dyn Fn(Json) -> Result<Json, GenError> + Send + Drop>,
+    pub video_get: Box<dyn Fn(String) -> Result<Json, GenError> + Send + Drop>,
 }
-
-
+fn unavailable_error() -> GenError {
+    GenError::Unavailable {
+        message: "Generation credentials are unavailable".to_string(),
+        service: None,
+    }
+}
 pub fn unavailable_ops() -> GenerateOps {
-  let mut unavailable = |_|
-    Err
-      (Unavailable
-         { message:  "Generation credentials are unavailable"; service:  None })
-  ;
-  GenerateOps { text: 
-      (|prompt, _, model|
-        match model {
-        None =>
-            Err
-              (Unavailable
-                 {
-                   message: 
-                     "No model specified and no supported model is available";
-                   service = None;
-                 }),
-        Some(_) => unavailable ());
+    GenerateOps {
+        text: Box::new(|_prompt, model| match model {
+            None => Err(GenError::Unavailable {
+                message: "No model specified and no supported model is available".to_string(),
+                service: None,
+            }),
+            Some(_) => Err(unavailable_error()),
+        }),
+        image: Box::new(|_| Err(unavailable_error())),
+        decisions: Box::new(|_| Err(unavailable_error())),
+        transcription: Box::new(|_| Err(unavailable_error())),
+        speech: Box::new(|_| Err(unavailable_error())),
+        video_create: Box::new(|_| Err(unavailable_error())),
+        video_get: Box::new(|id| {
+            Err(GenError::Video_not_found {
+                message: format!("Video not found: {}", id),
+                id,
+            })
+        }),
+    }
+}
+pub fn valid_aspect(aspect: &str) -> bool {
+    let parts: Vec<&str> = aspect.split(':').collect();
+    match parts.as_slice() {
+        [w, h] => {
+            let number = |s: &str| {
+                !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit() || c == b'.')
+            };
+            number(w) && number(h)
         }
-    image:  unavailable, decisions:  unavailable, transcription:  unavailable, speech:  unavailable, video_create:  unavailable, video_get: 
-      (|id|
-        Err
-          (Video_not_found
-             { id; message:  format!("Video not found: {{}}", id) })) }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn valid_aspect(aspect: String) -> Vec<RtTodo> {
-  match rt_string_split_on_char(b':', aspect) {
-  [ w, h ] =>
-      let mut number = |s|
-        s != ""
-        && rt_string_for_all((|c| (c >= b'0' && c <= b'9') || c == b'.'), s)
-      ;
-      number( w) && number( h),
-  _ => false,
-}}
-
-
-pub fn valid_file(image: Option<bool>, value: RtTodo) -> String {
-  let image = rt_option_value(image, false);
-  match (string_field( value, "data".to_string()), string_field( value, "mime".to_string())) {
-  (Some(_), Some(mime)) =>
-      (!image)
-      || (rt_string_length(mime) >= 6
-          && rt_string_lowercase_ascii((rt_string_sub(mime, 0, 6))) == "image/"),
-  _ => false,
-}}
-
-
-pub fn generate_handler(ops: GenerateOps, operation: String, request: RtTodo, params: Vec<RtTodo>) -> Result<RtTodo, RtTodo> {
-  let mut with_payload = |validate, run|
-    match parse_body( request) {
-    Err(response) => Some(response),
-    Ok(payload) => (
-        match validate payload {
-        Some(response) => Some(response),
-        None => run payload),
-        },
+        _ => false,
     }
-  ;
-  let mut require_model = |payload|
-    match model_ref( payload) {
-    Some(_) => None,
-    None => Some(invalid("model" "model is required"),
+}
+pub fn valid_file(image: bool, value: &Json) -> bool {
+    match (
+        string_field(value, "data".to_string()),
+        string_field(value, "mime".to_string()),
+    ) {
+        (Some(_), Some(mime)) => {
+            !image
+                || (mime.len() >= 6
+                    && mime[..6].to_ascii_lowercase() == "image/")
+        }
+        _ => false,
     }
-  ;
-  match operation {
-  "generate.text" | "generate.textLegacy" =>
-      with_payload
-        (|payload|
-          match string_field( payload, "prompt".to_string()) {
-          Some(_) => None,
-          None => Some(invalid("prompt" "prompt is required")),
-          }
-        (|payload|
-          let prompt = rt_option_get((string_field( payload, "prompt".to_string()))) ;
-          Some
-            (match ops.text prompt , (model_ref( payload)) {
-             Ok(text) =>
-                 data (crate::json::Json::Object(vec![ ("text".to_string(), crate::json::Json::String(text)) ])),
-             Err(e) => gen_error_response( e))),
+}
+pub fn generate_handler(
+    ops: &GenerateOps,
+    operation: &str,
+    request: &Request,
+    params: Vec<(String, String)>,
+) -> Option<Response> {
+    let require_model = |payload: &Json| match model_ref(payload) {
+        Some(_) => None,
+        None => Some(invalid(
+            Some("model".to_string()),
+            None,
+            "model is required".to_string(),
+        )),
+    };
+    let with_payload = |validate: &dyn Fn(&Json) -> Option<Response>,
+                        run: &dyn Fn(Json) -> Option<Response>|
+     -> Option<Response> {
+        match parse_body(request) {
+            Err(response) => Some(response),
+            Ok(payload) => match validate(&payload) {
+                Some(response) => Some(response),
+                None => run(payload),
             },
-  "generate.image" =>
-      with_payload
-        (|payload|
-          match require_model( payload) {
-          response @ Some( _) => response,
-          None => (
-              match string_field( payload, "prompt".to_string()) {
-              None => Some(invalid("prompt" "prompt is required"),
-              Some(_) => (
-                  match string_field( payload, "aspect".to_string()) {
-                  Some(aspect) if !(valid_aspect( aspect)) =>
-                      Some(invalid("aspect" "Invalid aspect ratio"),
-                  _ => (
-                      match rt_json_find("images".to_string(), &payload) {
-                      | Some(crate::json::Json::Array(images))
-                        if /*RT-TODO guard*/ !(rt_list_for_all(valid_file, images)) =>
-                          Some
-                            (invalid("images" "Invalid image file")
-                      _ => None)))),
-                      },
-                  },
-              },
-          }
-        (|payload|
-          Some
-            (match ops.image payload {
-             Ok(result) => data( result),
-             Err(e) => gen_error_response( e))),
+        }
+    };
+    match operation {
+        "generate.text" | "generate.textLegacy" => with_payload(
+            &|payload| match string_field(payload, "prompt".to_string()) {
+                Some(_) => None,
+                None => Some(invalid(
+                    Some("prompt".to_string()),
+                    None,
+                    "prompt is required".to_string(),
+                )),
             },
-  "generate.decisions" =>
-      with_payload
-        (|payload|
-          match require_model( payload) {
-          response @ Some( _) => response,
-          None => (
-              match rt_json_find("questions".to_string(), &payload) {
-              Some(crate::json::Json::Array(questions)) if questions != Vec::new() =>
-                  let names =
-                    rt_list_filter_map
-                      (|q| string_field q "name")
-                      questions
-                  ;
-                  if rt_list_length(&names) != rt_list_length(&questions) {
-                    Some
-                      (invalid("questions"
-                         "Decision questions require a name")
-                  } else { if repeated( names) {
-                    // handlers/generate.ts decisions guard
-                    Some
-                      (invalid("questions"
-                         "Decision question names must be unique")
-                  } else { None,
-              _ =>
-                  Some
-                    (invalid("questions"
-                       "questions must hold at least 1 question"))),
-              },
-          }
-        (|payload|
-          Some
-            (match ops.decisions payload {
-             Ok(result) => data( result),
-             Err(e) => gen_error_response( e))),
+            &|payload| {
+                let prompt = string_field(&payload, "prompt".to_string()).unwrap_or_default();
+                Some(match (ops.text)(prompt, model_ref(&payload)) {
+                    Ok(text) => data(Json::Object(vec![(
+                        "text".to_string(),
+                        Json::String(text),
+                    )])),
+                    Err(e) => gen_error_response(e),
+                })
             },
-  "generate.transcription" =>
-      with_payload
-        (|payload|
-          match require_model( payload) {
-          response @ Some( _) => response,
-          None => (
-              match rt_json_find("audio".to_string(), &payload) {
-              Some(audio) if valid_file( audio) => None,
-              _ => Some(invalid("audio" "audio is required"))),
-              },
-          }
-        (|payload|
-          Some
-            (match ops.transcription payload {
-             Ok(result) => data( result),
-             Err(e) => gen_error_response( e))),
+        ),
+        "generate.image" => with_payload(
+            &|payload| {
+                if let Some(response) = require_model(payload) {
+                    return Some(response);
+                }
+                if string_field(payload, "prompt".to_string()).is_none() {
+                    return Some(invalid(
+                        Some("prompt".to_string()),
+                        None,
+                        "prompt is required".to_string(),
+                    ));
+                }
+                if let Some(aspect) = string_field(payload, "aspect".to_string()) {
+                    if !valid_aspect(&aspect) {
+                        return Some(invalid(
+                            Some("aspect".to_string()),
+                            None,
+                            "Invalid aspect ratio".to_string(),
+                        ));
+                    }
+                }
+                if let Some(Json::Array(images)) =
+                    rt_json_find("images".to_string(), payload)
+                {
+                    if !images.iter().all(|image| valid_file(false, image)) {
+                        return Some(invalid(
+                            Some("images".to_string()),
+                            None,
+                            "Invalid image file".to_string(),
+                        ));
+                    }
+                }
+                None
             },
-  "generate.speech" =>
-      with_payload
-        (|payload|
-          match require_model( payload) {
-          response @ Some( _) => response,
-          None => (
-              match string_field( payload, "text".to_string()) {
-              Some(text) if text != "" => None,
-              _ =>
-                  Some(invalid("text" "text must not be empty"))),
-              },
-          }
-        (|payload|
-          Some
-            (match ops.speech payload {
-             Ok((mime, bytes)) =>
-                 {
-                   crate::http_server::status == 200;
-                   headers: 
-                     vec![
-                       ("content-type_".to_string(), mime),
-                       ("cache-control".to_string(), "no-store".to_string()),
-                     ];
-                   body = bytes;
-                 },
-             Err(e) => gen_error_response( e))),
+            &|payload| {
+                Some(match (ops.image)(payload) {
+                    Ok(result) => data(result),
+                    Err(e) => gen_error_response(e),
+                })
             },
-  "generate.video.create" =>
-      with_payload
-        (|payload|
-          match require_model( payload) {
-          response @ Some( _) => response,
-          None => (
-              match string_field( payload, "prompt".to_string()) {
-              None => Some(invalid("prompt" "prompt is required"),
-              Some(_) => (
-                  match string_field( payload, "aspect".to_string()) {
-                  | Some(aspect)
-                    if /*RT-TODO guard*/ aspect != "auto" && !(valid_aspect( aspect)) =>
-                      Some(invalid("aspect" "Invalid aspect ratio")
-                  _ => None))),
-                  },
-              },
-          }
-        (|payload|
-          Some
-            (match ops.video_create payload {
-             Ok(result) => data( result),
-             Err(e) => gen_error_response( e))),
+        ),
+        "generate.decisions" => with_payload(
+            &|payload| {
+                if let Some(response) = require_model(payload) {
+                    return Some(response);
+                }
+                match rt_json_find("questions".to_string(), payload) {
+                    Some(Json::Array(questions)) if !questions.is_empty() => {
+                        let names: Vec<String> = questions
+                            .iter()
+                            .filter_map(|q| string_field(q, "name".to_string()))
+                            .collect();
+                        if names.len() != questions.len() {
+                            Some(invalid(
+                                Some("questions".to_string()),
+                                None,
+                                "Decision questions require a name".to_string(),
+                            ))
+                        } else if repeated(names) {
+                            // handlers/generate.ts decisions guard
+                            Some(invalid(
+                                Some("questions".to_string()),
+                                None,
+                                "Decision question names must be unique".to_string(),
+                            ))
+                        } else {
+                            None
+                        }
+                    }
+                    _ => Some(invalid(
+                        Some("questions".to_string()),
+                        None,
+                        "questions must hold at least 1 question".to_string(),
+                    )),
+                }
             },
-  "generate.video.get" =>
-      let id = rt_option_value(rt_list_assoc_opt("id".to_string(), params), "".to_string());
-      Some
-        (match ops.video_get id {
-         Ok(result) => data( result),
-         Err(e) => gen_error_response( e)),
-        },
-  _ => None
-
+            &|payload| {
+                Some(match (ops.decisions)(payload) {
+                    Ok(result) => data(result),
+                    Err(e) => gen_error_response(e),
+                })
+            },
+        ),
+        "generate.transcription" => with_payload(
+            &|payload| {
+                if let Some(response) = require_model(payload) {
+                    return Some(response);
+                }
+                match rt_json_find("audio".to_string(), payload) {
+                    Some(audio) if valid_file(false, &audio) => None,
+                    _ => Some(invalid(
+                        Some("audio".to_string()),
+                        None,
+                        "audio is required".to_string(),
+                    )),
+                }
+            },
+            &|payload| {
+                Some(match (ops.transcription)(payload) {
+                    Ok(result) => data(result),
+                    Err(e) => gen_error_response(e),
+                })
+            },
+        ),
+        "generate.speech" => with_payload(
+            &|payload| {
+                if let Some(response) = require_model(payload) {
+                    return Some(response);
+                }
+                match string_field(payload, "text".to_string()) {
+                    Some(text) if text != "" => None,
+                    _ => Some(invalid(
+                        Some("text".to_string()),
+                        None,
+                        "text must not be empty".to_string(),
+                    )),
+                }
+            },
+            &|payload| {
+                Some(match (ops.speech)(payload) {
+                    Ok((mime, bytes)) => Response {
+                        status: 200,
+                        headers: vec![
+                            ("content-type".to_string(), mime),
+                            ("cache-control".to_string(), "no-store".to_string()),
+                        ],
+                        body: bytes,
+                    },
+                    Err(e) => gen_error_response(e),
+                })
+            },
+        ),
+        "generate.video.create" => with_payload(
+            &|payload| {
+                if let Some(response) = require_model(payload) {
+                    return Some(response);
+                }
+                if string_field(payload, "prompt".to_string()).is_none() {
+                    return Some(invalid(
+                        Some("prompt".to_string()),
+                        None,
+                        "prompt is required".to_string(),
+                    ));
+                }
+                if let Some(aspect) = string_field(payload, "aspect".to_string()) {
+                    if aspect != "auto" && !valid_aspect(&aspect) {
+                        return Some(invalid(
+                            Some("aspect".to_string()),
+                            None,
+                            "Invalid aspect ratio".to_string(),
+                        ));
+                    }
+                }
+                None
+            },
+            &|payload| {
+                Some(match (ops.video_create)(payload) {
+                    Ok(result) => data(result),
+                    Err(e) => gen_error_response(e),
+                })
+            },
+        ),
+        "generate.video.get" => {
+            let id = params
+                .into_iter()
+                .find(|(name, _)| name == "id")
+                .map(|(_, value)| value)
+                .unwrap_or_default();
+            Some(match (ops.video_get)(id) {
+                Ok(result) => data(result),
+                Err(e) => gen_error_response(e),
+            })
+        }
+        _ => None,
+    }
+}
 // speechTypes (core/generate.ts)
-}}
-
-
-}}
-pub fn speech_mime(format: Option<RtTodo>) -> Option<RtTodo> {
-  match format {
-  Some("wav".to_string()) => "audio/wav",
-  Some("pcm".to_string()) => "audio/pcm",
-  Some("opus".to_string()) => "audio/ogg",
-  Some("aac".to_string()) => "audio/aac",
-  Some("flac".to_string()) => "audio/flac",
-  Some("mp3".to_string()) | None => "audio/mpeg",
-  Some(_) => "application/octet-stream"
-
+pub fn speech_mime(format: Option<String>) -> String {
+    match format.as_deref() {
+        Some("wav") => "audio/wav".to_string(),
+        Some("pcm") => "audio/pcm".to_string(),
+        Some("opus") => "audio/ogg".to_string(),
+        Some("aac") => "audio/aac".to_string(),
+        Some("flac") => "audio/flac".to_string(),
+        Some("mp3") | None => "audio/mpeg".to_string(),
+        Some(_) => "application/octet-stream".to_string(),
+    }
+}
 // ================= voice (handlers/voice.ts + realtime.ts) =================
-}}
-
-
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub struct VoiceEngine {
     pub engine_id: String,
@@ -324,37 +376,45 @@ pub struct VoiceEngine {
     pub api: String,
     pub transports: Vec<String>,
 }
-
-
-pub fn voice_engines() -> Vec<String> {
-  vec![
-    VoiceEngine { engine_id:  "openai-live".to_string(), provider:  "openai".to_string(), api:  "live".to_string(), transports:  [ "webrtc" ] },
-    VoiceEngine { engine_id:  "openai-realtime".to_string(), provider:  "openai".to_string(), api:  "realtime".to_string(), transports:  [ "webrtc", "websocket" ] },
-    VoiceEngine { engine_id:  "xai-realtime".to_string(), provider:  "xai".to_string(), api:  "realtime".to_string(), transports:  [ "websocket" ] },
-    VoiceEngine { engine_id:  "gemini-live".to_string(), provider:  "google".to_string(), api:  "bidi-generate-content".to_string(), transports:  [ "websocket" ] },
-  ]
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn missing_key_message(arg0: String) -> RtTodo { match arg0 {
-  "openai" =>
-      "Voice needs an OpenAI API key on the server (a stored key or OPENAI_API_KEY). ChatGPT sign-in can't start voice sessions.",
-  "xai" =>
-      "Voice needs an xAI API key on the server (a stored key or XAI_API_KEY).",
-  "google" =>
-      "Voice needs a Google API key on the server (a stored key, GEMINI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, or GOOGLE_API_KEY)."
-  provider: >
-      format!("Voice needs an API key on the server for provider {{}}.")
-        provider,
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn missing_live_key_message() -> RtTodo {
-  "GPT-Live needs an OpenAI API key (a stored key or OPENAI_API_KEY) or an OpenCode Console connection on the server. ChatGPT sign-in can't start voice sessions."
-} // RT-TODO: value binding, call-site shape
-
-
+pub fn voice_engines() -> Vec<VoiceEngine> {
+    vec![
+        VoiceEngine {
+            engine_id: "openai-live".to_string(),
+            provider: "openai".to_string(),
+            api: "live".to_string(),
+            transports: vec!["webrtc".to_string()],
+        },
+        VoiceEngine {
+            engine_id: "openai-realtime".to_string(),
+            provider: "openai".to_string(),
+            api: "realtime".to_string(),
+            transports: vec!["webrtc".to_string(), "websocket".to_string()],
+        },
+        VoiceEngine {
+            engine_id: "xai-realtime".to_string(),
+            provider: "xai".to_string(),
+            api: "realtime".to_string(),
+            transports: vec!["websocket".to_string()],
+        },
+        VoiceEngine {
+            engine_id: "gemini-live".to_string(),
+            provider: "google".to_string(),
+            api: "bidi-generate-content".to_string(),
+            transports: vec!["websocket".to_string()],
+        },
+    ]
+}
+pub fn missing_key_message(provider: &str) -> String {
+    match provider {
+        "openai" => "Voice needs an OpenAI API key on the server (a stored key or OPENAI_API_KEY). ChatGPT sign-in can't start voice sessions.".to_string(),
+        "xai" => "Voice needs an xAI API key on the server (a stored key or XAI_API_KEY).".to_string(),
+        "google" => "Voice needs a Google API key on the server (a stored key, GEMINI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, or GOOGLE_API_KEY).".to_string(),
+        provider => format!("Voice needs an API key on the server for provider {}.", provider),
+    }
+}
+pub fn missing_live_key_message() -> String {
+    "GPT-Live needs an OpenAI API key (a stored key or OPENAI_API_KEY) or an OpenCode Console connection on the server. ChatGPT sign-in can't start voice sessions.".to_string()
+}
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub struct VoiceModel {
     pub model: String,
@@ -364,618 +424,195 @@ pub struct VoiceModel {
     pub transports: Vec<String>,
     pub available: bool,
 }
-
-
 #[derive(Drop)]
 pub struct VoiceOps {
-    pub models: Box<dyn Fn(()) -> Vec<VoiceModel> + Drop>,
-    pub connect: Box<dyn Fn(VoiceModel, Option<crate::json::Json>, crate::json::Json) -> Result<crate::json::Json, crate::server_media::GenError> + Drop>,
+    pub models: Box<dyn Fn(()) -> Vec<VoiceModel> + Send + Drop>,
+    pub connect: Box<dyn Fn(VoiceModel, Option<Json>, Json) -> Result<Json, GenError> + Send + Drop>,
 }
-
-
-pub fn voice_model_json(model: VoiceModel) -> crate::json::Json {
-  crate::json::Json::Object(vec![
-      ("model".to_string(), crate::json::Json::String(model.model)),
-      ("name".to_string(), crate::json::Json::String(model.name)),
-      ("engine".to_string(), crate::json::Json::String(model.engine.engine_id)),
-      ("provider".to_string(), crate::json::Json::String(model.provider)),
-      ("transports".to_string(),
-        crate::json::Json::Array((rt_list_map((|t| crate::json::Json::String(t)), model.transports))) ),
-      ("available".to_string(), crate::json::Json::Bool(model.available)),
+pub fn voice_model_json(model: &VoiceModel) -> Json {
+    Json::Object(vec![
+        ("model".to_string(), Json::String(model.model.clone())),
+        ("name".to_string(), Json::String(model.name.clone())),
+        ("engine".to_string(), Json::String(model.engine.engine_id.clone())),
+        ("provider".to_string(), Json::String(model.provider.clone())),
+        (
+            "transports".to_string(),
+            Json::Array(model.transports.iter().cloned().map(Json::String).collect()),
+        ),
+        ("available".to_string(), Json::Bool(model.available)),
     ])
 }
-
-
-pub fn voice_handler(ops: VoiceOps, operation: crate::json::Json, request: RtTodo) -> Result<RtTodo, RtTodo> {
-  match operation {
-  "voice.models" =>
-      let models = ops.models () ;
-      let default =
-        rt_option_map((|model| model.model), rt_list_find_opt((|model| model.available), models))
-      ;
-      Some
-        (data
-           (crate::json::Json::Object
-              (vec!rt_append([ ("models".to_string(), crate::json::Json::Array((rt_list_map(voice_model_json, models)))) ], match) default {
-              Some(default) => vec![ ("default".to_string(), crate::json::Json::String(default)) ],
-              None => Vec::new()))),
-              },
-  "voice.session" => (
-      match parse_body( request) {
-      Err(response) => Some(response),
-      Ok(payload) => (
-          match (string_field( payload, "model".to_string()), rt_json_find("transport".to_string(), &payload))
-          /*RT-TODO with*/
-          (Some(model), Some(transport)) => {
-              let models = ops.models () ;
-              match rt_list_find_opt((|m| m.model == model), models) {
-              None =>
-                  Some
-                    (invalid
-                       (crate::printf::sprintf
-                          "Unsupported voice model: {}. This server lists {}."
-                          model
-                          (match models {
-                           Vec::new() => "none",
-                           _ =>
-                               rt_string_concat(", ")
-                                 (rt_list_map((|m| m.model), models))))),
-                          },
-              Some(offer) => {
-                  let transport_type = string_field( transport, "type_".to_string()) ;
-                  match transport_type {
-                  | Some(type_)
-                    if /*RT-TODO guard*/ !(rt_list_mem(type_, offer.transports)) =>
-                      Some
-                        (invalid
-                           (format!("{{}} only supports {{}} transport")
-                              model
-                              (rt_string_concat(", ".to_string(), offer.transports))))
-                  Some("webrtc" | "websocket") =>
-                      if
-                        transport_type:  Some("webrtc".to_string())
-                        && string_field( transport, "sdp".to_string()) == None
-                      {
-                        Some
-                          (invalid("transport.sdp"
-                             "sdp is required for webrtc transport")
-                      } else {
-                        Some
-                          (match
-                             ops.connect offer
-                               , (rt_json_find("session".to_string(), &payload))
-                               transport
-                           /*RT-TODO with*/
-                           Ok(transport) =>
-                               data
-                                 (crate::json::Json::Object(vec![ ("transport".to_string(), transport) ]))
-                           Err(e) => gen_error_response( e)),
-                  _ =>
-                      Some
-                        (invalid("transport.type"
-                           "transport type_ must be webrtc or websocket")}},
-                  },
-              }
-          _ =>
-              Some
-                (invalid("model" "model and transport are required"))),
-      },
-  _ => None
-
+pub fn voice_handler(ops: &VoiceOps, operation: &str, request: &Request) -> Option<Response> {
+    match operation {
+        "voice.models" => {
+            let models = (ops.models)(());
+            let default = models
+                .iter()
+                .find(|model| model.available)
+                .map(|model| model.model.clone());
+            let mut fields = vec![(
+                "models".to_string(),
+                Json::Array(models.iter().map(voice_model_json).collect()),
+            )];
+            if let Some(default) = default {
+                fields.push(("default".to_string(), Json::String(default)));
+            }
+            Some(data(Json::Object(fields)))
+        }
+        "voice.session" => Some(match parse_body(request) {
+            Err(response) => response,
+            Ok(payload) => {
+                match (
+                    string_field(&payload, "model".to_string()),
+                    rt_json_find("transport".to_string(), &payload),
+                ) {
+                    (Some(model), Some(transport)) => {
+                        let models = (ops.models)(());
+                        let listing = if models.is_empty() {
+                            "none".to_string()
+                        } else {
+                            models.iter().map(|m| m.model.clone()).collect::<Vec<_>>().join(", ")
+                        };
+                        match models.into_iter().find(|m| m.model == model) {
+                            None => invalid(
+                                None,
+                                None,
+                                format!(
+                                    "Unsupported voice model: {}. This server lists {}.",
+                                    model,
+listing
+                                ),
+                            ),
+                            Some(offer) => {
+                                let transport_type =
+                                    string_field(&transport, "type".to_string());
+                                match transport_type.as_deref() {
+                                    Some(type_)
+                                        if !offer
+                                            .transports
+                                            .iter()
+                                            .any(|t| t == type_) =>
+                                    {
+                                        invalid(
+                                            None,
+                                            None,
+                                            format!(
+                                                "{} only supports {} transport",
+                                                model,
+                                                offer.transports.join(", ")
+                                            ),
+                                        )
+                                    }
+                                    Some("webrtc" | "websocket") => {
+                                        if transport_type.as_deref() == Some("webrtc")
+                                            && string_field(
+                                                &transport,
+                                                "sdp".to_string(),
+                                            )
+                                            .is_none()
+                                        {
+                                            invalid(
+                                                Some("transport.sdp".to_string()),
+                                                None,
+                                                "sdp is required for webrtc transport"
+                                                    .to_string(),
+                                            )
+                                        } else {
+                                            match (ops.connect)(
+                                                offer,
+                                                rt_json_find(
+                                                    "session".to_string(),
+                                                    &payload,
+                                                ),
+                                                transport,
+                                            ) {
+                                                Ok(transport) => data(Json::Object(
+                                                    vec![(
+                                                        "transport".to_string(),
+                                                        transport,
+                                                    )],
+                                                )),
+                                                Err(e) => gen_error_response(e),
+                                            }
+                                        }
+                                    }
+                                    _ => invalid(
+                                        Some("transport.type".to_string()),
+                                        None,
+                                        "transport type must be webrtc or websocket"
+                                            .to_string(),
+                                    ),
+                                }
+                            }
+                        }
+                    }
+                    _ => invalid(
+                        Some("model".to_string()),
+                        None,
+                        "model and transport are required".to_string(),
+                    ),
+                }
+            }
+        }),
+        _ => None,
+    }
+}
 // Default voice ops: no catalog/credentials fed yet, so no models
 // are offered (core/voice.ts offered() with an empty catalog).
-}}
-
-
-}
-pub fn unavailable_voice_ops() {
-  VoiceOps { models:  (|| Vec::new()), connect: 
-      (|offer, session, _, transport, _|
-        Err
-          (Unavailable(
-             {
-               message: 
-                 (if offer.engine.engine_id == "openai-live" {
+pub fn unavailable_voice_ops() -> VoiceOps {
+    VoiceOps {
+        models: Box::new(|_| Vec::new()),
+        connect: Box::new(|offer, _session, _transport| {
+            Err(GenError::Unavailable {
+                message: if offer.engine.engine_id == "openai-live" {
                     missing_live_key_message()
-                  } else { missing_key_message offer.engine.provider);
-               service = Some(offer.engine.provider);
-             }));
-  })
-
-// ================= dispatch ================= } // RT-TODO: value binding, call-site shape
-
-
+                } else {
+                    missing_key_message(&offer.engine.provider)
+                },
+                service: Some(offer.engine.provider.clone()),
+            })
+        }),
+    }
 }
-#[derive(Clone, Drop, Debug, PartialEq)]
-} // RT-TODO: close unclosed brace(s) before next item
+// ================= dispatch =================
+#[derive(Clone, Drop)]
 pub struct State {
-    pub space: crate::server_media::SpaceState,
-    pub generate_ops: GenerateOps,
-    pub voice_ops: VoiceOps,
+    pub space: SpaceState,
+    pub generate_ops: std::sync::Arc<std::sync::Mutex<Option<GenerateOps>>>,
+    pub voice_ops: std::sync::Arc<std::sync::Mutex<Option<VoiceOps>>>,
 }
-
-
 pub fn make_state() -> State {
-  State { space:  make_space_state (), generate_ops:  unavailable_ops, voice_ops:  unavailable_voice_ops() }}
-
-
-pub fn default_state() -> () {
- make_state ()
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn attach_db(state: RtTodo, db: RtTodo) -> RtTodo {
- space_attach_db( state.space, db)
+    State {
+        space: make_space_state(),
+        generate_ops: std::sync::Arc::new(std::sync::Mutex::new(Some(unavailable_ops()))),
+        voice_ops: std::sync::Arc::new(std::sync::Mutex::new(Some(unavailable_voice_ops()))),
+    }
 }
-
-
-pub fn configure(generate_ops: Option<RtTodo>, voice_ops: Option<RtTodo>, db: Option<RtTodo>) -> Option<RtTodo> {
-  (match db { Some(db) => attach_db( default_state(), db), None => () });
-  (match generate_ops {
-   Some(ops) => default_state().generate_ops == ops,
-   None => ());
-  }
-  match voice_ops {
-  Some(ops) => default_state().voice_ops == ops,
-  None => ()
-
+pub fn default_state() -> State {
+    static CELL: std::sync::OnceLock<State> = std::sync::OnceLock::new();
+    CELL.get_or_init(make_state).clone()
+}
+pub fn attach_db(state: &State, db: crate::sqlite_store::SqliteStore) {
+    space_attach_db(&state.space, db);
+}
+pub fn configure(
+    generate_ops: Option<GenerateOps>,
+    voice_ops: Option<VoiceOps>,
+    db: Option<crate::sqlite_store::SqliteStore>,
+) {
+    let state = default_state();
+    if let Some(db) = db {
+        attach_db(&state, db);
+    }
+    if let Some(ops) = generate_ops {
+        *state.generate_ops.lock() = Some(ops);
+    }
+    if let Some(ops) = voice_ops {
+        *state.voice_ops.lock() = Some(ops);
+    }
+}
 // SSE extension seam: attach every event stream to the space
 // store (Server_sse.extension shape, kept dependency-free).
-}}
-
-
-pub fn extension_open(state: RtTodo, stream: RtTodo, send: RtTodo) -> RtTodo {
- space_attach( state.space, stream, send)
-
-
-// --- payload schema validation (Effect HttpApi decode wording) ---
-// Field-level decode failures answer before the handler runs (except
-// session-location middleware routes, gated by the caller):
-// {"_tag":"InvalidRequestError","message":"Expected <type_>\n  at
-// [\"field\"]","kind":"Payload"} / "Missing key\n  at [\"field\"]".
-// Schema.optional fields accept null and report "<type_> | null" on a
-// type_ mismatch (an enum's wrong string_ reports just "<type_>");
-// optional() helper fields reject null and report plain "<type_>".
-// Verified against the v2.5.1 serve binary endpoint by endpoint.
-}
-
-
-pub fn pv_segs(segs: RtTodo) -> Vec<RtTodo> {
- rt_string_concat("".to_string(), (rt_list_map((|s| rt_str_concat(rt_str_concat("[".to_string(), s), "]".to_string())), segs)))
-}
-
-
-pub fn pv_k(name: String) -> RtTodo {
- format!("{}", name)
-}
-
-
-pub fn pv_expected(expected: RtTodo, segs: RtTodo) -> RtTodo {
-  Some
-    (payload_error
-       (format!("Expected {{}}\n  at {{}}", expected, (pv_segs( segs)))))
-}
-
-
-pub fn pv_missing(segs: String) -> String {
-  Some(payload_error (rt_str_concat("Missing key\n  at ".to_string(), pv_segs( segs))))
-}
-
-
-pub fn pv_first(checks: RtTodo) -> RtTodo {
- rt_list_find_map((|check| check), checks)
-}
-
-
-pub fn pv_suffix(null_ok: bool, expected: String) -> String {
-  if null_ok { rt_str_concat(expected, " | null".to_string()) } else { expected
-}
-
-
-}
-pub fn pv_req_string(expected: Option<String>, prefix: Option<RtTodo>, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  let expected = rt_option_value(expected, "string_".to_string());
-  let prefix = rt_option_value(prefix, Vec::new());
-  match rt_json_find(name, &payload) {
-  None => pv_missing (rt_append(prefix, vec![ pv_k( name) ])),
-  Some(crate::json::Json::String(_)) => None,
-  Some(_) => pv_expected( expected (rt_append(prefix, vec![ pv_k name ]))),
-}}
-
-
-pub fn pv_opt_string(expected: Option<String>, null_ok: Option<bool>, prefix: Option<RtTodo>, starts_with: RtTodo, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  let expected = rt_option_value(expected, "string_".to_string());
-  let null_ok = rt_option_value(null_ok, false);
-  let prefix = rt_option_value(prefix, Vec::new());
-  match rt_json_find(name, &payload) {
-  None => None,
-  Some( crate::json::Json::Null(if, null_ok)) => None,
-  Some(crate::json::Json::String(value)) => (
-      match starts_with {
-      | Some(start)
-        if /*RT-TODO guard*/ !(rt_string_length(value) >= rt_string_length(start)
-               && rt_string_sub(value, 0, (rt_string_length(start))) == start) =>
-          pv_expected
-            (format!("a string_ starting with {}", start))
-            (rt_append(prefix, vec![ pv_k( name) ]))
-      _ => None,
-      },
-  Some(_) => pv_expected (pv_suffix( null_ok, expected)) (rt_append(prefix, vec![ pv_k( name) ])),
-}}
-
-
-pub fn pv_req_bool(expected: Option<String>, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  let expected = rt_option_value(expected, "boolean".to_string());
-  match rt_json_find(name, &payload) {
-  None => pv_missing( vec![ pv_k name ]),
-  Some(crate::json::Json::Bool(_)) => None,
-  Some(_) => pv_expected( expected [ pv_k name ]),
-}}
-
-
-pub fn pv_opt_bool(expected: Option<String>, null_ok: Option<bool>, prefix: Option<RtTodo>, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  let expected = rt_option_value(expected, "boolean".to_string());
-  let null_ok = rt_option_value(null_ok, false);
-  let prefix = rt_option_value(prefix, Vec::new());
-  match rt_json_find(name, &payload) {
-  None => None,
-  Some( crate::json::Json::Null(if, null_ok)) => None,
-  Some(crate::json::Json::Bool(_)) => None,
-  Some(_) => pv_expected (pv_suffix( null_ok, expected)) (rt_append(prefix, vec![ pv_k( name) ])),
-}}
-
-
-pub fn pv_req_number(expected: Option<String>, prefix: Option<RtTodo>, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  let expected = rt_option_value(expected, "number".to_string());
-  let prefix = rt_option_value(prefix, Vec::new());
-  match rt_json_find(name, &payload) {
-  None => pv_missing (rt_append(prefix, vec![ pv_k( name) ])),
-  Some(crate::json::Json::Number(_)) => None,
-  Some(_) => pv_expected( expected (rt_append(prefix, vec![ pv_k name ]))),
-}}
-
-
-pub fn pv_opt_number(expected: Option<String>, null_ok: Option<bool>, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  let expected = rt_option_value(expected, "number".to_string());
-  let null_ok = rt_option_value(null_ok, false);
-  match rt_json_find(name, &payload) {
-  None => None,
-  Some( crate::json::Json::Null(if, null_ok)) => None,
-  Some(crate::json::Json::Number(_)) => None,
-  Some(_) => pv_expected (pv_suffix( null_ok, expected)) [ pv_k( name) ],
-}}
-
-
-pub fn pv_req_enum(expected: RtTodo, values: Vec<RtTodo>, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  match rt_json_find(name, &payload) {
-  None => pv_missing( vec![ pv_k name ]),
-  Some(crate::json::Json::String(value)) if rt_list_mem(value, values) => None,
-  Some(_) => pv_expected( expected [ pv_k name ]),
-}}
-
-
-pub fn pv_opt_enum(expected: Box<dyn Fn(RtTodo) -> RtTodo + Drop>, null_ok: Option<bool>, prefix: Option<RtTodo>, values: Vec<RtTodo>, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  let null_ok = rt_option_value(null_ok, false);
-  let prefix = rt_option_value(prefix, Vec::new());
-  match rt_json_find(name, &payload) {
-  None => None,
-  Some( crate::json::Json::Null(if, null_ok)) => None,
-  Some(crate::json::Json::String(value)) if rt_list_mem(value, values) => None,
-  Some(crate::json::Json::String(_)) => pv_expected( expected (rt_append(prefix, vec![ pv_k name ]))),
-  Some(_) => pv_expected (pv_suffix( null_ok, expected)) (rt_append(prefix, vec![ pv_k( name) ])),
-}}
-
-
-pub fn pv_req_object(expected: Option<String>, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  let expected = rt_option_value(expected, "object".to_string());
-  match rt_json_find(name, &payload) {
-  None => pv_missing( vec![ pv_k name ]),
-  Some(crate::json::Json::Object(_)) => None,
-  Some(_) => pv_expected( expected [ pv_k name ]),
-}}
-
-
-pub fn pv_opt_object(expected: Option<String>, null_ok: Option<bool>, prefix: Option<RtTodo>, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  let expected = rt_option_value(expected, "object".to_string());
-  let null_ok = rt_option_value(null_ok, false);
-  let prefix = rt_option_value(prefix, Vec::new());
-  match rt_json_find(name, &payload) {
-  None => None,
-  Some( crate::json::Json::Null(if, null_ok)) => None,
-  Some(crate::json::Json::Object(_)) => None,
-  Some(_) => pv_expected (pv_suffix( null_ok, expected)) (rt_append(prefix, vec![ pv_k( name) ]))
-
-// Array field; [elem] names the element schema for non-object
-// elements, [elem_string] requires string_ elements.
-}}
-
-
-pub fn pv_array(expected: Option<String>, elem: crate::json::Json, elem_string: Option<bool>, required: Option<bool>, null_ok: Option<bool>, prefix: Option<RtTodo>, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  let expected = rt_option_value(expected, "array".to_string());
-  let elem_string = rt_option_value(elem_string, false);
-  let required = rt_option_value(required, false);
-  let null_ok = rt_option_value(null_ok, false);
-  let prefix = rt_option_value(prefix, Vec::new());
-  match rt_json_find(name, &payload) {
-  None => if required { pv_missing (rt_append(prefix, vec![ pv_k( name) ])) } else { None,
-  Some( crate::json::Json::Null(if, null_ok)) => None,
-  Some(crate::json::Json::Array(items)) =>
-      rt_list_find_map
-        (|(index, item)|
-          let at = rt_append(prefix, vec![ pv_k( name), string_of_int( index) ]) ;
-          if elem_string {
-            match item {
-            crate::json::Json::String(_) => None,
-            _ => pv_expected("string_".to_string(), at),
-            }
-          } else {
-            match (elem, item) {
-            Some(elem), crate::json::Json::Object(_) => (
-                match elem {
-                "PromptInput.FileAttachment" => (
-                    match rt_json_find("uri".to_string(), &item) {
-                    None => pv_missing (rt_append(at, vec![ pv_k( "uri") ])),
-                    Some(crate::json::Json::String(_)) => None,
-                    Some(_) => pv_expected( "string_" (rt_append(at, vec![ pv_k "uri" ])))),
-                    },
-                "Form.Field" => (
-                    match (rt_json_find("key".to_string(), &item), rt_json_find("type_".to_string(), &item)) {
-                    | Some(crate::json::Json::String(_)), Some(crate::json::Json::String(type_))
-                      if /*RT-TODO guard*/ rt_list_mem(type_)
-                             [ "string_", "number", "integer", "boolean",
-                               "multiselect", "external" ] =>
-                        None
-                    _ => pv_expected( elem, at)),
-                    },
-                "Generate.File" =>
-                    pv_first(
-                      vec![ pv_req_string , at item "data".to_string(),
-                        pv_req_string , at item "mime".to_string(),
-                        pv_opt_string , at item "name" ]),
-                "Permission.Rule" =>
-                    pv_first(
-                      vec![ pv_req_string , at item "action",
-                        pv_req_string , at item "resource",
-                        pv_opt_enum("Permission.Effect".to_string(), at
-                          [ "allow", "deny", "ask" ] item "effect",
-                        (match rt_json_find("effect".to_string(), &item) {
-                         None => pv_missing (rt_append(at, vec![ pv_k "effect" ])),
-                         Some(_) => None) ]),
-                        },
-                _ => None,
-                },
-            (Some(elem), _) => pv_expected( elem, at),
-            None, _ => None,
-            }
-        (rt_list_mapi((|index, item| (index, item)), items)),
-  Some(_) => pv_expected (pv_suffix( null_ok, expected)) (rt_append(prefix, vec![ pv_k( name) ]))
-
-// Record<string_,string_> field (environment variables, pty env).
-}}
-
-
-}}
-pub fn pv_record(required: Option<bool>, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  let required = rt_option_value(required, false);
-  match rt_json_find(name, &payload) {
-  None => if required { pv_missing( vec![ pv_k name ]) } else { None,
-  Some(crate::json::Json::Object(fields)) =>
-      rt_list_find_map
-        (|(key, value)|
-          match value {
-          crate::json::Json::String(_) => None,
-          _ => pv_expected( "string_" [ pv_k name, pv_k key ])),
-          }
-        fields,
-  Some(_) => pv_expected( "object" [ pv_k name ])
-
-// Model.Ref: {id, providerID, variant?}, all plain strings nested.
-}}
-
-
-}
-pub fn pv_model(required: Option<bool>, null_ok: Option<bool>, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  let required = rt_option_value(required, false);
-  let null_ok = rt_option_value(null_ok, false);
-  match rt_json_find(name, &payload) {
-  None => if required { pv_missing( vec![ pv_k name ]) } else { None,
-  Some( crate::json::Json::Null(if, null_ok)) => None,
-  Some(model @ crate::json::Json::Object(_)) =>
-      pv_first(
-        vec![ pv_req_string([ pv_k name ] model "id",
-          pv_req_string("Provider.ID".to_string(), [ pv_k name ] model
-            "providerID",
-          pv_opt_string([ pv_k name ] model "variant" ]),
-  Some(_) =>
-      pv_expected (pv_suffix( null_ok, "Model.Ref".to_string())) [ pv_k( name) ]
-
-// Location.PublicRef: {directory: AbsolutePath, ...}.
-}}
-
-
-}
-pub fn pv_location(required: Option<bool>, null_ok: Option<bool>, payload: crate::json::Json, name: String) -> Option<RtTodo> {
-  let required = rt_option_value(required, false);
-  let null_ok = rt_option_value(null_ok, false);
-  match rt_json_find(name, &payload) {
-  None => if required { pv_missing( vec![ pv_k name ]) } else { None,
-  Some( crate::json::Json::Null(if, null_ok)) => None,
-  Some(location @ crate::json::Json::Object(_)) =>
-      pv_req_string("AbsolutePath".to_string(), vec![ pv_k( name) ] location
-        "directory",
-  Some(_) =>
-      pv_expected (pv_suffix( null_ok, "Location.PublicRef".to_string())) [ pv_k( name) ],
-}}
-
-
-}
-pub fn pv_delivery(required: Option<bool>, payload: RtTodo) -> RtTodo {
-  let required = rt_option_value(required, false);
-  if required {
-    pv_req_enum("Session.Inbox.Delivery" [ "steer", "queue" ]
-      payload "delivery"
-  } else {
-    pv_opt_enum("Session.Inbox.Delivery".to_string(), true
-      [ "steer", "queue" ] payload "delivery"
-
-// Parse the request body for validation; [None] payload means the
-// body itself failed decode and the response is ready.
-}
-
-
-}
-pub fn pv_payload(request: crate::http_server::Request) -> Result<RtTodo, RtTodo> {
-  if crate::http_server::trim(request.body) == "" {
-    (None, Some(payload_error( "Expected object")))
-  } else {
-  match parse_body( request) {
-  Ok(payload) => (Some(payload), None),
-  Err(response) => (None, Some(response))
-
-// Payload decode table for generate / voice / space operations, in
-// schema field order. Speech and transcription are live routes
-// in v2.6.6 (protocol groups/generate.ts + handlers/generate.ts
-// handle both), so they decode against their schemas like the
-// rest (46051850).
-}}
-
-
-}
-pub fn pv_validate(operation: crate::json::Json, request: crate::http_server::Request) -> (RtTodo, RtTodo) {
-  let mut with_payload = |checks|
-    match pv_payload( request) {
-    None, error => error((Some(payload), _) => pv_first (checks payload),
-    }
-  ;
-  // Generate.File: {data, mime, name?}
-  let mut pv_file = |payload, name|
-    match rt_json_find(name, &payload) {
-    None => pv_missing( vec![ pv_k name ]),
-    Some(file @ crate::json::Json::Object(_)) =>
-        pv_first(
-          vec![ pv_req_string([ pv_k name ] file "data",
-            pv_req_string([ pv_k name ] file "mime",
-            pv_opt_string([ pv_k name ] file "name" ]),
-    Some(_) => pv_expected( "Generate.File" [ pv_k name ]),
-    }
-  ;
-  match operation {
-  "generate.transcription" =>
-      with_payload (|p|
-          [ pv_model(true p "model", pv_file( p, "audio".to_string()),
-            pv_opt_string( p, "language".to_string()), pv_opt_string( p, "prompt".to_string()),
-            pv_opt_enum("\"segment\" | \"word\""
-              [ "segment", "word" ] p "timestamps",
-            pv_array("Generate.File" p "images" ]),
-  "generate.speech" =>
-      with_payload (|p|
-          [ pv_model(true p "model",
-            pv_req_string( p, "text".to_string()), pv_opt_string( p, "voice".to_string()),
-            pv_opt_string( p, "format".to_string()), pv_opt_number( p, "speed".to_string()),
-            pv_opt_string( p, "language".to_string()),
-            pv_opt_string( p, "instructions".to_string()) ]),
-  "generate.text" | "generate.textLegacy" =>
-      with_payload (|p|
-          [ pv_req_string( p, "prompt".to_string()), pv_model(true p "model" ]),
-  "generate.image" =>
-      with_payload (|p|
-          [ pv_model(true p "model", pv_req_string( p, "prompt".to_string()),
-            pv_opt_string( p, "aspect".to_string()), pv_array( p, "images".to_string()),
-            pv_opt_number( p, "n".to_string()) ]),
-  "generate.video.create" =>
-      with_payload (|p|
-          [ pv_model(true p "model", pv_req_string( p, "prompt".to_string()),
-            (match rt_json_find("aspect".to_string(), &p) {
-             None => None
-             | Some(crate::json::Json::String(aspect))
-               if /*RT-TODO guard*/ aspect == "auto"
-                    || (match rt_string_split_on_char(b':', aspect) {
-                        [ w, h ] =>
-                            w != "" && h != ""
-                            && rt_string_for_all
-                                 (|c| c >= b'0' && c <= b'9')
-                                 (rt_str_concat(w, h)),
-                        _ => false) =>,
-                    }
-                 None,
-             Some(_) =>
-                 pv_expected( "Generate.VideoAspect" [ pv_k "aspect" ])) ]),
-            },
-  "generate.decisions" =>
-      with_payload (|p|
-          [ pv_model(true p "model",
-            pv_array(true p "input",
-            pv_array(true p "questions" ]),
-  "voice.session" =>
-      with_payload (|p|
-          [ pv_req_string( p, "model".to_string()),
-            (match rt_json_find("transport".to_string(), &p) {
-             None => pv_missing( vec![ pv_k "transport" ]),
-             Some(transport @ crate::json::Json::Object(_)) => (
-                 match rt_json_find("type_".to_string(), &transport) {
-                 Some(crate::json::Json::String("websocket".to_string())) => None,
-                 }
-                 | Some(crate::json::Json::String("webrtc".to_string()))
-                   if /*RT-TODO guard*/ (match rt_json_find("sdp".to_string(), &transport) {
-                         Some(crate::json::Json::String(_)) => true,
-                         _ => false) =>
-                     None,
-                   }
-                 _ =>
-                     pv_expected( "VoiceTransportInput" [ pv_k "transport" ])),
-             Some(_) =>
-                 pv_expected( "VoiceTransportInput" [ pv_k "transport" ])) ]),
-            },
-  "space.write" =>
-      with_payload (|p|
-          [ pv_array(true , "Space.Change" p "changes" ]),
-  "space.sync" =>
-      with_payload (|p|
-          [ pv_array(true , "object" p "spaces" ]),
-  "space.subscribe" =>
-      with_payload (|p|
-          [ pv_req_string( p, "stream".to_string()),
-            pv_array(true , "object" p "spaces" ]),
-  "space.unsubscribe" =>
-      with_payload (|p|
-          [ pv_req_string( p, "stream".to_string()),
-            pv_array(true , true p "spaces" ]),
-  _ => None,
-}}
-
-
-pub fn handler(state: State, request: RtTodo, route: crate::protocol::Route, params: RtTodo) -> Option<RtTodo> {
-  let operation =
-    let prefix = "experimental." ;
-    if
-      rt_string_length(route.operation) > rt_string_length(prefix)
-      && rt_string_sub(route.operation, 0, (rt_string_length(prefix))) == prefix
-    {
-      rt_string_sub(route.operation, (rt_string_length(prefix)))
-        (rt_string_length(route.operation) - rt_string_length(prefix))
-    } else { route.operation
-  ;
-  match pv_validate( operation, request) {
-  Some(response) => Some(response),
-  None =>,
-  }
-  if
-    rt_string_length(operation) >= 6
-    && rt_string_sub(operation, 0, 6) == "space."
-  { space_handler( state.space, operation, request)
-  } else { if
-    rt_string_length(operation) >= 9
-    && rt_string_sub(operation, 0, 9) == "generate."
-  { generate_handler( state.generate_ops, operation, request, params)
-  } else { if
-    rt_string_length(operation) >= 6
-    && rt_string_sub(operation, 0, 6) == "voice."
-  { voice_handler( state.voice_ops, operation, request)
-  } else { None
-}
-
-
-}}}}
-pub fn default_handler(request: RtTodo, route: String, params: RtTodo) -> RtTodo {
-  handler( default_state(), request, route, params)
+pub fn extension_open(state: &State, stream: String, send: SpaceSend) {
+    space_attach(&state.space, stream, send);
 }

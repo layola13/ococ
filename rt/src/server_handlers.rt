@@ -198,7 +198,27 @@ pub fn rt_float_sqrt(v: f64) -> f64 { v.sqrt() }
 pub fn rt_float_abs(v: f64) -> f64 { v.abs() }
 pub fn rt_buffer_add_channel(_b: &mut String, _ch: i64, _n: i64) { panic!("RT-STUB: Buffer.add_channel") }
 pub fn rt_printexc_to_string(e: &str) -> String { e.to_string() } // RT-TODO: exception value representation
-pub fn rt_random_i64(_bound: i64) -> i64 { panic!("RT-STUB: Random.int") }
+pub fn rt_random_i64(bound: i64) -> i64 { // Random.int: xorshift over time/pid/counter seed
+  use std::sync::atomic::{AtomicU64, Ordering};
+  static SEED: AtomicU64 = AtomicU64::new(0);
+  let mut x = SEED.load(Ordering::Relaxed);
+  if x == 0 { x = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0x9e3779b97f4a7c15) ^ ((std::process::id() as u64) << 32); }
+  x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+  SEED.store(x, Ordering::Relaxed);
+  if bound <= 0 { panic!("Random.int") } else { (x % (bound as u64)) as i64 }
+}
+pub fn rt_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+pub fn rt_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
+pub fn rt_list_rev_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.reverse(); a.extend(b); a }
+pub fn rt_float_equal(a: f64, b: f64) -> bool { a == b }
+pub fn rt_float_round(v: f64) -> f64 { v.round() }
+pub fn rt_int64_sub(a: i64, b: i64) -> i64 { a - b }
+pub fn rt_string_is_valid_utf_8(s: &str) -> bool { std::str::from_utf8(s.as_bytes()).is_ok() }
+pub fn rt_unix_sleepf(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct RtTm { pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_mday: i64, pub tm_mon: i64, pub tm_year: i64, pub tm_wday: i64, pub tm_yday: i64, pub tm_isdst: bool }
+pub fn rt_unix_localtime(_t: f64) -> RtTm { panic!("RT-STUB: Unix.localtime via crate::cshim (cshim has no localtime yet)") }
+pub fn rt_unix_mktime(_tm: &RtTm) -> f64 { panic!("RT-STUB: Unix.mktime via crate::cshim (cshim has no mktime yet)") }
 #[derive(Drop)]
 pub struct RtMutex { pub held: std::sync::Mutex<bool>, pub cond: std::sync::Condvar }
 pub fn rt_mutex_create() -> RtMutex { RtMutex { held: std::sync::Mutex::new(false), cond: std::sync::Condvar::new() } }

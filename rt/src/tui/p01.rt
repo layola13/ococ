@@ -228,7 +228,9 @@ pub fn shell_placeholders() -> Vec<String> {
    shell mode -- never a deterministic +1 rotation, and a re-roll
    may land on the same example again */
 pub fn random_placeholder_index() -> i64 {
-    crate::random::int(3)
+    // No crate::random module; OCaml Random.int 3 via the platform
+    // CSPRNG (no self_init needed, entropy per call).
+    (crate::platform::process::random_bytes(1)[0] % 3) as i64
 }
 
 /* component/prompt/index.tsx placeholderText */
@@ -518,7 +520,7 @@ pub fn create(agent: Option<String>, model: Option<String>, provider: Option<Str
         variant,
         directory: directory.unwrap_or_default(),
         /* prompt/index.tsx: placeholder starts at a random index */
-        placeholder_index: { crate::random::self_init(); random_placeholder_index() },
+        placeholder_index: random_placeholder_index(),
         theme: theme.unwrap_or_else(|| crate::tui_theme::default()),
         color_enabled: color_enabled.unwrap_or(true),
         thinking_show: thinking_show.unwrap_or(false),
@@ -653,10 +655,10 @@ pub fn logo_variant() -> LogoVariant {
                     value
                 } else {
                     let value = match std::fs::read_to_string(&path) {
-                        Ok(text) => match crate::json::parse(text) {
-                            Ok(json) => match crate::json::find("logo", json.clone()) {
+                        Ok(text) => match crate::json::parse(&text) {
+                            Ok(json) => match crate::json::find("logo", &json) {
                                 Some(crate::json::Json::String(s)) if s == "openfast" => LogoVariant::Logo_openfast,
-                                Some(crate::json::Json::String(s)) if s == "custom" => match crate::json::find("logo_text", json) {
+                                Some(crate::json::Json::String(s)) if s == "custom" => match crate::json::find("logo_text", &json) {
                                     Some(crate::json::Json::String(t)) => {
                                         let t = t.to_ascii_uppercase();
                                         if logo_custom_valid(&t) { LogoVariant::Logo_custom(t) } else { LogoVariant::Logo_opencode }
@@ -762,8 +764,8 @@ pub fn tips_enabled() -> bool {
                     value
                 } else {
                     let value = match std::fs::read_to_string(&path) {
-                        Ok(text) => match crate::json::parse(text) {
-                            Ok(json) => crate::json::find("tips", json) == Some(crate::json::Json::Bool(true)),
+                        Ok(text) => match crate::json::parse(&text) {
+                            Ok(json) => crate::json::find("tips", &json) == Some(crate::json::Json::Bool(true)),
                             Err(_) => false,
                         },
                         Err(_) => false,

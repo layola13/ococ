@@ -118,16 +118,44 @@ pub fn json_of_message(json: &Json) -> RawJson {
             .map(|(k, v)| (k.clone(), json_of_message(v))).collect()),
     }
 }
-// RT-TODO: exact OCaml %g formatting (6 sig digits, exponent rules).
-pub fn format_g(f: f64) -> String {
-    if f == f.trunc() && f.abs() < 1e6 { format!("{}", f as i64) }
-    else { format!("{}", f) }
+// OCaml Printf "%g" (default precision 6) / "%.*g": significant
+// digits, exponent form when the decimal exponent is < -4 or
+// >= precision, trailing zeros cut, exponent signed two digits.
+pub fn format_g(f: f64) -> String { format_g_prec(f, 6) }
+pub fn format_g_prec(value: f64, precision: usize) -> String {
+    if value == 0.0 {
+        return if value.is_sign_negative() { "-0".to_string() }
+            else { "0".to_string() };
+    }
+    if !value.is_finite() {
+        return if value.is_nan() { "nan".to_string() }
+            else if value > 0.0 { "inf".to_string() }
+            else { "-inf".to_string() };
+    }
+    let precision = precision.max(1);
+    let exponent = value.abs().log10().floor() as i64;
+    if exponent < -4 || exponent >= precision as i64 {
+        let text = format!("{:.*e}", precision - 1, value);
+        let (mantissa, exp) = text.split_once('e').unwrap_or((&text, "0"));
+        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+        let exp: i64 = exp.parse().unwrap_or(0);
+        format!("{}e{}{:02}", mantissa,
+            if exp < 0 { "-" } else { "+" }, exp.abs())
+    } else {
+        let decimals = (precision as i64 - 1 - exponent).max(0) as usize;
+        let text = format!("{:.*}", decimals, value);
+        if text.contains('.') {
+            text.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            text
+        }
+    }
 }
 
 pub fn parse_json_message(s: &str) -> Result<Json, String> {
-    match crate::json::parse(s.to_string()) {
+    match crate::json::parse(s) {
         Ok(json) => Ok(message_of_json(&json)),
-        Err(e) => Err(crate::json::error_to_string(e)),
+        Err(e) => Err(crate::json::error_to_string(&e)),
     }
 }
 

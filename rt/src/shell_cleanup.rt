@@ -7,118 +7,141 @@
    forgotten through terminate. The daemon process list and
    terminate are injected; the sweep never starts the daemon. */
 
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn directory() {
-    "shell"
+pub const directory: &str = "shell";
+pub const retention_seconds: f64 = 7.0 * 24.0 * 60.0 * 60.0;
 
+fn concat(dir: &str, name: &str) -> String {
+    // Filename.concat
+    if dir.is_empty() || dir == "." {
+        name.to_string()
+    } else if dir.ends_with('/') {
+        format!("{}{}", dir, name)
+    } else {
+        format!("{}/{}", dir, name)
+    }
 }
-pub fn retention_seconds() {
-    7. * 24. * 60. * 60.
+
+fn gettimeofday() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+fn mtime(path: &str) -> Option<f64> {
+    use std::os::unix::fs::MetadataExt as _;
+    std::fs::metadata(path)
+        .ok()
+        .map(|m| m.mtime() as f64 + m.mtime_nsec() as f64 / 1.0e9)
+}
 
 /* ShellCapture.OUTPUT_FILE_PATTERN: /^sh_[0-9a-f]{12}.*\.out$/ */
-
+pub fn is_output_file(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let len = bytes.len();
+    len >= 3 + 12 + 4
+        && &bytes[..3] == b"sh_"
+        && &bytes[len - 4..] == b".out"
+        && (3..15).all(|i| {
+            let c = bytes[i];
+            (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'f')
+        })
 }
-pub fn is_output_file(name: RtAny) {
-  let len = String::length name;
-  len >= 3 + 12 + 4
-  && String::sub name 0 3 = "sh_"
-  && String::sub name (len - 4) 4 = ".out"
-  &&
-  pub fn hex(i: RtAny) {  };
-    i = 15
-    || (let c = name[i] in
-        (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'f'))
-       && hex (i + 1)
-  hex 3
 
 /* FileRetention.cleanup: remove files whose mtime is before the
    cutoff; stat/remove failures are ignored. */
-
+pub fn cleanup_files(now: f64, files: Vec<String>) {
+    let cutoff = now - retention_seconds;
+    for file in files {
+        if let Some(st_mtime) = mtime(&file) {
+            if st_mtime < cutoff {
+                let _ = std::fs::remove_file(&file);
+            }
+        }
+    }
 }
-pub fn cleanup_files(now: RtAny, files: RtAny) {
-  let cutoff = now - retention_seconds;
-  list::iter
-    (|file|
-      match unix::stat file {
-      exception unix::Unix_error _ => ()
-      stat => 
-          if stat.unix::st_mtime < cutoff {
-            /*RT-TODO: try*/ unix::unlink file { // RT-TODO: with unix::Unix_error _ -> ())
-    files
 
-
-
-}}}}
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Process {
     pub id: String,
     pub output_path: String,
     pub running: bool,
     pub started_at: f64,
     pub exited_at: Option<f64>,
-
 }
-pub fn read_entries(dir: RtAny) {
-  match sys::readdir dir {
-  exception Sys_error _ => []
-  names => array::to_list names
 
+pub fn read_entries(dir: &str) -> Vec<String> {
+    match std::fs::read_dir(dir) {
+        Ok(entries) => entries
+            .filter_map(|entry| {
+                entry
+                    .ok()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+            })
+            .collect(),
+        Err(_) => Vec::new(),
+    }
+}
 
+pub fn is_directory(path: &str) -> bool {
+    std::fs::metadata(path).map(|m| m.is_dir()).unwrap_or(false)
+}
 
-}}
-pub fn is_directory(path: RtAny) {
-  match unix::stat path {
-  exception unix::Unix_error _ => false
-  stat => stat.unix::st_kind = unix::S_DIR
+pub fn is_file(path: &str) -> bool {
+    std::fs::metadata(path).map(|m| m.is_file()).unwrap_or(false)
+}
 
+pub fn cleanup<F: Fn(&str) + Drop>(
+    data_dir: &str,
+    now: Option<f64>,
+    processes: Vec<Process>,
+    terminate: F,
+) {
+    let now = now.unwrap_or_else(gettimeofday);
+    let root = concat(data_dir, directory);
+    let projects: Vec<String> = read_entries(&root)
+        .into_iter()
+        .filter(|name| is_directory(&concat(&root, name)))
+        .collect();
+    let mut files: Vec<String> = Vec::new();
+    for project in &projects {
+        let dir = concat(&root, project);
+        for name in read_entries(&dir) {
+            let path = concat(&dir, &name);
+            if is_file(&path) && is_output_file(&name) {
+                files.push(path);
+            }
+        }
+    }
+    let by_output: Vec<(String, Process)> = processes
+        .iter()
+        .map(|process| (process.output_path.clone(), process.clone()))
+        .collect();
+    cleanup_files(
+        now,
+        files
+            .into_iter()
+            .filter(|file| {
+                match by_output.iter().find(|(path, _)| path == file) {
+                    Some((_, process)) => !process.running,
+                    None => true,
+                }
+            })
+            .collect(),
+    );
+    let cutoff = now - retention_seconds;
+    for process in &processes {
+        if !process.running {
+            let stale =
+                process.exited_at.unwrap_or(process.started_at) < cutoff;
+            if stale || !std::path::Path::new(&process.output_path).exists()
+            {
+                terminate(&process.id);
+            }
+        }
+    }
+}
 
-
-}}
-pub fn is_file(path: RtAny) {
-  match unix::stat path {
-  exception unix::Unix_error _ => false
-  stat => stat.unix::st_kind = unix::S_REG
-
-
-
-}}
-pub fn cleanup(data_dir: RtAny, now: Option<RtAny>) {
-    unix::gettimeofday ()) processes: RtAny
-    terminate: RtAny) () =
-  let root = filename::concat data_dir directory;
-  let mut projects =
-    read_entries root
-    /*RT-TODO: pipe |>*/ list::filter (|name| is_directory (filename::concat root name))
-  let mut files = 
-    list::concat_map
-      (|project|
-        let mut dir = filename::concat root project;
-        read_entries dir
-        /*RT-TODO: pipe |>*/ list::filter_map (|name|
-               let mut path = filename::concat dir name;
-               if is_file path && is_output_file name { Some(path)
-               } else { None))
-      projects
-  let mut by_output = 
-    list::map (|process| (process.output_path, Process)) processes
-  cleanup_files now
-    (list_::filter
-       (|file|
-         Vec<Match>::assoc_opt file by_output {
-         Some(process) => *process.running
-         None => true)
-       files);
-  let mut cutoff = now - retention_seconds;
-  list::iter
-    (|process|
-      if *process.running { {
-        let mut stale = 
-          option::value process.exited_at /*~*/default: process.started_at < cutoff
-        if stale || !(sys::file_exists process.output_path) {
-          terminate process.id
-      })
-    processes
-
-
-
-
-}}}}}
+pub fn cleanup_default(data_dir: &str) {
+    cleanup(data_dir, None, Vec::new(), |_| {})
+}

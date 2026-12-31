@@ -1,704 +1,506 @@
 // Ported from lib/shell_analysis.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+// Labelled/optional OCaml args are positionalised in OCaml order;
+// computed top-level values are fn() and need call-site `()`.
 
 use super::{p01::*,p02::*,p03::*,p05::*,p06::*,p07::*,p08::*};
-pub fn ps_utf8_of_codepoint(cp: super::RtTodo) {
-    {
-        let mut b = String::with_capacity((4) as usize);
-        if (cp < 0x80) {
-            { b.push((cp as u8) as char); }
-        } else {
-            if (cp < 0x800) {
-                {
-                    { b.push(((0xc0 | (cp >> 6)) as u8) as char); };
-                    { b.push(((0x80 | (cp & 0x3f)) as u8) as char); }
-                }
+
+pub fn ps_utf8_of_codepoint(cp: i64) -> String {
+    // OCaml Buffer of Char.chr bytes; bytes are pushed as chars, so
+    // values >= 0x80 become two-byte UTF-8 in the String (copy-phase
+    // shape preserved).
+    let mut b = String::with_capacity(4);
+    if cp < 0x80 {
+        b.push(cp as u8 as char);
+    } else if cp < 0x800 {
+        b.push((0xc0 | (cp >> 6)) as u8 as char);
+        b.push((0x80 | (cp & 0x3f)) as u8 as char);
+    } else if cp < 0x10000 {
+        b.push((0xe0 | (cp >> 12)) as u8 as char);
+        b.push((0x80 | ((cp >> 6) & 0x3f)) as u8 as char);
+        b.push((0x80 | (cp & 0x3f)) as u8 as char);
+    } else {
+        b.push((0xf0 | (cp >> 18)) as u8 as char);
+        b.push((0x80 | ((cp >> 12) & 0x3f)) as u8 as char);
+        b.push((0x80 | ((cp >> 6) & 0x3f)) as u8 as char);
+        b.push((0x80 | (cp & 0x3f)) as u8 as char);
+    }
+    b
+}
+
+/* powerShellEscape: returns (value, end_index) */
+pub fn ps_escape(input: &str, start: i64, line_continuation: bool,
+                 skipped: &std::collections::HashMap<i64, ()>)
+    -> Option<(String, i64)> {
+    let mut next = start + 1;
+    while skipped.contains_key(&next) { next += 1; }
+    match ps_at(input, next) {
+        None => None,
+        Some(c) if c == b'\r' || c == b'\n' => {
+            if line_continuation && c == b'\r'
+                && ps_at(input, next + 1) == Some(b'\n') {
+                Some(("\r\n".to_string(), next + 1))
             } else {
-                if (cp < 0x10000) {
-                    {
-                        { b.push(((0xe0 | (cp >> 12)) as u8) as char); };
-                        {
-                            { b.push(((0x80 | ((cp >> 6) & 0x3f)) as u8) as char); };
-                            { b.push(((0x80 | (cp & 0x3f)) as u8) as char); }
-                        }
-                    }
-                } else {
-                    {
-                        {
-                            { b.push(((0xf0 | (cp >> 18)) as u8) as char); };
-                            {
-                                { b.push(((0x80 | ((cp >> 12) & 0x3f)) as u8) as char); };
-                                {
-                                    { b.push(((0x80 | ((cp >> 6) & 0x3f)) as u8) as char); };
-                                    { b.push(((0x80 | (cp & 0x3f)) as u8) as char); }
-                                }
-                            }
-                        };
-                        b.clone()
-                    }
-                }
+                Some(((c as char).to_string(), next))
             }
         }
-    }
-}
-
-// powerShellEscape: returns (value, end_index)
-pub fn ps_escape(input: super::RtTodo, start: super::RtTodo, line_continuation: super::RtTodo, skipped: super::RtTodo) {
-    {
-        let mut next = Box::new((start + 1));
-        {
-            while skipped.contains_key(&(*next)) {
-                { *next += 1; };
-            };
-            match (ps_at)(input, (*next)) {
-                None => None,
-                Some(c) if ((c == b'\r') || (c == b'\n')) => if ((line_continuation && (c == b'\r')) && ((ps_at)(input, ((*next) + 1)) == Some(b'\n'))) {
-                    Some("\r\n", ((*next) + 1))
-                } else {
-                    Some(std::iter::repeat(c as char).take((1) as usize).collect::<String>(), (*next))
-                },
-                Some(b'u') if ((ps_at)(input, ((*next) + 1)) == Some(b'{')) => {
-                    let mut i = Box::new(((*next) + 2));
-                    {
-                        let mut hex = String::with_capacity((6) as usize);
-                        {
-                            while ((((*i) < (input.len() as i64)) && ((hex.len() as i64) < 6)) && {
-                                let c = input[((*i)) as usize];
-                                (((ps_is_digit)(c) || ((c >= b'a') && (c <= b'f'))) || ((c >= b'A') && (c <= b'F')))
-                            }) {
-                                {
-                                    { hex.push(input[((*i)) as usize] as char); };
-                                    { *i += 1; }
-                                };
-                            };
-                            if (((hex.len() as i64) == 0) || ((ps_at)(input, (*i)) != Some(b'}'))) {
-                                None
-                            } else {
-                                {
-                                    let cp = (format!("{}{}", "0x", hex.clone())).parse::<i64>().unwrap_or_else(|_| panic!("int_of_string"));
-                                    if (cp > 0x10ffff) {
-                                        None
-                                    } else {
-                                        Some((ps_utf8_of_codepoint)(cp), (*i))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                Some(c) => {
-                    let value = match c {
-                        b'0' => "\u{0}",
-                        b'a' => "\u{7}",
-                        b'b' => "\u{8}",
-                        b'e' => "\u{1b}",
-                        b'f' => "\u{c}",
-                        b'n' => "\n",
-                        b'r' => "\r",
-                        b't' => "\t",
-                        b'v' => "\u{b}",
-                        other => std::iter::repeat(other as char).take((1) as usize).collect::<String>(),
-                    };
-                    Some(value, (*next))
-                },
+        Some(b'u') if ps_at(input, next + 1) == Some(b'{') => {
+            let mut i = next + 2;
+            let mut hex = String::new();
+            while i < input.len() as i64 && hex.len() < 6
+                && input.as_bytes()[i as usize].is_ascii_hexdigit() {
+                hex.push(input.as_bytes()[i as usize] as char);
+                i += 1;
             }
-        }
-    }
-}
-
-pub fn ps_braced_variable(input: super::RtTodo, start: super::RtTodo, skipped: super::RtTodo) {
-    {
-        fn go(index: super::RtTodo) {
-            if (index >= (input.len() as i64)) {
+            if hex.is_empty() || ps_at(input, i) != Some(b'}') {
                 None
             } else {
-                if skipped.contains_key(&index) {
-                    (go)((index + 1))
+                let cp = i64::from_str_radix(&hex, 16).unwrap_or(0);
+                if cp > 0x10ffff {
+                    None
                 } else {
-                    if (input[(index) as usize] == b'`') {
-                        match (ps_escape)(input, index, false, skipped) {
-                            None => None,
-                            Some(_, e) => (go)((e + 1)),
-                        }
-                    } else {
-                        if (input[(index) as usize] == b'}') {
-                            if (index > (start + 2)) {
-                                Some(index)
-                            } else {
-                                None
-                            }
-                        } else {
-                            (go)((index + 1))
-                        }
-                    }
+                    Some((ps_utf8_of_codepoint(cp), i))
                 }
             }
         }
-        (go)((start + 2))
-    }
-}
-
-// powerShellSubExpression: skipped set + rawEnd
-pub fn ps_sub_expression(input: super::RtTodo, start: super::RtTodo, here_string: super::RtTodo, budget: super::RtTodo, skipped: super::RtTodo) {
-    {
-        let next_skipped = /* RT-TODO: stdlib Hashtbl.copy */ crate::ocaml_std::hashtbl::copy(skipped);
-        {
-            let mut depth = Box::new(1);
-            {
-                let mut raw_end = Box::new(None);
-                {
-                    let mut index = Box::new(start);
-                    {
-                        let mut ok = Box::new(true);
-                        {
-                            while ((*ok) && ((*index) < (input.len() as i64))) {
-                                {
-                                    { *budget -= 1; };
-                                    if ((*budget) < 0) {
-                                        { *ok = false; }
-                                    } else {
-                                        if next_skipped.contains_key(&(*index)) {
-                                            { *index += 1; }
-                                        } else {
-                                            {
-                                                let char = input[((*index)) as usize];
-                                                if (char == b'(') {
-                                                    { *depth += 1; }
-                                                } else {
-                                                    if (char == b')') {
-                                                        {
-                                                            { *depth -= 1; };
-                                                            if (((*depth) == 0) && ((*raw_end) == None)) {
-                                                                { *raw_end = Some((*index)); };
-                                                            }
-                                                        }
-                                                    } else {
-                                                        {
-                                                            if ((!here_string) && ((char == b'"') || (char == b'`'))) {
-                                                                {
-                                                                    let mut next = Box::new(((*index) + 1));
-                                                                    {
-                                                                        while next_skipped.contains_key(&(*next)) {
-                                                                            { *next += 1; };
-                                                                        };
-                                                                        if ((ps_at)(input, (*next)) == Some(b'"')) {
-                                                                            {
-                                                                                { next_skipped.insert((*index), ()); };
-                                                                                { *index = (*next); }
-                                                                            };
-                                                                        }
-                                                                    }
-                                                                };
-                                                            };
-                                                            { *index += 1; }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                };
-                            };
-                            if (!(*ok)) {
-                                None
-                            } else {
-                                Some(next_skipped, (*raw_end))
-                            }
-                        }
-                    }
-                }
-            }
+        Some(c) => {
+            let value = match c {
+                b'0' => "\0".to_string(),
+                b'a' => "\u{7}".to_string(),
+                b'b' => "\u{8}".to_string(),
+                b'e' => "\u{1b}".to_string(),
+                b'f' => "\u{c}".to_string(),
+                b'n' => "\n".to_string(),
+                b'r' => "\r".to_string(),
+                b't' => "\t".to_string(),
+                b'v' => "\u{b}".to_string(),
+                other => (other as char).to_string(),
+            };
+            Some((value, next))
         }
     }
 }
 
-pub fn ps_stop_parsing_end(input: super::RtTodo, start: super::RtTodo, skipped: super::RtTodo) {
-    {
-        let mut quoted = Box::new(false);
-        {
-            fn go(index: super::RtTodo) {
-                if (index >= (input.len() as i64)) {
-                    (input.len() as i64)
-                } else {
-                    if skipped.contains_key(&index) {
-                        (go)((index + 1))
-                    } else {
-                        {
-                            if (input[(index) as usize] == b'"') {
-                                { *quoted = (!(*quoted)); };
-                            };
-                            if (((input[(index) as usize] == b'\r') || (input[(index) as usize] == b'\n')) || (((input[(index) as usize] == b'|') || ((input[(index) as usize] == b'&') && ((ps_at)(input, (index + 1)) == Some(b'&')))) && (!(*quoted)))) {
-                                index
-                            } else {
-                                (go)((index + 1))
-                            }
-                        }
-                    }
+pub fn ps_braced_variable(input: &str, start: i64,
+                          skipped: &std::collections::HashMap<i64, ()>)
+    -> Option<i64> {
+    let mut index = start + 2;
+    loop {
+        if index >= input.len() as i64 {
+            return None;
+        } else if skipped.contains_key(&index) {
+            index += 1;
+        } else if input.as_bytes()[index as usize] == b'`' {
+            match ps_escape(input, index, false, skipped) {
+                None => return None,
+                Some((_, e)) => index = e + 1,
+            }
+        } else if input.as_bytes()[index as usize] == b'}' {
+            return if index > start + 2 { Some(index) } else { None };
+        } else {
+            index += 1;
+        }
+    }
+}
+
+/* powerShellSubExpression: skipped set + rawEnd */
+pub fn ps_sub_expression(input: &str, start: i64, here_string: bool,
+                         budget: &mut i64,
+                         skipped: &std::collections::HashMap<i64, ()>)
+    -> Option<(std::collections::HashMap<i64, ()>, Option<i64>)> {
+    let mut next_skipped = skipped.clone();
+    let mut depth = 1i64;
+    let mut raw_end: Option<i64> = None;
+    let mut index = start;
+    let mut ok = true;
+    while ok && index < input.len() as i64 {
+        *budget -= 1;
+        if *budget < 0 {
+            ok = false;
+        } else if next_skipped.contains_key(&index) {
+            index += 1;
+        } else {
+            let c = input.as_bytes()[index as usize];
+            if c == b'(' {
+                depth += 1;
+            } else if c == b')' {
+                depth -= 1;
+                if depth == 0 && raw_end.is_none() {
+                    raw_end = Some(index);
+                }
+            } else if !here_string && (c == b'"' || c == b'`') {
+                let mut next = index + 1;
+                while next_skipped.contains_key(&next) { next += 1; }
+                if ps_at(input, next) == Some(b'"') {
+                    next_skipped.insert(index, ());
+                    index = next;
                 }
             }
-            (go)(start)
+            index += 1;
+        }
+    }
+    if !ok { None } else { Some((next_skipped, raw_end)) }
+}
+
+pub fn ps_stop_parsing_end(input: &str, start: i64,
+                           skipped: &std::collections::HashMap<i64, ()>)
+    -> i64 {
+    let mut quoted = false;
+    let mut index = start;
+    loop {
+        if index >= input.len() as i64 {
+            return input.len() as i64;
+        } else if skipped.contains_key(&index) {
+            index += 1;
+        } else {
+            let c = input.as_bytes()[index as usize];
+            if c == b'"' { quoted = !quoted; }
+            if c == b'\r' || c == b'\n'
+                || ((c == b'|'
+                     || (c == b'&' && ps_at(input, index + 1) == Some(b'&')))
+                    && !quoted) {
+                return index;
+            }
+            index += 1;
         }
     }
 }
 
 /* powerShellRedirect: Some redirect | None not-a-redirect | raise via
-   [Invalid] marker  */
-pub fn ps_redirect(input: super::RtTodo, index: super::RtTodo) {
-    {
-        let mut cursor = Box::new(index);
-        if ((ps_at)(input, (*cursor)) == Some(b'*')) {
-            { *cursor += 1; }
-        } else {
-            {
-                while match (ps_at)(input, (*cursor)) {
-                    Some(c) => (ps_is_digit)(c),
-                    None => false,
-                } {
-                    { *cursor += 1; };
-                };
-                if ((ps_at)(input, (*cursor)) != Some(b'>')) {
-                    None
-                } else {
-                    {
-                        { *cursor += 1; };
-                        {
-                            if ((ps_at)(input, (*cursor)) == Some(b'>')) {
-                                { *cursor += 1; };
-                            };
-                            {
-                                if ((ps_at)(input, (*cursor)) == Some(b'&')) {
-                                    {
-                                        { *cursor += 1; };
-                                        while match (ps_at)(input, (*cursor)) {
-                                            Some(c) => (ps_is_digit)(c),
-                                            None => false,
-                                        } {
-                                            { *cursor += 1; };
-                                        }
-                                    };
-                                };
-                                {
-                                    let redirect = (ps_sub)(input, index, ((*cursor) - index));
-                                    {
-                                        // redirect shape check
-                                        let valid = {
-                                            let n = (redirect.len() as i64);
-                                            {
-                                                fn stream_ok(c: super::RtTodo) {
-                                                    (((c >= b'1') && (c <= b'6')) || (c == b'*'))
-                                                }
-                                                if ((n >= 1) && (redirect[((n - 1)) as usize] == b'>')) {
-                                                    {
-                                                        let body = (ps_trim_end)(redirect);
-                                                        {
-                                                            { let _ = body; };
-                                                            (((n == 1) || ((n == 2) && ((redirect == ">>") || (stream_ok)(redirect[(0) as usize])))) || (((n == 3) && (stream_ok)(redirect[(0) as usize])) && (redirect[(1) as usize] == b'>')))
-                                                        }
-                                                    }
-                                                } else {
-                                                    (((n == 4) && (((redirect[(0) as usize] >= b'2') && (redirect[(0) as usize] <= b'6')) || (redirect[(0) as usize] == b'*'))) && (redirect[(1) as usize..((1) + (3)) as usize].to_string() == ">&1"))
-                                                }
-                                            }
-                                        };
-                                        if valid {
-                                            (Some)(redirect)
-                                        } else {
-                                            Invalid
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+   [Invalid] marker */
+// OCaml [> `Invalid | `None | `Some of string]
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum PsRedirect {
+    Redirect_invalid,
+    Redirect_none,
+    Redirect_some(String),
+}
+pub use PsRedirect::*;
+
+pub fn ps_redirect(input: &str, index: i64) -> PsRedirect {
+    let mut cursor = index;
+    if ps_at(input, cursor) == Some(b'*') {
+        cursor += 1;
+    } else {
+        while matches!(ps_at(input, cursor), Some(c) if ps_is_digit(c)) {
+            cursor += 1;
+        }
+    }
+    if ps_at(input, cursor) != Some(b'>') {
+        Redirect_none
+    } else {
+        cursor += 1;
+        if ps_at(input, cursor) == Some(b'>') { cursor += 1; }
+        if ps_at(input, cursor) == Some(b'&') {
+            cursor += 1;
+            while matches!(ps_at(input, cursor),
+                           Some(c) if ps_is_digit(c)) {
+                cursor += 1;
             }
         }
+        let redirect = ps_sub(input, index, cursor - index);
+        // redirect shape check
+        let valid = {
+            let n = redirect.len();
+            let stream_ok = |c: u8| (b'1'..=b'6').contains(&c) || c == b'*';
+            if n >= 1 && redirect.as_bytes()[n - 1] == b'>' {
+                let _body = ps_trim_end(&redirect);
+                n == 1
+                    || (n == 2 && (redirect == ">>"
+                                   || stream_ok(redirect.as_bytes()[0])))
+                    || (n == 3 && stream_ok(redirect.as_bytes()[0])
+                        && redirect.as_bytes()[1] == b'>')
+            } else {
+                n == 4
+                    && ((b'2'..=b'6').contains(&redirect.as_bytes()[0])
+                        || redirect.as_bytes()[0] == b'*')
+                    && &redirect[1..4] == ">&1"
+            }
+        };
+        if valid { Redirect_some(redirect) } else { Redirect_invalid }
     }
 }
 
 // regex helpers
-pub fn ps_boundary_after(input: super::RtTodo, i: super::RtTodo) {
-    match (ps_at)(input, i) {
+pub fn ps_boundary_after(input: &str, i: i64) -> bool {
+    match ps_at(input, i) {
         None => true,
-        Some(c) => ((ps_is_space)(c) || vec![b'&', b'(', b')', b',', b';', b'{', b'|', b'}'].contains(&c)),
+        Some(c) => ps_is_space(c)
+            || [b'&', b'(', b')', b',', b';', b'{', b'|', b'}'].contains(&c),
     }
 }
 
-pub fn ps_keyword_at(input: super::RtTodo, index: super::RtTodo) {
-    {
-        let mut i = Box::new(index);
-        {
-            while match (ps_at)(input, (*i)) {
-                Some(c) => (((c >= b'A') && (c <= b'Z')) || ((c >= b'a') && (c <= b'z'))),
-                None => false,
-            } {
-                { *i += 1; };
-            };
-            if (((*i) == index) || (!(ps_boundary_after)(input, (*i)))) {
-                None
-            } else {
-                Some((ps_sub)(input, index, ((*i) - index)).to_ascii_lowercase())
-            }
-        }
+pub fn ps_keyword_at(input: &str, index: i64) -> Option<String> {
+    let mut i = index;
+    while matches!(ps_at(input, i), Some(c) if c.is_ascii_alphabetic()) {
+        i += 1;
     }
-}
-
-pub fn ps_word_paren_at(input: super::RtTodo, index: super::RtTodo, word: super::RtTodo) {
-    if (!(ps_starts_ci)(input, index, word)) {
-        false
-    } else {
-        {
-            let mut i = Box::new((index + (word.len() as i64)));
-            {
-                while match (ps_at)(input, (*i)) {
-                    Some(c) => (ps_is_space)(c),
-                    None => false,
-                } {
-                    { *i += 1; };
-                };
-                ((ps_at)(input, (*i)) == Some(b'('))
-            }
-        }
-    }
-}
-
-pub fn ps_label_at(input: super::RtTodo, index: super::RtTodo) {
-    if ((ps_at)(input, index) != Some(b':')) {
+    if i == index || !ps_boundary_after(input, i) {
         None
     } else {
-        match (ps_at)(input, (index + 1)) {
-            Some(c) if (((ps_is_letter)(c) && ((c as i64) < 0x80)) || (c == b'_')) => {
-                let mut i = Box::new((index + 2));
-                {
-                    while match (ps_at)(input, (*i)) {
-                        Some(c) => ((ps_is_word)(c) && ((c as i64) < 0x80)),
-                        None => false,
-                    } {
-                        { *i += 1; };
-                    };
-                    {
-                        let mut j = Box::new((*i));
-                        {
-                            while match (ps_at)(input, (*j)) {
-                                Some(c) => (ps_is_space)(c),
-                                None => false,
-                            } {
-                                { *j += 1; };
-                            };
-                            {
-                                let kws = vec!["while", "foreach", "for", "do", "switch"];
-                                if kws.iter().cloned().any(|kw| ((ps_starts_ci)(input, (*j), kw) && (ps_boundary_after)(input, ((*j) + (kw.len() as i64))))) {
-                                    Some(((*i) - index))
-                                } else {
-                                    None
-                                }
-                            }
-                        }
-                    }
+        Some(ps_sub(input, index, i - index).to_ascii_lowercase())
+    }
+}
+
+pub fn ps_word_paren_at(input: &str, index: i64, word: &str) -> bool {
+    if !ps_starts_ci(input, index, word) {
+        false
+    } else {
+        let mut i = index + word.len() as i64;
+        while matches!(ps_at(input, i), Some(c) if ps_is_space(c)) {
+            i += 1;
+        }
+        ps_at(input, i) == Some(b'(')
+    }
+}
+
+pub fn ps_label_at(input: &str, index: i64) -> Option<i64> {
+    if ps_at(input, index) != Some(b':') {
+        None
+    } else {
+        match ps_at(input, index + 1) {
+            Some(c) if (ps_is_letter(c) && c < 0x80) || c == b'_' => {
+                let mut i = index + 2;
+                while matches!(ps_at(input, i),
+                               Some(c) if ps_is_word(c) && c < 0x80) {
+                    i += 1;
                 }
-            },
+                let mut j = i;
+                while matches!(ps_at(input, j),
+                               Some(c) if ps_is_space(c)) {
+                    j += 1;
+                }
+                let kws = ["while", "foreach", "for", "do", "switch"];
+                if kws.iter().any(|kw| ps_starts_ci(input, j, kw)
+                    && ps_boundary_after(input, j + kw.len() as i64)) {
+                    Some(i - index)
+                } else { None }
+            }
             _ => None,
         }
     }
 }
 
-pub fn ps_parameter_colon(raw: super::RtTodo) {
-    {
-        let n = (raw.len() as i64);
-        (((((n >= 3) && (raw[(0) as usize] == b'-')) && (raw[((n - 1)) as usize] == b':')) && (((ps_is_letter)(raw[(1) as usize]) || (raw[(1) as usize] == b'_')) || (raw[(1) as usize] == b'?'))) && {
-            fn go(i: super::RtTodo) {
-                ((i >= (n - 1)) || (((ps_is_name_q)(raw[(i) as usize]) || (raw[(i) as usize] == b'-')) && (go)((i + 1))))
+pub fn ps_parameter_colon(raw: &str) -> bool {
+    let n = raw.len() as i64;
+    n >= 3 && raw.as_bytes()[0] == b'-'
+        && raw.as_bytes()[(n - 1) as usize] == b':'
+        && (ps_is_letter(raw.as_bytes()[1]) || raw.as_bytes()[1] == b'_'
+            || raw.as_bytes()[1] == b'?')
+        && {
+            let mut i = 2i64;
+            let mut ok = true;
+            while i < n - 1 {
+                let c = raw.as_bytes()[i as usize];
+                if !(ps_is_name_q(c) || c == b'-') { ok = false; break; }
+                i += 1;
             }
-            (go)(2)
-        })
-    }
+            ok
+        }
 }
 
-pub fn ps_stop_parsing_at(input: super::RtTodo, index: super::RtTodo) {
-    ((ps_starts)(input, index, "--%") && match (ps_at)(input, (index + 3)) {
-        None => true,
-        Some(c) => ((ps_is_space)(c) || vec![b';', b'|', b'&', b'(', b')', b'{', b'}'].contains(&c)),
-    })
+pub fn ps_stop_parsing_at(input: &str, index: i64) -> bool {
+    ps_starts(input, index, "--%")
+        && match ps_at(input, index + 3) {
+            None => true,
+            Some(c) => ps_is_space(c)
+                || [b';', b'|', b'&', b'(', b')', b'{', b'}'].contains(&c),
+        }
 }
 
-pub fn ps_at_opener(input: super::RtTodo, index: super::RtTodo) {
-    match (ps_at)(input, index) {
-        Some(c) => (vec![b'(', b'{', b'\'', b'"'].contains(&c) || (ps_is_name_q)(c)),
+pub fn ps_at_opener(input: &str, index: i64) -> bool {
+    match ps_at(input, index) {
+        Some(c) => [b'(', b'{', b'\'', b'"'].contains(&c) || ps_is_name_q(c),
         None => false,
     }
 }
 
-pub fn ps_indexable_var_at(input: super::RtTodo, index: super::RtTodo) {
-    match (ps_at)(input, index) {
-        Some(b':') => match (ps_at)(input, (index + 1)) {
-            Some(c) => (ps_is_name_q)(c),
+pub fn ps_indexable_var_at(input: &str, index: i64) -> bool {
+    match ps_at(input, index) {
+        Some(b':') => match ps_at(input, index + 1) {
+            Some(c) => ps_is_name_q(c),
             None => false,
         },
-        Some(c) => (ps_is_name)(c),
+        Some(c) => ps_is_name(c),
         None => false,
     }
 }
 
 // POWERSHELL_EXPRESSION_RE approximation, faithful alternatives
-pub fn ps_expression_at(input: super::RtTodo, index: super::RtTodo) {
-    {
-        let n = (input.len() as i64);
-        {
-            fn at(i: super::RtTodo) {
-                (ps_at)(input, i)
+pub fn ps_expression_at(input: &str, index: i64) -> bool {
+    let n = input.len() as i64;
+    let at = |i: i64| ps_at(input, i);
+    let scan_name = |i: i64| -> i64 {
+        let mut j = i;
+        while matches!(at(j), Some(c) if ps_is_name_q(c)) { j += 1; }
+        j
+    };
+    let dollar_var = |i: i64| -> bool {
+        // at '$'
+        match at(i + 1) {
+            Some(b'{') => true,
+            Some(c) if c == b'?' || c == b'$' || c == b'^' =>
+                match at(i + 2) {
+                    None => true,
+                    Some(d) => ps_is_space(d)
+                        || [b';', b'|', b'&', b'(', b')', b'{', b'}', b',',
+                            b'#', b'>'].contains(&d),
+                },
+            Some(b':') => match at(i + 2) {
+                Some(c) => ps_is_name_q(c),
+                None => false,
+            },
+            Some(c) if ps_is_name(c) => {
+                let j = scan_name(i + 1);
+                if at(j) == Some(b':') {
+                    match at(j + 1) {
+                        Some(c) => ps_is_name_q(c),
+                        None => true,
+                    }
+                } else { true }
             }
-            {
-                fn scan_name(i: super::RtTodo) {
-                    {
-                        let mut j = Box::new(i);
-                        {
-                            while match (at)((*j)) {
-                                Some(c) => (ps_is_name_q)(c),
-                                None => false,
-                            } {
-                                { *j += 1; };
-                            };
-                            (*j)
-                        }
-                    }
-                }
-                {
-                    fn dollar_var(i: super::RtTodo) {
-                        match (at)((i + 1)) {
-                            // at '$'
-                            Some(b'{') => true,
-                            Some(c) if (((c == b'?') || (c == b'$')) || (c == b'^')) => match (at)((i + 2)) {
-                                None => true,
-                                Some(d) => ((ps_is_space)(d) || vec![b';', b'|', b'&', b'(', b')', b'{', b'}', b',', b'#', b'>'].contains(&d)),
-                            },
-                            Some(b':') => match (at)((i + 2)) {
-                                Some(c) => (ps_is_name_q)(c),
-                                None => false,
-                            },
-                            Some(c) if (ps_is_name)(c) => {
-                                let j = (scan_name)((i + 1));
-                                if ((at)(j) == Some(b':')) {
-                                    match (at)((j + 1)) {
-                                        Some(c) => (ps_is_name_q)(c),
-                                        None => true,
-                                    }
-                                } else {
-                                    true
-                                }
-                            },
-                            _ => false,
-                        }
-                    }
-                    {
-                        fn number(i: super::RtTodo) {
-                            {
-                                let mut j = Box::new(i);
-                                {
-                                    let ok = if (ps_starts_ci)(input, i, "0x") {
-                                        {
-                                            { *j = (i + 2); };
-                                            {
-                                                let s = (*j);
-                                                {
-                                                    while match (at)((*j)) {
-                                                        Some(c) => (((ps_is_digit)(c) || ((c >= b'a') && (c <= b'f'))) || ((c >= b'A') && (c <= b'F'))),
-                                                        None => false,
-                                                    } {
-                                                        { *j += 1; };
-                                                    };
-                                                    ((*j) > s)
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        if (ps_starts_ci)(input, i, "0b") {
-                                            {
-                                                { *j = (i + 2); };
-                                                {
-                                                    let s = (*j);
-                                                    {
-                                                        while (((at)((*j)) == Some(b'0')) || ((at)((*j)) == Some(b'1'))) {
-                                                            { *j += 1; };
-                                                        };
-                                                        ((*j) > s)
-                                                    }
-                                                }
-                                            }
-                                        } else {
-                                            {
-                                                let mut int_digits = Box::new(0);
-                                                {
-                                                    while match (at)((*j)) {
-                                                        Some(c) => (ps_is_digit)(c),
-                                                        None => false,
-                                                    } {
-                                                        {
-                                                            { *j += 1; };
-                                                            { *int_digits += 1; }
-                                                        };
-                                                    };
-                                                    {
-                                                        if (((at)((*j)) == Some(b'.')) && ((at)(((*j) + 1)) != Some(b'.'))) {
-                                                            {
-                                                                { *j += 1; };
-                                                                while match (at)((*j)) {
-                                                                    Some(c) => (ps_is_digit)(c),
-                                                                    None => false,
-                                                                } {
-                                                                    { *j += 1; };
-                                                                }
-                                                            };
-                                                        };
-                                                        if ((*int_digits) == 0) {
-                                                            false
-                                                        } else {
-                                                            {
-                                                                match (at)((*j)) {
-                                                                    Some(b'e' | b'E') => {
-                                                                        let mut k = Box::new(((*j) + 1));
-                                                                        {
-                                                                            if (((at)((*k)) == Some(b'+')) || ((at)((*k)) == Some(b'-'))) {
-                                                                                { *k += 1; };
-                                                                            };
-                                                                            {
-                                                                                let s = (*k);
-                                                                                {
-                                                                                    while match (at)((*k)) {
-                                                                                        Some(c) => (ps_is_digit)(c),
-                                                                                        None => false,
-                                                                                    } {
-                                                                                        { *k += 1; };
-                                                                                    };
-                                                                                    if ((*k) > s) {
-                                                                                        { *j = (*k); };
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    },
-                                                                    _ => (),
-                                                                };
-                                                                true
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    };
-                                    if (!ok) {
-                                        false
-                                    } else {
-                                        {
-                                            match (at)((*j)) {
-                                                // suffixes [dDlLnN]|[uU][sSyYlL]?|[sSyY] then [kKmMgGtTpP][bB]
-                                                Some(c) if vec![b'd', b'D', b'l', b'L', b'n', b'N', b's', b'S', b'y', b'Y'].contains(&c) => { *j += 1; },
-                                                Some(b'u' | b'U') => {
-                                                    { *j += 1; };
-                                                    match (at)((*j)) {
-                                                        Some(c) if vec![b's', b'S', b'y', b'Y', b'l', b'L'].contains(&c) => { *j += 1; },
-                                                        _ => (),
-                                                    }
-                                                },
-                                                _ => (),
-                                            };
-                                            {
-                                                match ((at)((*j)), (at)(((*j) + 1))) {
-                                                    (Some(c), Some(b'b' | b'B')) if vec![b'k', b'K', b'm', b'M', b'g', b'G', b't', b'T', b'p', b'P'].contains(&c) => { *j = ((*j) + 2); },
-                                                    _ => (),
-                                                };
-                                                match (at)((*j)) {
-                                                    None => true,
-                                                    Some(c) => ((ps_is_space)(c) || vec![b'!', b'#', b'%', b'&', b'(', b')', b'*', b'+', b',', b'-', b'/', b'.', b';', b'<', b'=', b'>', b']', b'|', b'{', b'}'].contains(&c)),
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        {
-                            let mut i = Box::new(index);
-                            {
-                                while ((at)((*i)) == Some(b'!')) {
-                                    { *i += 1; };
-                                };
-                                {
-                                    let bangs = ((*i) - index);
-                                    if ((at)((*i)) == Some(b'$')) {
-                                        (dollar_var)((*i))
-                                    } else {
-                                        if (((((ps_starts)(input, (*i), "++") || (ps_starts)(input, (*i), "--")) || ((at)((*i)) == Some(b'+'))) || ((at)((*i)) == Some(b'-'))) && ((at)(if ((ps_starts)(input, (*i), "++") || (ps_starts)(input, (*i), "--")) {
-                                            ((*i) + 2)
-                                        } else {
-                                            ((*i) + 1)
-                                        }) == Some(b'$'))) {
-                                            (dollar_var)(if ((ps_starts)(input, (*i), "++") || (ps_starts)(input, (*i), "--")) {
-                                                ((*i) + 2)
-                                            } else {
-                                                ((*i) + 1)
-                                            })
-                                        } else {
-                                            if (bangs > 0) {
-                                                {
-                                                    // optional ++/--/[+-] before $ handled below via prefix scan
-                                                    // !(?![letters_.digit]) already consumed; also !*[+-]?number
-                                                    let j = if (((at)((*i)) == Some(b'+')) || ((at)((*i)) == Some(b'-'))) {
-                                                        ((*i) + 1)
-                                                    } else {
-                                                        (*i)
-                                                    };
-                                                    (match (at)((*i)) {
-                                                        Some(c) => (!((((ps_is_letter)(c) || (c == b'_')) || (c == b'.')) || (ps_is_digit)(c))),
-                                                        None => true,
-                                                    } || (number)(j))
-                                                }
-                                            } else {
-                                                match (at)(index) {
-                                                    Some(b'!') => match (at)((index + 1)) {
-                                                        Some(c) => (!((((ps_is_letter)(c) || (c == b'_')) || (c == b'.')) || (ps_is_digit)(c))),
-                                                        None => true,
-                                                    },
-                                                    Some(b'+') => (match (at)((index + 1)) {
-                                                        Some(c) => (!(((((c == b'=') || (ps_is_letter)(c)) || (c == b'_')) || (c == b'.')) || (ps_is_digit)(c))),
-                                                        None => true,
-                                                    } || (number)((index + 1))),
-                                                    Some(b'-') => if (ps_starts)(input, index, "--") {
-                                                        ((at)((index + 2)) != Some(b'='))
-                                                    } else {
-                                                        if vec!["not", "bnot", "join", "split", "isplit", "csplit"].iter().cloned().any(|kw| ((ps_starts_ci)(input, (index + 1), kw) && match (at)(((index + 1) + (kw.len() as i64))) {
-                                                            Some(c) => (!(ps_is_letter)(c)),
-                                                            None => true,
-                                                        })) {
-                                                            true
-                                                        } else {
-                                                            (match (at)((index + 1)) {
-                                                                Some(c) => (!((((((c == b'=') || (ps_is_letter)(c)) || (ps_is_digit)(c)) || (c == b'_')) || (c == b'?')) || (c == b'.'))),
-                                                                None => true,
-                                                            } || (number)((index + 1)))
-                                                        }
-                                                    },
-                                                    Some(b',') => {
-                                                        // comma not trailing
-                                                        let rest = (ps_sub)(input, (index + 1), ((n - index) - 1));
-                                                        ((ps_trim)(rest) != "")
-                                                    },
-                                                    Some(c) if (ps_is_digit)(c) => (number)(index),
-                                                    Some(b'.') => match (at)((index + 1)) {
-                                                        Some(c) => ((ps_is_digit)(c) && (number)(index)),
-                                                        None => false,
-                                                    },
-                                                    _ => false,
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+            _ => false,
+        }
+    };
+    let number = |i: i64| -> bool {
+        let mut j = i;
+        let ok = if ps_starts_ci(input, i, "0x") {
+            j = i + 2;
+            let s = j;
+            while matches!(at(j), Some(c) if c.is_ascii_hexdigit()) {
+                j += 1;
+            }
+            j > s
+        } else if ps_starts_ci(input, i, "0b") {
+            j = i + 2;
+            let s = j;
+            while at(j) == Some(b'0') || at(j) == Some(b'1') { j += 1; }
+            j > s
+        } else {
+            let mut int_digits = 0;
+            while matches!(at(j), Some(c) if ps_is_digit(c)) {
+                j += 1;
+                int_digits += 1;
+            }
+            if at(j) == Some(b'.') && at(j + 1) != Some(b'.') {
+                j += 1;
+                while matches!(at(j), Some(c) if ps_is_digit(c)) {
+                    j += 1;
                 }
             }
+            if int_digits == 0 {
+                false
+            } else {
+                if matches!(at(j), Some(b'e' | b'E')) {
+                    let mut k = j + 1;
+                    if at(k) == Some(b'+') || at(k) == Some(b'-') {
+                        k += 1;
+                    }
+                    let s = k;
+                    while matches!(at(k), Some(c) if ps_is_digit(c)) {
+                        k += 1;
+                    }
+                    if k > s { j = k; }
+                }
+                true
+            }
+        };
+        if !ok {
+            false
+        } else {
+            // suffixes [dDlLnN]|[uU][sSyYlL]?|[sSyY] then [kKmMgGtTpP][bB]
+            match at(j) {
+                Some(c) if [b'd', b'D', b'l', b'L', b'n', b'N', b's', b'S',
+                            b'y', b'Y'].contains(&c) => j += 1,
+                Some(b'u' | b'U') => {
+                    j += 1;
+                    if matches!(at(j), Some(c) if [b's', b'S', b'y', b'Y',
+                                                    b'l', b'L'].contains(&c)) {
+                        j += 1;
+                    }
+                }
+                _ => (),
+            }
+            if matches!(at(j), Some(c) if [b'k', b'K', b'm', b'M', b'g',
+                                            b'G', b't', b'T', b'p', b'P']
+                            .contains(&c))
+                && matches!(at(j + 1), Some(b'b' | b'B')) {
+                j += 2;
+            }
+            match at(j) {
+                None => true,
+                Some(c) => ps_is_space(c)
+                    || [b'!', b'#', b'%', b'&', b'(', b')', b'*', b'+', b',',
+                        b'-', b'/', b'.', b';', b'<', b'=', b'>', b']',
+                        b'|', b'{', b'}'].contains(&c),
+            }
+        }
+    };
+    let mut i = index;
+    while at(i) == Some(b'!') { i += 1; }
+    let bangs = i - index;
+    if at(i) == Some(b'$') {
+        // optional ++/--/[+-] before $ handled below via prefix scan
+        dollar_var(i)
+    } else if (ps_starts(input, i, "++") || ps_starts(input, i, "--")
+               || at(i) == Some(b'+') || at(i) == Some(b'-'))
+        && at(if ps_starts(input, i, "++") || ps_starts(input, i, "--") {
+                  i + 2
+              } else { i + 1 }) == Some(b'$') {
+        dollar_var(if ps_starts(input, i, "++")
+                      || ps_starts(input, i, "--") { i + 2 } else { i + 1 })
+    } else if bangs > 0 {
+        // !(?![letters_.digit]) already consumed; also !*[+-]?number
+        let j = if at(i) == Some(b'+') || at(i) == Some(b'-') {
+            i + 1
+        } else { i };
+        (match at(i) {
+            Some(c) => !(ps_is_letter(c) || c == b'_' || c == b'.'
+                         || ps_is_digit(c)),
+            None => true,
+        }) || number(j)
+    } else {
+        match at(index) {
+            Some(b'!') => match at(index + 1) {
+                Some(c) => !(ps_is_letter(c) || c == b'_' || c == b'.'
+                             || ps_is_digit(c)),
+                None => true,
+            },
+            Some(b'+') => (match at(index + 1) {
+                Some(c) => !(c == b'=' || ps_is_letter(c) || c == b'_'
+                             || c == b'.' || ps_is_digit(c)),
+                None => true,
+            }) || number(index + 1),
+            Some(b'-') => {
+                if ps_starts(input, index, "--") {
+                    at(index + 2) != Some(b'=')
+                } else if ["not", "bnot", "join", "split", "isplit",
+                           "csplit"].iter().any(|kw|
+                    ps_starts_ci(input, index + 1, kw)
+                    && match at(index + 1 + kw.len() as i64) {
+                        Some(c) => !ps_is_letter(c),
+                        None => true,
+                    }) {
+                    true
+                } else {
+                    (match at(index + 1) {
+                        Some(c) => !(c == b'=' || ps_is_letter(c)
+                                     || ps_is_digit(c) || c == b'_'
+                                     || c == b'?' || c == b'.'),
+                        None => true,
+                    }) || number(index + 1)
+                }
+            }
+            Some(b',') => {
+                // comma not trailing
+                let rest = ps_sub(input, index + 1, n - index - 1);
+                ps_trim(&rest) != ""
+            }
+            Some(c) if ps_is_digit(c) => number(index),
+            Some(b'.') => match at(index + 1) {
+                Some(c) => ps_is_digit(c) && number(index),
+                None => false,
+            },
+            _ => false,
         }
     }
 }

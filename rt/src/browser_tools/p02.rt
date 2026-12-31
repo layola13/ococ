@@ -34,7 +34,7 @@ pub fn evaluate_action(input: Json) -> Result<Json, String> { let script_field =
             None => code.clone(), }, }; if [expression, code].iter().any(|value| value.is_some() && *value != script) {
         return Err("Conflicting script, expression or code. Pass one script to evaluate.".to_string()); } match script {
         None => Err("browser.evaluate needs the JavaScript to run in script, for example browser.evaluate({ tabID, script: \"document.title\" }).".to_string()), Some(script) => {
-            let action = super::remove_field("code", super::remove_field("expression", input.clone())); let script = if crate::json::find("ref", input).is_some() { script } else {
+            let action = super::remove_field("code", super::remove_field("expression", input.clone())); let script = if crate::json::find("ref", &input).is_some() { script } else {
                 async_body(script) }; Ok(super::set_field("script", Json::String(script), action)) } } }
 
 /* WHATWG URL href, approximated: scheme/host lower-cased, default
@@ -74,7 +74,7 @@ pub fn url_href(candidate: &str) -> Option<String> { if candidate == "about:blan
     if path.is_some() || super::starts_with_ci("file:", &value) || super::starts_with_ci("workspace:", &value) { if value.is_empty() || (super::is_address(&value)
                 && !super::starts_with_ci("file:", &value) && !super::starts_with_ci("workspace:", &value)) {
             return Err(format!("{} needs path to name a workspace file, for example \"report.html\". Pass a web address as url.", call)); } if operation == "navigate" {
-            return Ok(Json::Object(vec![ ("type".to_string(), Json::String("navigate.path".to_string())), ("tabID".to_string(), crate::json::find("tabID", input).unwrap_or(Json::Null)),
+            return Ok(Json::Object(vec![ ("type".to_string(), Json::String("navigate.path".to_string())), ("tabID".to_string(), crate::json::find("tabID", &input).unwrap_or(Json::Null)),
                 ("path".to_string(), Json::String(value)), ])); } return Ok(Json::Object(vec![ ("type".to_string(), Json::String("preview".to_string())),
             ("path".to_string(), Json::String(value)), ])); }
     /* A filesystem path would otherwise gain a scheme and parse as a
@@ -112,15 +112,15 @@ pub fn wait_plan(input: Json) -> Result<WaitPlan, String> { let tab_id = super::
        milliseconds there. */
     let pause = match super::number_field("delayMs", &input) { Some(value) => Some(value), None => match super::number_field("ms", &input) { Some(value) => Some(value),
             None => match super::number_field("time", &input) { None => None, Some(time) => Some(if time <= 60.0 { time * 1_000.0 } else { time }), }, }, }; let given: Vec<&str> = [
-        ("text", crate::json::find("text", input.clone()).is_some()), ("textGone", crate::json::find("textGone", input.clone()).is_some()),
-        ("selector", crate::json::find("selector", input.clone()).is_some()), ("ref", crate::json::find("ref", input.clone()).is_some()),
-        ("url", crate::json::find("url", input.clone()).is_some()), ("delayMs", pause.is_some()), ].iter().filter(|(_, present)| *present).map(|(key, _)| *key).collect();
+        ("text", crate::json::find("text", &input).is_some()), ("textGone", crate::json::find("textGone", &input).is_some()),
+        ("selector", crate::json::find("selector", &input).is_some()), ("ref", crate::json::find("ref", &input).is_some()),
+        ("url", crate::json::find("url", &input).is_some()), ("delayMs", pause.is_some()), ].iter().filter(|(_, present)| *present).map(|(key, _)| *key).collect();
     if given.len() > 1 { return Err(format!("browser.wait takes one condition, but got {}. Wait for each in its own call, for example browser.wait({{ tabID, text: \"Saved\" }}).",
             given.join(" and "))); } let state = super::string_field("state", &input); let gone = state.as_deref() == Some("hidden") || state.as_deref() == Some("detached");
-    let condition = match super::string_field("condition", &input) { Some(condition) => condition, None => { if crate::json::find("text", input.clone()).is_some() {
-                if gone { "textGone".to_string() } else { "text".to_string() } } else if crate::json::find("textGone", input.clone()).is_some() { "textGone".to_string()
-            } else if crate::json::find("selector", input.clone()).is_some() || crate::json::find("ref", input.clone()).is_some() {
-                if gone { "elementGone".to_string() } else { "element".to_string() } } else if crate::json::find("url", input.clone()).is_some() { "url".to_string()
+    let condition = match super::string_field("condition", &input) { Some(condition) => condition, None => { if crate::json::find("text", &input).is_some() {
+                if gone { "textGone".to_string() } else { "text".to_string() } } else if crate::json::find("textGone", &input).is_some() { "textGone".to_string()
+            } else if crate::json::find("selector", &input).is_some() || crate::json::find("ref", &input).is_some() {
+                if gone { "elementGone".to_string() } else { "element".to_string() } } else if crate::json::find("url", &input).is_some() { "url".to_string()
             } else if pause.is_some() || (state.is_none() && timeout_input.is_some()) { "delay".to_string() } else { "load".to_string() } } };
     let frame_id = super::string_field("frameID", &input); match condition.as_str() { "delay" => { let duration = match pause { Some(value) => Some(value), None => timeout_input };
             match duration { None => Err("browser.wait needs a duration to pause, for example browser.wait({ tabID, delayMs: 500 }).".to_string()), Some(duration) => Ok(WaitPlan {
@@ -141,7 +141,7 @@ pub fn wait_plan(input: Json) -> Result<WaitPlan, String> { let tab_id = super::
 /* ---------- dispatch / decodeResult / modelResult ---------- */
 
 pub fn request_selected(session_id: String, connection_id: String, tab: Option<Json>, action: Json, files: Vec<crate::browser_rpc::File>, timeout_ms: Option<i64>)
-    -> Result<Json, crate::browser_connection::Error> { let generation = match tab { Some(tab) => match crate::json::find("generation", tab) { Some(value) => crate::json::as_int(value),
+    -> Result<Json, crate::browser_connection::Error> { let generation = match tab { Some(tab) => match crate::json::find("generation", &tab) { Some(value) => crate::json::as_int(&value),
             None => None, }, None => None, }; crate::browser_connection::request((*super::connection().lock()).clone(), session_id, Some(connection_id), action, generation,
         Json::Array(files.into_iter().map(crate::browser_rpc::file_to_json).collect()), false, None, timeout_ms) }
 
@@ -204,7 +204,7 @@ pub fn execute_wait(session_id: String, plan: WaitPlan) -> ModelResult { let sta
                         selector_visibility(selector.as_deref().unwrap_or(""))))); Json::Object(fields) } }; let gone = *gone; let observe = |session_id: &str, plan: &WaitPlan, probe: &Json|
                 -> Result<(Json, Option<f64>, Option<f64>), String> { let remaining = (deadline - now_ms()) as i64; match dispatch(session_id.to_string(), probe.clone(), Vec::new(),
                     Some(std::cmp::max(1, remaining))) { Ok(response) => match decode_result("wait", response) { Err(error) => Err(error), Ok((value, _)) => {
-                            match (crate::json::find("tab", value.clone()), crate::json::find("value", value)) { (Some(tab), Some(seen)) => Ok((tab, super::number_field("count", &seen),
+                            match (crate::json::find("tab", &value), crate::json::find("value", &value)) { (Some(tab), Some(seen)) => Ok((tab, super::number_field("count", &seen),
                                     super::number_field("visible", &seen))), _ => Err(invalid_result_message("wait")), } } }, Err(error) => {
                         if error.code == crate::browser_rpc::failure_code::document_changed || error.code == "timeout" { let tab = current(session_id, plan)?; Ok((tab, None, None))
                         } else if gone && error.code == crate::browser_rpc::failure_code::stale_ref { let tab = current(session_id, plan)?; Ok((tab, Some(0.0), Some(0.0))) } else {
@@ -226,7 +226,7 @@ pub fn execute_wait(session_id: String, plan: WaitPlan) -> ModelResult { let sta
                     Ok((tab, _)) => match crate::browser_rpc::tab_of_json(tab.clone()) { Ok(_) => finish(&plan, tab, true, None), Err(_) => Err(invalid_result_message("wait")), }, },
                 Err(error) => { if error.code == crate::browser_rpc::failure_code::unmet { let tab = current(&session_id, &plan)?; let observed = match &plan.kind {
                             WaitKind::Wait_url(_) => format!("The address was {} after {} ms.", super::string_field("url", &tab).unwrap_or_default(), plan.timeout_ms), _ => {
-                                let after = format!("{} ms", match crate::json::find("timeoutMs", action.clone()) { Some(value) => crate::json::as_int(value), None => None,
+                                let after = format!("{} ms", match crate::json::find("timeoutMs", &action) { Some(value) => crate::json::as_int(&value), None => None,
                                     }.unwrap_or(10_000)); let condition = super::string_field("condition", &action) .unwrap_or_default(); let text = super::string_field("text", &action)
                                     .unwrap_or_else(|| "undefined".to_string()); if condition == "load" { format!("The page was still loading after {}.", after)
                                 } else if condition == "text" { format!("Text \"{}\" did not appear within {}.", text, after) } else {
@@ -315,7 +315,7 @@ pub fn execute(session_id: String, directory: String, path: String, input: crate
                     /* Uploads: authorize and read the exact
                        server-local paths; the desktop sees
                        file names and bytes, never paths. */
-                    let upload_paths = match crate::json::find("paths", action.clone()) { Some(Json::Array(items)) => Some(items.into_iter().filter_map(|item| {
+                    let upload_paths = match crate::json::find("paths", &action) { Some(Json::Array(items)) => Some(items.into_iter().filter_map(|item| {
                             match item { Json::String(path) => Some(path), _ => None } }).collect::<Vec<String>>()), _ => None, }; match crate::browser_connection::select_target(
                         (*super::connection().lock()).clone(), session_id.clone(), action.clone()) { Err(error) => Err(error.message), Ok((connection_id, tab)) => {
                             let prepared = match upload_paths { None => Ok((action, Vec::new())), Some(paths) => { let resolved: Vec<String> = paths.into_iter()
@@ -337,7 +337,7 @@ pub fn invalid_input(message: String) -> RpcError { ("rpc.invalid_input".to_stri
 
 pub fn unavailable(message: String) -> RpcError { ("unavailable".to_string(), message, Some(Json::Object(Vec::new()))) }
 
-pub fn rpc_string_field(name: &str, input: &Json) -> Result<String, RpcError> { match crate::json::find(name, input.clone()) { Some(Json::String(value)) => Ok(value),
+pub fn rpc_string_field(name: &str, input: &Json) -> Result<String, RpcError> { match crate::json::find(name, input) { Some(Json::String(value)) => Ok(value),
         Some(_) => Err(invalid_input(format!("{} must be a string", name))), None => Err(invalid_input(format!("missing field {}", name))), } }
 
 pub fn rpc_attachment(input: &Json) -> Result<(String, String), RpcError> { let session_id = rpc_string_field("sessionID", input)?;
@@ -354,50 +354,50 @@ pub fn of_connection_error(error: crate::browser_connection::Error) -> RpcError 
 pub fn rpc_call(method_: String, input: Option<Json>) -> Result<Option<Json>, RpcError> { let input = match input { None => return Err(invalid_input("missing input".to_string())),
         Some(Json::Object(_)) => input.unwrap(), Some(_) => return Err(invalid_input("input must be an object".to_string())), }; match method_.as_str() { "attach" => {
             let (session_id, connection_id) = rpc_attachment(&input)?; let hook = (*super::attach_guard_hook().lock()).clone(); if let Some(guard) = hook { match guard(session_id.clone()) {
-                    Ok(()) => {} Err(message) => return Err(unavailable(message)), } } let version = match crate::json::find("version", input.clone()) {
-                Some(value) => match crate::json::as_int(value) { Some(version) => version, None => return Err(invalid_input("version must be an integer".to_string())), },
-                None => return Err(invalid_input("missing field version".to_string())), }; match crate::browser_connection::attach( (*super::connection().lock()).clone(),
-                session_id.clone(), connection_id.clone(), version) { Err(error) => Err(of_connection_error(error)), Ok(handle) => { { let _guard = super::attached_mutex().lock();
-                        super::attached_sessions().lock() .insert(session_id.clone(), connection_id.clone()); } let outcome = crate::browser_connection::wait_attach(handle); {
+                    Ok(()) => {} Err(message) => return Err(unavailable(message)), } } let version = match crate::json::find("version", &input) {
+                Some(value) => match crate::json::as_int(&value) { Some(version) => version, None => return Err(invalid_input("version must be an integer".to_string())), },
+                None => return Err(invalid_input("missing field version".to_string())), }; match crate::browser_connection::attach( &(*super::connection().lock()).clone(),
+                &session_id, &connection_id, version) { Err(error) => Err(of_connection_error(error)), Ok(handle) => { { let _guard = super::attached_mutex().lock();
+                        super::attached_sessions().lock() .insert(session_id.clone(), connection_id.clone()); } let outcome = crate::browser_connection::wait_attach(&handle); {
                         let _guard = super::attached_mutex().lock(); let mut sessions = super::attached_sessions().lock(); if sessions.get(&session_id) == Some(&connection_id) {
                             sessions.remove(&session_id); } } Ok(Some(Json::String(match outcome { crate::browser_connection::AttachOutcome::Closed => "closed".to_string(),
                         crate::browser_connection::AttachOutcome::Replaced => "replaced".to_string(), }))) } } } "state" => { let (session_id, connection_id) = rpc_attachment(&input)?;
-            match crate::json::find("state", input) { None => Err(invalid_input("missing field state".to_string())), Some(state) => match crate::browser_connection::publish_state(
-                    (*super::connection().lock()).clone(), session_id, connection_id, state) { Ok(()) => Ok(None), Err(error) => Err(of_connection_error(error)), }, } } "command" => {
+            match crate::json::find("state", &input) { None => Err(invalid_input("missing field state".to_string())), Some(state) => match crate::browser_connection::publish_state(
+                    &(*super::connection().lock()).clone(), &session_id, &connection_id, state) { Ok(()) => Ok(None), Err(error) => Err(of_connection_error(error)), }, } } "command" => {
             let (session_id, connection_id, request_id) = rpc_request(&input)?; match crate::browser_connection::pull_command(
-                (*super::connection().lock()).clone(), session_id, connection_id, request_id) { Some(command) => Ok(Some(command)),
+                &(*super::connection().lock()).clone(), &session_id, &connection_id, &request_id) { Some(command) => Ok(Some(command)),
                 None => Err(unavailable("Browser request is no longer available.".to_string())), } } "result" => { let (session_id, connection_id, request_id) = rpc_request(&input)?;
-            match crate::json::find("outcome", input) { None => Err(invalid_input("missing field outcome".to_string())),
+            match crate::json::find("outcome", &input) { None => Err(invalid_input("missing field outcome".to_string())),
                 Some(outcome) => match crate::browser_rpc::outcome_of_json(outcome.clone()) { Err(message) => Err(invalid_input(message)), Ok(_) => {
-                        if crate::browser_connection::submit_result( (*super::connection().lock()).clone(), session_id.clone(), connection_id, request_id, outcome) { Ok(None)
+                        if crate::browser_connection::submit_result( &(*super::connection().lock()).clone(), &session_id, &connection_id, &request_id, &outcome) { Ok(None)
                         } else if super::is_attached(session_id) {
                             /* A settled or unknown request is ignored. */ Ok(None) } else { Err(unavailable("Browser is unavailable.".to_string())) } } }, } } "tunnel.open" => {
-            let (session_id, connection_id) = rpc_attachment(&input)?; match crate::json::find("target", input) { None => Err(invalid_input("missing field target".to_string())),
+            let (session_id, connection_id) = rpc_attachment(&input)?; match crate::json::find("target", &input) { None => Err(invalid_input("missing field target".to_string())),
                 Some(target) => match crate::browser_rpc::tunnel_target_of_json(target) { Err(message) => Err(invalid_input(message)),
-                    Ok(target) => match crate::browser_connection::tunnel_open( (*super::connection().lock()).clone(), session_id, connection_id, target.host, target.port) {
+                    Ok(target) => match crate::browser_connection::tunnel_open( &(*super::connection().lock()).clone(), &session_id, &connection_id, &target.host, target.port) {
                         Ok(tunnel_id) => Ok(Some(Json::String(tunnel_id))), Err(error) => Err(of_connection_error(error)), }, }, } } "tunnel.read" => {
             let (session_id, connection_id, tunnel_id) = rpc_tunnel(&input)?; match crate::browser_connection::tunnel_read(
-                (*super::connection().lock()).clone(), session_id, connection_id, tunnel_id) { Ok(read) => Ok(Some(read)), Err(error) => Err(of_connection_error(error)), } }
-        "tunnel.write" => { let (session_id, connection_id, tunnel_id) = rpc_tunnel(&input)?; let data = rpc_string_field("data", &input)?; let end_ = match crate::json::find("end", input) {
+                &(*super::connection().lock()).clone(), &session_id, &connection_id, &tunnel_id) { Ok(read) => Ok(Some(read)), Err(error) => Err(of_connection_error(error)), } }
+        "tunnel.write" => { let (session_id, connection_id, tunnel_id) = rpc_tunnel(&input)?; let data = rpc_string_field("data", &input)?; let end_ = match crate::json::find("end", &input) {
                 None => false, Some(Json::Bool(end_)) => end_, Some(_) => return Err(invalid_input("end must be a boolean".to_string())), }; match crate::browser_connection::tunnel_write(
-                (*super::connection().lock()).clone(), session_id, connection_id, tunnel_id, data, end_) { Ok(()) => Ok(None), Err(error) => Err(of_connection_error(error)), } }
+                &(*super::connection().lock()).clone(), &session_id, &connection_id, &tunnel_id, &data, end_) { Ok(()) => Ok(None), Err(error) => Err(of_connection_error(error)), } }
         "tunnel.close" => { let (session_id, connection_id, tunnel_id) = rpc_tunnel(&input)?; match crate::browser_connection::tunnel_close(
-                (*super::connection().lock()).clone(), session_id, connection_id, tunnel_id) { Ok(()) => Ok(None), Err(error) => Err(of_connection_error(error)), } } "tunnel.ticket" => {
-            let (session_id, connection_id) = rpc_attachment(&input)?; let protocol = match crate::json::find("protocol", input) { Some(value) => match crate::json::as_int(value) {
+                &(*super::connection().lock()).clone(), &session_id, &connection_id, &tunnel_id) { Ok(()) => Ok(None), Err(error) => Err(of_connection_error(error)), } } "tunnel.ticket" => {
+            let (session_id, connection_id) = rpc_attachment(&input)?; let protocol = match crate::json::find("protocol", &input) { Some(value) => match crate::json::as_int(&value) {
                     Some(1) => 1, _ => return Err(invalid_input("protocol must be 1".to_string())), }, None => return Err(invalid_input("missing field protocol".to_string())), };
-            match crate::browser_connection::stream_ticket_attempt( (*super::connection().lock()).clone(), session_id.clone(), connection_id.clone()) {
+            match crate::browser_connection::stream_ticket_attempt( &(*super::connection().lock()).clone(), &session_id, &connection_id) {
                 Err(error) => Err(of_connection_error(error)), Ok(attempt) => { let hook = (*super::issue_ticket_hook().lock()).clone(); match hook {
                         None => Err(unavailable("Browser stream tunnel is disabled.".to_string())), Some(issue) => { let upgrade_session = session_id.clone();
                             let upgrade_connection = connection_id.clone(); let on_upgrade: super::OnUpgrade = Arc::new( move |socket: crate::browser_stream_mux::Socket| {
-                                    crate::browser_connection::attach_stream( (*super::connection().lock()).clone(), upgrade_session.clone(), upgrade_connection.clone(), attempt, socket) });
+                                    crate::browser_connection::attach_stream( &(*super::connection().lock()).clone(), &upgrade_session, &upgrade_connection, attempt, socket) });
                             match issue(session_id, connection_id, attempt, protocol, on_upgrade) { Ok(ticket) => Ok(Some(ticket)), Err(message) => Err(unavailable(message)), } } } } } }
-        "tunnel.grant" => { let (session_id, connection_id) = rpc_attachment(&input)?; let target = match crate::json::find("target", input.clone()) {
+        "tunnel.grant" => { let (session_id, connection_id) = rpc_attachment(&input)?; let target = match crate::json::find("target", &input) {
                 None => return Err(invalid_input("missing field target".to_string())), Some(target) => match crate::browser_rpc::tunnel_target_of_json(target) {
-                    Err(message) => return Err(invalid_input(message)), Ok(target) => target, }, }; let ports = match crate::json::find("ports", input) { None => Vec::new(),
-                Some(Json::Array(items)) => { let ports: Vec<Option<i64>> = items.into_iter() .map(crate::json::as_int).collect();
+                    Err(message) => return Err(invalid_input(message)), Ok(target) => target, }, }; let ports = match crate::json::find("ports", &input) { None => Vec::new(),
+                Some(Json::Array(items)) => { let ports: Vec<Option<i64>> = items.into_iter() .map(|v| crate::json::as_int(&v)).collect();
                     if ports.iter().all(|port| matches!(port, Some(p) if *p >= 1 && *p <= 65_535)) { ports.into_iter().filter_map(|port| port).collect() } else {
                         return Err(invalid_input("ports must be port numbers".to_string())); } } Some(_) => return Err(invalid_input("ports must be an array".to_string())), };
-            match crate::browser_connection::tunnel_grant( (*super::connection().lock()).clone(), session_id, connection_id, target.host, target.port, ports) { Ok(()) => Ok(None),
+            match crate::browser_connection::tunnel_grant( &(*super::connection().lock()).clone(), &session_id, &connection_id, &target.host, target.port, ports) { Ok(()) => Ok(None),
                 Err(error) => Err(of_connection_error(error)), } } _ => Err(invalid_input(format!("unknown experimental.browser method {}", method_))), } }
 
 /* ---------- session lifecycle (connection.ts event/hook wiring) ---------- */
@@ -408,15 +408,15 @@ pub fn remove_tree(path: &str) { let info = match std::fs::symlink_metadata(path
 /** session.deleted: close the attachment (the grant went with the
     session, no revoke), forget its owner record, and remove the
     session's browser exports. */
-pub fn on_session_deleted(session_id: String) { crate::browser_connection::session_deleted( (*super::connection().lock()).clone(), session_id.clone());
+pub fn on_session_deleted(session_id: String) { crate::browser_connection::session_deleted( &(*super::connection().lock()).clone(), &session_id);
     let hook = (*super::grant_forget_hook().lock()).clone(); if let Some(forget) = hook { let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| forget(session_id.clone()))); }
     remove_tree(&super::export_root(&session_id)); }
 
 /** session.moved: the attachment belongs to the old location; close
     and revoke it. */
-pub fn on_session_moved(session_id: String) { crate::browser_connection::session_moved( (*super::connection().lock()).clone(), session_id); }
+pub fn on_session_moved(session_id: String) { crate::browser_connection::session_moved( &(*super::connection().lock()).clone(), &session_id); }
 
 /** session.prompt: child grant revoke (see [prompt_hook]). */ pub fn on_prompt(session_id: String) { let hook = (*super::prompt_hook().lock()).clone(); if let Some(hook) = hook {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook(session_id))); } }
 
-pub fn has_session(session_id: String) -> bool { crate::browser_connection::has_session( (*super::connection().lock()).clone(), session_id) }
+pub fn has_session(session_id: String) -> bool { crate::browser_connection::has_session( &(*super::connection().lock()).clone(), &session_id) }

@@ -5,444 +5,373 @@ use super::*;
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:4117)
 // --- vcs (handlers/vcs.ts + core/plugin/vcs/git.ts) ---
 
-pub fn run_capture(argv: Vec<String>) -> () {
-match rt_try(|| { 
-        let (out_r, out_w) = rt_unix_pipe(true, ()); 
-        let (err_r, err_w) = rt_unix_pipe(true, ()); 
-    // Never the caller's stdin (client pipe in the standalone
-// server, console in the TUI): a git/hg child or a helper
-// it spawns must not read or inherit it.
-let devnull = 
-      rt_unix_openfile(crate::platform::process::devnull_path, vec![RtUnixConst::ORdonly], 0); 
-
-        let pid = 
-      match rt_try(|| { 
-        crate::platform::process::create_process_env((argv)[(0) as usize].clone(), argv, 
-          (rt_environment(())), devnull, out_w, err_w) }) { Ok(rt_v) => match rt_v { 
-
-        pid => { pid }  }, Err(rt_exn) => match rt_exn.as_str() { _ => { let exn = rt_exn.clone(); 
-
-          rt_unix_close(devnull); 
-          panic!("{}", rt_exn_to_string(&(exn))) }  } }; 
-
-    rt_unix_close(devnull); 
-    rt_unix_close(out_w); 
-    rt_unix_close(err_w); 
-        let read_all = std::sync::Arc::new(move |fd| { 
-          let buffer = rt_buffer_create(4096); 
-          let chunk = rt_bytes_create(8192); 
-              fn loop_(_rt_unit: ()) -> RtValue { match 
-              rt_unix_read(fd, chunk, 0, (rt_bytes_length(chunk))) { 
-          0 => { () } 
-          n => { 
-            rt_buffer_add_subbytes(&mut (buffer), chunk, 0, n); 
-            loop_(()) }  } } 
-
-      (match rt_try(|| { loop_(()) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { () }  } }); 
-      rt_unix_close(fd); 
-      rt_buffer_contents(buffer) }); 
-
-        let mut stderr_ref = std::sync::Arc::new(std::sync::Mutex::new("")); 
-        let err_thread = 
-      rt_thread_create((std::sync::Arc::new(move |_rt_unit| { *stderr_ref.lock() = read_all(err_r) })), ()); 
-
-        let stdout = read_all(out_r); 
-    rt_thread_join(err_thread); 
-        let stderr = (*stderr_ref.lock()).clone(); 
-        let (_, status) = rt_unix_waitpid(vec![], pid); 
-        let exit_code = match status { RtUnixConst::Wexited(code) => { code } _ => { 1 }  }; 
-    (exit_code, stdout, stderr) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { 
-                            (1, "", "") }  } }
+pub fn run_capture(argv: Vec<String>) -> (i64, String, String) {
+  let _ = argv;
+  panic!("RT-STUB: subprocess run_capture (git/hg) - crate::cshim not wired into main.rt yet")
 }
 
 pub static git_cfg: std::sync::LazyLock<std::sync::Mutex<Vec<String>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
   vec![
-    "--no-optional-locks".to_string(), 
-    "-c".to_string(), 
+    "--no-optional-locks", 
+    "-c", 
     "core.fsmonitor=false".to_string(), 
     "-c".to_string(), 
     "core.longpaths=true".to_string(), 
     "-c".to_string(), 
     "core.quotepath=false".to_string()]));
 
-pub fn git_run(directory: String, args: Vec<String>) -> RtValue {
+pub fn git_run(directory: String, args: Vec<String>) -> (i64, String, String) {
 run_capture(
-    (
-       (rt_cons(crate::platform::git::executable(()), rt_list_append((*git_cfg.lock()).clone(), rt_list_append(vec!["-C", directory], args))))))
+       (rt_cons(crate::platform::git::executable(), rt_list_append((*git_cfg.lock()).clone(), rt_list_append(vec!["-C".to_string(), directory.clone()], args.clone())))))
 }
 
-pub fn git_text(directory: String, args: Vec<String>) -> RtValue {
-let (_, stdout, _) = git_run(directory, args); 
+pub fn git_text(directory: String, args: Vec<String>) -> String {
+let (_, stdout, _) = git_run(directory.clone(), args.clone());
   stdout
 }
 
-pub fn git_lines(directory: String, args: Vec<String>) -> RtValue {
+pub fn git_lines(directory: String, args: Vec<String>) -> Vec<String> {
 
 
      rt_list_filter(
-                 (std::sync::Arc::new(move |line| { (line != "") })), rt_list_map(std::sync::Arc::new(move |rt_a0| rt_string_trim(rt_a0)), rt_split_on_char(b'\n', git_text(directory, args))))
+                 (|line: &String| { (line.as_str() != "") }), rt_list_map(|rt_a0| rt_string_trim(rt_a0), rt_split_on_char(b'\n', git_text(directory.clone(), args.clone()))))
 }
 
-pub fn git_is_repo(directory: String) -> RtValue {
-
-  (rt_file_exists((rt_concat(&(directory), &("/.git")))) || ((({ let (code, _, _) = git_run(directory, vec!["rev-parse", "--git-dir"]); (code, ()) })).0 == 0))
+pub fn git_is_repo(directory: String) -> bool {
+  (rt_file_exists((rt_concat(&(directory.clone()), &("/.git".to_string())))) || ({ let (code, _, _) = git_run(directory.clone(), vec!["rev-parse".to_string(), "--git-dir".to_string()]); code } == 0))
 }
 
-pub fn git_branch(directory: String) -> RtValue {
+pub fn git_branch(directory: String) -> Option<String> {
 let (code, stdout, _) = 
-    git_run(directory, vec!["symbolic-ref", "--quiet", "--short", "HEAD"]); 
+    git_run(directory.clone(), vec!["symbolic-ref".to_string(), "--quiet".to_string(), "--short".to_string(), "HEAD".to_string()]); 
 
   if (code != 0) { None } else { 
 
-        let name = rt_string_trim(stdout); 
-    if (name == "") { None } else { Some(name) } }
+        let name = rt_string_trim(stdout.clone()); 
+    if (name == "".to_string()) { None } else { Some(name) } }
 }
 
-pub fn git_default_branch(directory: String) -> RtValue {
-let remotes = git_lines(directory, vec!["remote"]); 
+pub fn git_default_branch(directory: String) -> Option<(String, String)> {
+let remotes = git_lines(directory.clone(), vec!["remote".to_string()]); 
       let primary = 
-    if rt_list_mem("origin", remotes) { Some("origin") } else { 
-         if (rt_list_length(remotes) == 1) { rt_list_nth_opt(remotes, 0) } else { 
-         if rt_list_mem("upstream", remotes) { Some("upstream") } else { 
-         rt_list_nth_opt(remotes, 0) } } }; 
+    if rt_list_mem("origin".to_string(), remotes.clone()) { Some("origin".to_string()) } else { 
+         if (rt_list_length(remotes.clone()) == 1) { rt_list_nth_opt(remotes.clone(), 0) } else { 
+         if rt_list_mem("upstream".to_string(), remotes.clone()) { Some("upstream".to_string()) } else { 
+         rt_list_nth_opt(remotes.clone(), 0) } } }; 
 
       let from_remote = 
-    rt_option_bind(primary, (std::sync::Arc::new(move |remote| { 
+    rt_option_bind(primary.clone(), (|remote: String| { 
             let (code, stdout, _) = 
-          git_run(directory, 
-            vec!["symbolic-ref", rt_concat(&("refs/remotes/"), &(rt_concat(&(remote), &("/HEAD"))))]); 
+          git_run(directory.clone(),
+            vec!["symbolic-ref".to_string(), rt_concat(&("refs/remotes/".to_string()), &(rt_concat(&(remote.clone()), &("/HEAD".to_string()))))]); 
 
         if (code != 0) { None } else { 
 
-              let ref_ = rt_string_trim(stdout); 
-              let prefix = "refs/remotes/"; 
+              let ref_ = rt_string_trim(stdout.clone()); 
+              let prefix = "refs/remotes/".to_string(); 
               let ref_ = 
             if 
 
-              ((rt_string_length(ref_) > rt_string_length(prefix)) && (rt_string_sub(ref_, 0, (rt_string_length(prefix))) == prefix)) { 
+              ((rt_string_length(ref_.clone()) > rt_string_length(prefix.clone())) && (rt_string_sub(ref_.clone(), 0, (rt_string_length(prefix.clone()))) == prefix.clone())) { 
 
-              rt_string_sub(ref_, (rt_string_length(prefix)), 
-                ((rt_string_length(ref_) - rt_string_length(prefix)))) } else { 
-                 ref_ }; 
+              rt_string_sub(ref_.clone(), (rt_string_length(prefix.clone())),
+                ((rt_string_length(ref_.clone()) - rt_string_length(prefix.clone())))) } else {
+                 ref_.clone() }; 
 
-              let remote_prefix = rt_concat(&(remote), &("/")); 
+              let remote_prefix = rt_concat(&(remote.clone()), &("/")); 
           if 
 
-            ((rt_string_length(ref_) > rt_string_length(remote_prefix)) && (rt_string_sub(ref_, 0, (rt_string_length(remote_prefix))) == remote_prefix)) { 
+            ((rt_string_length(ref_.clone()) > rt_string_length(remote_prefix.clone())) && (rt_string_sub(ref_.clone(), 0, (rt_string_length(remote_prefix.clone()))) == remote_prefix.clone())) { 
 
             Some(
-              (rt_string_sub(ref_, (rt_string_length(remote_prefix)), 
-                  ((rt_string_length(ref_) - rt_string_length(remote_prefix)))), 
-                ref_)) } else { 
-               None } } }))); 
+              (rt_string_sub(ref_.clone(), (rt_string_length(remote_prefix.clone())),
+                  ((rt_string_length(ref_.clone()) - rt_string_length(remote_prefix.clone())))),
+                ref_.clone())) } else {
+               None } } })); 
 
         match from_remote { 
               found @ Some(_) => { found } 
     None => { 
           let list = 
-        git_lines(directory, 
-          vec!["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]); 
+        git_lines(directory.clone(),
+          vec!["for-each-ref".to_string(), "--format=%(refname:lstrip=2)".to_string(), "refs/heads".to_string()]); 
 
           let configured = 
         { let name = 
           rt_string_trim(
-            (git_text(directory, vec!["config", "init.defaultBranch"]))); 
+            (git_text(directory.clone(), vec!["config".to_string(), "init.defaultBranch".to_string()]))); 
 
-        if ((name != "") && rt_list_mem(name, list)) { Some((name, rt_concat(&("refs/heads/"), &(name)))) } else { None } }; 
+        if ((name.clone() != "") && rt_list_mem(name.clone(), list.clone())) { Some((name.clone(), rt_concat(&("refs/heads/"), &(name.clone())))) } else { None } }; 
 
       (match configured { 
                   found @ Some(_) => { found } 
         None => { 
-          if rt_list_mem("main", list) { Some(("main", "refs/heads/main")) } else { 
-               if rt_list_mem("master", list) { 
-            Some(("master", "refs/heads/master")) } else { 
+          if rt_list_mem("main".to_string(), list.clone()) { Some(("main".to_string(), "refs/heads/main".to_string())) } else { 
+               if rt_list_mem("master".to_string(), list.clone()) {
+            Some(("master".to_string(), "refs/heads/master".to_string())) } else { 
                None } } }  }) }  }
 }
 
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:4220)
-pub fn vcs_kind(directory: String) -> RtValue {
-  // nearest ancestor marker wins (project.ts resolve)
-fn up(dir: String) -> RtValue { 
-    if rt_file_exists((rt_concat(&(dir), &("/.git")))) { Some("git") } else { 
-         if rt_file_exists((rt_concat(&(dir), &("/.hg")))) { Some("hg") } else { 
-
-          let parent = rt_filename_dirname(dir); 
-      if (parent == dir) { None } else { up(parent) } } } } match 
-
-        up(directory) { 
-              found @ Some(_) => { found } 
-    None => { if git_is_repo(directory) { Some("git") } else { None } }  }
+pub fn vcs_kind(directory: String) -> Option<String> {
+  let mut dir = directory.clone();
+  loop {
+    if rt_file_exists((rt_concat(&(dir.clone()), &("/.git".to_string())))) { return Some("git".to_string()); }
+    if rt_file_exists((rt_concat(&(dir.clone()), &("/.hg".to_string())))) { return Some("hg".to_string()); }
+    let parent = rt_filename_dirname(dir.clone());
+    if (parent.clone() == dir.clone()) { break; }
+    dir = parent;
+  }
+  if git_is_repo(directory.clone()) { Some("git".to_string()) } else { None }
 }
 
-pub fn git_toplevel(directory: String) -> RtValue {
+pub fn git_toplevel(directory: String) -> String {
 let (code, stdout, _) = 
-    git_run(directory, vec!["rev-parse", "--show-toplevel"]); 
+    git_run(directory.clone(), vec!["rev-parse".to_string(), "--show-toplevel".to_string()]); 
 
   if (code == 0) { 
-        let top = rt_string_trim(stdout); 
-    if (top == "") { directory } else { top } } else { 
-       directory }
+        let top = rt_string_trim(stdout.clone()); 
+    if (top.clone() == "") { directory.clone() } else { top.clone() } } else {
+       directory.clone() }
 }
 
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:4250)
 // git.ts statUntracked: numstat against /dev/null from the worktree
 // root; folders and binary files count zero
-pub fn vcs_untracked_stat(top: String, file: String) -> RtValue {
-if ((rt_string_length(file) > 0) && (rt_byte_at(&(file), (rt_string_length(file) - 1)) == b'/')) { (0, 0) } else { 
+pub fn vcs_untracked_stat(top: String, file: String) -> (i64, i64) {
+if ((rt_string_length(file.clone()) > 0) && (rt_byte_at(&(file.clone()), (rt_string_length(file.clone()) - 1)) == b'/')) { (0, 0) } else { 
 
         let (_, stdout, _) = 
-      git_run(top, 
-        vec!["diff", "--no-index", "--numstat", "--", "/dev/null", file]); match (
+      git_run(top.clone(),
+        vec!["diff".to_string(), "--no-index".to_string(), "--numstat".to_string(), "--".to_string(), "/dev/null".to_string(), file.clone()]); match (
 
-          rt_split_on_char(b'\t', stdout)).as_slice() { 
+          rt_split_on_char(b'\t', stdout.clone())).as_slice() { 
                 [additions, deletions, ..] => { 
-            let count = std::sync::Arc::new(move |value| { 
-          if (value == "-") { 0 } else { 
-               rt_option_value((rt_int_of_string_opt((rt_string_trim(value)))), 0) } }); 
-
+            let count = |value: &str| -> i64 {
+          if (value == "-".to_string()) { 0 } else {
+               rt_option_value((rt_int_of_string_opt((rt_string_trim(value.to_string())))), 0) } };
         (count(additions), count(deletions)) } 
       _ => { (0, 0) }  } }
 }
 
-pub fn vcs_info(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+pub fn vcs_info(state: &mut State, request: &crate::http_server::Request) -> crate::http_server::Response {
 let directory = location_directory(state, request); 
-      let provider = vcs_kind(directory); 
+      let provider = vcs_kind(directory.clone()); 
       let branch_fields = 
-          match provider { 
-      Some("git") => { 
+          match provider.clone() { 
+      Some(ref p) if p.as_str() == "git" => { 
 
-        rt_list_append((match git_branch(directory) { Some(current) => { vec![("current", crate::json::Json::String(current))] } 
+        rt_list_append((match git_branch(directory.clone()) { Some(current) => { vec![("current".to_string(), crate::json::Json::String(current.clone()))] } 
           None => { vec![] }  }), 
-          (match git_default_branch(directory) { 
-            Some((name, _)) => { vec![("default", crate::json::Json::String(name))] } 
+          (match git_default_branch(directory.clone()) { 
+            Some((name, _)) => { vec![("default".to_string(), crate::json::Json::String(name.clone()))] } 
             None => { vec![] }  })) } 
-      Some("hg") => { (match (
+      Some(ref p) if p.as_str() == "hg" => { (match (
 
           rt_string_trim(
-            ((({ let (code, out, _) = run_capture(vec!["hg", "-R", directory, "branch"]); (code, out) })).1))).as_str() { 
+            ((({ let (code, out, _) = run_capture(vec!["hg".to_string(), "-R".to_string(), directory.clone(), "branch".to_string()]); (code, out) })).1))).as_str() { 
 
           "" => { vec![] } 
-          current => { vec![("current", crate::json::Json::String(current))] }  }) } 
+          current => { vec![("current".to_string(), crate::json::Json::String(current.to_string()))] }  }) } 
       _ => { vec![] }  }; 
 
-  location_data_at(directory, 
+  location_data_at(directory.clone(), 
     (crate::json::Json::Object(
        (
 
-       rt_list_append((match provider { Some(provider) => { vec![("provider", crate::json::Json::String(provider))] } None => { vec![] }  }), 
-         vec![("branch", crate::json::Json::Object(branch_fields))])))))
+       rt_list_append((match provider.clone() { Some(provider) => { vec![("provider".to_string(), crate::json::Json::String(provider.clone()))] } None => { vec![] }  }), 
+         vec![("branch".to_string(), crate::json::Json::Object(branch_fields))])))))
 }
 
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:4322)
-pub fn vcs_branches(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+pub fn vcs_branches(state: &mut State, request: &crate::http_server::Request) -> crate::http_server::Response {
 let directory = location_directory(state, request); 
       let search = 
     rt_option_map(
-      (std::sync::Arc::new(move |s| { rt_lowercase_ascii((rt_string_trim(s))) })), 
+      (|s| { rt_lowercase_ascii((rt_string_trim(s))) }), 
       (crate::http_server::query_param(request, "search"))); 
 
       let limit = 
     rt_option_bind((crate::http_server::query_param(request, "limit")), rt_int_of_string_opt); 
 
       let branches = match 
-          vcs_kind(directory) { 
-      Some("git") => { 
+          vcs_kind(directory.clone()) { 
+      Some(ref p) if p.as_str() == "git" => { 
 
            rt_list_filter_map(
 
                            (
 
-                            std::sync::Arc::new(move |line| { match 
+                            |line: String| { match 
 
                      rt_string_index_opt(
 
-                                line, 
+                                line.clone(), 
                                 b'\x00') { 
                  None => { None } 
                  Some(sep) => { 
-                       let name = rt_string_sub(line, 0, sep); 
+                       let name = rt_string_sub(line.clone(), 0, sep); 
                        let symref = 
-                     rt_string_sub(line, ((sep + 1)), (((rt_string_length(line) - sep) - 1))); 
+                     rt_string_sub(line.clone(), ((sep + 1)), (((rt_string_length(line.clone()) - sep) - 1))); 
 
-                   if ((name == "") || (symref != "")) { None } else { 
+                   if ((name.clone() == "") || (symref.clone() != "")) { None } else { 
                         if 
-                           match search { 
-                       None | Some("") => { false } 
-                       Some(needle) => { 
-                             let haystack = rt_lowercase_ascii(name); 
-                                fn go(i: RtValue) -> RtValue { 
-
-                           (((i + rt_string_length(needle)) <= rt_string_length(haystack)) && (
-
-                              ((rt_string_sub(haystack, i, (rt_string_length(needle))) == needle) || go(((i + 1)))))) } 
-
-                         !((go(0))) }  } { 
+                           match search.clone() {
+                       None => { false }
+                       Some(ref needle) if needle.as_str() == "" => { false }
+                       Some(needle) => {
+                             let haystack = rt_lowercase_ascii(name.clone());
+                         !(haystack.contains(&needle)) }  } { 
                         None } else { 
-                        Some(name) } } }  } })), git_lines(directory, vec!["for-each-ref", "--sort=refname", "--sort=-committerdate", "--format=%(refname:lstrip=2)%00%(symref)", "refs/heads", "refs/remotes"])) } 
-      Some("hg") => { 
+                        Some(name.clone()) } } }  } }), git_lines(directory.clone(), vec!["for-each-ref".to_string(), "--sort=refname".to_string(), "--sort=-committerdate".to_string(), "--format=%(refname:lstrip=2)%00%(symref)".to_string(), "refs/heads".to_string(), "refs/remotes".to_string()])) } 
+      Some(ref p) if p.as_str() == "hg" => { 
             let (_, stdout, _) = 
-          run_capture(vec!["hg", "-R", directory, "branches", "-T", "{branch}\n"]); 
+          run_capture(vec!["hg".to_string(), "-R".to_string(), directory.clone(), "branches".to_string(), "-T".to_string(), "{branch}\n".to_string()]); 
 
            rt_list_filter(
 
-                       (std::sync::Arc::new(move |line| { (line != "") })), rt_list_map(std::sync::Arc::new(move |rt_a0| rt_string_trim(rt_a0)), rt_split_on_char(b'\n', stdout))) } 
+                       (|line: &String| { (line.as_str() != "") }), rt_list_map(|rt_a0| rt_string_trim(rt_a0), rt_split_on_char(b'\n', stdout.clone()))) } 
       _ => { vec![] }  }; 
 
       let branches = 
           match limit { 
       None => { branches } 
-      Some(limit) => { rt_list_filteri((std::sync::Arc::new(move |i, _| { (i < limit) })), branches) }  }; 
+      Some(limit) => { rt_list_filteri((|i, _| { (i < limit) }), branches.clone()) }  }; 
 
-  location_data_at(directory, 
-    (crate::json::Json::Array((rt_list_map((std::sync::Arc::new(move |name| { crate::json::Json::String(name) })), branches)))))
+  location_data_at(directory.clone(),
+    (crate::json::Json::Array((rt_list_map((|name| { crate::json::Json::String(name) }), branches.clone())))))
 }
 
-pub fn nuls(text: String) -> RtValue {
-rt_list_filter((std::sync::Arc::new(move |item| { (item != "") })), rt_split_on_char(b'\x00', text))
+pub fn nuls(text: String) -> Vec<String> {
+rt_list_filter((|item: &String| { (item.as_str() != "") }), rt_split_on_char(b'\x00', text.clone()))
 }
 
-pub fn vcs_kind_of_code(code: i64) -> RtValue {
-let contains = std::sync::Arc::new(move |c| { rt_string_contains(code, c) }); 
-  if (code == "??") { "added" } else { 
-       if contains(b'U') { "modified" } else { 
-       if (contains(b'A') && !((contains(b'D')))) { "added" } else { 
-       if (contains(b'D') && !((contains(b'A')))) { "deleted" } else { 
-       "modified" } } } }
+pub fn vcs_kind_of_code(code: String) -> String {
+let contains = |c: u8| -> bool { rt_string_contains(code.clone(), c) };
+  if (code.clone() == "??") { "added".to_string() } else {
+       if contains(b'U') { "modified".to_string() } else {
+       if (contains(b'A') && !((contains(b'D')))) { "added".to_string() } else {
+       if (contains(b'D') && !((contains(b'A')))) { "deleted".to_string() } else {
+       "modified".to_string() } } } }
 }
 
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:4363)
-pub fn numstat_map(text: String) -> RtValue {
+pub fn numstat_map(text: String) -> Vec<(String, (i64, i64))> {
 rt_list_filter_map(
-    (std::sync::Arc::new(move |item| { match (
-            rt_split_on_char(b'\t', item)).as_slice() { 
-                  [additions, deletions, rest @ ..] if (rest != vec![]) => { 
-              let file = rt_string_concat("\t", rest); 
-          if (file == "") { None } else { 
+    (|item: String| { match (
+            rt_split_on_char(b'\t', item.clone())).as_slice() { 
+                  [additions, deletions, rest @ ..] if (!rest.is_empty()) => { 
+              let file = rt_string_concat("\t", rest.to_vec()); 
+          if (file.clone() == "") { None } else { 
 
-                let count = std::sync::Arc::new(move |value| { 
-              if (value == "-") { 0 } else { 
-                   rt_option_value((rt_int_of_string_opt(value)), 0) } }); 
-
-            Some((file, (count(additions), count(deletions)))) } } 
-        _ => { None }  } })), 
-    (nuls(text)))
+                let count = |value: &str| -> i64 {
+              if (value == "-") { 0 } else {
+                   rt_option_value((rt_int_of_string_opt(value.to_string())), 0) } };
+            Some((file.clone(), (count(additions), count(deletions)))) } } 
+        _ => { None }  } }), 
+    (nuls(text.clone())))
 }
 
-pub fn count_lines(path: String) -> RtValue {
-match read_file_bytes(path) { 
+pub fn count_lines(path: String) -> i64 {
+match read_file_bytes(path.clone()) { 
     None => { 0 } 
     Some(body) => { 
-      if (body == "") { 0 } else { 
+      if (body.clone() == "") { 0 } else { 
 
-            let lines = rt_split_on_char(b'\n', body); 
+            let lines = rt_split_on_char(b'\n', body.clone()); 
             let count = rt_list_length(lines); 
-        if (rt_byte_at(&(body), (rt_string_length(body) - 1)) == b'\n') { (count - 1) } else { count } } }  }
+        if (rt_byte_at(&(body.clone()), (rt_string_length(body.clone()) - 1)) == b'\n') { (count - 1) } else { count } } }  }
 }
 
-pub fn vcs_status(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+pub fn vcs_status(state: &mut State, request: &crate::http_server::Request) -> crate::http_server::Response {
 let directory = location_directory(state, request); 
       let rows = match 
-          vcs_kind(directory) { 
-      Some("git") => { 
+          vcs_kind(directory.clone()) { 
+      Some(ref p) if p.as_str() == "git" => { 
             let has_head = 
           { let (code, _, _) = 
-            git_run(directory, vec!["rev-parse", "--verify", "HEAD"]); 
+            git_run(directory.clone(), vec!["rev-parse".to_string(), "--verify".to_string(), "HEAD".to_string()]); 
 
                (code == 0) }; 
 
             let items = 
 
              rt_list_sort(
-
-                       (
-
-                        std::sync::Arc::new(move |_rt_arg0, _rt_arg1| { let (
-
-                             a, 
-
-                                _) = _rt_arg0; let (
-
-                                b, 
-
-                                _) = _rt_arg1; 
-
-                                rt_string_compare(
-
-                                a, 
-
-                                b) })), rt_list_filter_map((std::sync::Arc::new(move |item| { if (rt_string_length(item) < 4) { None } else { let code = rt_string_sub(item, 0, 2); let file = rt_string_sub(item, 3, ((rt_string_length(item) - 3))); if (file == "") { None } else { 
-                        Some((file, vcs_kind_of_code(code))) } } })), nuls((git_text(directory, vec!["--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all", "--no-renames", "-z", "--", "."]))))); 
+                        (|_rt_arg0: &(String, String), _rt_arg1: &(String, String)| {
+                                rt_string_compare(_rt_arg0.0.clone(), _rt_arg1.0.clone()) }),
+                        rt_list_filter_map((|item: String| { if (rt_string_length(item.clone()) < 4) { None } else { let code = rt_string_sub(item.clone(), 0, 2); let file = rt_string_sub(item.clone(), 3, ((rt_string_length(item.clone()) - 3))); if (file.clone() == "".to_string()) { None } else {
+                        Some((file.clone(), vcs_kind_of_code(code.clone()))) } } }), nuls((git_text(directory.clone(), vec!["--no-optional-locks".to_string(), "status".to_string(), "--porcelain=v1".to_string(), "--untracked-files=all".to_string(), "--no-renames".to_string(), "-z".to_string(), "--".to_string(), ".".to_string()]))))); 
 
             let stats = 
 
           if has_head { 
             numstat_map(
-              (git_text(directory, 
+              (git_text(directory.clone(),
                  vec![
-                   "diff", 
-                   "--no-ext-diff", 
-                   "--no-renames", 
-                   "--numstat", 
-                   "-z", 
-                   "HEAD", 
-                   "--", 
-                   "."]))) } else { 
+                   "diff".to_string(), 
+                   "--no-ext-diff".to_string(), 
+                   "--no-renames".to_string(), 
+                   "--numstat".to_string(), 
+                   "-z".to_string(), 
+                   "HEAD".to_string(), 
+                   "--".to_string(), 
+                   ".".to_string()]))) } else { 
 
                vec![] }; 
 
             let stats_by_file = std::sync::Mutex::new(std::collections::HashMap::new()); 
         rt_list_iter(
-          (std::sync::Arc::new(move |_rt_arg0| { let (file, pair) = _rt_arg0; rt_hashtbl_replace(&(stats_by_file), file, pair) })), 
-          stats); 
+          (|_rt_arg0: (String, (i64, i64))| { let (file, pair) = _rt_arg0; rt_hashtbl_replace(&(stats_by_file), file, pair) }),
+          stats.clone()); 
         // bounded untracked stat spawns: one git numstat per
 // added file held the request for minutes at 10k+
 // untracked; past the budget rows report 0/0 like the
 // capped-patch fallback in vcs_diff
-let top = git_toplevel(directory); 
+let top = git_toplevel(directory.clone()); 
             let stat_deadline = (rt_gettimeofday(()) + 2.0); 
             let mut stat_spawns = std::sync::Arc::new(std::sync::Mutex::new(0)); 
         rt_list_map(
-          (std::sync::Arc::new(move |_rt_arg0| { let (file, status) = _rt_arg0; 
-                let (additions, deletions) = match 
-                    rt_hashtbl_find_opt(&(stats_by_file), file) { 
+          (|_rt_arg0: (String, String)| { let (file, status) = _rt_arg0;
+                let (additions, deletions) = match
+                    rt_hashtbl_find_opt(&(stats_by_file), file.clone()) { 
                 Some(pair) => { pair } 
                 None => { 
                   if 
 
-                    (((status == "added") && ((*stat_spawns.lock()).clone() < 512)) && (rt_gettimeofday(()) <= stat_deadline)) { 
+                    (((status.clone() == "added".to_string()) && ((*stat_spawns.lock()).clone() < 512)) && (rt_gettimeofday(()) <= stat_deadline)) { 
                        { 
                     { let mut rt_g = stat_spawns.lock(); *rt_g += 1; }; 
-                    vcs_untracked_stat(top, file) } } else { 
+                    vcs_untracked_stat(top.clone(), file.clone()) } } else { 
 
                        (0, 0) } }  }; 
 
             crate::json::Json::Object(
               vec![
-                ("file", crate::json::Json::String(file)), 
-                ("additions", crate::json::Json::Number(((additions).to_string()))), 
-                ("deletions", crate::json::Json::Number(((deletions).to_string()))), 
-                ("status", crate::json::Json::String(status))]) })), 
+                ("file".to_string(), crate::json::Json::String(file.clone())), 
+                ("additions".to_string(), crate::json::Json::Number(((additions).to_string()))), 
+                ("deletions".to_string(), crate::json::Json::Number(((deletions).to_string()))), 
+                ("status".to_string(), crate::json::Json::String(status.clone()))]) }), 
 
-          items) } 
+          items.clone()) } 
       _ => { vec![] }  }; 
 
-  location_data_at(directory, (crate::json::Json::Array(rows)))
+  location_data_at(directory.clone(), (crate::json::Json::Array(rows)))
 }
 
-pub fn empty_patch(file: String) -> RtValue {
-format!("Index: {}\n{}\n--- {}\t\n+++ {}\t\n", file, 
-    (rt_string_make(67, b'=')), file, file)
+pub fn empty_patch(file: String) -> String {
+format!("Index: {}\n{}\n--- {}\t\n+++ {}\t\n", file.clone(),
+    (rt_string_make(67, b'=')), file.clone(), file.clone())
 }
 
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:4637)
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:4638)
-pub fn vcs_diff(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+pub fn vcs_diff(state: &mut State, request: &crate::http_server::Request) -> crate::http_server::Response {
 let directory = location_directory(state, request); 
       let mode = crate::http_server::query_param(request, "mode"); 
-        match mode { 
-    Some("working" | "branch" | mode @ "committed") => { (match 
-            vcs_kind(directory) { 
-        Some("git") => { 
+        match mode.clone() {
+    Some(ref m) if m.as_str() == "working" || m.as_str() == "branch" || m.as_str() == "committed" => { let mode = m.clone(); (match
+            vcs_kind(directory.clone()) {
+        Some(ref p) if p.as_str() == "git" => { 
           // vcs/patch.ts PATCH_CONTEXT_LINES: effectively full file
 let context = 
             rt_option_value(
@@ -453,245 +382,234 @@ let context =
               let untracked = crate::http_server::query_param(request, "untracked"); 
               let has_head = 
             { let (code, _, _) = 
-              git_run(directory, vec!["rev-parse", "--verify", "HEAD"]); 
+              git_run(directory.clone(), vec!["rev-parse".to_string(), "--verify".to_string(), "HEAD".to_string()]); 
 
                  (code == 0) }; 
 
-              let status_items = std::sync::Arc::new(move |_rt_unit| { 
+              let status_items = |_rt_unit: ()| -> Vec<(String, String, String)> { 
                 let mode_arg = 
-                    match untracked { 
-                Some("folders") => { "--untracked-files=normal" } 
-                _ => { "--untracked-files=all" }  }; 
+                    match untracked.clone() {
+                Some(ref u) if u.as_str() == "folders" => { "--untracked-files=normal".to_string() }
+                _ => { "--untracked-files=all".to_string() }  }; 
 
                rt_list_filter_map(
 
                                (
 
-                                std::sync::Arc::new(move |item| { 
-
-                   if 
-
-                                (
-
-                      rt_string_length(
-
-                                item) < 
-                                4) { None } else { 
-
-                         let code = rt_string_sub(item, 0, 2); 
-                         let file = 
-                       rt_string_sub(item, 3, ((rt_string_length(item) - 3))); 
-
-                     if (file == "") { None } else { 
-                          Some((file, vcs_kind_of_code(code), code)) } } })), nuls((git_text(directory, vec!["--no-optional-locks", "status", "--porcelain=v1", mode_arg, "--no-renames", "-z", "--", "."])))) }); 
+                                |item: String| {
+                   if (rt_string_length(item.clone()) < 4) { None } else {
+                         let code = rt_string_sub(item.clone(), 0, 2);
+                         let file =
+                       rt_string_sub(item.clone(), 3, ((rt_string_length(item.clone()) - 3)));
+                     if (file.clone() == "") { None } else {
+                          Some((file.clone(), vcs_kind_of_code(code.clone()), code.clone())) } } }), nuls((git_text(directory.clone(), vec!["--no-optional-locks".to_string(), "status".to_string(), "--porcelain=v1".to_string(), mode_arg.clone(), "--no-renames".to_string(), "-z".to_string(), "--".to_string(), ".".to_string() ])))) }; 
           // rows: sorted by file, total patch budget 10MB, capped
 // rows fall back to the empty patch (vcs.ts + git.ts)
 
-              let rows_of = std::sync::Arc::new(move |ref_, target, items, stats| { 
-                let top = git_toplevel(directory); 
+              let rows_of = |items: Vec<(String, String, String)>, stats: Vec<(String, (i64, i64))>, ref_: Option<String>, target: Vec<String>| -> Vec<crate::json::Json> { 
+                let top = git_toplevel(directory.clone()); 
                 let mut total = std::sync::Arc::new(std::sync::Mutex::new(0)); 
                 let mut capped = std::sync::Arc::new(std::sync::Mutex::new(false)); 
                 let stats_by_file = std::sync::Mutex::new(std::collections::HashMap::new()); 
             rt_list_iter(
-              (std::sync::Arc::new(move |_rt_arg0| { let (file, pair) = _rt_arg0; rt_hashtbl_replace(&(stats_by_file), file, pair) })), 
-              stats); 
+              (|_rt_arg0: (String, (i64, i64))| { let (file, pair) = _rt_arg0; rt_hashtbl_replace(&(stats_by_file), file, pair) }),
+              stats.clone()); 
             // spawn budget beside the 10MB patch budget: the
 // per-file stat/patch spawns continued past the cap
 // (stat) or up to it one huge file at a time, holding
 // the request for minutes at 10k+ untracked
 let deadline = (rt_gettimeofday(()) + 2.0); 
                 let mut spawns = std::sync::Arc::new(std::sync::Mutex::new(0)); 
-                let spawn_allowed = std::sync::Arc::new(move |_rt_unit| { 
-                            (((*spawns.lock()).clone() < 512) && (rt_gettimeofday(()) <= deadline)) }); 
+                let spawn_allowed = |_rt_unit: ()| -> bool { 
+                            (((*spawns.lock()).clone() < 512) && (rt_gettimeofday(()) <= deadline)) }; 
 
                rt_list_map(
 
-                        (std::sync::Arc::new(move |_rt_arg0| { let (file, status, code) = _rt_arg0; 
-                       let (additions, deletions) = match 
-                           rt_hashtbl_find_opt(&(stats_by_file), file) { 
+                        (|_rt_arg0: (String, String, String)| { let (file, status, code) = _rt_arg0;
+                       let (additions, deletions) = match
+                           rt_hashtbl_find_opt(&(stats_by_file), file.clone()) { 
                        Some(pair) => { pair } 
                        None => { 
                          if 
 
-                           (((status == "added") && (target == vec![])) && spawn_allowed(())) { 
+                           (((status.clone() == "added".to_string()) && (target.clone().is_empty())) && spawn_allowed(())) { 
                               { 
                            { let mut rt_g = spawns.lock(); *rt_g += 1; }; 
-                           vcs_untracked_stat(top, file) } } else { 
+                           vcs_untracked_stat(top.clone(), file.clone()) } } else { 
 
                               (0, 0) } }  }; 
 
                        let patch = 
                      if ((*capped.lock()).clone() || !((spawn_allowed(())))) { 
-                       empty_patch(file) } else { 
+                       empty_patch(file.clone()) } else { 
                           { 
                        { let mut rt_g = spawns.lock(); *rt_g += 1; }; 
                            let text = 
-                         if ((code == "??") || (ref_ == None)) { 
+                         if ((code.clone() == "??".to_string()) || (ref_.clone() == None)) { 
                            if 
 
-                             ((rt_string_length(file) > 0) && (rt_byte_at(&(file), (rt_string_length(file) - 1)) == b'/')) { 
-                                "" } else { 
+                             ((rt_string_length(file.clone()) > 0) && (rt_byte_at(&(file.clone()), (rt_string_length(file.clone()) - 1)) == b'/')) { 
+                                "".to_string() } else { 
 
-                             git_text(top, 
+                             git_text(top.clone(),
                                vec![
-                                "diff", 
-                                "--no-index", 
-                                "--patch", 
-                                "--no-ext-diff", 
-                                "--no-renames", 
+                                "diff".to_string(),
+                                "--no-index".to_string(), 
+                                "--patch".to_string(), 
+                                "--no-ext-diff".to_string(), 
+                                "--no-renames".to_string(), 
                                 format!("--unified={}", context), 
-                                "--", 
-                                "/dev/null", 
-                                file]) } } else { 
+                                "--".to_string(), 
+                                "/dev/null".to_string(),
+                                file.clone()]) } } else { 
 
                            git_text(
-                                top, 
+                                top.clone(),
                              (
 
-                             rt_list_append(vec!["diff", "--patch", 
-                                "--no-ext-diff", 
-                                "--no-renames", 
+                             rt_list_append(vec!["diff".to_string(), "--patch".to_string(), 
+                                "--no-ext-diff".to_string(), 
+                                "--no-renames".to_string(), 
                                 format!("--unified={}", context), 
-                                rt_option_get(ref_)], 
+                                rt_option_get(ref_.clone())], 
 
-                             rt_list_append(target, 
-                               vec!["--", rt_concat(&(":(literal)"), &(file))])))) }; 
+                             rt_list_append(target.clone(),
+                               vec!["--".to_string(), rt_concat(&(":(literal)".to_string()), &(file.clone()))])))) }; 
 
-                       if (text == "") { empty_patch(file) } else { 
-                            if (((*total.lock()).clone() + rt_string_length(text)) > 10_000_000) { { 
+                       if (text == "") { empty_patch(file.clone()) } else { 
+                            if (((*total.lock()).clone() + rt_string_length(text.clone())) > 10_000_000) { { 
                                 *capped.lock() = true; 
-                         empty_patch(file) } } else { 
+                         empty_patch(file.clone()) } } else { 
 
                             { 
-                               *total.lock() = ((*total.lock()).clone() + rt_string_length(text)); 
+                               *total.lock() = ((*total.lock()).clone() + rt_string_length(text.clone())); 
                          if ((*total.lock()).clone() >= 10_000_000) { *capped.lock() = true }; 
-                         text } } } } }; 
+                         text.clone() } } } } }; 
 
                    crate::json::Json::Object(
 
                      vec![
 
-                       ("file", crate::json::Json::String(file)), 
-                       ("patch", crate::json::Json::String(patch)), 
-                       ("additions", crate::json::Json::Number(((additions).to_string()))), 
-                       ("deletions", crate::json::Json::Number(((deletions).to_string()))), 
-                       ("status", crate::json::Json::String(status))]) })), rt_list_sort((std::sync::Arc::new(move |_rt_arg0, _rt_arg1| { let (a, _, _) = _rt_arg0; let (b, _, _) = _rt_arg1; rt_string_compare(a, b) })), items)) }); 
+                       ("file".to_string(), crate::json::Json::String(file.clone())), 
+                       ("patch".to_string(), crate::json::Json::String(patch.clone())), 
+                       ("additions".to_string(), crate::json::Json::Number(((additions).to_string()))), 
+                       ("deletions".to_string(), crate::json::Json::Number(((deletions).to_string()))), 
+                       ("status".to_string(), crate::json::Json::String(status.clone()))]) }), rt_list_sort((|_rt_arg0: &(String, String, String), _rt_arg1: &(String, String, String)| { rt_string_compare(_rt_arg0.0.clone(), _rt_arg1.0.clone()) }), items.clone())) }; 
 
-              let diff_against = 
-              std::sync::Arc::new(move |ref_, target| { 
-                let (code, stdout, _) = 
-              git_run(directory, 
+              let diff_against = |ref_: String, target: Vec<String>| -> crate::http_server::Response {
+                let (code, stdout, _) =
+              git_run(directory.clone(),
                 (
 
-                rt_list_append(vec!["diff", "--no-ext-diff", 
-                   "--no-renames", 
-                   "--name-status", 
-                   "-z", 
-                   ref_], 
-
-                         rt_list_append(target, vec!["--", "."])))); 
+                rt_list_append(vec!["diff".to_string(), "--no-ext-diff".to_string(), 
+                   "--no-renames".to_string(), 
+                   "--name-status".to_string(), 
+                   "-z".to_string(),
+                   ref_.clone()],
+                         rt_list_append(target.clone(), vec!["--".to_string(), ".".to_string()])))); 
 
             if (code != 0) { 
-              unavailable("vcs", "Unable to list Git changes") } else { 
+              unavailable("vcs", "Unable to list Git changes".to_string()) } else { 
 
-                  let parts = nuls(stdout); 
-                      fn pairs(acc: RtValue) -> RtValue { std::sync::Arc::new(move |rt_arg| match (rt_arg).as_slice() { 
-                       [code, file, rest @ ..] => { 
-                    pairs((rt_cons((file, vcs_kind_of_code(code), code), acc)), rest) } 
-                  _ => { rt_list_rev(acc) }  }) } 
-
-                  let items = pairs(vec![], parts); 
+                  let parts = nuls(stdout.clone()); 
+                      let mut items: Vec<(String, String, String)> = vec![];
+                      let mut rest_parts = parts.clone();
+                      while rest_parts.len() >= 2 {
+                        let code = rest_parts[0].clone();
+                        let file = rest_parts[1].clone();
+                        items.push((file.clone(), vcs_kind_of_code(code.clone()), code.clone()));
+                        rest_parts = rest_parts[2..].to_vec();
+                      } 
                   let stats = 
                 numstat_map(
-                  (git_text(directory, 
+                  (git_text(directory.clone(),
                      (
 
-                     rt_list_append(vec!["diff", "--no-ext-diff", 
-                        "--no-renames", 
-                        "--numstat", 
-                        "-z", 
-                        ref_], 
-
-                              rt_list_append(target, vec!["--", "."])))))); 
+                     rt_list_append(vec!["diff".to_string(), "--no-ext-diff".to_string(), 
+                        "--no-renames".to_string(), 
+                        "--numstat".to_string(), 
+                        "-z".to_string(),
+                        ref_.clone()],
+                              rt_list_append(target.clone(), vec!["--".to_string(), ".".to_string()])))))); 
 
                   let extra = 
-                if (target != vec![]) { vec![] } else { 
+                if (!target.clone().is_empty()) { vec![] } else { 
 
                       let known = std::sync::Mutex::new(std::collections::HashMap::new()); 
                   rt_list_iter(
-                    (std::sync::Arc::new(move |_rt_arg0| { let (file, _, _) = _rt_arg0; rt_hashtbl_replace(&(known), file, ()) })), 
-                    items); 
+                    (|_rt_arg0: (String, String, String)| { let (file, _, _) = _rt_arg0; rt_hashtbl_replace(&(known), file, ()) }),
+                    items.clone()); 
 
                      rt_list_filter(
-                                (std::sync::Arc::new(move |_rt_arg0| { let (file, _, _) = _rt_arg0; 
-                         !((rt_hashtbl_mem(&(known), file))) })), rt_list_filter((std::sync::Arc::new(move |_rt_arg0| { let (_, _, code) = _rt_arg0; (code == "??") })), status_items(()))) }; 
+                                (|_rt_arg0: &(String, String, String)| { let (file, _, _) = _rt_arg0;
+                         !((rt_hashtbl_mem(&(known), file.clone()))) }), rt_list_filter((|_rt_arg0: &(String, String, String)| { let (_, _, code) = _rt_arg0; (code.as_str() == "??") }), status_items(()))) }; 
 
-              location_data_at(directory, 
+              location_data_at(directory.clone(),
                 (crate::json::Json::Array(
-                   (rows_of((rt_list_append(items, extra)), 
-                      stats, (Some(ref_)), target))))) } }); 
+                   (rows_of((rt_list_append(items.clone(), extra.clone())),
+                      stats.clone(), (Some(ref_.clone())), target.clone()))))) } }; 
 
-          if (mode == "working") { 
-            if has_head { diff_against("HEAD", vec![]) } else { 
+          if (mode.clone() == "working") { 
+            if has_head { diff_against("HEAD".to_string(), vec![]) } else { 
 
-              location_data_at(directory, 
+              location_data_at(directory.clone(), 
                 (crate::json::Json::Array(
                    (rows_of((status_items(())), vec![], None, vec![]))))) } } else { 
                if !(has_head) { 
-            if (mode == "committed") { 
-              location_data_at(directory, (crate::json::Json::Array(vec![]))) } else { 
+            if (mode.clone() == "committed") { 
+              location_data_at(directory.clone(), (crate::json::Json::Array(vec![]))) } else { 
 
-              location_data_at(directory, 
+              location_data_at(directory.clone(), 
                 (crate::json::Json::Array(
                    (rows_of((status_items(())), vec![], None, vec![]))))) } } else { 
 
                 let base = match 
                     crate::http_server::query_param(request, "base") { 
                 Some(base) => { Some(base) } 
-                None => { rt_option_map(snd, (git_default_branch(directory))) }  }; 
+                None => { rt_option_map(|p| p.1, (git_default_branch(directory.clone()))) }  }; 
 
             (match base { 
-              None => { unavailable("vcs", "No review base available") } 
+              None => { unavailable("vcs", "No review base available".to_string()) } 
               Some(base) => { (
                 { let (code, stdout, _) = 
-                  git_run(directory, 
+                  git_run(directory.clone(),
                     vec![
-                      "rev-parse", 
-                      "--verify", 
-                      "--end-of-options", 
-                           rt_concat(&(base), &("^{commit}"))]); 
+                      "rev-parse".to_string(), 
+                      "--verify".to_string(), 
+                      "--end-of-options".to_string(), 
+                           rt_concat(&(base.clone()), &("^{commit}".to_string()))]); 
 
                 if 
                         (code != 0) { 
                   unavailable("vcs", 
-                    (rt_concat(&("No merge base available for "), &(base)))) } else { 
+                    (rt_concat(&("No merge base available for ".to_string()), &(base.clone())))) } else { 
 
-                      let resolved = rt_string_trim(stdout); 
+                      let resolved = rt_string_trim(stdout.clone()); 
                       let (code, stdout, _) = 
-                    git_run(directory, vec!["merge-base", resolved, "HEAD"]); 
+                    git_run(directory.clone(), vec!["merge-base".to_string(), resolved.clone(), "HEAD".to_string()]); 
 
                   if (code != 0) { 
                     unavailable("vcs", 
-                      (rt_concat(&("No merge base available for "), &(base)))) } else { 
+                      (rt_concat(&("No merge base available for ".to_string()), &(base.clone())))) } else { 
 
-                    diff_against((rt_string_trim(stdout)), 
-                      (if (mode == "committed") { vec!["HEAD"] } else { vec![] })) } } }) }  }) } } } 
-        _ => { location_data_at(directory, (crate::json::Json::Array(vec![]))) }  }) } 
-    _ => { invalid(Some("mode"), None, "mode is required") }  }
+                    diff_against((rt_string_trim(stdout.clone())), 
+                      (if (mode.clone() == "committed") { vec!["HEAD".to_string()] } else { vec![] })) } } }) }  }) } } } 
+        _ => { location_data_at(directory.clone(), (crate::json::Json::Array(vec![]))) }  }) } 
+    _ => { invalid(Some("mode".to_string()), None, "mode is required".to_string()) }  }
 }
 
-pub fn vcs_base(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+pub fn vcs_base(state: &mut State, request: &crate::http_server::Request) -> crate::http_server::Response {
 let directory = location_directory(state, request); match 
-        vcs_kind(directory) { 
-    Some("git") => { 
+        vcs_kind(directory.clone()) { 
+    Some(ref p) if p.as_str() == "git" => { 
           let has_head = 
-        { let (code, _, _) = git_run(directory, vec!["rev-parse", "--verify", "HEAD"]); 
+        { let (code, _, _) = git_run(directory.clone(), vec!["rev-parse".to_string(), "--verify".to_string(), "HEAD".to_string()]); 
              (code == 0) }; 
 
-      if !(has_head) { location_data_at(directory, crate::json::Json::Null) } else { 
+      if !(has_head) { location_data_at(directory.clone(), crate::json::Json::Null) } else { 
 
-        (match git_branch(directory) { 
-          None => { unavailable("vcs", "Choose a review base") } 
+        (match git_branch(directory.clone()) { 
+          None => { unavailable("vcs", "Choose a review base".to_string()) } 
           Some(current) => { 
                 let history = 
 
@@ -699,159 +617,154 @@ let directory = location_directory(state, request); match
 
                                 (
 
-                                std::sync::Arc::new(move |line| { match 
-
+                                |line: String| { match
                            rt_string_index_opt(
-
-                                line, b'\x00') { 
-                       Some(sep) => { 
+                                line.clone(), b'\x00') {
+                       Some(sep) => {
                          Some(
-                           (rt_string_sub(line, 0, sep), 
-                             rt_string_sub(line, ((sep + 1)), 
-                               (((rt_string_length(line) - sep) - 1))))) } 
-                       None => { None }  } })), git_lines(directory, vec!["reflog", "show", "--max-count=256", "--format=%H%x00%gs", rt_concat(&("refs/heads/"), &(current))])); 
+                           (rt_string_sub(line.clone(), 0, sep),
+                             rt_string_sub(line.clone(), ((sep + 1)),
+                               (((rt_string_length(line.clone()) - sep) - 1))))) }
+                       None => { None }  } }), git_lines(directory.clone(), vec!["reflog".to_string(), "show".to_string(), "--max-count=256".to_string(), "--format=%H%x00%gs".to_string(), rt_concat(&("refs/heads/".to_string()), &(current.clone()))])); 
 
                 let renamed = 
               rt_list_exists(
-                (std::sync::Arc::new(move |_rt_arg0| { let (_, message) = _rt_arg0; 
-
-                  ((rt_string_length(message) >= 17) && (rt_string_sub(message, 0, 17) == "Branch: renamed ")) })), 
-                history); 
+                (|_rt_arg0: &(String, String)| { let (_, message) = _rt_arg0;
+                  ((rt_string_length(message.clone()) >= 17) && (rt_string_sub(message.clone(), 0, 17) == "Branch: renamed ".to_string())) }),
+                history.clone()); 
 
                 let creation = 
               if renamed { None } else { 
 
                 rt_list_find_opt(
-                  (std::sync::Arc::new(move |_rt_arg0| { let (_, message) = _rt_arg0; 
-
-                    ((rt_string_length(message) >= 20) && (rt_string_sub(message, 0, 20) == "branch: Created from ")) })), 
-                  history) }; 
+                  (|_rt_arg0: &(String, String)| { let (_, message) = _rt_arg0;
+                    ((rt_string_length(message.clone()) >= 20) && (rt_string_sub(message.clone(), 0, 20) == "branch: Created from ".to_string())) }),
+                  history.clone()) }; 
 
                 let from_reflog = 
-              rt_option_bind(creation, (std::sync::Arc::new(move |_rt_arg0| { let (commit, message) = _rt_arg0; 
-                      let origin = 
-                    rt_string_sub(message, 20, ((rt_string_length(message) - 20))); 
+              rt_option_bind(creation.clone(), (|_rt_arg0: (String, String)| { let (commit, message) = _rt_arg0;
+                      let origin =
+                    rt_string_sub(message.clone(), 20, ((rt_string_length(message.clone()) - 20))); 
 
                   if 
 
-                    (((origin == "HEAD") || (
-                       ((rt_string_length(origin) > 5) && 
-                          (rt_string_sub(origin, ((rt_string_length(origin) - 5)), 5) == "/HEAD")))) || 
+                    (((origin.clone() == "HEAD".to_string()) || (
+                       ((rt_string_length(origin.clone()) > 5) && 
+                          (rt_string_sub(origin.clone(), ((rt_string_length(origin.clone()) - 5)), 5) == "/HEAD".to_string())))) || 
                        rt_string_exists(
-                         (std::sync::Arc::new(move |c| { rt_list_mem(c, vec![b'~', b'^', b':', b'@', b'{', b'}', b' ']) })), 
-                         origin)) { 
+                         (|c| { rt_list_mem(c, vec![b'~', b'^', b':', b'@', b'{', b'}', b' ']) }),
+                         origin.clone())) { 
                        None } else { 
 
                         let ref_ = 
                       rt_string_trim(
-                        (git_text(directory, 
+                        (git_text(directory.clone(),
                            vec![
-                             "rev-parse", 
-                             "--symbolic-full-name", 
-                             "--verify", 
-                             "--end-of-options", 
-                             origin]))); 
+                             "rev-parse".to_string(),
+                             "--symbolic-full-name".to_string(), 
+                             "--verify".to_string(), 
+                             "--end-of-options".to_string(), 
+                             origin.clone()]))); 
 
                         let valid_ref = 
 
                       ((
-                      ((rt_string_length(ref_) > 11) && (rt_string_sub(ref_, 0, 11) == "refs/heads/"))) || 
+                      ((rt_string_length(ref_.clone()) > 11) && (rt_string_sub(ref_.clone(), 0, 11) == "refs/heads/".to_string()))) || 
                          (
-                         ((rt_string_length(ref_) > 13) && (rt_string_sub(ref_, 0, 13) == "refs/remotes/")))); 
+                         ((rt_string_length(ref_.clone()) > 13) && (rt_string_sub(ref_.clone(), 0, 13) == "refs/remotes/".to_string())))); 
 
                     if !(valid_ref) { None } else { 
 
                           let name = 
-                        if (rt_string_sub(ref_, 0, 11) == "refs/heads/") { 
-                          rt_string_sub(ref_, 11, ((rt_string_length(ref_) - 11))) } else { 
+                        if (rt_string_sub(ref_.clone(), 0, 11) == "refs/heads/".to_string()) { 
+                          rt_string_sub(ref_.clone(), 11, ((rt_string_length(ref_.clone()) - 11))) } else { 
 
                               let rest = 
-                            rt_string_sub(ref_, 13, ((rt_string_length(ref_) - 13))); match 
+                            rt_string_sub(ref_.clone(), 13, ((rt_string_length(ref_.clone()) - 13))); match 
 
-                                rt_string_index_opt(rest, b'/') { 
+                                rt_string_index_opt(rest.clone(), b'/') { 
                             Some(i) => { 
-                              rt_string_sub(rest, ((i + 1)), 
-                                (((rt_string_length(rest) - i) - 1))) } 
-                            None => { rest }  } }; 
+                              rt_string_sub(rest.clone(), ((i + 1)),
+                                (((rt_string_length(rest.clone()) - i) - 1))) } 
+                            None => { rest.clone() }  } }; 
 
-                          let ancestor = std::sync::Arc::new(move |ref_| { 
+                          let ancestor = |ref_: String| -> bool { 
                             let (code, _, _) = 
-                          git_run(directory, 
-                            vec!["merge-base", "--is-ancestor", commit, ref_]); 
-
-                             (code == 0) }); 
+                          git_run(directory.clone(),
+                            vec!["merge-base".to_string(), "--is-ancestor".to_string(), commit.clone(), ref_.clone()]);
+                             (code == 0) }; 
 
                       if 
-                                (((name != current) && ancestor("HEAD")) && ancestor(ref_)) { 
-                           Some((name, ref_, "reflog")) } else { 
-                           None } } } }))); 
+                                (((name.clone() != current.clone()) && ancestor("HEAD".to_string())) && ancestor(ref_.clone())) { 
+                           Some((name.clone(), ref_.clone(), "reflog".to_string())) } else { 
+                           None } } } })); 
 
             (match from_reflog { 
               Some((name, ref_, source)) => { 
-                location_data_at(directory, 
+                location_data_at(directory.clone(), 
                   (crate::json::Json::Object(
                      vec![
-                       ("name", crate::json::Json::String(name)), 
-                       ("ref", crate::json::Json::String(ref_)), 
-                       ("source", crate::json::Json::String(source))]))) } 
+                       ("name".to_string(), crate::json::Json::String(name.clone())), 
+                       ("ref".to_string(), crate::json::Json::String(ref_.clone())), 
+                       ("source".to_string(), crate::json::Json::String(source.clone()))]))) } 
 
               None => { (match 
-                      git_default_branch(directory) { 
-                  Some((name, ref_)) if (current == name) => { 
+                      git_default_branch(directory.clone()) { 
+                  Some((name, ref_)) if (current.clone() == name.clone()) => { 
                         let (code, _, _) = 
-                      git_run(directory, 
+                      git_run(directory.clone(),
                         vec![
-                          "rev-parse", 
-                          "--verify", 
-                          "--end-of-options", 
-                               rt_concat(&(ref_), &("^{commit}"))]); 
+                          "rev-parse".to_string(), 
+                          "--verify".to_string(), 
+                          "--end-of-options".to_string(), 
+                               rt_concat(&(ref_.clone()), &("^{commit}".to_string()))]); 
 
                     if 
                             (code != 0) { 
                       unavailable("vcs", 
-                        "The default review base is unavailable") } else { 
+                        "The default review base is unavailable".to_string()) } else { 
 
-                      location_data_at(directory, 
+                      location_data_at(directory.clone(), 
                         (crate::json::Json::Object(
                            vec![
-                             ("name", crate::json::Json::String(name)), 
-                             ("ref", crate::json::Json::String(ref_)), 
-                             ("source", crate::json::Json::String("default"))]))) } } 
+                             ("name".to_string(), crate::json::Json::String(name.clone())), 
+                             ("ref".to_string(), crate::json::Json::String(ref_.clone())), 
+                             ("source".to_string(), crate::json::Json::String("default".to_string()))]))) } } 
 
-                  _ => { unavailable("vcs", "Choose a review base") }  }) }  }) }  }) } } 
-    _ => { location_data_at(directory, crate::json::Json::Null) }  }
+                  _ => { unavailable("vcs", "Choose a review base".to_string()) }  }) }  }) }  }) } } 
+    _ => { location_data_at(directory.clone(), crate::json::Json::Null) }  }
 }
 
-pub fn vcs_init(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+pub fn vcs_init(state: &mut State, request: &crate::http_server::Request) -> crate::http_server::Response {
 let directory = location_directory(state, request); 
       let provider = 
-    rt_option_value((crate::http_server::query_param(request, "provider")), "git"); 
+    rt_option_value((crate::http_server::query_param(request, "provider")), "git".to_string()); 
 
-  if !(((rt_file_exists(directory) && rt_is_directory(directory)))) { 
-    invalid(Some("location"), None, "Project directory does not exist") } else { 
-       if (vcs_kind(directory) != None) { 
+  if !(((rt_file_exists(directory.clone()) && rt_is_directory(directory.clone())))) { 
+    invalid(Some("location".to_string()), None, "Project directory does not exist".to_string()) } else { 
+       if (vcs_kind(directory.clone()) != None) { 
     error("ConflictError", 
-      vec![("resource", crate::json::Json::String(directory))], 
-      "Project already has version control") } else { 
-       if ((provider != "git") && (provider != "hg")) { 
-    invalid(Some("provider"), None, "Unknown VCS provider") } else { 
+      vec![("resource".to_string(), crate::json::Json::String(directory.clone()))], 
+      "Project already has version control".to_string()) } else { 
+       if ((provider.clone() != "git".to_string()) && (provider.clone() != "hg".to_string())) { 
+    invalid(Some("provider".to_string()), None, "Unknown VCS provider".to_string()) } else { 
 
         let code = 
-      if (provider == "git") { 
+      if (provider.clone() == "git".to_string()) { 
             let (code, _, _) = 
           run_capture(
-            vec![crate::platform::git::executable(()), "init", directory]); 
+            vec![crate::platform::git::executable(), "init".to_string(), directory.clone()]); 
 
         code } else { 
 
-            let (code, _, _) = run_capture(vec!["hg", "init", directory]); 
+            let (code, _, _) = run_capture(vec!["hg".to_string(), "init".to_string(), directory.clone()]); 
         code }; 
 
     if (code != 0) { 
-      unavailable(provider, "VCS initialization failed") } else { 
+      unavailable(&provider, "VCS initialization failed".to_string()) } else { 
          { 
-      record_event_loc(state, directory, "worktree.updated", 
-        (crate::json::Json::Object(vec![("projectID", crate::json::Json::String(state.project_id))]))); 
+      record_event_loc(state, directory.clone(), "worktree.updated".to_string(), 
+        (crate::json::Json::Object(vec![("projectID".to_string(), crate::json::Json::String(state.project_id.clone()))]))); 
       (*no_content.lock()).clone() } } } } }
 }
 
@@ -861,6 +774,7 @@ let directory = location_directory(state, request);
 // provider as service. The executor reports the tagged error, not
 // a flattened message.
 
+#[derive(Drop)]
 pub enum WebsearchError {
     Websearch_provider_required,
     Websearch_provider_not_found(String),

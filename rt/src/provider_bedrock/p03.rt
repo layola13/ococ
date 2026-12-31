@@ -66,7 +66,7 @@ pub fn body(request: &Request) -> Result<Json, String> {
     additional = opt_field("anthropic_beta",
         if has_binding {
             Some(Json::Array(vec![
-                s(crate::provider_anthropic::thinking_binding_beta())]))
+                s(crate::provider_anthropic::thinking_binding_beta)]))
         } else { None },
         additional);
     let inference = if max_tokens.is_none()

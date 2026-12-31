@@ -1,983 +1,410 @@
-// Ported from lib/tui_feature.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// Ported from lib/tui_feature.ml (ococ 0.1.249), part 2: tree indexes, layout constants, detail/body state
 use super::*;
-pub fn diff_help_groups<T0, T1, T2>(single: T0, tree: T1, fullscreen: T2) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::diff_help_groups body not yet ported; original copy-phase body preserved below.
-//[
-//    ( "Review",
-//      [
-//        diff_help_row true [ "diff.next_file" ] "Next file",
-//        diff_help_row true [ "diff.previous_file" ] "Previous file",
-//        diff_help_row [ "diff.mark_reviewed" ]
-//          (if single { "Review + next / reopen"
-//           } else { "Review + collapse / reopen"),
-//        diff_help_row
-//          [ "diff.next_hunk", "diff.previous_hunk" ]
-//          "Next / previous change",
-//        diff_help_row "right-click" Vec::new()
-//          "File menu (heading or tree)",
-//      ] ),
-//    ( "Scroll",
-//      [
-//        diff_help_row [ "diff.down", "diff.up" ] "Down / up",
-//        diff_help_row
-//          [ "diff.half_page.down", "diff.half_page.up" ]
-//          "Half page down / up",
-//        diff_help_row
-//          [ "diff.page.down", "diff.page.up" ]
-//          "Page down / up",
-//        diff_help_row [ "diff.first", "diff.last" ] "First / last",
-//      ] ),
-//    ( "View",
-//      [
-//        diff_help_row [ "diff.toggle_view" ] "Split / unified",
-//        diff_help_row [ "diff.single_patch" ] "All files / single file",
-//      ]
-//      + (if tree {
-//           [
-//             diff_help_row [ "diff.toggle_file_tree" ]
-//               "Show / hide file tree",
-//           ]
-//         } else { Vec::new() }
-//      + [ diff_help_row [ "diff.switch_source" ] "Switch diff source" ]
-//      + (if fullscreen {
-//           [
-//             diff_help_row [ "diff.toggle_fullscreen" ]
-//               "Full screen / split view",
-//           ]
-//         } else { Vec::new() }
-//      + [
-//          diff_help_row true [ "diff.close" ] (crate::i18n::tr "Close diff viewer"),
-//        ] ),
-//  ]
-//
-///* Help dialog scroll height: groups of title+rows with a blank
-//   gap between, capped at terminal height - 6. */
-//}}
-    panic!("RT-STUB: tui_feature::diff_help_groups not yet ported");
+
+pub fn all_expanded_directories(tree: FileTree) -> Vec<i64> {
+    tree.nodes
+        .iter()
+        .filter(|node| node.kind == "Directory")
+        .map(|node| node.id)
+        .collect()
 }
-pub fn diff_help_height<T0, T1>(terminal_height: T0, groups: T1) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::diff_help_height body not yet ported; original copy-phase body preserved below.
-//let content =
-//    list_fold_left
-//      (|acc (_, rows)| acc + list_length rows + 2)
-//      (-1) groups;
-//  max 1 (min (terminal_height - 6) content)
-//
-///* Rendered diff body: per visible file a header row (file,
-//   +additions -deletions, reviewed mark) then patch lines.
-//   Returns lines plus (file_index, header_line) and
-//   (file_index, hunk_index, line) anchors for jump navigation,
-//   mirroring patchNode/hunk node positions. */
-//}
-    panic!("RT-STUB: tui_feature::diff_help_height not yet ported");
-}
-pub fn diff_body_lines_mode<T0, T1, T2, T3, T4, T5, T6, T7, T8>(mode: T0, files: T1, visible: T2, reviewed: T3, terminal_height: T4, previews: T5, width: T6, compact: T7, false_arg8: T8) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::diff_body_lines_mode body not yet ported; original copy-phase body preserved below.
-//let mut = |lines| Vec::new();
-//  let mut = |line_count| 0;
-//  let mut = |file_anchors| Vec::new();
-//  let mut = |hunk_anchors| Vec::new();
-//  let mut = |hunk_count| 0;
-//  /* counters, not List.length per hunk: that made opening a
-//     large Review diff O(n^2) (2.6.1 #72027 frame-spike class) */
-//  let push = |line|
-//    lines = line  /* RT-TODO: cons */ +  lines;
-//    line_count += 1;
-//  list_iter
-//    (|file_index|       match list_nth_opt files file_index { /* RT-TODO: match arms/close */
-//      None => (),
-//      Some(file) =>           let header_line = line_count;
-//          file_anchors = (file_index, header_line)  /* RT-TODO: cons */ +  file_anchors;
-//          let is_reviewed = list_mem file.file reviewed;
-//          push
-//            (diff_heading_line width compact is_reviewed
-//               file);
-//          /* a reviewed file collapses to its header card; a
-//             patch-less / committed-image file shows its fallback
-//             line; neither contributes hunk anchors */
-//          let patch_lines =
-//            if is_reviewed { Vec::new()
-//            } else { if diff_previewed mode file {
-//              diff_image_body_lines terminal_height
-//                (list_assoc_opt file.file previews)
-//            } else {
-//              match diff_file_fallback mode file { /* RT-TODO: match arms/close */
-//              Some(text) => [ text ],
-//              None => string_split_on_char '\n' file.patch;
-//          list_iter
-//            (|line|               if crate::tui_util::parse_hunk_header line != None { {
-//                hunk_anchors =
-//                  (file_index, hunk_count, line_count)
-//                   /* RT-TODO: cons */ +  hunk_anchors;
-//                hunk_count += 1
-//              };
-//              push line)
-//            patch_lines;
-//          push "")
-//    visible;
-//  ( list_rev lines,
-//    list_rev file_anchors,
-//    /* renumber hunks per file */
-//    let counts = hashtbl_create 8;
-//    list_rev hunk_anchors
-//    list_map (|(file_index, _, line)|            let n = option_value (hashtbl_find_opt counts file_index) 0;
-//           hashtbl_replace counts file_index (n + 1);
-//           (file_index, n, line)) )
-//}}}}}}
-    panic!("RT-STUB: tui_feature::diff_body_lines_mode not yet ported");
-}
-pub fn diff_body_lines<T0, T1, T2>(files: T0, visible: T1, reviewed: T2) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::diff_body_lines body not yet ported; original copy-phase body preserved below.
-//diff_body_lines_mode "branch" files visible reviewed ()
-//
-///* jumpRelativeHunk: from the selected hunk when the scroll
-//   position still matches, else first hunk below / last above
-//   the viewport top (contentTop = scrollTop + header height 2). */
-//}
-    panic!("RT-STUB: tui_feature::diff_body_lines not yet ported");
-}
-pub fn jump_hunk<T0, T1, T2, T3>(anchors: T0, selected: T1, scroll_top: T2, offset: T3) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::jump_hunk body not yet ported; original copy-phase body preserved below.
-//let sorted =
-//    list_sort (|(_, _, a) (_, _, b)| compare a b) anchors;
-//  let selected_index =
-//    match selected { /* RT-TODO: match arms/close */
-//    Some (file_index, hunk_index, selected_scroll)
-//      if selected_scroll = scroll_top =>         let /* RT-TODO: local rec fn */ find i = match _arg { /* RT-TODO: function arms/close */,
-//          Vec::new() => -1,
-//          (f, h, _)  /* RT-TODO: cons */ +  _ if f = file_index && h = hunk_index => i,
-//          _  /* RT-TODO: cons */ +  rest => find (i + 1) rest;
-//        find 0 sorted
-//    _ => -1;
-//  let content_top = scroll_top + 2;
-//  if selected_index != -1 {
-//    /* hunks[selectedIndex + offset]: past either end is a no-op,
-//       never a fallback scan to another hunk */
-//    if selected_index + offset < 0 { None
-//    } else { list_nth_opt sorted (selected_index + offset }
-//  else { if offset = 1 {
-//    list_find_opt (|(_, _, line)| line > content_top) sorted
-//  } else {
-//    list_rev sorted
-//    list_find_opt (|(_, _, line)| line < content_top)
-//
-///* Split view (patch-diff.tsx view=split): old/new columns side
-//   by side. Within a hunk, a run of deletions pairs line-by-line
-//   with the following run of additions (shorter side blank),
-//   context lines appear in both columns, file/hunk headers span
-//   the full width. Columns are half the pane width each. */
-//}}}}}
-//}
-    panic!("RT-STUB: tui_feature::jump_hunk not yet ported");
-}
-pub fn split_diff_lines<T0, T1>(width: T0, lines: T1) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::split_diff_lines body not yet ported; original copy-phase body preserved below.
-//let half = max 1 ((width - 3) / 2);
-//  let pad = |text|
-//    let text = crate::tui::truncate half text;
-//    text + string_make (max 0 (half - crate::tui::text_width text)) ' ';
-//  let pair = |left, right| pad left + " │ " + pad right;
-//  let is_del = |line|
-//    starts_with line "-" && !(starts_with line "---");
-//  let is_add = |line|
-//    starts_with line "+" && !(starts_with line "+++");
-//  let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-//    Vec::new() => list_rev acc,
-//    line  /* RT-TODO: cons */ +  rest if is_del line || is_add line =>         /* one change run: deletions and additions may interleave;
-//           they pair in order, shorter side blank */
-//        let /* RT-TODO: local rec fn */ take dels adds = match _arg { /* RT-TODO: function arms/close */
-//          l  /* RT-TODO: cons */ +  tail if is_del l => take (l  /* RT-TODO: cons */ +  dels) adds tail,
-//          l  /* RT-TODO: cons */ +  tail if is_add l => take dels (l  /* RT-TODO: cons */ +  adds) tail,
-//          tail => (list_rev dels, list_rev adds, tail);
-//        let dels, adds, rest = take Vec::new() Vec::new() (line  /* RT-TODO: cons */ +  rest);
-//        let rows =
-//          list_init (max (list_length dels) (list_length adds)) (|i|               pair
-//                (option_value (list_nth_opt dels i) "")
-//                (option_value (list_nth_opt adds i) ""));
-//        go (list_rev_append rows acc) rest
-//    line  /* RT-TODO: cons */ +  rest
-//      when starts_with line "diff --git" || starts_with line "---"
-//           || starts_with line "+++" || starts_with line "@@"
-//           || starts_with line "index " || starts_with line "new file"
-//           || starts_with line "deleted file" || starts_with line "\\ "
-//           || line = "" =>         go (line  /* RT-TODO: cons */ +  acc) rest,
-//    line  /* RT-TODO: cons */ +  rest =>         /* context line: both columns */
-//        let text =
-//          if starts_with line " " {
-//            string_sub line 1 (string_length line - 1)
-//          } else { line;
-//        go (pair text text  /* RT-TODO: cons */ +  acc) rest;
-//  go Vec::new() lines
-//
-///* ---------- plugins dialog (plugins.tsx) ---------- */
-//}}}}
-    panic!("RT-STUB: tui_feature::split_diff_lines not yet ported");
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Runtime {
-    Tui,
-    Server,
-}
-pub struct PluginEntry {
-    pub key: String,
-    pub runtime: Runtime,
-    pub internal: bool,
-    pub id: Option<String>,
-    pub target: String,
-    pub status: String,
-    /* RT-TODO: field / * active | inactive | failed */
-  pub error: Option<String>,
-    pub error_ref: Option<String>,
-    /* RT-TODO: field / * server failed state.ref */
-  pub version: Option<String>,
-    pub outdated: bool,
-    pub updating: bool,
-    pub local: bool,
-    pub package_target: Option<String>,
-}
-pub fn plugin_label(entry: &PluginEntry) -> String {
-    match &entry.id {
-        Some(id) => id.clone(),
-        None => entry.target.clone(),
+
+pub fn toggle_directory(
+    tree: FileTree,
+    expanded: Vec<i64>,
+    selected: Option<i64>,
+) -> Vec<i64> {
+    match selected {
+        Some(id)
+            if id >= 0
+                && (id as usize) < tree.nodes.len()
+                && tree.nodes[id as usize].kind == "Directory" =>
+        {
+            if expanded.contains(&id) {
+                expanded.into_iter().filter(|x| *x != id).collect()
+            } else {
+                let mut next = vec![id];
+                next.extend(expanded);
+                next
+            }
+        }
+        _ => expanded,
     }
 }
-pub fn plugin_is_local_target(target: &str) -> bool {
-    target.starts_with("file://") || target.starts_with("./")
-        || target.starts_with("../") || target.starts_with('/')
+
+// Ancestor directories of a file node (fileTreeFileSelection).
+pub fn file_parent_directories(tree: FileTree, file_index: i64) -> Vec<i64> {
+    match tree
+        .nodes
+        .iter()
+        .find(|node| node.kind == "File" && node.file_index == Some(file_index))
+    {
+        None => Vec::new(),
+        Some(node) => {
+            let mut acc = Vec::new();
+            let mut parent = node.parent;
+            while let Some(p) = parent {
+                acc.insert(0, p);
+                parent = tree.nodes[p as usize].parent;
+            }
+            acc
+        }
+    }
 }
-pub fn display_version(version: &str) -> String {
-    let is_hex = |c: u8| c.is_ascii_hexdigit();
-    if (version.len() == 40 || version.len() == 64)
-        && version.bytes().all(is_hex) {
-        version[..7].to_string()
+
+pub fn ordered_patch_file_indexes(rows: Vec<TreeRow>) -> Vec<i64> {
+    rows.into_iter().filter_map(|row| row.row_file_index).collect()
+}
+
+// patchFileIndexes: orderedPatchFileIndexes(flattenFileTree(tree))
+// with NO expanded set, so collapsing a directory in the tree
+// never removes its files from the patch list or from file/hunk
+// navigation.
+pub fn patch_file_indexes(files: Vec<DiffFile>) -> Vec<i64> {
+    let tree = build_file_tree(files);
+    let expanded = all_expanded_directories(tree.clone());
+    ordered_patch_file_indexes(flatten_file_tree(expanded, tree))
+}
+
+// singlePatchFileIndex: selected ?? current ?? first
+pub fn single_patch_file_index(
+    selected: Option<i64>,
+    current: Option<i64>,
+    first: Option<i64>,
+) -> Option<i64> {
+    match selected {
+        Some(_) => selected,
+        None => match current {
+            Some(_) => current,
+            None => first,
+        },
+    }
+}
+
+pub fn move_patch_file_index(
+    indexes: Vec<i64>,
+    current: Option<i64>,
+    offset: i64,
+) -> Option<i64> {
+    if indexes.is_empty() {
+        return None;
+    }
+    let position: i64 = match current {
+        None => -1,
+        Some(current) => indexes
+            .iter()
+            .position(|x| *x == current)
+            .map(|i| i as i64)
+            .unwrap_or(-1),
+    };
+    if position == -1 {
+        Some(indexes[0])
     } else {
-        version.to_string()
+        let next = 0.max((indexes.len() as i64 - 1).min(position + offset));
+        Some(indexes[next as usize])
     }
 }
-pub fn plugin_footer<T0>(entry: T0) {
-    // RT-STUB: tui_feature::plugin_footer body not yet ported; original copy-phase body preserved below.
-//let details =
-//    (if entry.status = "active" { Vec::new() } else { [ entry.status ] }
-//    + (if entry.local { [ "local" ] } else { Vec::new() }
-//    + (match entry.version { /* RT-TODO: match arms/close */
-//       Some(version) => [ display_version version ],
-//       None => Vec::new())
-//    + if entry.outdated { [ "update available" ] } else { Vec::new();
-//  match details { /* RT-TODO: match arms/close */ Vec::new() => None | _ => Some (string_concat ", " details)
-//}}}}
-    panic!("RT-STUB: tui_feature::plugin_footer not yet ported");
+
+pub fn show_file_tree(enabled: bool, file_count: i64) -> bool {
+    enabled && file_count > 0
 }
-pub fn plugin_updatable<T0>(entry: T0) {
-    // RT-STUB: tui_feature::plugin_updatable body not yet ported; original copy-phase body preserved below.
-//entry.runtime = `Server && entry.package_target != None && entry.outdated
-//  && !entry.updating
-//
-///* entries(): TUI builtins+external sorted by label, then server
-//   entries sorted by label, both label.localeCompare (plugins.tsx
-//   entries(); cli-rs plugins/manager.rs rows()), not byte order:
-//   "apple" precedes "Banana", digits precede letters. Internal
-//   entries hide unless shown or failed. */
-//}
-    panic!("RT-STUB: tui_feature::plugin_updatable not yet ported");
+
+// diff-viewer-file-tree.tsx / tree.rs pane: a top-edge row, the
+// source header one row down, a blank margin row, then the
+// scroll rows; the help footer (when diff.help is bound) is a
+// blank row, the "? help" row and a blank row above the pane's
+// bottom padding row. Rows the scroll window can show in a
+// pane [height] tall.
+pub fn diff_tree_visible_rows(height: i64, help: bool) -> i64 {
+    0.max(height - if help { 7 } else { 4 })
 }
-pub fn sort_plugin_entries<T0>(entries: T0) {
-    // RT-STUB: tui_feature::sort_plugin_entries body not yet ported; original copy-phase body preserved below.
-//let by_label = |a, b|
-//    crate::fuzzy::locale_compare (plugin_label a) (plugin_label b);
-//  /* user 2026-12-30: available and failed in separate
-//     sections, so a broken old plugin (codex-skin etc.)
-//     never mixes into the usable list. Order matches the
-//     dialog categories TUI Available / TUI Failed /
-//     Server Available / Server Failed. */
-//  let group = |runtime, failed|
-//    entries
-//    list_filter (|e|            e.runtime = runtime && (e.status = "failed") = failed)
-//    list_stable_sort by_label;
-//  group `Tui false + group `Tui true + group `Server false
-//  + group `Server true
-//}
-    panic!("RT-STUB: tui_feature::sort_plugin_entries not yet ported");
+
+// ui/file-path.tsx truncateFilePath: the shared implementation
+// in Tui_util (the sidebar footer path uses it too).
+pub fn truncate_file_path(name: String, max_width: i64) -> String {
+    crate::tui_util::truncate_file_path(&name, max_width)
 }
-pub fn visible_plugin_entries<T0, T1>(show_internal: T0, entries: T1) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::visible_plugin_entries body not yet ported; original copy-phase body preserved below.
-//list_filter
-//    (|entry|       show_internal || !entry.internal || entry.status = "failed")
-//    entries
-//
-///* Entries from Plugin.info inventory (plugins.tsx): a package
-//   with a TUI part gets a TUI row (external list), a package with
-//   a server part (or failed) gets a Server row; both parts = both
-//   rows, as the original TUI registry and plugin.list are separate
-//   inventories over the same packages. */
-//}
-    panic!("RT-STUB: tui_feature::visible_plugin_entries not yet ported");
+
+// diff-viewer-file-tree.tsx truncateDirectoryChain: collapsed
+// chains drop whole leading segments ("a/b/c/d" -> "…/c/d").
+pub fn truncate_directory_chain(name: String, max_width: i64) -> String {
+    if crate::tui::text_width(&name) <= max_width {
+        return name;
+    }
+    let mut kept: Vec<String> = Vec::new();
+    let mut width = crate::tui::text_width("…/");
+    for segment in name.split('/').collect::<Vec<_>>().into_iter().rev() {
+        let next = crate::tui::text_width(segment)
+            + if kept.is_empty() { 0 } else { 1 };
+        if width + next > max_width {
+            break;
+        }
+        kept.insert(0, segment.to_string());
+        width += next;
+    }
+    if kept.is_empty() {
+        truncate_file_path(name, max_width)
+    } else {
+        format!("…/{}", kept.join("/"))
+    }
 }
-pub fn plugin_entries_of_infos<T0>(infos: T0) {
-    // RT-STUB: tui_feature::plugin_entries_of_infos body not yet ported; original copy-phase body preserved below.
-///* dedup first: same id via config + discovery (or two
-//     installed copies) is one TUI row + one Server row, never
-//     two identical rows sharing a dialog key */
-//  crate::plugin::dedup_infos Infos
-//  list_concat_map (|(info : crate::plugin::info)|          let target, version, outdated, updating, package_target, local =
-//           match info.source { /* RT-TODO: match arms/close */
-//           crate::plugin::Package { target; version; outdated; updating } =>                (target, version, outdated, updating, Some(target), false),
-//           crate::plugin::Local path =>                /* release tarballs carry VERSION/manifest.json:
-//                  show the installed version so an update is
-//                  verifiable in the panel (user 2026-12-30) */
-//               ( path,
-//                 crate::plugin_ocaml::read_version Path,
-//                 false,
-//                 false,
-//                 None,
-//                 true )
-//           crate::plugin::Builtin => ("builtin", None, false, false, None, false),
-//           crate::plugin::Sdk => ("sdk", None, false, false, None, false);
-//         let status, error, error_ref =
-//           match info.state { /* RT-TODO: match arms/close */
-//           crate::plugin::Active => ("active", None, None),
-//           crate::plugin::Failed { error; ref_ } => ("failed", Some(error), ref_);
-//         let base =
-//           {
-//             key = "";
-//             runtime = `Server;
-//             internal = info.source = crate::plugin::Builtin;
-//             id = info.id;
-//             target;
-//             status;
-//             error;
-//             error_ref;
-//             version;
-//             outdated;
-//             updating;
-//             local;
-//             package_target;
-//           };
-//         let label = match info.id { /* RT-TODO: match arms/close */ Some(id) => id | None => target;
-//         (if info.features.tui {
-//            [
-//              {
-//                base with
-//                key = "tui:" + label,
-//                runtime = `Tui,
-//                error_ref = None,
-//                outdated = false,
-//                updating = false,
-//                package_target = None,
-//              },
-//            ]
-//          } else { Vec::new() }
-//         +          if info.features.server || status = "failed" {
-//           [ { base with key = "server:" + label } ]
-//         } else { Vec::new() }
-//
-///* Built-in TUI plugins in the original's registration (palette)
-//   order (tui plugins/host.rs builtins(): the in-crate plugins,
-//   then the external renderers supplied by the cli -- mermaid as
-//   opencode.merman and latex -- then diffs last).
-//   opencode.plugins (the manager) is registered too but excluded
-//   from its own list (manager.rs rows()). */
-//}}}}
-    panic!("RT-STUB: tui_feature::plugin_entries_of_infos not yet ported");
+
+// diff-viewer.tsx file heading / view.rs heading_line: the
+// card is inset (FULL_INSET 2, compact flush), heading
+// paddingLeft compact 2 / full 1 and paddingRight 1, the path
+// (FilePath, maxWidth patchPaneWidth - countsWidth - 2) grows
+// and the reviewed check, then Image or +additions -deletions,
+// sit at the right edge with gap 1 between segments.
+// countsWidth is 6 for an image, else the digit counts + 5,
+// plus 2 when reviewed. [width] is the body column the card
+// row paints in (patch pane plus both insets when full).
+// The pre-truncation budget is pane - countsWidth - 2 in both
+// modes, but the compact row's extra left padding cell leaves
+// only pane - countsWidth - 3 for the path, and the layout
+// cuts the (only shrinkable) path node to fit; reserve that
+// cell here so the painted line is exactly [width] cells.
+pub fn diff_heading_line(
+    width: i64,
+    compact: bool,
+    reviewed: bool,
+    file: DiffFile,
+) -> String {
+    let image = is_diff_image_file(&file.file);
+    let counts = format!(
+        "{}{}",
+        if reviewed { "✓ " } else { "" },
+        if image {
+            "Image".to_string()
+        } else {
+            format!("+{} -{}", file.additions, file.deletions)
+        }
+    );
+    let counts_width = (if image {
+        6
+    } else {
+        file.additions.to_string().len() as i64
+            + file.deletions.to_string().len() as i64
+            + 5
+    }) + if reviewed { 2 } else { 0 };
+    let inset = if compact { 0 } else { 2 };
+    let pane = width - inset * 2;
+    let path = truncate_file_path(
+        file.file.clone(),
+        1.max(pane - counts_width - if compact { 3 } else { 2 }),
+    );
+    let left = inset + if compact { 2 } else { 1 };
+    let right = inset + 1;
+    let gap = 1.max(
+        width - left - right - crate::tui::text_width(&path)
+            - crate::tui::text_width(&counts),
+    );
+    format!(
+        "{}{}{}{}{}",
+        " ".repeat(left.max(0) as usize),
+        path,
+        " ".repeat(gap.max(0) as usize),
+        counts,
+        " ".repeat(right.max(0) as usize)
+    )
 }
-pub fn builtin_tui_plugins() {
-    // RT-STUB: tui_feature::builtin_tui_plugins body not yet ported; original copy-phase body preserved below.
-//[
-//    "opencode.home.footer",
-//    "opencode.prompt.footer",
-//    "opencode.btw",
-//    "opencode.sidebar.context",
-//    "opencode.sidebar.limit",
-//    "opencode.sidebar.mcp",
-//    "opencode.sidebar.todo",
-//    "opencode.sidebar.footer",
-//    "opencode.notifications",
-//    "opencode.plugins",
-//    "opencode.stats",
-//    "opencode.merman",
-//    "opencode.latex",
-//    "opencode.diffs",
-//  ]
-//}
-    panic!("RT-STUB: tui_feature::builtin_tui_plugins not yet ported");
+
+// diffs/tree.rs pane row status: the item is looked up first,
+// so a row whose file index is out of range shows no status at
+// all -- the reviewed checkmark only replaces a real file's
+// M/A/D/?, it never stands alone.
+pub fn tree_row_status(
+    files: Vec<DiffFile>,
+    row: TreeRow,
+    reviewed: bool,
+) -> String {
+    match row.row_file_index {
+        None => String::new(),
+        Some(index) => match files.get(index as usize) {
+            None => String::new(),
+            Some(file) => {
+                if reviewed {
+                    "✓".to_string()
+                } else {
+                    match file.status.as_str() {
+                        "modified" => "M".to_string(),
+                        "added" => "A".to_string(),
+                        "deleted" => "D".to_string(),
+                        _ => "?".to_string(),
+                    }
+                }
+            }
+        },
+    }
 }
-pub fn builtin_plugin_entries<T0>(active: T0) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::builtin_plugin_entries body not yet ported; original copy-phase body preserved below.
-//builtin_tui_plugins
-//  list_filter (|id| id != "opencode.plugins")
-//  list_map (|id|          {
-//           key = "tui:" + id;
-//           runtime = `Tui;
-//           internal = true;
-//           id = Some(id);
-//           target = id;
-//           status = (if list_mem id active { "active" } else { "inactive");
-//           error = None;
-//           error_ref = None;
-//           version = None;
-//           outdated = false;
-//           updating = false;
-//           local = false;
-//           package_target = None;
-//         })
-//
-///* ---------- stats poster (stats.tsx / stats-data.ts) ---------- */
-//}}
-    panic!("RT-STUB: tui_feature::builtin_plugin_entries not yet ported");
+
+// diff-viewer.tsx layout constants: FILE_TREE_MIN_WIDTH 30,
+// FULL_INSET 2, SESSION_PANEL_SPLIT_MIN_WIDTH 108 (64+44);
+// narrower full screens use the compact panel layout (no file
+// tree, flush cards, footer). Docked panels are always compact;
+// the ococ panel is the full-screen route.
+pub fn diff_full_layout_min_width() -> i64 {
+    30 + 2 * 2 + 108 / 2
 }
-pub struct StatsInput {
-    pub tokens: f64,
-    pub streak: i64,
-    pub active_days: i64,
-    pub sessions: i64,
-    pub activity: Vec<crate::stats_debug::Activity>,
-    pub range_from_ms: f64,
-    pub range_to_ms: f64,
-}/* Intl.NumberFormat en-US compact, maximumFractionDigits 1:
-   999, 1K, 1.2K, 3.4M, 5.6B, 7.8T (uppercase suffixes). */
-pub fn stats_number<T0>(value: T0) {
-    // RT-STUB: tui_feature::stats_number body not yet ported; original copy-phase body preserved below.
-//let trim_decimal = |v|
-//    let s = printf_sprintf "%.1f" v;
-//    if starts_with (string_sub s (max 0 (string_length s - 2)) (min 2 (string_length s))) ".0"
-//       && string_length s >= 2
-//       && string_sub s (string_length s - 2) 2 = ".0"
-//    { string_sub s 0 (string_length s - 2) }
-//    else { s;
-//  let abs = abs_float value;
-//  if abs >= 1e12 { trim_decimal (value / 1e12) + "T"
-//  } else { if abs >= 1e9 { trim_decimal (value / 1e9) + "B"
-//  } else { if abs >= 1e6 { trim_decimal (value / 1e6) + "M"
-//  } else { if abs >= 1e3 { trim_decimal (value / 1e3) + "K"
-//  } else { string_of_int (int_of_float (floor (value + 0.5)) }
-//}}}}
-//}
-    panic!("RT-STUB: tui_feature::stats_number not yet ported");
+
+pub fn diff_compact(width: i64) -> bool {
+    width < diff_full_layout_min_width()
 }
-pub fn digit_rows() {
-    // RT-STUB: tui_feature::digit_rows body not yet ported; original copy-phase body preserved below.
-//match _arg { /* RT-TODO: function arms/close */
-//  '0' => Some([ "111", "101", "101", "101", "111" ]),
-//  '1' => Some([ "010", "110", "010", "010", "111" ]),
-//  '2' => Some([ "111", "001", "111", "100", "111" ]),
-//  '3' => Some([ "111", "001", "111", "001", "111" ]),
-//  '4' => Some([ "101", "101", "111", "001", "001" ]),
-//  '5' => Some([ "111", "100", "111", "001", "111" ]),
-//  '6' => Some([ "111", "100", "111", "101", "111" ]),
-//  '7' => Some([ "111", "001", "010", "010", "010" ]),
-//  '8' => Some([ "111", "101", "111", "101", "111" ]),
-//  '9' => Some([ "111", "101", "111", "001", "111" ]),
-//  '.' => Some([ "0", "0", "0", "0", "1" ]),
-//  'K' => Some([ "101", "110", "100", "110", "101" ]),
-//  'M' => Some([ "10001", "11011", "10101", "10001", "10001" ]),
-//  'B' => Some([ "110", "101", "110", "101", "110" ]),
-//  'T' => Some([ "111", "010", "010", "010", "010" ]),
-//  _ => None
-//}}
-    panic!("RT-STUB: tui_feature::digit_rows not yet ported");
+
+// fileTreeWidth: clamp(width/4, 30, 40); patchPaneWidth subtracts
+// the tree (when shown) and the card inset on both sides
+// (FULL_INSET=2, compact 0); split view needs MIN_SPLIT_WIDTH=100
+// of patch pane, not of terminal.
+pub fn diff_file_tree_width(width: i64) -> i64 {
+    30.max(40.min(width / 4))
 }
-pub fn big_number_lines<T0>(number: T0) {
-    // RT-STUB: tui_feature::big_number_lines body not yet ported; original copy-phase body preserved below.
-//let letters =
-//    list_init (string_length number) (|i| digit_rows number[i]);
-//  if list_exists (|l| l == None) letters { None
-//  } else {
-//    let letters = list_map option_get letters;
-//    Some
-//      (list_init 5 (|row|            letters
-//           list_map (|char|                   let cells = list_nth char row;
-//                  string_concat ""
-//                    (list_init (string_length cells) (|i|                          if cells[i] = '1' { "██" } else { "  ")) }
-//           string_concat "  "))
-//}}
-    panic!("RT-STUB: tui_feature::big_number_lines not yet ported");
+
+pub fn diff_patch_pane_width(width: i64, tree: bool) -> i64 {
+    let inset = if diff_compact(width) { 0 } else { 2 };
+    width - if tree { diff_file_tree_width(width) } else { 0 } - inset * 2
 }
-pub fn month_short() {
-    // RT-STUB: tui_feature::month_short body not yet ported; original copy-phase body preserved below.
-//vec!["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
-//     "Nov", "Dec"]
-//
-///* Intl.DateTimeFormat en-US {month:short, year:numeric}
-//   formatRange: "Jan – Dec 2026" / "Dec 2025 – Jan 2026" /
-//   same month "Jan 2026". */
-//}
-    panic!("RT-STUB: tui_feature::month_short not yet ported");
+
+pub fn diff_split_available(width: i64, tree: bool) -> bool {
+    diff_patch_pane_width(width, tree) >= 100
 }
-pub fn stats_dates<T0, T1>(from_ms: T0, to_ms: T1) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::stats_dates body not yet ported; original copy-phase body preserved below.
-//let from = unix_localtime (from_ms / 1000.);
-//  let to_ = unix_localtime (max from_ms (to_ms - 1.) / 1000.);
-//  let fy = from.unix_tm_year + 1900; let ty = to_.unix_tm_year + 1900;
-//  if fy == ty && from.unix_tm_mon = to_.unix_tm_mon {
-//    printf_sprintf "%s %d" month_short[from.unix_tm_mon] fy
-//  } else { if fy = ty {
-//    printf_sprintf "%s – %s %d" month_short[from.unix_tm_mon]
-//      month_short[to_.unix_tm_mon] fy
-//  } else {
-//    printf_sprintf "%s %d – %s %d" month_short[from.unix_tm_mon] fy
-//      month_short[to_.unix_tm_mon] ty
-//}}}
-    panic!("RT-STUB: tui_feature::stats_dates not yet ported");
+
+pub fn diff_needs_base(mode: &str) -> bool {
+    mode == "branch" || mode == "committed"
 }
-pub fn pad_right<T0, T1>(text: T0, width: T1) {
-    // RT-STUB: tui_feature::pad_right body not yet ported; original copy-phase body preserved below.
-//let w = crate::tui::text_width text;
-//  if w >= width { text } else { text + string_make (width - w) ' '
-//}}
-    panic!("RT-STUB: tui_feature::pad_right not yet ported");
+
+// A load failure after a base was reported (selected or
+// resolved) reads "Base or diff unavailable" in the header but
+// the body says reopen, not choose-a-base (diff-viewer.tsx:
+// the choose wording is only for !sourceBase). The reported
+// base rides in the detail string after a control separator so
+// the source dialog can still name it and the base picker can
+// mark its ref current.
+pub fn diff_detail_error(reported: Option<(&String, &String)>) -> String {
+    match reported {
+        None => "Base or diff unavailable".to_string(),
+        Some((name, ref_)) => {
+            format!("Base or diff unavailable\u{1}{}\u{1}{}", name, ref_)
+        }
+    }
 }
-pub fn center_line<T0, T1>(width: T0, text: T1) {
-    // RT-STUB: tui_feature::center_line body not yet ported; original copy-phase body preserved below.
-//let w = crate::tui::text_width text;
-//  if w >= width { text
-//  } else {
-//    let left = (width - w) / 2;
-//    string_make left ' ' + text + string_make (width - w - left) ' '
-//
-///* StatsPoster lines at poster width (max 12, min 110,
-//   terminal width - 8); compact when terminal height < 38
-//   (logo hidden, gap 1). Logo lines are caller-rendered. */
-//}}
-    panic!("RT-STUB: tui_feature::center_line not yet ported");
+
+// diffs/base_branch.rs short(): strip ONE of refs/heads/ or
+// refs/remotes/ (a local branch literally named
+// "refs/remotes/main" keeps its name; the empty remainder of a
+// bare "refs/heads/" is ""), never both in sequence.
+pub fn diff_base_short(reference: &str) -> String {
+    for prefix in ["refs/heads/", "refs/remotes/"] {
+        if let Some(short) = reference.strip_prefix(prefix) {
+            return short.to_string();
+        }
+    }
+    reference.to_string()
 }
-pub fn stats_poster_lines<T0, T1, T2, T3>(terminal_width: T0, terminal_height: T1, logo_lines: T2, stats: T3) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::stats_poster_lines body not yet ported; original copy-phase body preserved below.
-//let width = max 12 (min 110 (terminal_width - 8));
-//  let compact = terminal_height < 38;
-//  let gap = if compact { [ "" ] } else { [ "", "" ];
-//  let number = stats_number stats.tokens;
-//  let header =
-//    if width < 44 { [ "opencode / stats", stats_dates stats.range_from_ms stats.range_to_ms ]
-//    } else {
-//      let dates =
-//        stats_dates stats.range_from_ms stats.range_to_ms;
-//      [
-//        pad_right "opencode / stats"
-//          (max 0 (width - crate::tui::text_width dates))
-//        + dates,
-//      ];
-//  let large =
-//    match big_number_lines number { /* RT-TODO: match arms/close */
-//    Some(lines)
-//      if list_for_all (|l| crate::tui::text_width l <= width) lines =>         lines,
-//    _ => [ number ];
-//  let calendar =
-//    crate::stats_debug::activity_calendar Stats.activity
-//      stats.range_from_ms stats.range_to_ms
-//      ((width - 4) / 2);
-//  pub const months_line: &str =
-//    "    "
-//    + (calendar.months
-//       list_map (|(label, span)|               pad_right
-//                (if string_length label <= span * 2 { label } else { "" }
-//                (span * 2))
-//       string_concat "");
-//  let day_rows =
-//    [ "M", "T", "W", "T", "F", "S", "S" ]
-//    list_mapi (|day label|            label + "   "
-//           + (calendar.weeks
-//              list_map (|week|                      let level = list_nth week day;
-//                     if level < 0 { "  "
-//                     } else { if level = 0 { "· "
-//                     } else { "■ " }
-//              string_concat ""));
-//  let metrics =
-//    [
-//      (stats_number (float_of_int stats.streak) + " days", "best streak"),
-//      (stats_number (float_of_int stats.active_days), "active days"),
-//      (stats_number (float_of_int stats.sessions), "sessions"),
-//    ];
-//  let metric_lines =
-//    let cell = max 1 (width / 3);
-//    [
-//      metrics
-//      list_map (|(value, _)| center_line cell value)
-//      string_concat "",
-//      metrics
-//      list_map (|(_, label)| center_line cell label)
-//      string_concat "",
-//    ];
-//  header + gap
-//  + (if compact { Vec::new() } else { logo_lines + gap }
-//  + list_map (center_line width) large
-//  + [ center_line width "TOKENS" ]
-//  + gap
-//  + [ center_line width (string_trim months_line) ]
-//  + list_map (center_line width) day_rows
-//  + (if calendar.clipped {
-//       [
-//         center_line width
-//           (printf_sprintf "Your last %d weeks"
-//              (list_length calendar.weeks)),
-//       ]
-//     } else { Vec::new() }
-//  + gap + metric_lines + gap
-//  + [ pad_right "" (max 0 (width - string_length "opencode.ai")) + "opencode.ai" ]
-//
-///* Aggregate poster input from stored sessions (experimental
-//   session.stats year-to-date shape): tokens from assistant
-//   messages, activity steps per local day, streak = longest run
-//   of active days, sessions = root sessions in range. */
-///* [load_history] materializes a listed (possibly metadata-only)
-//   session's history for the scan; default is the session itself. */
-//}}}}}
-    panic!("RT-STUB: tui_feature::stats_poster_lines not yet ported");
+
+pub fn diff_detail_reported(detail: &str) -> Option<(String, String)> {
+    let parts: Vec<&str> = detail.split('\u{1}').collect();
+    if parts.len() == 3 && parts[0] == "Base or diff unavailable" {
+        Some((parts[1].to_string(), parts[2].to_string()))
+    } else {
+        None
+    }
 }
-pub fn stats_of_sessions<T0, T1, T2, T3, T4, T5>(load_history: T0, session: T1, ome: T2, from_ms: T3, to_ms: T4, sessions: T5) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::stats_of_sessions body not yet ported; original copy-phase body preserved below.
-//let mut = |tokens| 0.;
-//  let activity = hashtbl_create 64;
-//  let in_range = |ms|
-//    let ms = int64_to_float ms;
-//    ms >= from_ms && ms < to_ms;
-//  let counted_sessions =
-//    list_filter
-//      (|(s : crate::session::Session)| s.parentID = None && in_range s.time_created)
-//      sessions;
-//  list_iter
-//    (|(listed : crate::session::Session)|       let session = option_value (load_history listed) listed;
-//      list_iter
-//        (|message|           match message { /* RT-TODO: match arms/close */
-//          crate::message::Assistant(m) if in_range m.base.time_created =>               let lt =
-//                unix_localtime (int64_to_float m.base.time_created / 1000.);
-//              let day =
-//                printf_sprintf "%04d-%02d-%02d" (lt.tm_year + 1900)
-//                  (lt.tm_mon + 1) lt.tm_mday;
-//              hashtbl_replace activity day
-//                (1 + option_value (hashtbl_find_opt activity day) 0);
-//              (match m.tokens { /* RT-TODO: match arms/close */
-//               Some(t) =>                    tokens =
-//                     tokens + t.input + t.output + t.reasoning
-//                     + t.cache_read + t.cache_write
-//               None => ()),
-//          _ => ())
-//        (crate::session::history session))
-//    sessions;
-//  let days =
-//    hashtbl_fold (|day steps acc| (day, steps)  /* RT-TODO: cons */ +  acc) activity Vec::new()
-//    list_sort (|(a, _) (b, _)| string_compare a b);
-//  let ordinal_of_day = |day|
-//    let y = int_of_string (string_sub day 0 4);
-//    let m = int_of_string (string_sub day 5 2);
-//    let d = int_of_string (string_sub day 8 2);
-//    crate::stats_debug::days_from_civil y m d;
-//  let streak =
-//    let /* RT-TODO: local rec fn */ go best run prev = match _arg { /* RT-TODO: function arms/close */
-//      Vec::new() => max best run,
-//      (day, _)  /* RT-TODO: cons */ +  rest =>           let ordinal = ordinal_of_day day;
-//          let run = if prev = Some (ordinal - 1) { run + 1 } else { 1;
-//          go (max best run) run (Some(ordinal)) rest;
-//    go 0 0 None days;
-//  {
-//    tokens = tokens;
-//    streak;
-//    active_days = list_length days;
-//    sessions = list_length counted_sessions;
-//    activity =
-//      list_map (|(date, steps)| { crate::stats_debug::date, steps }) days;
-//    range_from_ms = from_ms;
-//    range_to_ms = to_ms;
-//}
-//
-///* ---------- home update notification (routes/home.tsx) ---------- */
-//}}}}}
-    panic!("RT-STUB: tui_feature::stats_of_sessions not yet ported");
+
+pub fn diff_detail_display(detail: &str) -> String {
+    if diff_detail_reported(detail).is_some() {
+        "Base or diff unavailable".to_string()
+    } else {
+        detail.to_string()
+    }
 }
-pub struct UpdateNotification {
-    pub kind: String,
-    pub version: String,
-    pub remote: bool,
-}/* UpdateNotification text: "/update to install vX",
-   "/exit restart to use vX", remote available shows
-   "remote server update available" (remote installed hidden). */
-pub fn update_notification_text<T0>(notification: T0) {
-    // RT-STUB: tui_feature::update_notification_text body not yet ported; original copy-phase body preserved below.
-//if notification.remote {
-//    match notification.kind { /* RT-TODO: match arms/close */
-//    `Available => Some("remote server update available"),
-//    `Installed => None
-//  } else {
-//    Some
-//      (match notification.kind { /* RT-TODO: match arms/close */
-//       `Available => "/update to install v" + notification.version,
-//       `Installed => "/exit restart to use v" + notification.version)
-//
-///* ---------- embedded terminal screen (terminal-pane.tsx) ---------- */
-//
-///* Cell grid fed by pty output. Handles printable UTF-8, CR/LF/
-//   BS/TAB/BEL, CSI cursor movement/erase/insert/delete lines and
-//   chars, scroll regions ignored, OSC/DCS/APC strings skipped,
-//   SGR tracked per cell, OSC 0/2 title captured.
-//   Scrollback keeps the last [scrollback] lines above the grid. */
-///* cell = text + SGR parameter string ("" = default); the pane
-//   re-emits SGR runs so program colors survive (terminal-pane.tsx
-//   theme palette is the terminal default fg/bg) */
-//}}}}
-    panic!("RT-STUB: tui_feature::update_notification_text not yet ported");
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum DiffBodyState {
+    Diff_loading,
+    Diff_error(String),
+    Diff_unavailable,
+    Diff_empty,
+    Diff_files,
 }
-pub struct Vt {
-    pub cols: i64,
-    pub rows: i64,
-    pub grid: Vec<Vec<(String, String)>>,
-    pub cx: i64,
-    pub cy: i64,
-    /* RT-TODO: field / * styled rows above the grid, oldest first */
-  pub scrollback: Vec<Vec<(String, String)>>,
-    /* RT-TODO: field / * wheel view: rows scrolled back from the live bottom */
-  pub view_offset: i64,
-    pub pending: String,
-    pub sgr: String,
-    pub title: Option<String>,
-    /* RT-TODO: field / * DEC private / ANSI modes the child can set (pane.rs
-     TerminalView): alternate screen, scroll region, wrap
-     pending, application cursor keys, bracketed paste and
-     mouse reporting all change what the pane shows or sends */
-  pub alt_grid: Option<Vec<Vec<(String, String)>>>,
-    pub saved_cursor: Option<(i64 , i64 , String)>,
-    pub scroll_top: i64,
-    pub scroll_bottom: i64,
-    pub wrap_pending: bool,
-    pub autowrap: bool,
-    pub insert_mode: bool,
-    pub origin_mode: bool,
-    pub app_cursor: bool,
-    pub bracketed_paste: bool,
-    pub mouse_mode: i64,
-    pub mouse_sgr: bool,
-    pub alt_scroll: bool,
-    pub cursor_visible: bool,
-    pub scrolled: i64,
-    /* RT-TODO: field / * OSC 4/10/11 palette state: the theme palette written into
-     the embedded terminal, child overrides, and query replies
-     owed to the pty */
-  pub palette: Option<Vec<crate::tui_theme::Color>>,
-    pub palette_fg: Option<crate::tui_theme::Color>,
-    pub palette_bg: Option<crate::tui_theme::Color>,
-    pub responses: Vec<String>,
+
+pub fn diff_body_state(
+    loading: bool,
+    mode: String,
+    detail: Option<String>,
+    file_count: i64,
+) -> DiffBodyState {
+    if loading {
+        DiffBodyState::Diff_loading
+    } else if detail.as_deref() == Some("Diff unavailable")
+        || detail
+            .as_deref()
+            .map(|d| diff_detail_display(d) == "Base or diff unavailable")
+            .unwrap_or(false)
+    {
+        DiffBodyState::Diff_error(
+            if diff_needs_base(&mode)
+                && detail.as_deref() == Some("Base or diff unavailable")
+            {
+                "Could not load diff. Choose a base branch from Diff source, \
+                 or select Uncommitted."
+                    .to_string()
+            } else {
+                "Could not load diff. Reopen the diff viewer to try again."
+                    .to_string()
+            },
+        )
+    } else if mode == "committed"
+        && detail.as_deref() == Some("Base not reported")
+    {
+        DiffBodyState::Diff_unavailable
+    } else if file_count == 0 {
+        DiffBodyState::Diff_empty
+    } else {
+        DiffBodyState::Diff_files
+    }
 }
-pub fn vt_create<T0, T1>(cols: T0, rows: T1) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::vt_create body not yet ported; original copy-phase body preserved below.
-//let cols = max 1 cols; let rows = max 1 rows;
-//  {
-//    cols;
-//    rows;
-//    grid = array_init rows (|_| array_make cols (" ", ""));
-//    sgr = "";
-//    title = None;
-//    cx = 0;
-//    cy = 0;
-//    scrollback = Vec::new();
-//    view_offset = 0;
-//    pending = "";
-//    alt_grid = None;
-//    saved_cursor = None;
-//    scroll_top = 0;
-//    scroll_bottom = rows - 1;
-//    wrap_pending = false;
-//    autowrap = true;
-//    insert_mode = false;
-//    origin_mode = false;
-//    app_cursor = false;
-//    bracketed_paste = false;
-//    mouse_mode = 0;
-//    mouse_sgr = false;
-//    alt_scroll = true;
-//    cursor_visible = true;
-//    scrolled = 0;
-//    palette = None;
-//    palette_fg = None;
-//    palette_bg = None;
-//    responses = Vec::new();
-//}}
-    panic!("RT-STUB: tui_feature::vt_create not yet ported");
+
+pub fn diff_body_state_text(state: DiffBodyState) -> Option<String> {
+    match state {
+        DiffBodyState::Diff_loading => Some("Loading diff…".to_string()),
+        DiffBodyState::Diff_error(text) => Some(text),
+        DiffBodyState::Diff_unavailable => Some(
+            "Committed comparison unavailable without base metadata. \
+             Choose a base branch from Diff source."
+                .to_string(),
+        ),
+        DiffBodyState::Diff_empty => Some("No changes to show".to_string()),
+        DiffBodyState::Diff_files => None,
+    }
 }
-pub fn vt_resize<T0, T1, T2>(vt: T0, cols: T1, rows: T2) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::vt_resize body not yet ported; original copy-phase body preserved below.
-//let cols = max 1 cols; let rows = max 1 rows;
-//  let grid =
-//    array_init rows (|y|         array_init cols (|x|             if y < vt.rows && x < vt.cols { vt.grid[y][x] } else { (" ", "")));
-//  vt.cols = cols;
-//  vt.rows = rows;
-//  vt.grid = grid;
-//  vt.cx = min vt.cx (cols - 1);
-//  vt.cy = min vt.cy (rows - 1);
-//  vt.scroll_top = min vt.scroll_top (rows - 1);
-//  vt.scroll_bottom = min vt.scroll_bottom (rows - 1);
-//  if vt.scroll_bottom < vt.scroll_top { {
-//    vt.scroll_top = 0;
-//    vt.scroll_bottom = rows - 1
-//  };
-//  vt.view_offset = min vt.view_offset (list_length vt.scrollback);
-//  vt.wrap_pending = false
-//}}}
-    panic!("RT-STUB: tui_feature::vt_resize not yet ported");
-}
-pub fn vt_blank_row<T0>(vt: T0) {
-    // RT-STUB: tui_feature::vt_blank_row body not yet ported; original copy-phase body preserved below.
-//array_make vt.cols (" ", "")
-//
-///* Scroll the region up; rows leaving a full-screen main-screen
-//   region enter scrollback, alternate-screen rows do not. */
-//}
-    panic!("RT-STUB: tui_feature::vt_blank_row not yet ported");
-}
-pub fn vt_scroll_up<T0>(vt: T0) {
-    // RT-STUB: tui_feature::vt_scroll_up body not yet ported; original copy-phase body preserved below.
-//if vt.scroll_top == 0 && vt.alt_grid = None { {
-//    vt.scrollback = vt.scrollback + [ vt.grid[0] ];
-//    vt.scrolled = vt.scrolled + 1;
-//    if list_length vt.scrollback > 1000 {
-//      vt.scrollback =
-//        list_filteri
-//          (|i _| i >= list_length vt.scrollback - 1000)
-//          vt.scrollback
-//  };
-//  for y in vt.scroll_top..=vt.scroll_bottom - 1 {
-//    vt.grid[y] = vt.grid[y + 1]
-//  };
-//  vt.grid[vt.scroll_bottom] = vt_blank_row vt
-//}}}
-    panic!("RT-STUB: tui_feature::vt_scroll_up not yet ported");
-}
-pub fn vt_scroll_down<T0>(vt: T0) {
-    // RT-STUB: tui_feature::vt_scroll_down body not yet ported; original copy-phase body preserved below.
-//for y in (vt.scroll_top + 1..=vt.scroll_bottom).rev() {
-//    vt.grid[y] = vt.grid[y - 1]
-//  };
-//  vt.grid[vt.scroll_top] = vt_blank_row vt
-//}
-    panic!("RT-STUB: tui_feature::vt_scroll_down not yet ported");
-}
-pub fn vt_newline<T0>(vt: T0) {
-    // RT-STUB: tui_feature::vt_newline body not yet ported; original copy-phase body preserved below.
-//vt.wrap_pending = false;
-//  if vt.cy == vt.scroll_bottom { vt_scroll_up vt
-//  } else { if vt.cy < vt.rows - 1 { vt.cy = vt.cy + 1
-//}}}
-    panic!("RT-STUB: tui_feature::vt_newline not yet ported");
-}
-pub fn vt_reverse_index<T0>(vt: T0) {
-    // RT-STUB: tui_feature::vt_reverse_index body not yet ported; original copy-phase body preserved below.
-//vt.wrap_pending = false;
-//  if vt.cy == vt.scroll_top { vt_scroll_down vt
-//  } else { if vt.cy > 0 { vt.cy = vt.cy - 1
-//}}}
-    panic!("RT-STUB: tui_feature::vt_reverse_index not yet ported");
-}
-pub fn vt_save_cursor<T0>(vt: T0) {
-    // RT-STUB: tui_feature::vt_save_cursor body not yet ported; original copy-phase body preserved below.
-//vt.saved_cursor = Some (vt.cx, vt.cy, vt.sgr)
-//}
-    panic!("RT-STUB: tui_feature::vt_save_cursor not yet ported");
-}
-pub fn vt_restore_cursor<T0>(vt: T0) {
-    // RT-STUB: tui_feature::vt_restore_cursor body not yet ported; original copy-phase body preserved below.
-//match vt.saved_cursor { /* RT-TODO: match arms/close */
-//  Some (cx, cy, sgr) =>       vt.cx = min cx (vt.cols - 1);
-//      vt.cy = min cy (vt.rows - 1);
-//      vt.sgr = sgr;
-//      vt.wrap_pending = false
-//  None => ()
-//}}
-    panic!("RT-STUB: tui_feature::vt_restore_cursor not yet ported");
-}
-pub fn vt_enter_alt<T0, T1>(vt: T0, clear: T1) /* RT-TODO: labelled/optional params */ {
-    // RT-STUB: tui_feature::vt_enter_alt body not yet ported; original copy-phase body preserved below.
-//if vt.alt_grid == None { {
-//    vt.alt_grid = Some(vt).grid;
-//    vt.grid =
-//      (if clear { array_init vt.rows (|_| vt_blank_row vt)
-//       } else {
-//         array_init vt.rows (|y|              array_init vt.cols (|x| vt.grid[y][x])));
-//    vt.view_offset = 0;
-//    vt.wrap_pending = false
-//}}}}
-    panic!("RT-STUB: tui_feature::vt_enter_alt not yet ported");
-}
-pub fn vt_exit_alt<T0>(vt: T0) {
-    // RT-STUB: tui_feature::vt_exit_alt body not yet ported; original copy-phase body preserved below.
-//match vt.alt_grid { /* RT-TODO: match arms/close */
-//  None => (),
-//  Some(main) =>       let rows = array_length main;
-//      vt.grid =
-//        array_init vt.rows (|y|             array_init vt.cols (|x|                 if y < rows && x < array_length main[y] { main[y][x]
-//                } else { (" ", "")));
-//      vt.alt_grid = None;
-//      vt.view_offset = 0;
-//      vt.wrap_pending = false
-//}}}
-    panic!("RT-STUB: tui_feature::vt_exit_alt not yet ported");
-}
-pub fn vt_put<T0, T1>(vt: T0, text: T1) {
-    // RT-STUB: tui_feature::vt_put body not yet ported; original copy-phase body preserved below.
-//let width = max 1 (crate::tui::text_width text);
-//  if vt.wrap_pending { {
-//    vt.wrap_pending = false;
-//    vt.cx = 0;
-//    vt_newline vt
-//  };
-//  if vt.cx + width > vt.cols { {
-//    if vt.autowrap { {
-//      vt.cx = 0;
-//      vt_newline vt
-//}
-//    else { vt.cx = max 0 (vt.cols - width }
-//  };
-//  if vt.insert_mode {
-//    for x in (vt.cx + width..=vt.cols - 1).rev() {
-//      vt.grid[vt.cy][x] = vt.grid[vt.cy][x - width]
-//    };
-//  vt.grid[vt.cy][vt.cx] = (text, vt.sgr);
-//  for i in 1..=width - 1 {
-//    if vt.cx + i < vt.cols { vt.grid[vt.cy][vt.cx + i] == ("", vt.sgr)
-//  };
-//  if vt.cx + width >= vt.cols { {
-//    /* DECAWM: the cursor stays on the last cell until the next
-//       printable character, so a full-width line followed by
-//       CRLF does not gain a blank line */
-//    vt.cx = vt.cols - 1;
-//    if vt.autowrap { vt.wrap_pending == true
-//}
-//  else { vt.cx = vt.cx + width
-//}}}}}}}
-//}}
-    panic!("RT-STUB: tui_feature::vt_put not yet ported");
-}
-pub fn vt_erase_line<T0, T1, T2>(vt: T0, from: T1, to_: T2) {
-    // RT-STUB: tui_feature::vt_erase_line body not yet ported; original copy-phase body preserved below.
-//for x in max 0 from..=min (vt.cols - 1) to_ {
-//    vt.grid[vt.cy][x] = (" ", "")
-//}}
-    panic!("RT-STUB: tui_feature::vt_erase_line not yet ported");
-}
-pub fn vt_set_mode<T0, T1, T2>(vt: T0, mode: T1, enabled: T2) {
-    // RT-STUB: tui_feature::vt_set_mode body not yet ported; original copy-phase body preserved below.
-//match mode { /* RT-TODO: match arms/close */
-//  1 => vt.app_cursor = enabled,
-//  6 =>       vt.origin_mode = enabled;
-//      vt.cx = 0;
-//      vt.cy = (if enabled { vt.scroll_top } else { 0 }
-//  7 => vt.autowrap = enabled,
-//  25 => vt.cursor_visible = enabled,
-//  47 | 1047 =>       if enabled { vt_enter_alt vt (mode = 1047)
-//      } else { vt_exit_alt vt
-//  1048 => if enabled { vt_save_cursor vt } else { vt_restore_cursor vt,
-//  1049 =>       if enabled { {
-//        vt_save_cursor vt;
-//        vt_enter_alt vt true
-//}
-//      else { {
-//        vt_exit_alt vt;
-//        vt_restore_cursor vt
-//}
-//  1000 | 1002 | 1003 =>       vt.mouse_mode = (if enabled { mode } else { 0),
-//  1006 => vt.mouse_sgr = enabled,
-//  1007 => vt.alt_scroll = enabled,
-//  2004 => vt.bracketed_paste = enabled,
-//  _ => ()
-//}
-//
-//}}}}}
-//}
-    panic!("RT-STUB: tui_feature::vt_set_mode not yet ported");
+
+// sourceDetail: turn error, working vs HEAD, error, resolving,
+// base not reported, vs <base>.
+pub fn diff_source_detail(
+    loading: bool,
+    mode: String,
+    detail: Option<String>,
+) -> Option<String> {
+    match mode.as_str() {
+        "turn" => {
+            if detail.as_deref() == Some("Diff unavailable") {
+                detail
+            } else {
+                None
+            }
+        }
+        "working" => Some("vs HEAD".to_string()),
+        _ => {
+            if detail
+                .as_deref()
+                .map(|d| diff_detail_display(d) == "Base or diff unavailable")
+                .unwrap_or(false)
+            {
+                Some("Base or diff unavailable".to_string())
+            } else if loading {
+                Some("Resolving diff…".to_string())
+            } else {
+                detail
+            }
+        }
+    }
 }

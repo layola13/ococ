@@ -62,7 +62,7 @@ pub fn to_websocket_url(url: String) -> Option<String> {
 // channel message(): strip stream/stream_options/background, tag
 // response.create. Body must be a JSON object.
 pub fn channel_message(body: String) -> Result<crate::json::Json, String> {
-    match crate::json::parse(body) {
+    match crate::json::parse(&body) {
         Ok(crate::json::Json::Object(fields)) => {
             let mut out = vec![("type".to_string(),
                 crate::json::Json::String("response.create".to_string()))];
@@ -104,7 +104,7 @@ pub fn canonical(json: &crate::json::Json) -> String {
             let mut fields = fields.clone();
             fields.sort_by(|(a, _), (b, _)| a.cmp(b));
             let parts: Vec<String> = fields.iter().map(|(name, value)| format!("{}:{}",
-                crate::json::to_string(crate::json::Json::String(name.clone())),
+                crate::json::to_string(&crate::json::Json::String(name.clone())),
                 canonical(value))).collect();
             format!("{{{}}}", parts.join(","))
         }
@@ -112,7 +112,7 @@ pub fn canonical(json: &crate::json::Json) -> String {
             let parts: Vec<String> = items.iter().map(canonical).collect();
             format!("[{}]", parts.join(","))
         }
-        other => crate::json::to_string(other.clone()),
+        other => crate::json::to_string(other),
     }
 }
 
@@ -140,7 +140,7 @@ pub fn comparable(item: &crate::json::Json) -> crate::json::Json {
         crate::json::Json::Object(fields)
     } else if kind.as_deref() == Some("function_call") {
         let arguments = match field("arguments", item) {
-            Some(crate::json::Json::String(text)) => match crate::json::parse(text.clone()) {
+            Some(crate::json::Json::String(text)) => match crate::json::parse(&text) {
                 Ok(json) => json,
                 Err(_) => crate::json::Json::String(text),
             },
@@ -330,7 +330,7 @@ pub fn provider_failure(observer: &Observer, frame: String, event: &crate::json:
 }
 
 pub fn observe(observer: &mut Observer, frame: String) -> Observation {
-    let event = match crate::json::parse(frame.clone()) {
+    let event = match crate::json::parse(&frame) {
         Err(_) => return Observation::ProviderFailure(event_error(observer,
             format!("Invalid {} WebSocket event", observer.name), frame)),
         Ok(event) => event,

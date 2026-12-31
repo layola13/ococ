@@ -9,55 +9,55 @@
 pub fn terminal_panel_lines(width: i64, height: i64, state: super::State) -> Vec<String> {
     let entries =
         state.terminal_entries.clone().into_iter()
-            .enumerate().map(|(i, x)| { let i = i as i64; format!("{}{}", if i == state.screen_scroll { "┃ ".to_string() } else { "  ".to_string() }, title) })
+            .enumerate().map(|(i, x)| { let i = i as i64; format!("{}{}", if i == state.screen_scroll { "┃ ".to_string() } else { "  ".to_string() }, x.1.clone()) })
                 .collect::<Vec<_>>();
     let new_marker =
         if state.screen_scroll == (state.terminal_entries.len() as i64) { "┃ ".to_string() } else { "  ".to_string() };
     let lines =
-        super::rt_cons("Terminals".to_string(), super::rt_cons("".to_string(), super::rt_append(entries, vec![format!("{}{}", new_marker, "+ New terminal"), "".to_string(), "enter select  esc back".to_string()])));
+        super::rt_cons("Terminals".to_string(), super::rt_cons("".to_string(), super::rt_append(entries.clone(), vec![format!("{}{}", new_marker.clone(), "+ New terminal"), "".to_string(), "enter select  esc back".to_string()])));
     super::rt_append(lines.clone().into_iter().map(|__rt_a0| super::pad_line(width, __rt_a0))
-        .collect::<Vec<_>>(), (0..(0).max(height - (lines.len() as i64)))
+        .collect::<Vec<_>>(), (0..super::rt_max(0, height - (lines.len() as i64)))
             .map(|_| super::pad_line(width, "".to_string())).collect::<Vec<_>>())
 }
 
 pub fn terminal_pane_lines(width: i64, height: i64, state: super::State) -> Vec<String> {
     // pane.rs: no title row; the view is at left 1, top 0, the
     //     failure text replaces it at the pane origin
-    let body = match state.terminal_failure {
-        Some(failure) => vec![failure],
+    let body = match state.terminal_failure.clone() {
+        Some(failure) => vec![failure.clone()],
         None =>
-            match state.terminal_screen {
+            match state.terminal_screen.clone() {
                 Some(screen) => {
-                    let (palette, fg, bg) = match crate::tui_feature::vt_palette(screen) {
+                    let (palette, fg, bg) = match crate::tui_feature::vt_palette(&screen) {
                         Some(palette) => palette,
-                        None => crate::tui_theme::terminal_palette(super::tui(state).theme),
+                        None => crate::tui_theme::terminal_palette(&super::tui(state.clone()).theme),
                     };
-                    crate::tui_feature::vt_styled_lines_palette(palette, fg, bg, screen)
+                    crate::tui_feature::vt_styled_lines_palette(palette.clone(), fg.clone(), bg.clone(), &screen)
                 }
                 None => vec![],
             },
     };
-    let lines = match state.terminal_failure {
-        Some(_) => body,
+    let lines = match state.terminal_failure.clone() {
+        Some(_) => body.clone(),
         None => body.clone()
-        .into_iter().map(|line| format!("{}{}", " ", line)).collect::<Vec<_>>(),
+        .into_iter().map(|line| format!("{}{}", " ", line.clone())).collect::<Vec<_>>(),
     };
     let lines = if (lines.len() as i64) > height {
         lines.clone()
         .into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i < height)(*__rt_i as i64, __rt_x.clone()))
             .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>()
     } else {
-        lines
+        lines.clone()
     };
     super::rt_append(lines.clone().into_iter().map(|__rt_a0| super::pad_line(width, __rt_a0))
-        .collect::<Vec<_>>(), (0..(0).max(height - (lines.len() as i64)))
+        .collect::<Vec<_>>(), (0..super::rt_max(0, height - (lines.len() as i64)))
             .map(|_| super::pad_line(width, "".to_string())).collect::<Vec<_>>())
 }
 
 pub fn fork_pending_lines(width: i64, height: i64, _state: super::State) -> Vec<String> {
-    let lines = vec![crate::i18n::tr(&"Fork session".to_string()), "".to_string(), "Forking session…".to_string()];
+    let lines = vec![crate::i18n::tr("Fork session"), "".to_string(), "Forking session…".to_string()];
     super::rt_append(lines.clone().into_iter().map(|__rt_a0| super::pad_line(width, __rt_a0))
-        .collect::<Vec<_>>(), (0..(0).max(height - (lines.len() as i64)))
+        .collect::<Vec<_>>(), (0..super::rt_max(0, height - (lines.len() as i64)))
             .map(|_| super::pad_line(width, "".to_string())).collect::<Vec<_>>())
 }
 
@@ -69,8 +69,8 @@ pub fn fork_pending_lines(width: i64, height: i64, _state: super::State) -> Vec<
 pub fn tabs_with_status(state: super::State, tabs_state: crate::tui_sidebar::TabsState) -> crate::tui_sidebar::TabsState {
     crate::tui_sidebar::TabsState {
         tabs: tabs_state.tabs.clone()
-        .into_iter().map(|__rt_a0| super::tab_status_of(state, __rt_a0)).collect::<Vec<_>>(),
-        ..tabs_state
+        .into_iter().map(|__rt_a0| super::tab_status_of(state.clone(), __rt_a0.clone())).collect::<Vec<_>>(),
+        ..tabs_state.clone()
     }
 }
 
@@ -82,143 +82,146 @@ pub fn render_lines_base(color: Option<bool>, width: i64, height: i64, state: su
     //     never maps over an unbounded list.
     crate::tui_util::take_tail(
         height,
-        if state.fork_pending {
-        super::fork_pending_lines(width, height, state)
+        &if state.fork_pending {
+        super::fork_pending_lines(width, height, state.clone())
     } else {
-        match state.panel {
-            Some((super::PanelKind::Diff, _)) if !super::diff_docked_at(width, state) =>
+        match state.panel.clone() {
+            Some((super::PanelKind::Diff, _)) if !super::diff_docked_at(width, state.clone()) =>
                 crate::tui_screens::overlay_toast(
-                    super::tui(state).theme,
-                    super::tui(state).color_enabled,
+                    super::tui(state.clone()).theme.clone(),
+                    super::tui(state.clone()).color_enabled,
                     state.toast_hovered,
                     width,
-                    state.toast_queue,
-                    super::diff_panel_lines(width, height, state),
+                    state.toast_queue.clone(),
+                    super::diff_panel_lines(width, height, state.clone()),
                 ),
-            Some((super::PanelKind::Plugins, _)) => super::plugins_panel_lines(width, height, state),
-            Some((super::PanelKind::Stats, _)) => super::stats_panel_lines(width, height, state),
+            Some((super::PanelKind::Plugins, _)) => super::plugins_panel_lines(width, height, state.clone()),
+            Some((super::PanelKind::Stats, _)) => super::stats_panel_lines(width, height, state.clone()),
             Some((super::PanelKind::Terminal, _)) =>
                 crate::tui_screens::overlay_toast(
-                    super::tui(state).theme,
-                    super::tui(state).color_enabled,
+                    super::tui(state.clone()).theme.clone(),
+                    super::tui(state.clone()).color_enabled,
                     state.toast_hovered,
                     width,
-                    state.toast_queue,
-                    super::terminal_panel_lines(width, height, state),
+                    state.toast_queue.clone(),
+                    super::terminal_panel_lines(width, height, state.clone()),
                 ),
-            Some((_, panel)) if !super::diff_docked_at(width, state) => crate::tui_dialogs::render_panel_lines(width, height, panel),
+            Some((_, panel)) if !super::diff_docked_at(width, state.clone()) => crate::tui_dialogs::render_panel_lines(width, height, &panel),
             _ =>
-                match state.dialog {
+                match state.dialog.clone() {
                     Some((_, dialog)) =>
-                        crate::tui_dialog::render_lines(
+                        crate::tui_dialog::render_lines_full(
                             color,
-                            (super::rt_now_secs() / 0.08 as i64),
-                            super::animations_enabled(state),
+                            (super::rt_now_secs() / 0.08) as i64,
+                            super::animations_enabled(state.clone()),
                             width,
                             height,
-                            dialog,
+                            dialog.clone(),
                         ),
                     None => {
-                        let layout = super::layout_of(width, state);
+                        let layout = super::layout_of(width, state.clone());
                         let strip = if layout.tabs_horizontal { 1 } else { 0 };
-                        let app_lines = super::app_slot_lines(state);
-                        let body_height = (1).max(height - strip - (app_lines.len() as i64));
+                        let app_lines = super::app_slot_lines(state.clone());
+                        let body_height = super::rt_max(1, height - strip - (app_lines.len() as i64));
                         let tabs_lines = if layout.tabs_width == 0 {
                             (0..body_height)
-        .map(|_| "").collect::<Vec<_>>()
+        .map(|_| "".to_string()).collect::<Vec<_>>()
                         } else {
                             crate::tui_sidebar::render_tabs(
                                 color,
+                                state.tab_hovered.clone(),
+                                state.tab_dragging.clone(),
                                 state.live.frame / 2,
-                                super::animations_enabled(state),
-                                super::tabs_numbers(state),
+                                super::animations_enabled(state.clone()),
+                                super::tabs_numbers(state.clone()),
                                 state.tab_marquee_offset,
-                                state.tab_marquee_leading,
+                                Some(state.tab_marquee_leading),
                                 state.tab_add_hovered,
                                 state.tab_search_hovered,
-                                Some(state.tab_hovered),
-                                Some(state.tab_dragging),
                                 layout.tabs_width,
                                 body_height,
                                 super::tabs_with_status(
-                                state,
-                                match state.tab_preview {
+                                state.clone(),
+                                match state.tab_preview.clone() {
                                 Some((session_id, index)) =>
-                                    crate::tui_sidebar::TuiSidebar {
-                                        tabs: crate::tui_sidebar::move_tab(state.tabs.tabs, session_id, index),
-                                        ..state.tabs
+                                    crate::tui_sidebar::TabsState {
+                                        tabs: crate::tui_sidebar::move_tab(state.tabs.tabs.clone(), session_id.clone(), index),
+                                        ..state.tabs.clone()
                                     },
-                                None => state.tabs,
+                                None => state.tabs.clone(),
                             },
                             ),
                             )
                         };
                         let t_content = super::rt_now_secs();
                         let content =
-                            super::content_lines(color, width, height, layout.content_width, body_height, state);
-                        crate::tui_util::timing_log("frame.content".to_string(), t_content);
+                            super::content_lines(color, Some(width), Some(height), layout.content_width, body_height, state.clone());
+                        crate::tui_util::timing_log("frame.content", t_content);
                         let t_sidebar = super::rt_now_secs();
                         let sidebar_lines = if layout.sidebar_width == 0 {
                             (0..body_height)
-            .map(|_| "").collect::<Vec<_>>()
-                        } else if state.terminal_active && !super::is_home(state) {
-                            super::terminal_pane_lines(layout.sidebar_width, body_height, state)
-                        } else if super::diff_docked_at(width, state) {
-                            super::diff_panel_lines(layout.sidebar_width, body_height, state)
-                        } else if state.screens.plugin_panel != None && !super::is_home(state) {
+            .map(|_| "".to_string()).collect::<Vec<_>>()
+                        } else if state.terminal_active && !super::is_home(state.clone()) {
+                            super::terminal_pane_lines(layout.sidebar_width, body_height, state.clone())
+                        } else if super::diff_docked_at(width, state.clone()) {
+                            super::diff_panel_lines(layout.sidebar_width, body_height, state.clone())
+                        } else if state.screens.plugin_panel != None && !super::is_home(state.clone()) {
                             let presentation =
-                                super::panel_presentation_at(width, state).unwrap_or("panel".to_string());
-                            let theme = super::tui(state).theme;
-                            let bg = if presentation == "fullscreen" {
-                                theme.background_base
+                                super::panel_presentation_at(width, state.clone()).unwrap_or("panel".to_string());
+                            let theme = super::tui(state.clone()).theme.clone();
+                            let bg = if presentation == "fullscreen".to_string() {
+                                theme.background_base.clone()
                             } else {
-                                theme.background_raised_base
+                                theme.background_raised_base.clone()
                             };
-                            let claims = super::slot_compose(state, "session.panel".to_string(), vec![]);
+                            let claims = super::slot_compose(state.clone(), "session.panel".to_string(), vec![]);
+                            let state = state.clone();
+                            let bg = bg.clone();
+                            let claims = claims.clone();
                             (0..body_height)
-                .map(|i| {
+                .map(move |i| {
                                 let line = claims.get(i as usize).cloned().unwrap_or("".to_string());
-                                let line = super::pad_line(layout.sidebar_width, line);
-                                super::styled(color, state, None::<String>, bg, line)
+                                let line = super::pad_line(layout.sidebar_width, line.clone());
+                                super::styled(color, state.clone(), None::<crate::tui_theme::Color>, bg.clone(), line.clone())
                             })
                     .collect::<Vec<_>>()
                         } else {
-                            let footer_lines = super::slot_compose(state, "sidebar.footer".to_string(), vec![]);
-                            let content_claims = super::slot_compose(state, "sidebar.content".to_string(), vec![]);
+                            let footer_lines = super::slot_compose(state.clone(), "sidebar.footer".to_string(), vec![]);
+                            let content_claims = super::slot_compose(state.clone(), "sidebar.content".to_string(), vec![]);
                             let claim_rows = (content_claims.len() as i64) + (footer_lines.len() as i64);
-                            let host_height = (1).max(body_height - claim_rows);
+                            let host_height = super::rt_max(1, body_height - claim_rows);
                             let lines = crate::tui_sidebar::render_sidebar(
                                 color,
-                                height,
+                                Some(height),
                                 layout.sidebar_width,
                                 host_height,
-                                crate::tui_sidebar::Sidebar {
+                                &crate::tui_sidebar::Sidebar {
                                 visible: true,
-                                disabled_sections: state.plugin_disabled,
-                                ..state.sidebar
+                                disabled_sections: state.plugin_disabled.clone(),
+                                ..state.sidebar.clone()
                             },
                             );
                             let composed =
-                                super::rt_append(super::slot_compose(state, "sidebar.content".to_string(), lines), footer_lines);
+                                super::rt_append(super::slot_compose(state.clone(), "sidebar.content".to_string(), lines.clone()), footer_lines.clone());
                             if claim_rows == 0 {
-                                lines
+                                lines.clone()
                             } else {
                                 composed.clone()
-                        .into_iter().map(|line| if lines.contains(&line) {
-                                        line
+                        .into_iter().map(|line| if lines.clone().contains(&line.clone()) {
+                                        line.clone()
                                     } else {
-                                        super::pad_line(layout.sidebar_width, format!("{}{}", " ", line))
+                                        super::pad_line(layout.sidebar_width, format!("{}{}", " ", line.clone()))
                                     })
                             .collect::<Vec<_>>()
                             }
                         };
-                        crate::tui_util::timing_log("frame.sidebar".to_string(), t_sidebar);
+                        crate::tui_util::timing_log("frame.sidebar", t_sidebar);
                         let t_body = super::rt_now_secs();
                         let body = {
-                        let tabs_arr = tabs_lines;
-                        let content_arr = content;
-                        let sidebar_arr = sidebar_lines;
-                        let nth_or_empty = |arr: Vec<String>, i| if i < (arr.len() as i64) { arr[i as usize].clone() } else { "".to_string() };
+                        let tabs_arr = tabs_lines.clone();
+                        let content_arr = content.clone();
+                        let sidebar_arr = sidebar_lines.clone();
+                        let nth_or_empty = |arr: Vec<String>, i: i64| if i < (arr.len() as i64) { arr[i as usize].clone() } else { "".to_string() };
                         let body = (0..body_height)
                                 .map(|i| {
                             let mut buf = String::new();
@@ -229,131 +232,127 @@ pub fn render_lines_base(color: Option<bool>, width: i64, height: i64, state: su
                         })
                                     .collect::<Vec<_>>();
                         if !layout.sidebar_overlay {
-                            body
+                            body.clone()
                         } else {
                             let overlay_width =
-                                (super::sidebar_panel_width_at(width, layout.tabs_width, state)).min((0).max(width));
+                                super::rt_min(super::sidebar_panel_width_at(width, layout.tabs_width, state.clone()), super::rt_max(0, width));
                             let overlay = crate::tui_sidebar::render_sidebar(
                                 color,
-                                height,
+                                Some(height),
                                 overlay_width,
                                 body_height,
-                                crate::tui_sidebar::Sidebar {
+                                &crate::tui_sidebar::Sidebar {
                                 visible: true,
-                                disabled_sections: state.plugin_disabled,
-                                ..state.sidebar
+                                disabled_sections: state.plugin_disabled.clone(),
+                                ..state.sidebar.clone()
                             },
                             );
-                            let overlay_arr = overlay;
+                            let overlay_arr = overlay.clone();
                             body.clone()
                                         .into_iter()
                                             .enumerate()
-                                                .map(|(i, line)| { let i = i as i64; format!("{}{}", super::pad_line((0).max(width - overlay_width), line), super::pad_line(overlay_width, nth_or_empty(overlay_arr, i))) })
+                                                .map(|(i, line)| { let i = i as i64; format!("{}{}", super::pad_line(super::rt_max(0, width - overlay_width), line.clone()), super::pad_line(overlay_width, nth_or_empty(overlay_arr.clone(), i))) })
                                                     .collect::<Vec<_>>()
                         }
                     };
                         let lines = if strip == 1 {
                             super::rt_cons(crate::tui_sidebar::render_tabs_horizontal(
                                 color,
-                                Some(super::tab_close_hold_at(width, state)),
-                                state.live.frame / 2,
-                                super::animations_enabled(state),
-                                super::tabs_numbers(state),
+                                state.tab_hovered.clone(),
+                                state.tab_dragging.clone(),
+                                super::tab_close_hold_at(width, state.clone()),
                                 state.tab_window_start,
-                                Some(state.tab_hovered),
-                                Some(state.tab_dragging),
-                                state.tab_add_hovered,
+                                state.live.frame / 2,
+                                super::animations_enabled(state.clone()),
+                                super::tabs_numbers(state.clone()),
                                 state.tab_marquee_offset,
-                                state.tab_marquee_leading,
+                                Some(state.tab_marquee_leading),
+                                state.tab_add_hovered,
                                 width,
                                 super::tabs_with_status(
-                                state,
-                                match state.tab_preview {
+                                state.clone(),
+                                match state.tab_preview.clone() {
                                 Some((session_id, index)) =>
-                                    crate::tui_sidebar::TuiSidebar {
-                                        tabs: crate::tui_sidebar::move_tab(state.tabs.tabs, session_id, index),
-                                        ..state.tabs
+                                    crate::tui_sidebar::TabsState {
+                                        tabs: crate::tui_sidebar::move_tab(state.tabs.tabs.clone(), session_id.clone(), index),
+                                        ..state.tabs.clone()
                                     },
-                                None => state.tabs,
+                                None => state.tabs.clone(),
                             },
                             ),
-                            ), body)
+                            ), body.clone())
                         } else {
-                            body
+                            body.clone()
                         };
-                        let lines = super::rt_append(lines, app_lines.clone().into_iter().map(|line| super::pad_line(
+                        let lines = super::rt_append(lines.clone(), app_lines.clone().into_iter().map(|line| super::pad_line(
                                 width,
-                                format!("{}{}", std::iter::repeat(b' ' as char).take(layout.tabs_width as usize).collect::<String>(), line),
+                                format!("{}{}", std::iter::repeat(b' ' as char).take(layout.tabs_width as usize).collect::<String>(), line.clone()),
                             )).collect::<Vec<_>>());
-                        crate::tui_util::timing_log("frame.body".to_string(), t_body);
+                        crate::tui_util::timing_log("frame.body", t_body);
                         let lines = crate::tui_screens::overlay_toast(
-                            super::tui(state).theme,
-                            super::tui(state).color_enabled,
+                            super::tui(state.clone()).theme.clone(),
+                            super::tui(state.clone()).color_enabled,
                             state.toast_hovered,
                             width,
-                            state.toast_queue,
-                            lines,
+                            state.toast_queue.clone(),
+                            lines.clone(),
                         );
                         let lines = if !((*super::console_open().lock()).clone()) {
-                            lines
+                            lines.clone()
                         } else {
-                            let theme = super::tui(state).theme;
-                            let enabled = color.clone().unwrap_or(super::tui(state).color_enabled);
-                            let rows = (1).max((height / 3).min((lines.len() as i64)));
+                            let theme = super::tui(state.clone()).theme.clone();
+                            let enabled = color.clone().unwrap_or(super::tui(state.clone()).color_enabled);
+                            let rows = super::rt_max(1, super::rt_min(height / 3, (lines.len() as i64)));
                             let shown = {
                             let all =
                                 super::rt_cons("Console".to_string(), (*super::console_lines().lock()).clone());
                             let excess = (all.len() as i64) - rows;
                             if excess <= 0 {
-                                all
+                                all.clone()
                             } else {
-                                // RT-TODO: recursive local fn drop as closure; recursion needs a fn item or fixpoint in compile phase
-                                let drop = |n| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                                        [] => vec![],
-                                        [_, rest @ ..] if n > 0 => drop(n - 1, rest),
-                                        kept => kept,
-                                    };
-                                drop(excess, all)
+                                all.clone().into_iter().skip(excess as usize).collect::<Vec<_>>()
                             }
                         };
                             let overlay = shown.clone().into_iter().map(|line| crate::tui_theme::style(
-                                    enabled,
-                                    theme.text_muted,
-                                    theme.background_raised_base,
-                                    super::pad_line(width, line),
+                                    Some(enabled),
+                                    Some(theme.text_muted.clone()),
+                                    Some(theme.background_raised_base.clone()),
+                                    None,
+                                    None,
+                                    None,
+                                    None,
+                                    None,
+                                    &super::pad_line(width, line.clone()),
                                 )).collect::<Vec<_>>();
-                            let keep = (0).max((lines.len() as i64) - (overlay.len() as i64));
-                            // RT-TODO: recursive local fn take as closure; recursion needs a fn item or fixpoint in compile phase
-                            let take = |n| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                                    [] => vec![],
-                                    _ if n <= 0 => vec![],
-                                    [line, rest @ ..] => super::rt_cons(line, take(n - 1, rest)),
-                                };
-                            super::rt_append(take(keep, lines), overlay)
+                            let keep = super::rt_max(0, (lines.len() as i64) - (overlay.len() as i64));
+                            super::rt_append(lines.clone().into_iter().take(super::rt_max(0, keep) as usize).collect::<Vec<_>>(), overlay.clone())
                         };
                         if !((*super::debug_fps_enabled().lock()).clone()) {
-                            lines
+                            lines.clone()
                         } else {
-                            // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match lines.clone().as_slice() {
-                                [] => lines,
-                                [first, rest @ ..] => {
+                            match lines.clone().first().cloned() {
+                                None => lines.clone(),
+                                Some(first) => {
+                                    let rest = lines.clone().into_iter().skip(1).collect::<Vec<_>>();
                                     let (fps, frame_ms) = (*super::debug_fps_stats().lock()).clone();
                                     let label = format!(" {:.1} fps {:.1}ms ", fps, frame_ms);
                                     let label_w = crate::tui::text_width(&label);
                                     if width <= label_w {
-                                        lines
+                                        lines.clone()
                                     } else {
-                                        let theme = super::tui(state).theme;
+                                        let theme = super::tui(state.clone()).theme.clone();
                                         let styled_label = crate::tui_theme::style(
-                                            color.clone().unwrap_or(super::tui(state).color_enabled),
-                                            theme.text_feedback_warning.base,
-                                            theme.background_raised_base,
-                                            label,
+                                            Some(color.clone().unwrap_or(super::tui(state.clone()).color_enabled)),
+                                            Some(theme.text_feedback_warning.base.clone()),
+                                            Some(theme.background_raised_base.clone()),
+                                            None,
+                                            None,
+                                            None,
+                                            None,
+                                            None,
+                                            &label,
                                         );
-                                        super::rt_cons(format!("{}{}", crate::tui::pad(width - label_w, first), styled_label), rest)
+                                        super::rt_cons(format!("{}{}", crate::tui::pad(width - label_w, &first), styled_label.clone()), rest.clone())
                                     }
                                 }
                             }
@@ -369,63 +368,72 @@ match lines.clone().as_slice() {
 //   bracketed title + detail right of the compact rail, hidden
 //   while dragging or with the tab context menu open
 pub fn overlay_tab_tooltip(color: Option<bool>, width: i64, height: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
-    let layout = super::layout_of(width, state);
-    if layout.tabs_width == 0 || layout.tabs_width >= crate::tui_sidebar::tabs_compact_breakpoint
+    let layout = super::layout_of(width, state.clone());
+    if layout.tabs_width == 0 || layout.tabs_width >= crate::tui_sidebar::TABS_COMPACT_BREAKPOINT
         || state.tab_dragging != None
         || state.tab_menu != None
         || state.dialog != None
         || state.panel != None {
-        lines
+        lines.clone()
     } else {
-        match state.tab_hovered {
-            None => lines,
+        match state.tab_hovered.clone() {
+            None => lines.clone(),
             Some(session_id) =>
-                match super::tabs_with_status(state, state.tabs).tabs.clone()
-        .into_iter().find(|tab: crate::tui_sidebar::Tab| tab.session_id == session_id) {
-                    None => lines,
+                match super::tabs_with_status(state.clone(), state.tabs.clone()).tabs.clone()
+        .into_iter().find(|tab: &crate::tui_sidebar::Tab| tab.session_id == session_id.clone()) {
+                    None => lines.clone(),
                     Some(tab) =>
                         match crate::tui_sidebar::compact_tab_tooltip(
                             width,
                             height,
                             layout.tabs_width,
                             state.tab_hover_y,
-                            tab,
+                            tab.clone(),
                         ) {
-                            None => lines,
+                            None => lines.clone(),
                             Some((left, top, tooltip_width, title, detail)) => {
-                                let theme = super::tui(state).theme;
-                                let raised = theme.background_raised_base;
-                                let half = |glyph| super::styled(
+                                let theme = super::tui(state.clone()).theme.clone();
+                                let raised = theme.background_raised_base.clone();
+                                let half = {
+                                    let state = state.clone();
+                                    let raised = raised.clone();
+                                    let theme = theme.clone();
+                                    move |glyph: String| super::styled(
                                         color,
-                                        state,
-                                        raised,
-                                        theme.background_base,
+                                        state.clone(),
+                                        raised.clone(),
+                                        theme.background_base.clone(),
                                         (0..tooltip_width)
-            .map(|_| glyph).collect::<Vec<_>>().join(""),
-                                    );
-                                let row = |text, fg| super::styled(
+            .map(|_| glyph.clone()).collect::<Vec<_>>().join(""),
+                                    )
+                                };
+                                let row = {
+                                    let state = state.clone();
+                                    let raised = raised.clone();
+                                    move |text: String, fg: crate::tui_theme::Color| super::styled(
                                         color,
-                                        state,
-                                        fg,
-                                        raised,
-                                        format!("{}{}{}", " ", text, std::iter::repeat(b' ' as char).take((0).max(tooltip_width - 1 - crate::tui::text_width(text)) as usize).collect::<String>()),
-                                    );
+                                        state.clone(),
+                                        fg.clone(),
+                                        raised.clone(),
+                                        format!("{}{}{}", " ", text.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(0, tooltip_width - 1 - crate::tui::text_width(&text)) as usize).collect::<String>()),
+                                    )
+                                };
                                 let tooltip = vec![
                                     half("▄".to_string()),
-                                    row(title, theme.text_base),
-                                    row(detail, theme.text_muted),
+                                    row(title.clone(), theme.text_base.clone()),
+                                    row(detail.clone(), theme.text_muted.clone()),
                                     half("▀".to_string()),
                                 ];
                                 lines.clone()
                 .into_iter().enumerate().map(|(i, line)| { let i = i as i64; {
                                     let index = i - top;
                                     if index < 0 || index >= 4 {
-                                        line
+                                        line.clone()
                                     } else {
                                         let plain = crate::tui::truncate(left, &line);
                                         let plain =
-                                            format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0).max(left - crate::tui::text_width(&plain)) as usize).collect::<String>());
-                                        format!("{}{}{}", plain, tooltip[index as usize].clone(), super::styled(color, state, None::<String>, None::<String>, std::iter::repeat(b' ' as char).take((0).max(width - left - tooltip_width) as usize).collect::<String>()))
+                                            format!("{}{}", plain, std::iter::repeat(b' ' as char).take(super::rt_max(0, left - crate::tui::text_width(&plain)) as usize).collect::<String>());
+                                        format!("{}{}{}", plain.clone(), tooltip[index as usize].clone(), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, None::<crate::tui_theme::Color>, std::iter::repeat(b' ' as char).take(super::rt_max(0, width - left - tooltip_width) as usize).collect::<String>()))
                                     }
                                 } })
                     .collect::<Vec<_>>()
@@ -437,37 +445,37 @@ pub fn overlay_tab_tooltip(color: Option<bool>, width: i64, height: i64, state: 
 }
 
 pub fn overlay_tab_menu(color: Option<bool>, width: i64, _: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
-    match super::tab_menu_geometry(state) {
-        None => lines,
+    match super::tab_menu_geometry(state.clone()) {
+        None => lines.clone(),
         Some((left, top, menu_width, menu_height, actions, selected)) => {
-            let theme = super::tui(state).theme;
+            let theme = super::tui(state.clone()).theme.clone();
             lines.clone()
         .into_iter().enumerate().map(|(i, line)| { let i = i as i64; {
                 let index = i - top;
                 if index < 0 || index >= menu_height {
-                    line
+                    line.clone()
                 } else {
                     match actions.get(index as usize).cloned() {
-                        None => line,
+                        None => line.clone(),
                         Some(action) => {
                             let bg = if action.menu_run && selected == Some(index) {
-                                theme.background_raised_high
+                                theme.background_raised_high.clone()
                             } else {
-                                theme.background_raised_base
+                                theme.background_raised_base.clone()
                             };
-                            let fg = if action.menu_run { theme.text_base } else { theme.text_muted };
-                            let text = crate::tui::truncate((1).max(menu_width - 2), action.menu_title);
+                            let fg = if action.menu_run { theme.text_base.clone() } else { theme.text_muted.clone() };
+                            let text = crate::tui::truncate(super::rt_max(1, menu_width - 2), &action.menu_title);
                             let menu_line = super::styled(
                                 color,
-                                state,
-                                fg,
-                                bg,
-                                format!("{}{}{}", " ", text, std::iter::repeat(b' ' as char).take((0).max(menu_width - 1 - crate::tui::text_width(text)) as usize).collect::<String>()),
+                                state.clone(),
+                                fg.clone(),
+                                bg.clone(),
+                                format!("{}{}{}", " ", text.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(0, menu_width - 1 - crate::tui::text_width(&text)) as usize).collect::<String>()),
                             );
-                            let plain = crate::tui::truncate(left, line);
+                            let plain = crate::tui::truncate(left, &line);
                             let plain =
-                                format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0).max(left - crate::tui::text_width(plain)) as usize).collect::<String>());
-                            format!("{}{}{}", plain, menu_line, super::styled(color, state, None::<String>, None::<String>, std::iter::repeat(b' ' as char).take((0).max(width - left - menu_width) as usize).collect::<String>()))
+                                format!("{}{}", plain.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(0, left - crate::tui::text_width(&plain)) as usize).collect::<String>());
+                            format!("{}{}{}", plain.clone(), menu_line.clone(), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, None::<crate::tui_theme::Color>, std::iter::repeat(b' ' as char).take(super::rt_max(0, width - left - menu_width) as usize).collect::<String>()))
                         }
                     }
                 }
@@ -482,53 +490,53 @@ pub static reply_menu_titles: std::sync::LazyLock<Vec<String>> =
     std::sync::LazyLock::new(|| vec!["Copy selection".to_string(), "Reply with quote".to_string()]);
 
 pub fn reply_menu_geometry(state: super::State) -> Option<(i64, i64, i64, i64, Option<i64>)> {
-    match state.reply_menu {
+    match state.reply_menu.clone() {
         None => None,
         Some((x, y, _, selected)) => {
-            let w = super::width(state);
-            let h = super::height(state);
+            let w = super::width(state.clone());
+            let h = super::height(state.clone());
             let menu_width =
-                (w).min(super::reply_menu_titles.clone()
-        .into_iter().fold(20, |acc, title| (acc).max(crate::tui::text_width(title) + 2)));
-            let menu_height = ((super::reply_menu_titles.len() as i64)).min(h);
-            let top = (0).max((y + 1).min(h - menu_height));
-            let left = (0).max((x).min(w - menu_width));
-            Some((left, top, menu_width, menu_height, selected))
+                super::rt_min(w, super::reply_menu_titles.clone()
+        .into_iter().fold(20, |acc, title| super::rt_max(acc, crate::tui::text_width(&title) + 2)));
+            let menu_height = super::rt_min((super::reply_menu_titles.len() as i64), h);
+            let top = super::rt_max(0, super::rt_min(y + 1, h - menu_height));
+            let left = super::rt_max(0, super::rt_min(x, w - menu_width));
+            Some((left, top, menu_width, menu_height, selected.clone()))
         }
     }
 }
 
 pub fn overlay_reply_menu(color: Option<bool>, width: i64, _: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
-    match super::reply_menu_geometry(state) {
+    match super::reply_menu_geometry(state.clone()) {
         None => lines,
         Some((left, top, menu_width, menu_height, selected)) => {
-            let theme = super::tui(state).theme;
+            let theme = super::tui(state.clone()).theme.clone();
             lines.clone()
         .into_iter().enumerate().map(|(i, line)| { let i = i as i64; {
                 let index = i - top;
                 if index < 0 || index >= menu_height {
-                    line
+                    line.clone()
                 } else {
                     match super::reply_menu_titles.get(index as usize).cloned() {
-                        None => line,
+                        None => line.clone(),
                         Some(title) => {
                             let bg = if selected == Some(index) {
-                                theme.background_raised_high
+                                theme.background_raised_high.clone()
                             } else {
-                                theme.background_raised_base
+                                theme.background_raised_base.clone()
                             };
-                            let text = crate::tui::truncate((1).max(menu_width - 2), title);
+                            let text = crate::tui::truncate(super::rt_max(1, menu_width - 2), &title);
                             let menu_line = super::styled(
                                 color,
-                                state,
-                                theme.text_base,
-                                bg,
-                                format!("{}{}{}", " ", text, std::iter::repeat(b' ' as char).take((0).max(menu_width - 1 - crate::tui::text_width(text)) as usize).collect::<String>()),
+                                state.clone(),
+                                theme.text_base.clone(),
+                                bg.clone(),
+                                format!("{}{}{}", " ", text.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(0, menu_width - 1 - crate::tui::text_width(&text)) as usize).collect::<String>()),
                             );
-                            let plain = crate::tui::truncate(left, line);
+                            let plain = crate::tui::truncate(left, &line);
                             let plain =
-                                format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0).max(left - crate::tui::text_width(plain)) as usize).collect::<String>());
-                            format!("{}{}{}", plain, menu_line, super::styled(color, state, None::<String>, None::<String>, std::iter::repeat(b' ' as char).take((0).max(width - left - menu_width) as usize).collect::<String>()))
+                                format!("{}{}", plain.clone(), std::iter::repeat(b' ' as char).take(super::rt_max(0, left - crate::tui::text_width(&plain)) as usize).collect::<String>());
+                            format!("{}{}{}", plain.clone(), menu_line.clone(), super::styled(color, state.clone(), None::<crate::tui_theme::Color>, None::<crate::tui_theme::Color>, std::iter::repeat(b' ' as char).take(super::rt_max(0, width - left - menu_width) as usize).collect::<String>()))
                         }
                     }
                 }
@@ -548,7 +556,7 @@ pub fn overlay_reply_menu(color: Option<bool>, width: i64, _: i64, state: super:
 //   other session (or a subagent drive) runs, the 80ms spinner
 //   bucket rides the key, so its animation and streaming tail
 //   refresh at the split_refresh cadence, not per main frame.
-pub struct SplitOtherKey {
+#[derive(Clone, Debug, PartialEq, Drop)] pub struct SplitOtherKey {
     pub sok_other_id: String,
     pub sok_w: i64,
     pub sok_h: i64,
@@ -571,81 +579,81 @@ pub struct SplitOtherKey {
 pub static split_other_cache: std::sync::LazyLock<super::RtRef<Option<(super::SplitOtherKey, Vec<String>)>>> =
     std::sync::LazyLock::new(|| super::rt_ref(None));
 
-pub fn split_other_key_of(color: Option<bool>, other_w: i64, other_h: i64, state: super::State, pane: super::SplitPane, session: crate::session::Session) -> super::SplitOtherKey {
-    let tui = super::tui(state);
+pub fn split_other_key_of(color: Option<bool>, other_w: i64, other_h: i64, state: super::State, pane: super::SplitPane, mut session: crate::session::Session) -> super::SplitOtherKey {
+    let tui = super::tui(state.clone());
     let any_running = pane.other_running
         || state.sessions.clone()
-        .into_iter().any(|entry: crate::tui_dialog::SessionEntry| super::drive_running(entry.id));
+        .into_iter().any(|entry: crate::tui_dialog::SessionEntry| super::drive_running(entry.id.clone()));
     super::SplitOtherKey {
-        sok_other_id: pane.other_id,
+        sok_other_id: pane.other_id.clone(),
         sok_w: other_w,
         sok_h: other_h,
         sok_scroll: pane.scroll,
         sok_color: color,
-        sok_history: crate::session::history(session),
-        sok_session: session,
+        sok_history: crate::session::history(&mut session),
+        sok_session: session.clone(),
         sok_live: state.live_by_session.iter()
-        .find(|(__k, _)| *__k == pane.other_id).map(|(_, __v)| __v.clone()),
-        sok_theme: tui.theme,
-        sok_models: state.models,
-        sok_sessions: state.sessions,
-        sok_slots: state.screens.plugin_slot_texts,
-        sok_queued: state.queued,
-        sok_drafts: state.tab_drafts,
-        sok_agent_colors: tui.agent_colors,
+        .find(|(__k, _)| *__k == pane.other_id.clone()).map(|(_, __v)| __v.clone()),
+        sok_theme: tui.theme.clone(),
+        sok_models: state.models.clone(),
+        sok_sessions: state.sessions.clone(),
+        sok_slots: state.screens.plugin_slot_texts.clone(),
+        sok_queued: state.queued.clone(),
+        sok_drafts: state.tab_drafts.clone(),
+        sok_agent_colors: tui.agent_colors.clone(),
         sok_bucket: if any_running { pane.other_frame } else { 0 },
         sok_scalars: vec![
             (pane.other_running).to_string(),
             pane.other_status.clone().unwrap_or("".to_string()),
             state.transcript_hovered.clone().unwrap_or("".to_string()),
-            match state.copy_icon_copied { Some((id, _)) => id, None => "".to_string() },
+            match state.copy_icon_copied.clone() { Some((id, _)) => id.clone(), None => "".to_string() },
             state.permission_owner.clone().unwrap_or("".to_string()),
             state.form_owner.clone().unwrap_or("".to_string()),
             (state.form_prompt != None).to_string(),
             (state.find_open).to_string(),
-            state.find_query,
+            state.find_query.clone(),
             state.find_found.clone().unwrap_or("".to_string()),
-            match state.goal_view {
-                Some(goal) => crate::tui_screens::goal_footer_label(goal.goal_status),
+            match state.goal_view.clone() {
+                Some(goal) => crate::tui_screens::goal_footer_label(goal.goal_status.clone()),
                 None => "".to_string(),
             },
-            crate::i18n::locale(()),
-            (super::animations_enabled(state)).to_string(),
+            crate::i18n::locale(),
+            (super::animations_enabled(state.clone())).to_string(),
             (tui.thinking_show).to_string(),
             (tui.tps_show).to_string(),
-            tui.session_verbosity,
+            tui.session_verbosity.clone(),
             (tui.session_grouping_auto).to_string(),
             (tui.session_markdown_source).to_string(),
             (tui.compaction_fold).to_string(),
             (tui.new_designs).to_string(),
             (tui.color_enabled).to_string(),
-            tui.model,
-            tui.provider,
-            tui.model_label,
-            tui.provider_label,
+            tui.model.clone(),
+            tui.provider.clone(),
+            tui.model_label.clone(),
+            tui.provider_label.clone(),
             tui.variant.clone().unwrap_or("".to_string()),
-            tui.agent,
-            tui.directory,
-            string_of_bool((*super::debug_fps_enabled().lock()).clone()),
+            tui.agent.clone(),
+            tui.directory.clone(),
+            ((*super::debug_fps_enabled().lock()).clone()).to_string(),
         ].join("|"),
     }
 }
 
 pub fn split_other_key_equal(a: super::SplitOtherKey, b: super::SplitOtherKey) -> bool {
-    a.sok_other_id == b.sok_other_id && a.sok_w == b.sok_w && a.sok_h == b.sok_h && a.sok_scroll == b.sok_scroll
+    a.sok_other_id == b.sok_other_id.clone() && a.sok_w == b.sok_w && a.sok_h == b.sok_h && a.sok_scroll == b.sok_scroll
         && a.sok_color == b.sok_color
-        && a.sok_history == b.sok_history
-        && a.sok_session == b.sok_session
-        && (match (a.sok_live, b.sok_live) { (None, None) => true, (Some(x), Some(y)) => x == y, _ => false })
-        && a.sok_theme == b.sok_theme
-        && a.sok_models == b.sok_models
-        && a.sok_sessions == b.sok_sessions
-        && a.sok_slots == b.sok_slots
-        && a.sok_queued == b.sok_queued
-        && a.sok_drafts == b.sok_drafts
-        && a.sok_agent_colors == b.sok_agent_colors
+        && a.sok_history == b.sok_history.clone()
+        && a.sok_session == b.sok_session.clone()
+        && (match (a.sok_live.clone(), b.sok_live.clone()) { (None, None) => true, (Some(x), Some(y)) => x == y.clone(), _ => false })
+        && a.sok_theme == b.sok_theme.clone()
+        && a.sok_models == b.sok_models.clone()
+        && a.sok_sessions == b.sok_sessions.clone()
+        && a.sok_slots == b.sok_slots.clone()
+        && a.sok_queued == b.sok_queued.clone()
+        && a.sok_drafts == b.sok_drafts.clone()
+        && a.sok_agent_colors == b.sok_agent_colors.clone()
         && a.sok_bucket == b.sok_bucket
-        && a.sok_scalars == b.sok_scalars
+        && a.sok_scalars == b.sok_scalars.clone()
 }
 
 // Split frame composition is the plugin layout renderer's:
@@ -657,30 +665,39 @@ pub fn split_other_key_equal(a: super::SplitOtherKey, b: super::SplitOtherKey) -
 //   full-frame lines. Without a renderer (old plugin package)
 //   the live pane renders full-screen.
 pub fn render_split(color: Option<bool>, width: i64, height: i64, state: super::State, pane: super::SplitPane) -> Vec<String> {
-    let fallback = |_| super::render_lines_base(color, width, height, state);
-    match pane.renderer_path {
+    let fallback = {
+        let state = state.clone();
+        move || super::render_lines_base(color, width, height, state.clone())
+    };
+    match pane.renderer_path.clone() {
         None => fallback(),
         Some(path) =>
-            match super::layout_renderer(path) {
+            match super::layout_renderer(path.clone()) {
                 None => fallback(),
                 Some(renderer) => {
-                    let direction = super::split_direction_name(pane.split_dir);
-                    let theme = super::tui(state).theme;
+                    let direction = super::split_direction_name(pane.split_dir.clone());
+                    let theme = super::tui(state.clone()).theme.clone();
                     let rgb = |color: crate::tui_theme::Color| format!("{};{};{}", color.r, color.g, color.b);
-                    let request = |main_lines, other_lines, other_rendered| crate::frontend_plugin::capability(
-                            renderer,
-                            "layout".to_string(),
+                    let request = {
+                        let mut renderer = renderer.clone();
+                        let direction = direction.clone();
+                        let pane = pane.clone();
+                        let theme = theme.clone();
+                        let state = state.clone();
+                        move |main_lines: Vec<String>, other_lines: Vec<String>, other_rendered: bool| crate::frontend_plugin::capability(
+                            &mut renderer,
+                            "layout",
                             vec![
                             ("width".to_string(), crate::json::Json::Number(width.to_string())),
                             ("height".to_string(), crate::json::Json::Number(height.to_string())),
-                            ("direction".to_string(), crate::json::Json::String(direction)),
+                            ("direction".to_string(), crate::json::Json::String(direction.clone())),
                             ("ratio".to_string(), crate::json::Json::Number(pane.ratio.to_string())),
                             ("scroll".to_string(), crate::json::Json::Number(pane.scroll.to_string())),
                             (
                                 "mainLines".to_string(),
                                 crate::json::Json::Array(
                                     main_lines.clone()
-        .into_iter().map(|line| crate::json::Json::String(line))
+        .into_iter().map(|line| crate::json::Json::String(line.clone()))
             .collect::<Vec<_>>(),
                                 ),
                             ),
@@ -688,74 +705,72 @@ pub fn render_split(color: Option<bool>, width: i64, height: i64, state: super::
                                 "otherLines".to_string(),
                                 crate::json::Json::Array(
                                     other_lines.clone()
-                .into_iter().map(|line| crate::json::Json::String(line))
+                .into_iter().map(|line| crate::json::Json::String(line.clone()))
                     .collect::<Vec<_>>(),
                                 ),
                             ),
                             ("otherRendered".to_string(), crate::json::Json::Bool(other_rendered)),
-                            ("otherTitle".to_string(), crate::json::Json::String(pane.other_title)),
+                            ("otherTitle".to_string(), crate::json::Json::String(pane.other_title.clone())),
                             ("on".to_string(), crate::json::Json::Bool(true)),
-                            ("session".to_string(), crate::json::Json::String(pane.other_id)),
+                            ("session".to_string(), crate::json::Json::String(pane.other_id.clone())),
                             ("focused".to_string(), crate::json::Json::String("main".to_string())),
                             ("otherFocused".to_string(), crate::json::Json::Bool(false)),
                             ("maximized".to_string(), crate::json::Json::Bool(pane.maximized)),
                             ("otherRunning".to_string(), crate::json::Json::Bool(pane.other_running)),
                             (
                                 "otherStatus".to_string(),
-                                match pane.other_status {
-                                    Some(status) => crate::json::Json::String(status),
+                                match pane.other_status.clone() {
+                                    Some(status) => crate::json::Json::String(status.clone()),
                                     None => crate::json::Json::Null,
                                 },
                             ),
                             ("otherFrame".to_string(), crate::json::Json::Number(pane.other_frame.to_string())),
-                            ("minimalUi".to_string(), crate::json::Json::Bool(crate::gc_policy::minimal_ui(()))),
+                            ("minimalUi".to_string(), crate::json::Json::Bool(crate::gc_policy::minimal_ui())),
                             (
                                 "colorEnabled".to_string(),
-                                crate::json::Json::Bool(color.clone().unwrap_or(super::tui(state).color_enabled)),
+                                crate::json::Json::Bool(color.clone().unwrap_or(super::tui(state.clone()).color_enabled)),
                             ),
                             (
                                 "colors".to_string(),
                                 crate::json::Json::Object(
                                     vec![
-                                    ("border".to_string(), crate::json::Json::String(rgb(theme.border_base))),
-                                    ("muted".to_string(), crate::json::Json::String(rgb(theme.text_muted))),
-                                    ("raised".to_string(), crate::json::Json::String(rgb(theme.background_raised_base))),
-                                    ("base".to_string(), crate::json::Json::String(rgb(theme.text_base))),
+                                    ("border".to_string(), crate::json::Json::String(rgb(theme.border_base.clone()))),
+                                    ("muted".to_string(), crate::json::Json::String(rgb(theme.text_muted.clone()))),
+                                    ("raised".to_string(), crate::json::Json::String(rgb(theme.background_raised_base.clone()))),
+                                    ("base".to_string(), crate::json::Json::String(rgb(theme.text_base.clone()))),
                                 ],
                                 ),
                             ),
                         ],
-                        );
-                    let geometry_of = |fields| {
-                        let int_field = |name| match fields.iter()
-                        .find(|(__k, _)| *__k == name)
+                        )
+                    };
+                    let geometry_of = |fields: Vec<(String, crate::json::Json)>| {
+                        let int_field = |name: String| match fields.clone().iter()
+                        .find(|(__k, _)| *__k == name.clone())
                             .map(|(_, __v)| __v.clone()) {
                                 Some(crate::json::Json::Number(n)) => n.parse::<i64>().ok().unwrap_or(0),
                                 _ => 0,
                             };
-                        let other_rect = match fields.iter()
+                        let other_rect = match fields.clone().iter()
                                 .find(|(__k, _)| *__k == "otherRect")
                                     .map(|(_, __v)| __v.clone()) {
-                            Some(crate::json::Json::Array([crate::json::Json::Number(a), crate::json::Json::Number(b), crate::json::Json::Number(c), crate::json::Json::Number(d)])) =>
-                                (
-                                    a.parse::<i64>().ok().unwrap_or(0),
-                                    b.parse::<i64>().ok().unwrap_or(0),
-                                    c.parse::<i64>().ok().unwrap_or(0),
-                                    d.parse::<i64>().ok().unwrap_or(0),
-                                ),
+                            Some(crate::json::Json::Array(items)) if items.clone().len() == 4 => {
+                                let nums = items.clone().into_iter().map(|item| match item.clone() { crate::json::Json::Number(n) => n.clone().parse::<i64>().ok().unwrap_or(0), _ => 0 }).collect::<Vec<_>>();
+                                (nums[0], nums[1], nums[2], nums[3])
+                            }
                             _ => (0, 0, 0, 0),
                         };
                         (int_field("mainWidth".to_string()), int_field("mainHeight".to_string()), other_rect)
                     };
-                    let key = (width, height, direction, pane.ratio);
+                    let key = (width, height, direction.clone(), pane.ratio);
                     let geometry = match (*super::layout_geometry_cache().lock()).clone() {
-                        Some((cached_key, geometry)) if cached_key == key => Some(geometry),
+                        Some((cached_key, geometry)) if cached_key == key.clone() => Some(geometry.clone()),
                         _ =>
                             match request(vec![], vec![], false) {
                                 Some(fields) => {
-                                    let geometry = geometry_of(fields);
-                                    *super::layout_geometry_cache().lock() = Some((key, geometry));
-                                    Some(geometry)
+                                    let geometry = geometry_of(fields.clone());
+                                    *super::layout_geometry_cache().lock() = Some((key.clone(), geometry.clone()));
+                                    Some(geometry.clone())
                                 }
                                 None => None,
                             },
@@ -763,7 +778,7 @@ pub fn render_split(color: Option<bool>, width: i64, height: i64, state: super::
                     match geometry {
                         None => fallback(),
                         Some((main_w, main_h, (_, _, other_w, other_h))) => {
-                            let pane_state = |base, w, h| super::State {
+                            let pane_state = |base: super::State, w: i64, h: i64| super::State {
                                     split: None,
                                     dialog: None,
                                     panel: None,
@@ -772,63 +787,63 @@ pub fn render_split(color: Option<bool>, width: i64, height: i64, state: super::
                                         visible: false,
                                         open_: false,
                                         locked: false,
-                                        ..base.sidebar
+                                        ..base.sidebar.clone()
                                     },
                                     layout_sidebar: Some("hide".to_string()),
                                     live: crate::tui_live::State {
-                                        app: crate::tui_live::App { width: w, height: h, ..base.live.app },
-                                        ..base.live
+                                        app: crate::tui_notty::App { width: w, height: h, ..base.live.app.clone() },
+                                        ..base.live.clone()
                                     },
-                                    ..base
+                                    ..base.clone()
                                 };
                             let fps_was = (*super::debug_fps_enabled().lock()).clone();
                             *super::debug_fps_enabled().lock() = false;
                             let main_lines =
-                                super::render_lines_base(color, main_w, main_h, pane_state(state, main_w, main_h));
-                            let (other_lines, other_rendered) = match pane.other_session {
+                                super::render_lines_base(color, main_w, main_h, pane_state(state.clone(), main_w, main_h));
+                            let (other_lines, other_rendered) = match pane.other_session.clone() {
                                 Some(session) if other_w > 0 && other_h > 1 => {
                                     let cache_key =
-                                        super::split_other_key_of(color, other_w, other_h, state, pane, session);
+                                        super::split_other_key_of(color, other_w, other_h, state.clone(), pane.clone(), session.clone());
                                     match (*super::split_other_cache.lock()).clone() {
-                                        Some((cached_key, lines)) if super::split_other_key_equal(cached_key, cache_key) => (lines, true),
+                                        Some((cached_key, lines)) if super::split_other_key_equal(cached_key.clone(), cache_key.clone()) => (lines.clone(), true),
                                         _ => {
                                             let other =
-                                                pane_state(super::switch_session(state, session), other_w, other_h - 1);
+                                                pane_state(super::switch_session(state.clone(), session.clone()), other_w, other_h - 1);
                                             let other = super::State {
                                                 toast: None,
-                                                live: if other.permission_owner == Some(pane.other_id) {
-                                                    other.live
+                                                live: if other.permission_owner == Some(pane.other_id.clone()) {
+                                                    other.live.clone()
                                                 } else {
-                                                    crate::tui_live::TuiLive { permission: None, ..other.live }
+                                                    crate::tui_live::State { permission: None, ..other.live.clone() }
                                                 },
-                                                ..other
+                                                ..other.clone()
                                             };
                                             let other = if pane.scroll > 0 {
-                                                super::move_transcript(other, -pane.scroll)
+                                                super::move_transcript(other.clone(), -pane.scroll)
                                             } else {
                                                 other
                                             };
-                                            let lines = super::render_lines_base(color, other_w, other_h - 1, other);
-                                            *super::split_other_cache.lock() = Some((cache_key, lines));
-                                            (lines, true)
+                                            let lines = super::render_lines_base(color, other_w, other_h - 1, other.clone());
+                                            *super::split_other_cache.lock() = Some((cache_key.clone(), lines.clone()));
+                                            (lines.clone(), true)
                                         }
                                     }
                                 }
-                                _ => (pane.other_lines, false),
+                                _ => (pane.other_lines.clone(), false),
                             };
                             *super::debug_fps_enabled().lock() = fps_was;
-                            match request(main_lines, other_lines, other_rendered) {
+                            match request(main_lines.clone(), other_lines.clone(), other_rendered) {
                                 Some(fields) => {
-                                    *super::layout_geometry_cache().lock() = Some((key, geometry_of(fields)));
-                                    match fields.iter()
-                                        .find(|(__k, _)| *__k == "lines")
+                                    *super::layout_geometry_cache().lock() = Some((key.clone(), geometry_of(fields.clone())));
+                                    match fields.clone().iter()
+                                        .find(|(__k, _)| *__k == "lines".to_string())
                                             .map(|(_, __v)| __v.clone()) {
                                         Some(crate::json::Json::Array(items)) => {
                                             let lines =
                                                 items.clone()
-                                                .into_iter().filter_map(|__rt_arg| match __rt_arg { crate::json::Json::String(line) => Some(line), _ => None })
+                                                .into_iter().filter_map(|__rt_arg| match __rt_arg.clone() { crate::json::Json::String(line) => Some(line.clone()), _ => None })
                                                     .collect::<Vec<_>>();
-                                            if (lines.len() as i64) == height { lines } else { fallback() }
+                                            if (lines.len() as i64) == height { lines.clone() } else { fallback() }
                                         }
                                         _ => fallback(),
                                     }

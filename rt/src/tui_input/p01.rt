@@ -199,6 +199,7 @@ pub struct Snapshot {
     pub snap_files: Vec<FileChip>,
 }
 
+pub type TuiInput = State;
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub struct State {
     pub text: String,

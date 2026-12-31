@@ -161,10 +161,45 @@ pub fn floats_of_json(value: &Json) -> Vec<f64> {
     match value {
         Json::Array(items) => items
             .iter()
-            .filter_map(|item| crate::json::as_float(item.clone()))
+            .filter_map(|item| crate::json::as_float(item))
             .collect(),
         _ => Vec::new(),
     }
+}
+
+// Byte-exact base64 for arbitrary bytes (file/PDF payloads ride
+// Vec<u8> end to end; only the encoded form is text).
+pub fn base64_encode(bytes: &[u8]) -> String {
+    let table = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut buf = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let a = bytes[i] as usize;
+        let b = if i + 1 < bytes.len() {
+            bytes[i + 1] as usize
+        } else {
+            0
+        };
+        let c = if i + 2 < bytes.len() {
+            bytes[i + 2] as usize
+        } else {
+            0
+        };
+        buf.push(table[a >> 2] as char);
+        buf.push(table[((a & 3) << 4) | (b >> 4)] as char);
+        buf.push(if i + 1 < bytes.len() {
+            table[((b & 15) << 2) | (c >> 6)] as char
+        } else {
+            '='
+        });
+        buf.push(if i + 2 < bytes.len() {
+            table[c & 63] as char
+        } else {
+            '='
+        });
+        i += 3;
+    }
+    buf
 }
 
 // base64 little-endian float32
@@ -198,21 +233,21 @@ pub fn float32_of_bytes(bytes: &[u8], offset: usize) -> f64 {
 
 pub fn decode_openai_embeddings(body: &Json) -> Result<EmbeddingResult, Error> {
     let route = find_route("openai-embeddings").unwrap();
-    match crate::json::find("data".to_string(), body.clone()) {
+    match crate::json::find("data", body) {
         Some(Json::Array(items)) => {
             let mut indexed: Vec<(i64, Option<Json>)> = items
                 .iter()
                 .enumerate()
                 .map(|(pos, item)| {
-                    let index = match crate::json::find("index".to_string(), item.clone()) {
+                    let index = match crate::json::find("index", item) {
                         Some(v) => {
-                            crate::json::as_int(v).unwrap_or(pos as i64)
+                            crate::json::as_int(&v).unwrap_or(pos as i64)
                         }
                         None => pos as i64,
                     };
                     (
                         index,
-                        crate::json::find("embedding".to_string(), item.clone()),
+                        crate::json::find("embedding", item),
                     )
                 })
                 .collect();
@@ -249,11 +284,11 @@ pub fn decode_openai_embeddings(body: &Json) -> Result<EmbeddingResult, Error> {
                     }
                 }
             }
-            let usage = crate::json::find("usage".to_string(), body.clone());
+            let usage = crate::json::find("usage", body);
             let field = |name: &str| -> Option<f64> {
                 match &usage {
-                    Some(u) => match crate::json::find(name.to_string(), u.clone()) {
-                        Some(v) => crate::json::as_float(v),
+                    Some(u) => match crate::json::find(name, u) {
+                        Some(v) => crate::json::as_float(&v),
                         None => None,
                     },
                     None => None,
@@ -273,11 +308,11 @@ pub fn decode_openai_embeddings(body: &Json) -> Result<EmbeddingResult, Error> {
 }
 
 pub fn decode_google_embeddings(body: &Json) -> Result<EmbeddingResult, Error> {
-    match crate::json::find("embeddings".to_string(), body.clone()) {
+    match crate::json::find("embeddings", body) {
         Some(Json::Array(items)) => Ok(EmbeddingResult {
             embeddings: items
                 .iter()
-                .map(|item| match crate::json::find("values".to_string(), item.clone()) {
+                .map(|item| match crate::json::find("values", item) {
                     Some(arr) => floats_of_json(&arr),
                     None => Vec::new(),
                 })
@@ -431,7 +466,7 @@ pub fn openai_decisions_body(
             }
             DecisionPart::JsonPart(value) => obj(vec![
                 kv("type", str_("input_text")),
-                kv("text", str_(&crate::json::to_string(value.clone()))),
+                kv("text", str_(&crate::json::to_string(&value))),
             ]),
             DecisionPart::ImagePart(url) => obj(vec![
                 kv("type", str_("input_image")),
@@ -588,18 +623,18 @@ pub fn decode_decisions(
     questions: &[Question],
     body: &Json,
 ) -> Result<Vec<Answer>, Error> {
-    match crate::json::find("answers".to_string(), body.clone()) {
+    match crate::json::find("answers", body) {
         Some(Json::Array(items)) => {
             let decode = |item: &Json| -> Result<Answer, Error> {
-                let name = match crate::json::find("name".to_string(), item.clone()) {
+                let name = match crate::json::find("name", item) {
                     Some(Json::String(s)) => s.clone(),
                     _ => String::new(),
                 };
-                match crate::json::find("type".to_string(), item.clone()) {
+                match crate::json::find("type", item) {
                     Some(Json::String(kind)) if kind == "predicate" => {
-                        let p = match crate::json::find("probability".to_string(), item.clone()) {
+                        let p = match crate::json::find("probability", item) {
                             Some(v) => {
-                                crate::json::as_float(v).unwrap_or(-1.0)
+                                crate::json::as_float(&v).unwrap_or(-1.0)
                             }
                             None => -1.0,
                         };
@@ -619,29 +654,29 @@ pub fn decode_decisions(
                         }
                     }
                     Some(Json::String(kind)) if kind == "choice" => {
-                        let choice = match crate::json::find("choice".to_string(), item.clone()) {
+                        let choice = match crate::json::find("choice", item) {
                             Some(Json::String(s)) => s.clone(),
                             Some(Json::Bool(b)) => b.to_string(),
                             _ => String::new(),
                         };
                         let probabilities: Vec<(String, f64)> =
-                            match crate::json::find("probabilities".to_string(), item.clone()) {
+                            match crate::json::find("probabilities", item) {
                                 Some(Json::Array(ps)) => ps
                                     .iter()
                                     .filter_map(|p| {
                                         match (
-                                            crate::json::find("value".to_string(), p.clone()),
-                                            crate::json::find("probability".to_string(), p.clone()),
+                                            crate::json::find("value", &p),
+                                            crate::json::find("probability", &p),
                                         ) {
                                             (
                                                 Some(Json::String(v)),
                                                 Some(prob),
-                                            ) => crate::json::as_float(prob)
+                                            ) => crate::json::as_float(&prob)
                                                 .map(|f| (v.clone(), f)),
                                             (
                                                 Some(Json::Bool(b)),
                                                 Some(prob),
-                                            ) => crate::json::as_float(prob)
+                                            ) => crate::json::as_float(&prob)
                                                 .map(|f| (b.to_string(), f)),
                                             _ => None,
                                         }
@@ -650,9 +685,9 @@ pub fn decode_decisions(
                                 _ => Vec::new(),
                             };
                         let confidence =
-                            match crate::json::find("confidence".to_string(), item.clone()) {
+                            match crate::json::find("confidence", item) {
                                 Some(v) => {
-                                    crate::json::as_float(v).unwrap_or(0.0)
+                                    crate::json::as_float(&v).unwrap_or(0.0)
                                 }
                                 None => 0.0,
                             };
@@ -664,27 +699,27 @@ pub fn decode_decisions(
                         })
                     }
                     Some(Json::String(kind)) if kind == "score" => {
-                        let score = match crate::json::find("score".to_string(), item.clone()) {
-                            Some(v) => crate::json::as_float(v).unwrap_or(0.0),
+                        let score = match crate::json::find("score", item) {
+                            Some(v) => crate::json::as_float(&v).unwrap_or(0.0),
                             None => 0.0,
                         };
                         let probabilities: Vec<(i64, String, f64)> =
-                            match crate::json::find("probabilities".to_string(), item.clone()) {
+                            match crate::json::find("probabilities", item) {
                                 Some(Json::Array(ps)) => ps
                                     .iter()
                                     .filter_map(|p| {
                                         match (
-                                            crate::json::find("value".to_string(), p.clone()),
-                                            crate::json::find("label".to_string(), p.clone()),
-                                            crate::json::find("probability".to_string(), p.clone()),
+                                            crate::json::find("value", &p),
+                                            crate::json::find("label", &p),
+                                            crate::json::find("probability", &p),
                                         ) {
                                             (
                                                 Some(v),
                                                 Some(Json::String(label)),
                                                 Some(prob),
                                             ) => match (
-                                                crate::json::as_int(v),
-                                                crate::json::as_float(prob),
+                                                crate::json::as_int(&v),
+                                                crate::json::as_float(&prob),
                                             ) {
                                                 (Some(i), Some(f)) => {
                                                     Some((i, label.clone(), f))
@@ -698,9 +733,9 @@ pub fn decode_decisions(
                                 _ => Vec::new(),
                             };
                         let confidence =
-                            match crate::json::find("confidence".to_string(), item.clone()) {
+                            match crate::json::find("confidence", item) {
                                 Some(v) => {
-                                    crate::json::as_float(v).unwrap_or(0.0)
+                                    crate::json::as_float(&v).unwrap_or(0.0)
                                 }
                                 None => 0.0,
                             };
@@ -714,7 +749,7 @@ pub fn decode_decisions(
                     Some(Json::String(kind)) if kind == "refusal" => {
                         Ok(Answer::RefusalAnswer {
                             name,
-                            message: match crate::json::find("message".to_string(), item.clone()) {
+                            message: match crate::json::find("message", item) {
                                 Some(Json::String(s)) => Some(s.clone()),
                                 _ => None,
                             },
@@ -760,13 +795,13 @@ pub fn cloudflare_decisions_body(model: &str, input_json: Json) -> Json {
 }
 
 pub fn cloudflare_decisions_unwrap(body: &Json) -> Option<Json> {
-    match crate::json::find("result".to_string(), body.clone()) {
+    match crate::json::find("result", body) {
         Some(result @ Json::Object(_)) => {
-            match crate::json::find("answers".to_string(), result.clone()) {
+            match crate::json::find("answers", &result) {
                 Some(_) => Some(result.clone()),
                 None => match (
-                    crate::json::find("state".to_string(), result.clone()),
-                    crate::json::find("result".to_string(), result.clone()),
+                    crate::json::find("state", &result),
+                    crate::json::find("result", &result),
                 ) {
                     (Some(Json::String(state)), Some(inner))
                         if state == "Completed" =>

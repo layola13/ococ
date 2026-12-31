@@ -470,7 +470,7 @@ pub fn stream_bedrock(
     transport_request: &transport::Request,
     on_event: &dyn Fn(Event),
 ) -> Result<(), ProviderError> {
-    let parser = RefCell::new(crate::provider_bedrock::create_parser(include_raw));
+    let parser = RefCell::new(crate::provider_bedrock::create_parser(crate::provider_bedrock::metadata_key(), include_raw.unwrap_or(false)));
     let decoder = RefCell::new(crate::provider_bedrock::create_frame_decoder());
     let failure: RefCell<Option<ProviderOpenaiError>> = RefCell::new(None);
     let mut feed = |chunk: &str| -> Result<(), transport::StreamException> {

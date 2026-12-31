@@ -1,5 +1,6 @@
 // Ported from lib/tui_wiring.ml (ococ 0.1.249) — part 05 of 14,
-// source lines 3068-9688 (fragment of run; stitch with neighbouring parts in compile phase).
+// source lines 3068-9688 (head of run; the rest of run is stitched in
+// from p06-p14 as macro_rules fragments, invoked below).
 // Copy phase: script-assisted OCaml -> Rattle transliteration;
 // RT-TODO marks untranslatable shapes for the compile/fix loop.
 use super::*;
@@ -705,7 +706,102 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                                         ref_new(None); { let mut write_window_title = | mut escape: String /* RT-TODO: param type */ | {
                                         { mutex_lock(draw_mutex);
                                         fun_protect(((| (): () | {
-// RT-TODO: stitch suffix: closers for the delimiter stack open
-// at this split point (see prefix note); remove on reassembly.
-}, ), ), ); }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
-}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }
+                                            mutex_unlock(draw_mutex)
+                                            })), ((| (): () | {
+                                            if ((window_title_sent).clone() /* deref */ != Some(escape)) {
+                                            { { window_title_sent = Some(escape); crate::tui_notty::write_stdout(escape)
+                                            }
+                                            };
+                                            }
+                                            })))
+                                        }
+                                        };
+        // run continuation fragments p06-p14, stitched as macro_rules
+        // fragments (rattle has no include!): each macro expands to the
+        // next segment of this function body; the rest of run is passed
+        // as a token-tree continuation expanding inside the blocks each
+        // segment leaves open. Cross-boundary locals are passed as
+        // $ident parameters so definitions inside a fragment leak back
+        // into this scope. p11-p13 are the execute_action arm groups
+        // (delegation wrapper, see p11), p14 is the loop_ body.
+                                    crate::tui_wiring_run_p06!(cleanup, crash_restart, data, draw_mutex,
+                                        epilogue_updated_version, execute_action_ref, execute_goal_command,
+                                        exn, frame_diff, hooks, idle_action_queue, last_draw_at,
+                                        last_drawn_state, persist_update_dismiss, plugin_command_busy,
+                                        plugin_command_mutex, plugin_command_try_acquire, prev_input_empty,
+                                        program_last_sync, program_mutex, program_queried, program_sent,
+                                        program_visited, pty_registry, reader, resume_term,
+                                        service_restart_since_ms, state, suspend_term, sync_program_status,
+                                        sync_session_view, sync_status_overlays, sync_tab_attention,
+                                        sync_window_title, term, window_title_sent, write_program,
+                                        write_window_title, {
+                                        crate::tui_wiring_run_p07!(apply_data, async_command_mutex,
+                                            async_commands, automations_actions, automations_fetches,
+                                            automations_mutex, connect_polling, data, diff_load_generation,
+                                            diff_load_slot, diff_refresh_running, directory, draw,
+                                            draw_locked, draw_mutex, drive, execute_action_ref, hooks,
+                                            mcp_toggle_mutex, mcp_toggles, models_refresh_running,
+                                            palette_lookup_slot, plugin_command_busy, plugin_command_mutex,
+                                            plugin_command_release, plugin_theme_previous, reader,
+                                            refresh_diff, refresh_lane, refresh_mutex, refresh_pending,
+                                            refresh_queued, refresh_running, rename_mutex, rename_results,
+                                            run_async_command, service_restart_since_ms,
+                                            start_automations_fetch, state, stats_refresh_queued,
+                                            stats_refresh_running, sync_program_status, sync_session_view,
+                                            sync_status_overlays, sync_tab_attention, sync_window_title,
+                                            term, {
+                                            crate::tui_wiring_run_p08!(apply_data, async_command_mutex,
+                                                async_commands, automations_actions, automations_fetches,
+                                                automations_mutex, color_enabled, diff_refresh_running,
+                                                draw, exn, hooks, mcp_toggle_mutex, mcp_toggles,
+                                                models_refresh_running, plugin_dialog_answer, refresh,
+                                                refresh_diff, refresh_lane, refresh_mutex, refresh_pending,
+                                                refresh_queued, refresh_running, rename_mutex,
+                                                rename_results, show_plugin_toast, start_automations_fetch,
+                                                state, stats_refresh_queued, stats_refresh_running, {
+                                                crate::tui_wiring_run_p09!(plugin_dialog_answer, state,
+                                                    token_price_panel, {
+                                                    crate::tui_wiring_run_p10!(agent, auto, cleanup,
+                                                        color_enabled, crash_restart, data, directory,
+                                                        draw, epilogue_updated_version, execute_action_ref,
+                                                        hooks, model, needs_draw, provider, refresh, run,
+                                                        state, transport, variant, {
+                                                        crate::tui_wiring_run_p11!(action,
+                                                            diff_load_generation, diff_load_slot,
+                                                            directory, draw, execute_action_ref,
+                                                            execute_goal_command, exn, hooks, idle,
+                                                            idle_action_queue, initial_prompt, loop_,
+                                                            message, needs_draw, plugin_command_release,
+                                                            plugin_command_try_acquire,
+                                                            plugin_dialog_answer, plugin_theme_previous,
+                                                            pty_attachments, pty_current, pty_output,
+                                                            pty_registry, refresh, resume_term,
+                                                            run_async_command, running_terminal_entries,
+                                                            show_plugin_toast, state, suspend_term, {
+                                                            crate::tui_wiring_run_p12!(action,
+                                                                connect_polling, draw,
+                                                                epilogue_updated_version, exn, hooks, idle,
+                                                                mcp_toggle_mutex, mcp_toggles,
+                                                                palette_lookup_slot,
+                                                                persist_update_dismiss, rename_mutex,
+                                                                rename_results, state, variant, {
+                                                                crate::tui_wiring_run_p13!(action,
+                                                                    automations_actions, automations_mutex,
+                                                                    connect_polling, directory, draw,
+                                                                    drive, execute_action_ref,
+                                                                    execute_goal_command, hooks, idle,
+                                                                    message, model, refresh, resume_term,
+                                                                    start_automations_fetch, state,
+                                                                    suspend_term, token_price_panel)
+                                                            })
+                                                        } {
+                                                            crate::tui_wiring_run_p14!(data, loop_);
+                                                        });
+                                                    });
+                                                });
+                                            });
+                                        });
+                                    });
+} } } } } } } } } } } } } } } } } } } } } } } }
+} } } } } } } } } } } } } } } } } } } } } } } }
+}

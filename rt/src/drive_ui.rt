@@ -180,13 +180,12 @@ pub fn dispatch(t: &DriveUi, send: &dyn Fn(&str), input: &str) {
             ),
         ])))
     };
-    match crate::json::parse(input.to_string()) {
+    match crate::json::parse(input) {
         Err(error) => fail(&None, &error.message),
         Ok(request) => {
-            let id = crate::json::find("id", &request).cloned();
+            let id = crate::json::find("id", &request);
             let method_ = string_field(&request, "method").unwrap_or_default();
             let params = crate::json::find("params", &request)
-                .cloned()
                 .unwrap_or_else(|| Json::Object(Vec::new()));
             // OCaml: try respond id (handle ...) with Failure message -> fail
             match handle(t, &method_, &params) {

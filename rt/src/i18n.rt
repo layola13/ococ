@@ -110,7 +110,7 @@ fn filename_concat(dir: &str, name: &str) -> String {
 // OPENCODE_CONFIG_DIR, then $XDG_CONFIG_HOME/opencode, then
 // on Win32 %APPDATA%\opencode (USERPROFILE\AppData\Roaming
 // when APPDATA is unset), then $HOME/.config/opencode.
-pub fn config_dir_of<F: Fn(&str) -> Option<String>>(os_type: &str, env: F) -> String {
+pub fn config_dir_of<F: Fn(&str) -> Option<String> + Drop>(os_type: &str, env: F) -> String {
     let get = |name: &str| match env(name) {
         Some(value) if !value.is_empty() => Some(value),
         _ => None,
@@ -155,7 +155,7 @@ pub fn config_dir_of<F: Fn(&str) -> Option<String>>(os_type: &str, env: F) -> St
 
 pub fn config_dir() -> String {
     // Sys.os_type
-    let os_type = if cfg!(windows) { "Win32" } else { "Unix" };
+    let os_type = crate::platform::os_type_string();
     config_dir_of(os_type, |name| std::env::var(name).ok())
 }
 
@@ -189,7 +189,7 @@ pub fn stored_locale() -> Option<String> {
         let result = (|| -> Option<String> {
             let text = read_file(&path).ok()?;
             match crate::json::parse(&text) {
-                Ok(json) => match crate::json::find("locale", json) {
+                Ok(json) => match crate::json::find("locale", &json) {
                     Some(Json::String(raw)) => normalize(&raw),
                     _ => None,
                 },
@@ -316,8 +316,8 @@ pub fn table_for(code: &str) -> HashMap<String, String> {
     }
     let mut table: HashMap<String, String> = HashMap::new();
     for (source, translations) in crate::i18n_catalog::entries() {
-        if let Some((_, text)) = translations.iter().find(|(c, _)| c == code) {
-            table.insert(source.clone(), text.clone());
+        if let Some((_, text)) = translations.iter().find(|(c, _)| *c == code) {
+            table.insert(source.to_string(), text.to_string());
         }
     }
     *CATALOG_TABLE.lock() = Some((code.to_string(), table.clone()));

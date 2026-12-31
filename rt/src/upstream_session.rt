@@ -1,8 +1,4 @@
 // Ported from lib/upstream_session.ml (ococ 0.1.249)
-// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
-// translation, samples inspected and this file hand-polished to a real
-// Mutex<HashMap<..>> registry. RT-TODO marks remaining signature/call-site
-// shapes for the compile/fix loop. Strings/comments preserved.
 
 use std::collections::HashMap;
 use std::sync::Mutex;

@@ -1,22 +1,8 @@
 // Ported from lib/auth_models.ml (ococ 0.1.249)
-// Copy phase: no compile/run/proof. OCaml-inferred types are
-// marked RtTodo; compile phase replaces them with real types.
+// Round 4: real signatures from the OCaml source; bodies fixed.
 // Labelled/optional OCaml args are positionalised in OCaml order;
 // cross-module call sites may need None padding for omitted optionals.
-// RT-TODO categories in this module (counts): cons-pattern x1, nested-fn-capture x21, param-type x47, reserved-name x2, return-type x32
-pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
 use crate::json::Json;
-
-// OCaml stdlib shape helpers (copy phase; compile phase may inline).
-pub fn rt_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
-pub fn rt_concat_map<T, U, F: FnMut(T) -> Vec<U>>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().flat_map(|x| f(x)).collect() }
-pub fn rt_cons<T>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
-pub fn rt_filter<T, F: FnMut(&T) -> bool>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
-pub fn rt_fold_left<A, T, F: FnMut(A, T) -> A>(mut f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, |acc, x| f(acc, x)) }
-pub fn rt_map<T, U, F: FnMut(T) -> U>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-pub fn rt_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
-pub fn rt_sort<T: Clone, F: FnMut(T, T) -> i64>(mut cmp: F, mut xs: Vec<T>) -> Vec<T> { xs.sort_by(|a, b| cmp(a.clone(), b.clone()).cmp(&0)); xs }
-pub fn rt_string_index_opt(s: String, c: u8) -> Option<i64> { s.bytes().position(|b| b == c).map(|i| i as i64) }
 
 // auth list / models command logic, mirroring opencode:
 // packages/cli/src/commands/handlers/auth/list.ts,
@@ -24,38 +10,38 @@ pub fn rt_string_index_opt(s: String, c: u8) -> Option<i64> { s.bytes().position
 // packages/schema/src/connection.ts and the connection projection in
 // packages/core/src/integration.ts. The CLI client/server wiring joins
 // with the service segment; this module is the pure output logic.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Status {
     pub message: String,
     pub url: Option<String>,
 }
 
 // Connection.Status: status is always the literal "needs_auth".
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Connection {
     Credential_connection { id: String, label: String, method_name: String, status: Option<Status>, identity: Option<String> },
     Env_connection { name: String, status: Option<Status> },
 }
 // "key" | "oauth" | "external"
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Integration {
     pub id: String,
     pub name: String,
     pub connections: Vec<Connection>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Format {
     Default,
     Json,
 }
 
-pub fn format_of_string(__rt_arg: RtTodo) -> RtTodo {
-    match __rt_arg {
-        "default" => Ok(Default),
-        "json" => Ok(Json),
-        other => Error((format!("{}{}", "Invalid format: ", other))),
+pub fn format_of_string(s: &str) -> Result<Format, String> {
+    match s {
+        "default" => Ok(Format::Default),
+        "json" => Ok(Format::Json),
+        other => Err(format!("Invalid format: {}", other)),
     }
 }
 
@@ -63,64 +49,94 @@ pub fn format_of_string(__rt_arg: RtTodo) -> RtTodo {
 // credentials, each group reversed from store order, then present
 // environment variables in method order. Shared sign-ins join with
 // the integration segment; own credentials and env are here.
+#[derive(Drop)]
 pub struct SharedGroup {
     pub identity_name: String,
     pub shared_integration_id: String,
-    pub status_of: Box<dyn Fn(crate::credential::Value) -> Option<Status>>,
+    pub status_of: Box<dyn Fn(crate::credential::Value) -> Option<Status> + Drop>,
 }
 
-pub fn connections(store: RtTodo, integration_id: RtTodo, env_names: RtTodo, getenv: RtTodo, shared: Option<RtTodo>) -> RtTodo {
-    let shared = shared.unwrap_or_else(|| Vec::new());
-    let shared_connections = rt_concat_map(|group| rt_map(|entry| Credential_connection {
-        id: entry.id,
-        label: entry.label,
-        method_name: crate::credential::method_name(entry.value),
-        status: (group.status_of)(entry.value),
-        identity: Some(group.identity_name),
-    }, (crate::credential::list(store, group.shared_integration_id)).into_iter().rev().collect::<Vec<_>>()), shared);
-    let credentials = rt_map(|entry| Credential_connection {
-        id: entry.id,
-        label: entry.label,
-        method_name: crate::credential::method_name(entry.value),
-        status: None,
-        identity: None,
-    }, (crate::credential::list(store, integration_id)).into_iter().rev().collect::<Vec<_>>());
-    let env = rt_map(|name| Env_connection { name, status: None }, rt_filter(|name| match getenv(name) {
-        Some(value) => value != "",
-        None => false,
-    }, env_names));
-    rt_append(shared_connections, (rt_append(credentials, env)))
-}
-
-pub fn integration_of_store(store: RtTodo, id: RtTodo, name: RtTodo, env_names: RtTodo, getenv: RtTodo, shared: Option<RtTodo>) -> RtTodo {
-    Integration { id, name, connections: connections(store, id, env_names, getenv, shared) }
-}
-
-pub fn status_to_json(status: RtTodo) -> RtTodo {
-    Json::Object((rt_append(vec![(("status", Json::String("needs_auth"))), (("message", Json::String(status.message)))], (match status.url {
-        None => Vec::new(),
-        Some(url) => vec![(("url", Json::String(url)))],
-    }))))
-}
-
-pub fn connection_to_json(__rt_arg: RtTodo) -> RtTodo {
-    match __rt_arg {
-        Credential_connection { id, label, method_name, status, identity, .. } => {
-            Json::Object((rt_append(vec![(("type", Json::String("credential"))), (("id", Json::String(id))), (("label", Json::String(label))), (("method", Json::String(method_name)))], (rt_append({
-                match status {
-                None => Vec::new(),
-                Some(status) => vec![(("status", status_to_json(status)))],
-            }
-            }, (match identity {
-                None => Vec::new(),
-                Some(identity) => vec![(("experimental", Json::Object(vec![(("identity", Json::String(identity)))])))],
-            }))))))
+pub fn connections(store: &crate::credential::Store, integration_id: &str, env_names: Vec<String>, getenv: &dyn Fn(&str) -> Option<String>, shared: Option<Vec<SharedGroup>>) -> Vec<Connection> {
+    let shared = shared.unwrap_or_else(Vec::new);
+    let mut out: Vec<Connection> = Vec::new();
+    for group in shared {
+        let mut entries = crate::credential::list(store, &group.shared_integration_id);
+        entries.reverse();
+        for entry in entries {
+            out.push(Connection::Credential_connection {
+                id: entry.id,
+                label: entry.label,
+                method_name: crate::credential::method_name(&entry.value),
+                status: (group.status_of)(entry.value),
+                identity: Some(group.identity_name.clone()),
+            });
         }
-        Env_connection { name, status, .. } => {
-            Json::Object((rt_append(vec![(("type", Json::String("env"))), (("name", Json::String(name)))], (match status {
-                None => Vec::new(),
-                Some(status) => vec![(("status", status_to_json(status)))],
-            }))))
+    }
+    let mut entries = crate::credential::list(store, integration_id);
+    entries.reverse();
+    for entry in entries {
+        out.push(Connection::Credential_connection {
+            id: entry.id,
+            label: entry.label,
+            method_name: crate::credential::method_name(&entry.value),
+            status: None,
+            identity: None,
+        });
+    }
+    for name in env_names {
+        let present = match getenv(&name) {
+            Some(value) => value != "",
+            None => false,
+        };
+        if present {
+            out.push(Connection::Env_connection { name, status: None });
+        }
+    }
+    out
+}
+
+pub fn integration_of_store(store: &crate::credential::Store, id: String, name: String, env_names: Vec<String>, getenv: &dyn Fn(&str) -> Option<String>, shared: Option<Vec<SharedGroup>>) -> Integration {
+    let conns = connections(store, &id, env_names, getenv, shared);
+    Integration { id, name, connections: conns }
+}
+
+pub fn status_to_json(status: Status) -> Json {
+    let mut fields = vec![
+        ("status".to_string(), Json::String("needs_auth".to_string())),
+        ("message".to_string(), Json::String(status.message)),
+    ];
+    if let Some(url) = status.url {
+        fields.push(("url".to_string(), Json::String(url)));
+    }
+    Json::Object(fields)
+}
+
+pub fn connection_to_json(connection: Connection) -> Json {
+    match connection {
+        Connection::Credential_connection { id, label, method_name, status, identity } => {
+            let mut fields = vec![
+                ("type".to_string(), Json::String("credential".to_string())),
+                ("id".to_string(), Json::String(id)),
+                ("label".to_string(), Json::String(label)),
+                ("method".to_string(), Json::String(method_name)),
+            ];
+            if let Some(status) = status {
+                fields.push(("status".to_string(), status_to_json(status)));
+            }
+            if let Some(identity) = identity {
+                fields.push(("experimental".to_string(), Json::Object(vec![("identity".to_string(), Json::String(identity))])));
+            }
+            Json::Object(fields)
+        }
+        Connection::Env_connection { name, status } => {
+            let mut fields = vec![
+                ("type".to_string(), Json::String("env".to_string())),
+                ("name".to_string(), Json::String(name)),
+            ];
+            if let Some(status) = status {
+                fields.push(("status".to_string(), status_to_json(status)));
+            }
+            Json::Object(fields)
         }
     }
 }
@@ -129,28 +145,40 @@ pub fn connection_to_json(__rt_arg: RtTodo) -> RtTodo {
 // with String.length: both count UTF-16 code units, so a
 // non-ASCII integration name or account label pads by units,
 // not UTF-8 bytes.
-pub fn utf16_length(text: RtTodo) -> RtTodo {
-    fn go(i: RtTodo, acc: RtTodo) -> RtTodo {
-        if i >= (text).len() as i64 {
-            acc
+pub fn utf16_length(text: &str) -> i64 {
+    let bytes = text.as_bytes();
+    let n = bytes.len() as i64;
+    let mut i: i64 = 0;
+    let mut acc: i64 = 0;
+    while i < n {
+        let byte = bytes[i as usize] as i64;
+        if byte < 0x80 {
+            i += 1;
+            acc += 1;
+        } else if byte < 0xe0 {
+            i += 2;
+            acc += 1;
+        } else if byte < 0xf0 {
+            i += 3;
+            acc += 1;
         } else {
-            let byte = (text.as_bytes()[i as usize]) as i64;
-            if byte < 0x80 {
-                go((i + 1), (acc + 1))
-            } else if byte < 0xe0 {
-                go((i + 2), (acc + 1))
-            } else if byte < 0xf0 { go((i + 3), (acc + 1)) } else { go((i + 4), (acc + 2)) }
+            i += 4;
+            acc += 2;
         }
     }
-    go(0, 0)
+    acc
 }
 
-pub fn pad_end(width: RtTodo, text: RtTodo) -> RtTodo {
-    let len = utf16_length(text);
+pub fn pad_end(width: i64, text: String) -> String {
+    let len = utf16_length(&text);
     if len >= width {
         text
     } else {
-        format!("{}{}", text, std::iter::repeat((b' ') as char).take(((width - len)) as usize).collect::<String>())
+        let mut out = text;
+        for _ in 0..(width - len) {
+            out.push(' ');
+        }
+        out
     }
 }
 
@@ -166,141 +194,165 @@ pub fn pad_end(width: RtTodo, text: RtTodo) -> RtTodo {
 // final) -- then every C0/C1 control and DEL except tab and
 // newline. A C1 OSC (U+009D) is no sequence: its controls go
 // and its text stays.
-pub fn terminal_text(text: RtTodo) -> RtTodo {
-    let n = (text).len() as i64;
-    fn c1_at(i: RtTodo, cp: RtTodo) -> RtTodo {
-        (((i + 1) < n) && ((text.as_bytes()[i as usize]) as i64 == 0xC2)) && ((text.as_bytes()[i + 1 as usize]) as i64 == cp)
+fn tt_c1_at(text: &[u8], i: i64, cp: i64) -> bool {
+    let n = text.len() as i64;
+    i + 1 < n && text[i as usize] as i64 == 0xC2 && text[(i + 1) as usize] as i64 == cp
+}
+
+fn tt_digit(c: u8) -> bool {
+    c >= b'0' && c <= b'9'
+}
+
+fn tt_final(c: u8) -> bool {
+    tt_digit(c)
+        || (c >= b'A' && c <= b'P')
+        || (c >= b'R' && c <= b'T')
+        || c == b'Z'
+        || (c >= b'c' && c <= b'n')
+        || (c >= b'q' && c <= b'u')
+        || c == b'y' || c == b'=' || c == b'>' || c == b'<' || c == b'~'
+}
+
+fn tt_digit_run(text: &[u8], pos: i64) -> i64 {
+    let n = text.len() as i64;
+    let mut i = pos;
+    while i < n && tt_digit(text[i as usize]) {
+        i += 1;
     }
-    fn digit(c: RtTodo) -> RtTodo {
-        (c >= b'0') && (c <= b'9')
+    i - pos
+}
+
+// descending hi lo, as in the OCaml: [hi; hi-1; ...; lo],
+// empty when hi < lo.
+fn tt_descending(hi: i64, lo: i64) -> Vec<i64> {
+    let mut out: Vec<i64> = Vec::new();
+    let mut value = hi;
+    while value >= lo {
+        out.push(value);
+        value -= 1;
     }
-    fn final_(c: RtTodo) -> RtTodo {
-        (((((((((digit(c) || ((c >= b'A') && (c <= b'P'))) || ((c >= b'R') && (c <= b'T'))) || (c == b'Z')) || ((c >= b'c') && (c <= b'n'))) || ((c >= b'q') &&
-            (c <= b'u'))) || (c == b'y')) || (c == b'=')) || (c == b'>')) || (c == b'<')) || (c == b'~')
+    out
+}
+
+// The ends a ([;:] \d{0,4})* tail can reach from [pos], in
+// regex preference order (more repetitions, more digits,
+// first); memoized, since a crafted label could otherwise
+// make the search exponential where the Rust regex is not.
+fn tt_rep_ends(text: &[u8], memo: &mut std::collections::HashMap<i64, Vec<i64>>, pos: i64) -> Vec<i64> {
+    if let Some(ends) = memo.get(&pos) {
+        return ends.clone();
     }
-    fn digit_run(pos: RtTodo) -> RtTodo {
-        fn go(i: RtTodo) -> RtTodo {
-            if (i < n) && digit(text.as_bytes()[i as usize]) { go((i + 1)) } else { i }
+    let n = text.len() as i64;
+    let mut ends: Vec<i64> = Vec::new();
+    if pos < n && (text[pos as usize] == b';' || text[pos as usize] == b':') {
+        let hi = std::cmp::min(4, tt_digit_run(text, pos + 1));
+        for take in tt_descending(hi, 0) {
+            ends.extend(tt_rep_ends(text, memo, pos + 1 + take));
         }
-        go(pos) - pos
     }
-    fn descending(hi: RtTodo, lo: RtTodo) -> RtTodo {
-        fn go(value: RtTodo, acc: RtTodo) -> RtTodo {
-            if value < lo { acc } else { go((value - 1), (rt_cons(value, acc))) }
+    ends.push(pos);
+    memo.insert(pos, ends.clone());
+    ends
+}
+
+fn tt_param_ends(text: &[u8], memo: &mut std::collections::HashMap<i64, Vec<i64>>, pos: i64) -> Vec<i64> {
+    let run = tt_digit_run(text, pos);
+    if run == 0 {
+        vec![pos]
+    } else {
+        let mut ends: Vec<i64> = Vec::new();
+        for take in tt_descending(std::cmp::min(4, run), 1) {
+            ends.extend(tt_rep_ends(text, memo, pos + take));
         }
-        ((go(hi, Vec::new()))).into_iter().rev().collect::<Vec<_>>()
+        ends.push(pos);
+        ends
     }
-    // The ends a ([;:] \d{0,4})* tail can reach from [pos], in
-    // regex preference order (more repetitions, more digits,
-    // first); memoized, since a crafted label could otherwise
-    // make the search exponential where the Rust regex is not.
-    let mut rep_memo = std::collections::HashMap::with_capacity((16) as usize);
-    fn rep_ends(pos: RtTodo) -> RtTodo {
-        match (rep_memo).get(&pos).cloned() {
-            Some(ends) => ends,
-            None => {
-                let ends = rt_append({
-                    if (pos < n) && ((text.as_bytes()[pos as usize] == b';') || (text.as_bytes()[pos as usize] == b':')) {
-                    rt_concat_map(|take| rep_ends(((pos + 1) + take)), descending(((4).min((digit_run((pos + 1))))), 0))
+}
+
+fn tt_ansi_end(text: &[u8], memo: &mut std::collections::HashMap<i64, Vec<i64>>, i: i64) -> Option<i64> {
+    let n = text.len() as i64;
+    // OSC: ESC ] ... BEL | ESC \ | U+009C
+    if i + 1 < n && text[i as usize] == 0x1B && text[(i + 1) as usize] == b']' {
+        let mut j = i + 2;
+        loop {
+            if j >= n {
+                break;
+            } else if text[j as usize] == 0x07 {
+                return Some(j + 1);
+            } else if tt_c1_at(text, j, 0x9C) {
+                return Some(j + 2);
+            } else if text[j as usize] == 0x1B {
+                if j + 1 < n && text[(j + 1) as usize] == b'\\' {
+                    return Some(j + 2);
                 } else {
-                    Vec::new()
+                    break;
                 }
-                }, vec![pos]);
-                { (rep_memo).insert(pos, ends); };
-                ends
+            } else {
+                j += 1;
             }
         }
+        // OSC scan failed: fall through to the CSI-ish arm, as the
+        // OCaml match on osc=None does.
     }
-    fn param_ends(pos: RtTodo) -> RtTodo {
-        let run = digit_run(pos);
-        if run == 0 {
-            vec![pos]
-        } else {
-            rt_append((rt_concat_map(|take| rep_ends((pos + take)), descending(((4).min(run)), 1))), vec![pos])
+    let base = if text[i as usize] == 0x1B {
+        Some(i + 1)
+    } else if tt_c1_at(text, i, 0x9B) {
+        Some(i + 2)
+    } else {
+        None
+    };
+    let base = match base {
+        None => return None,
+        Some(base) => base,
+    };
+    let mut count: i64 = 0;
+    while base + count < n
+        && matches!(text[(base + count) as usize], b'[' | b']' | b'(' | b')' | b'#' | b';' | b'?')
+    {
+        count += 1;
+    }
+    loop {
+        if count < 0 {
+            return None;
         }
-    }
-    fn ansi_end(i: RtTodo) -> RtTodo {
-        let osc = if (((i + 1) < n) && (text.as_bytes()[i as usize] == b'\x17')) && (text.as_bytes()[i + 1 as usize] == b']') {
-            fn scan(j: RtTodo) -> RtTodo {
-                if j >= n {
-                    None
-                } else if text.as_bytes()[j as usize] == b'\x07' {
-                    Some((j + 1))
-                } else if c1_at(j, 0x9C) {
-                    Some((j + 2))
-                } else if text.as_bytes()[j as usize] == b'\x17' {
-                    if ((j + 1) < n) && (text.as_bytes()[j + 1 as usize] == b'\\') { Some((j + 2)) } else { None }
-                } else {
-                    scan((j + 1))
-                }
+        for stop in tt_param_ends(text, memo, base + count) {
+            if stop < n && tt_final(text[stop as usize]) {
+                return Some(stop + 1);
             }
-            scan((i + 2))
-        } else {
-            None
-        };
-        match osc {
-            found @ Some(_) => found,
+        }
+        count -= 1;
+    }
+}
+
+pub fn terminal_text(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let n = bytes.len() as i64;
+    let mut memo: std::collections::HashMap<i64, Vec<i64>> = std::collections::HashMap::with_capacity(16);
+    let mut buffer: Vec<u8> = Vec::with_capacity(n as usize);
+    let mut i: i64 = 0;
+    while i < n {
+        match tt_ansi_end(bytes, &mut memo, i) {
+            Some(after) => i = after,
             None => {
+                let byte = bytes[i as usize] as i64;
+                if (byte < 0x20 && byte != 0x09 && byte != 0x0A) || byte == 0x7F {
+                    i += 1;
+                } else if byte == 0xC2 && i + 1 < n
+                    && bytes[(i + 1) as usize] as i64 >= 0x80
+                    && bytes[(i + 1) as usize] as i64 <= 0x9F
                 {
-                    {
-                    let base = if text.as_bytes()[i as usize] == b'\x17' {
-                        Some((i + 1))
-                    } else if c1_at(i, 0x9B) { Some((i + 2)) } else { None };
-                    match base {
-                        None => None,
-                        Some(base) => {
-                            fn intermediates(count: RtTodo) -> RtTodo {
-                                if ((base + count) < n) && rt_mem(text.as_bytes()[base + count as usize], vec![b'[', b']', b'(', b')', b'#', b';', b'?']) {
-                                    intermediates((count + 1))
-                                } else {
-                                    count
-                                }
-                            }
-                            fn try_count(count: RtTodo) -> RtTodo {
-                                if count < 0 {
-                                    None
-                                } else {
-                                    fn try_ends(__rt_arg: RtTodo) -> RtTodo {
-                                        match __rt_arg {
-                                            [] => try_count((count - 1)),
-                                            [stop, rest @ ..] => if (stop < n) && final_(text.as_bytes()[stop as usize]) { Some((stop + 1)) } else { try_ends(rest) },
-                                        }
-                                    }
-                                    try_ends((param_ends((base + count))))
-                                }
-                            }
-                            try_count((intermediates(0)))
-                        }
-                    }
-                }
+                    i += 2;
+                } else {
+                    buffer.push(bytes[i as usize]);
+                    i += 1;
                 }
             }
         }
     }
-    let mut buffer = String::with_capacity((n) as usize);
-    fn go(i: RtTodo) {
-        if i < n {
-            match ansi_end(i) {
-                Some(after) => go(after),
-                None => {
-                    let byte = (text.as_bytes()[i as usize]) as i64;
-                    if (((byte < 0x20) && (byte != 0x09)) && (byte != 0x0A)) || (byte == 0x7F) {
-                        go((i + 1))
-                    } else if (((byte == 0xC2) && ((i + 1) < n)) && ((text.as_bytes()[i + 1 as usize]) as i64 >= 0x80)) &&
-                        ((text.as_bytes()[i + 1 as usize]) as i64 <= 0x9F) {
-                        go((i + 2))
-                    } else {
-                        {
-                            (buffer).push((text.as_bytes()[i as usize]) as char);
-                            go((i + 1))
-                        }
-                    }
-                }
-            }
-        }
-    }
-    go(0);
-    (buffer).clone()
+    // Buffer.contents: bytes are copied verbatim; the input is a
+    // valid UTF-8 String and only whole sequences/controls are
+    // dropped, so the result stays valid UTF-8.
+    String::from_utf8_lossy(&buffer).into_owned()
 }
 
 // auth list: only integrations with connections are listed. Default
@@ -308,34 +360,42 @@ pub fn terminal_text(text: RtTodo) -> RtTodo {
 // to 28, then "stored" or "environment"; empty output is exactly
 // "No authenticated integrations". JSON is the pretty-printed
 // [{id, name, connections}] array. Both end with a newline.
-pub fn auth_list_output(format: RtTodo, integrations: RtTodo) -> RtTodo {
-    let integrations = rt_filter(|integration| integration.connections != Vec::new(), integrations);
+pub fn auth_list_output(format: Format, integrations: Vec<Integration>) -> String {
+    let integrations: Vec<Integration> = integrations.into_iter().filter(|integration| !integration.connections.is_empty()).collect();
     match format {
-        Json => {
-            format!(
-                "{}{}",
-                crate::json::to_string_pretty((Json::Array((rt_map(|integration| Json::Object(vec![(("id", Json::String(integration.id))), (("name", Json::String(integration.name))), (("connections", Json::Array((rt_map(connection_to_json, integration.connections)))))]), integrations))))),
-                "\n"
-            )
+        Format::Json => {
+            let items: Vec<Json> = integrations.into_iter().map(|integration| {
+                Json::Object(vec![
+                    ("id".to_string(), Json::String(integration.id)),
+                    ("name".to_string(), Json::String(integration.name)),
+                    ("connections".to_string(), Json::Array(integration.connections.into_iter().map(connection_to_json).collect())),
+                ])
+            }).collect();
+            format!("{}\n", crate::json::to_string_pretty(&Json::Array(items)))
         }
-        Default => {
-            {
-                {
-                let rows = rt_concat_map(|integration| rt_map(|connection| {
+        Format::Default => {
+            let mut rows: Vec<(String, String, String)> = Vec::new();
+            for integration in integrations {
+                for connection in integration.connections {
                     let (source, kind) = match connection {
-                        Credential_connection { label, .. } => ((label, "stored")),
-                        Env_connection { name, .. } => ((name, "environment")),
+                        Connection::Credential_connection { label, .. } => (label, "stored".to_string()),
+                        Connection::Env_connection { name, .. } => (name, "environment".to_string()),
                     };
-                    ((integration.name, source, kind))
-                }, integration.connections), integrations);
-                match rows {
-                    [] => "No authenticated integrations\n",
-                    _ => {
-                        let width = rt_fold_left(|acc, (name, _, _)| (acc).max((utf16_length(name))), 0, rows) + 2;
-                        terminal_text((format!("{}{}", ((rt_map(|(name, source, kind)| format!("{}{}", pad_end(width, name), (format!("{}{}", pad_end(28, source), kind))), rows))).join("\n"), "\n")))
-                    }
+                    rows.push((integration.name.clone(), source, kind));
                 }
             }
+            if rows.is_empty() {
+                "No authenticated integrations\n".to_string()
+            } else {
+                let mut width: i64 = 0;
+                for (name, _, _) in &rows {
+                    width = std::cmp::max(width, utf16_length(name));
+                }
+                width += 2;
+                let lines: Vec<String> = rows.into_iter().map(|(name, source, kind)| {
+                    format!("{}{}{}", pad_end(width, name), pad_end(28, source), kind)
+                }).collect();
+                terminal_text(&format!("{}\n", lines.join("\n")))
             }
         }
     }
@@ -344,17 +404,19 @@ pub fn auth_list_output(format: RtTodo, integrations: RtTodo) -> RtTodo {
 // models: one "providerID/modelID" per line, sorted, trailing
 // newline; no models means no output at all. The original sorts with
 // localeCompare (root locale).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Model {
     pub provider_id: String,
     pub id: String,
 }
 
-pub fn models_output(models: RtTodo) -> RtTodo {
-    let lines = rt_sort(crate::fuzzy::locale_compare, rt_map(|model| format!("{}{}", model.provider_id, (format!("{}{}", "/", model.id))), models));
-    match lines {
-        [] => "",
-        _ => terminal_text((format!("{}{}", (lines).join("\n"), "\n"))),
+pub fn models_output(models: Vec<Model>) -> String {
+    let mut lines: Vec<String> = models.into_iter().map(|model| format!("{}/{}", model.provider_id, model.id)).collect();
+    lines.sort_by(|a, b| crate::fuzzy::locale_compare(a.clone(), b.clone()).cmp(&0));
+    if lines.is_empty() {
+        String::new()
+    } else {
+        terminal_text(&format!("{}\n", lines.join("\n")))
     }
 }
 
@@ -364,59 +426,63 @@ pub fn models_output(models: RtTodo) -> RtTodo {
 // its compact JSON, with numbers in serde spelling (a float
 // keeps its fraction: 1.0, 100.0 for 1e2, -0.0 signed; an integer
 // past i64/u64 reads as a float).
-pub fn serde_value_text(value: RtTodo) -> RtTodo {
-    fn number_text(raw: RtTodo) -> RtTodo {
-        fn float_text() -> RtTodo {
-            match (raw).parse::<f64>().ok() {
-                None => raw,
-                Some(number) => {
-                    let text = if (number == 0.0) && ((1.0 / number) < 0.0) { "-0" } else { crate::json::js_number_text(number) };
-                    let text = match rt_string_index_opt(text, b'e') {
-                        Some(at) if ((at + 1) < (text).len() as i64) && (text.as_bytes()[at + 1 as usize] == b'+') => {
-                            format!(
-                                "{}{}", (text)[(0) as usize..((0) + ((at + 1))) as usize].to_string(),
-                                (text)[((at + 2)) as usize..(((at + 2)) + ((((text).len() as i64 - at) - 2))) as usize].to_string()
-                            )
-                        }
-                        _ => text,
-                    };
-                    if (text).contains((b'.') as char) || (text).contains((b'e') as char) {
-                        text
-                    } else {
-                        format!("{}{}", text, ".0")
+fn serde_number_text(raw: String) -> String {
+    fn float_text(raw: &str) -> String {
+        match raw.parse::<f64>() {
+            Err(_) => raw.to_string(),
+            Ok(number) => {
+                let text = if number == 0.0 && (1.0 / number) < 0.0 {
+                    "-0".to_string()
+                } else {
+                    crate::json::js_number_text(number)
+                };
+                let text = match text.find('e') {
+                    Some(at) if at + 1 < text.len() && text.as_bytes()[at + 1] == b'+' => {
+                        format!("{}{}", &text[..at + 1], &text[at + 2..])
                     }
+                    _ => text,
+                };
+                if text.contains('.') || text.contains('e') {
+                    text
+                } else {
+                    format!("{}.0", text)
                 }
             }
         }
-        if ((raw).contains((b'.') as char) || (raw).contains((b'e') as char)) || (raw).contains((b'E') as char) {
-            float_text()
-        } else if raw == "-0" {
-            "-0.0"
-        } else if (raw).parse::<i64>().ok() != None {
-            raw
-        } else if ((raw != "") && (raw.as_bytes()[0 as usize] != b'-')) && (((raw).len() as i64 < 20) || (((raw).len() as i64 == 20) &&
-            (raw <= "18446744073709551615"))) {
-            raw
-        } else {
-            float_text()
+    }
+    if raw.contains('.') || raw.contains('e') || raw.contains('E') {
+        float_text(&raw)
+    } else if raw == "-0" {
+        "-0.0".to_string()
+    } else if raw.parse::<i64>().is_ok() {
+        raw
+    } else if !raw.is_empty()
+        && !raw.starts_with('-')
+        && (raw.len() < 20 || (raw.len() == 20 && raw.as_str() <= "18446744073709551615"))
+    {
+        raw
+    } else {
+        float_text(&raw)
+    }
+}
+
+pub fn serde_value_text(value: Json) -> String {
+    match value {
+        Json::Null => "null".to_string(),
+        Json::Bool(value) => if value { "true".to_string() } else { "false".to_string() },
+        Json::Number(raw) => serde_number_text(raw),
+        text @ Json::String(_) => crate::json::to_string(&text),
+        Json::Array(items) => {
+            let parts: Vec<String> = items.into_iter().map(serde_value_text).collect();
+            format!("[{}]", parts.join(","))
+        }
+        Json::Object(fields) => {
+            let parts: Vec<String> = fields.into_iter().map(|(key, item)| {
+                format!("{}:{}", crate::json::to_string(&Json::String(key)), serde_value_text(item))
+            }).collect();
+            format!("{{{}}}", parts.join(","))
         }
     }
-    fn go(__rt_arg: RtTodo) -> RtTodo {
-        match __rt_arg {
-            Json::Null => "null",
-            Json::Bool(value) => string_of_bool(value),
-            Json::Number(raw) => number_text(raw),
-            text @ Json::String(_) => crate::json::to_string(text),
-            Json::Array(items) => format!("{}{}", "[", (format!("{}{}", ((rt_map(go, items))).join(","), "]"))),
-            Json::Object(fields) => {
-                format!(
-                    "{}{}", "{",
-                    (format!("{}{}", ((rt_map(|(key, item)| format!("{}{}", crate::json::to_string((Json::String(key))), (format!("{}{}", ":", go(item)))), fields))).join(","), "}"))
-                )
-            }
-        }
-    }
-    go(value)
 }
 
 // commands/models.rs over a server's rows: every row prints as
@@ -426,26 +492,33 @@ pub fn serde_value_text(value: RtTodo) -> RtTodo {
 // non-object row has neither field). A repeated key keeps its
 // last value, as serde/JSON.parse read it. Sorting, duplicates
 // and terminal_text are models_output's.
-pub fn models_output_of_json(rows: RtTodo) -> RtTodo {
-    fn field(row: RtTodo, name: RtTodo) -> RtTodo {
+pub fn models_output_of_json(rows: Vec<Json>) -> String {
+    fn field(row: &Json, name: &str) -> Option<Json> {
         match row {
-            Json::Object(fields) => rt_fold_left(|found, (key, value)| if key == name { Some(value) } else { found }, None, fields),
+            Json::Object(fields) => {
+                let mut found: Option<Json> = None;
+                for (key, value) in fields {
+                    if key == name {
+                        found = Some(value.clone());
+                    }
+                }
+                found
+            }
             _ => None,
         }
     }
-    fn text(row: RtTodo, name: RtTodo) -> RtTodo {
+    fn text(row: &Json, name: &str) -> String {
         match field(row, name) {
             Some(Json::String(value)) => value,
-            Some(Json::Null) | None => "undefined",
+            Some(Json::Null) | None => "undefined".to_string(),
             Some(value) => serde_value_text(value),
         }
     }
-    let lines = rt_sort(
-        crate::fuzzy::locale_compare, rt_map(|row| format!("{}{}", text(row, "providerID"), (format!("{}{}", "/", text(row, "id")))), rows)
-    );
-    match lines {
-        [] => "",
-        _ => terminal_text((format!("{}{}", (lines).join("\n"), "\n"))),
+    let mut lines: Vec<String> = rows.iter().map(|row| format!("{}/{}", text(row, "providerID"), text(row, "id"))).collect();
+    lines.sort_by(|a, b| crate::fuzzy::locale_compare(a.clone(), b.clone()).cmp(&0));
+    if lines.is_empty() {
+        String::new()
+    } else {
+        terminal_text(&format!("{}\n", lines.join("\n")))
     }
 }
-

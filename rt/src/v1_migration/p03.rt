@@ -1,597 +1,644 @@
-// Ported from lib/v1_migration.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// Ported from lib/v1_migration.ml (ococ 0.1.249), part 3:
+// status/run database helpers and the opencode-next.db import.
 use super::*;
-pub fn import_next_database<T0, T1, T2>(db: T0, options: T1, on_progress: T2) {
-    // RT-STUB: v1_migration::import_next_database body not yet ported; original copy-phase body preserved below.
-//match next_path options { /* RT-TODO: match arms/close */
-//  None => Ok (),
-//  Some(path) => (
-//      let /* RT-TODO: let* bind */ opened = open_next path;
-//      match opened { /* RT-TODO: match arms/close */
-//      None => Ok (),
-//      Some(source) =>           fun::protect
-//            (|()| crate::sqlite_store::close source)
-//            (|()|               let /* RT-TODO: let* bind */ compatible = is_next_database source;
-//              if !compatible { {
-//                options.on_warning
-//                  (printf_sprintf "Skipped incompatible opencode-next.db: %s"
-//                     path);
-//                Ok ()
-//}
-//              else {
-//                let /* RT-TODO: let* bind */ project_rows =
-//                  select_next_rows source "project" next_project_columns;
-//                let /* RT-TODO: let* bind */ session_rows =
-//                  select_next_rows source "session" next_session_columns;
-//                let projects =
-//                  list_filter_map
-//                    (|row|                       match row { /* RT-TODO: match arms/close */
-//                      Some(id)  /* RT-TODO: cons */ +  _ => Some (id, row),
-//                      _ => None)
-//                    project_rows;
-//                let /* RT-TODO: local rec fn */ loop index = match _arg { /* RT-TODO: function arms/close */
-//                  Vec::new() => Ok (),
-//                  row  /* RT-TODO: cons */ +  rest =>                       let get = |name|
-//                        let /* RT-TODO: local rec fn */ find i = match _arg { /* RT-TODO: function arms/close */
-//                          Vec::new() => None,
-//                          (column, _)  /* RT-TODO: cons */ +  _ if column = name =>                               list_nth_opt row i  /* RT-TODO: pipe */  option_join,
-//                          _  /* RT-TODO: cons */ +  tail => find (i + 1) tail;
-//                        find 0 next_session_columns;
-//                      let session_id = option_value (get "id") "";
-//                      let project_id =
-//                        option_value (get "project_id") "";
-//                      let project = list_assoc_opt project_id projects;
-//                      let effective_project =
-//                        if project == None { global_project_id
-//                        } else { project_id;
-//                      if project == None {
-//                        options.on_warning
-//                          (printf_sprintf
-//                             "Reassigned previous V2 session with missing \
-//                              project: %S %S"
-//                             session_id project_id);
-//                      let /* RT-TODO: let* bind */ messages =
-//                        query source
-//                          [
-//                            "id",
-//                            "session_id",
-//                            "type",
-//                            "seq",
-//                            "time_created",
-//                            "time_updated",
-//                            "data",
-//                          ]
-//                          ("FROM session_message WHERE session_id = "
-//                          + crate::sqlite_store::sql_text session_id
-//                          + " ORDER BY seq");
-//                      let /* RT-TODO: let* bind */ () = exec db "BEGIN;";
-//                      let finish = |result|
-//                        match result { /* RT-TODO: match arms/close */
-//                        Ok () =>                             let /* RT-TODO: let* bind */ () = exec db "COMMIT;";
-//                            on_progress (index + 1);
-//                            loop (index + 1) rest
-//                        Err _ as error =>                             let _ = (exec db "ROLLBACK;");
-//                            error;
-//                      finish
-//                        (let /* RT-TODO: let* bind */ () =
-//                           match project { /* RT-TODO: match arms/close */
-//                           None => Ok (),
-//                           Some(prow) =>                                let pget = |name|
-//                                 let /* RT-TODO: local rec fn */ find i = match _arg { /* RT-TODO: function arms/close */
-//                                   Vec::new() => None
-//                                   (column, _)  /* RT-TODO: cons */ +  _
-//                                     if column = name =>                                        list_nth_opt prow i  /* RT-TODO: pipe */  option_join,
-//                                   _  /* RT-TODO: cons */ +  tail => find (i + 1) tail;
-//                                 find 0 next_project_columns;
-//                               exec db
-//                                 (printf_sprintf
-//                                    "INSERT OR IGNORE INTO project (id, \
-//                                     worktree, vcs, name, icon_url, \
-//                                     icon_url_override, icon_color, \
-//                                     time_created, time_updated, \
-//                                     time_initialized, time_active, \
-//                                     sandboxes, commands) VALUES (%s, %s, \
-//                                     %s, %s, %s, %s, %s, %s, %s, %s, %s, \
-//                                     %s, %s);"
-//                                    (sql_opt (pget "id"))
-//                                    (sql_opt (pget "worktree"))
-//                                    (sql_opt (pget "vcs"))
-//                                    (sql_opt (pget "name"))
-//                                    (sql_opt (pget "icon_url"))
-//                                    (sql_opt (pget "icon_url_override"))
-//                                    (sql_opt (pget "icon_color"))
-//                                    (sql_opt (pget "time_created"))
-//                                    (sql_opt (pget "time_updated"))
-//                                    (sql_opt (pget "time_initialized"))
-//                                    (sql_opt (pget "time_updated"))
-//                                    (sql_opt (pget "sandboxes"))
-//                                    (sql_opt (pget "commands")));
-//                         let /* RT-TODO: let* bind */ existing =
-//                           query_one db [ "id" ]
-//                             ("FROM session_v2 WHERE id = "
-//                             + crate::sqlite_store::sql_text session_id);
-//                         if option_is_some existing { Ok ()
-//                         } else {
-//                           let columns =
-//                             list_map fst next_session_columns;
-//                           let values =
-//                             list_map
-//                               (|column|                                  if column = "project_id" {
-//                                   crate::sqlite_store::sql_text EffectiveProject
-//                                 } else { sql_opt (get column) }
-//                               columns;
-//                           let /* RT-TODO: let* bind */ () =
-//                             exec db
-//                               ("INSERT INTO session_v2 ("
-//                               + string_concat ", " columns
-//                               + ") VALUES ("
-//                               + string_concat ", " values
-//                               + ");");
-//                           let /* RT-TODO: let* bind */ () =
-//                             list_fold_left
-//                               (|acc message|                                  let /* RT-TODO: let* bind */ () = acc;
-//                                 match message { /* RT-TODO: match arms/close */
-//                                 [
-//                                     Some(id),
-//                                     Some(sid),
-//                                     Some(type_),
-//                                     Some(seq),
-//                                     Some(created),
-//                                     Some(updated),
-//                                     Some(data),
-//                                   ] =>                                      exec db
-//                                       (printf_sprintf
-//                                          "INSERT INTO session_message \
-//                                           (id, session_id, type, seq, \
-//                                           time_created, time_updated, \
-//                                           data) VALUES (%s, %s, %s, %s, \
-//                                           %s, %s, %s);"
-//                                          (crate::sqlite_store::sql_text id)
-//                                          (crate::sqlite_store::sql_text sid)
-//                                          (crate::sqlite_store::sql_text type_)
-//                                          seq created updated
-//                                          (crate::sqlite_store::sql_text data))
-//                                 _ => Ok ())
-//                               (Ok ()) messages;
-//                           let last_seq =
-//                             match list_rev messages { /* RT-TODO: match arms/close */
-//                             [ _, _, _, Some(seq), _, _, _ ]  /* RT-TODO: cons */ +  _ =>                                  option_value (int_of_string_opt seq)
-//                                   (-1)
-//                             _ => -1;
-//                           upsert_event_sequence db session_id last_seq
-//                             false);
-//                loop 0 session_rows))
-//
-///* --- run --- */
-//}}}}}}}}}}}}}}}
-//}
-    panic!("RT-STUB: v1_migration::import_next_database not yet ported");
+use crate::json::Json;
+
+pub type Db = crate::sqlite_store::SqliteStore;
+pub type DbError = crate::sqlite_store::Error;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum MigrationState {
+    Sessions(Option<String>),
+    Completed_state,
 }
-pub fn run<T0, T1>(db: T0, options: T1) {
-    // RT-STUB: v1_migration::run body not yet ported; original copy-phase body preserved below.
-//let /* RT-TODO: let* bind */ state = read_state db;
-//  if state == Some(Completed_state) { Ok(Completed)
-//  } else {
-//    let /* RT-TODO: let* bind */ legacy = has_legacy_sessions db;
-//    if !legacy { Ok(Completed)
-//    } else {
-//      let now = options.now_ms ();
-//      let root =
-//        let dir = options.data_dir;
-//        if starts_with "/" dir { "/" } else { filename_dirname dir;
-//      let /* RT-TODO: let* bind */ () =
-//        exec db
-//          (printf_sprintf
-//             "INSERT OR IGNORE INTO project (id, worktree, time_created, \
-//              time_updated, time_active, sandboxes) VALUES (%s, %s, %d, %d, \
-//              %d, '[]');"
-//             (crate::sqlite_store::sql_text global_project_id)
-//             (crate::sqlite_store::sql_text root) now now now);
-//      let /* RT-TODO: let* bind */ () =
-//        if state != None { Ok ()
-//        } else {
-//          let /* RT-TODO: let* bind */ () = exec db "BEGIN;";
-//          let /* RT-TODO: local rec fn */ clear () =
-//            let /* RT-TODO: let* bind */ () =
-//              exec db
-//                (printf_sprintf
-//                   "DELETE FROM event WHERE rowid IN (SELECT rowid FROM \
-//                    event LIMIT %d);"
-//                   event_delete_batch_size);
-//            let /* RT-TODO: let* bind */ row = query_one db [ "changes()" ] "";
-//            let deleted = option_value (int_of_row row) 0;
-//            if deleted < event_delete_batch_size { Ok () } else { clear ();
-//          match
-//            let /* RT-TODO: let* bind */ () = clear ();
-//            write_state db now (Sessions(None))
-//          with
-//          Ok () => exec db "COMMIT;",
-//          Err _ as error =>               let _ = (exec db "ROLLBACK;");
-//              error;
-//      let /* RT-TODO: let* bind */ api_messages = table_exists db "migration_v1_api_message";
-//      let /* RT-TODO: let* bind */ source_total = count_next_sessions options;
-//      let /* RT-TODO: let* bind */ legacy_total = count db "FROM session";
-//      let cursor =
-//        match state { /* RT-TODO: match arms/close */ Some (Sessions(cursor)) => cursor | _ => None;
-//      let /* RT-TODO: let* bind */ migrated =
-//        match cursor { /* RT-TODO: match arms/close */
-//        None => Ok(0),
-//        Some(cursor) =>             count db
-//              ("FROM session WHERE id >= " + crate::sqlite_store::sql_text cursor);
-//      let denominator = source_total + legacy_total;
-//      update_progress
-//        {
-//          label = "Migrating sessions";
-//          numerator = Some(migrated);
-//          denominator = Some(denominator);
-//        };
-//      let /* RT-TODO: let* bind */ () =
-//        import_next_database db options (|completed|             update_progress
-//              {
-//                label = "Migrating sessions";
-//                numerator = Some (migrated + completed);
-//                denominator = Some(denominator);
-//              });
-//      update_progress
-//        {
-//          label = "Migrating sessions";
-//          numerator = Some (migrated + source_total);
-//          denominator = Some(denominator);
-//        };
-//      let /* RT-TODO: let* bind */ project_rows = query db [ "id", "worktree" ] "FROM project";
-//      let mut = |projects|
-//          (list_filter_map
-//             (match _arg { /* RT-TODO: function arms/close */
-//               [ Some(id), Some(worktree) ] => Some (id, worktree),
-//               _ => None)
-//             project_rows);
-//      let mut = |directories| Vec::new();
-//      let mut = |lookup_timed_out| false;
-//      let /* RT-TODO: local rec fn */ loop () =
-//        let /* RT-TODO: let* bind */ state = read_state db;
-//        let cursor =
-//          match state { /* RT-TODO: match arms/close */ Some (Sessions(cursor)) => cursor | _ => None;
-//        let /* RT-TODO: let* bind */ next =
-//          query_one db
-//            [
-//              "id",
-//              "project_id",
-//              "workspace_id",
-//              "directory",
-//              "path",
-//              "time_updated",
-//              "EXISTS (SELECT 1 FROM session_v2 WHERE session_v2.id = \
-//               session.id)",
-//            ]
-//            ("FROM session"
-//            + (match cursor { /* RT-TODO: match arms/close */
-//               None => "",
-//               Some(cursor) =>                    " WHERE id < " + crate::sqlite_store::sql_text cursor)
-//            + " ORDER BY id DESC LIMIT 1");
-//        match next { /* RT-TODO: match arms/close */
-//        Some
-//            [
-//              Some(id),
-//              Some(project_id),
-//              workspace_id,
-//              Some(directory),
-//              path,
-//              Some(time_updated),
-//              Some(imported),
-//            ] =>             let effective_project =
-//              if list_mem_assoc project_id projects { project_id
-//              } else { global_project_id;
-//            let directory' =
-//              if directory == "" || stored_absolute_path directory != None { directory
-//              } else {
-//                option_value
-//                  (stored_absolute_path
-//                     (option_value
-//                        (list_assoc_opt effective_project projects)
-//                        root))
-//                  "";
-//            let unowned =
-//              effective_project = global_project_id
-//              && workspace_id = None && imported = "0"
-//              && directory' = directory;
-//            if
-//              unowned && !lookup_timed_out
-//              && !(list_mem_assoc directory directories)
-//            { { }
-//              let resolved =
-//                if directory == "" { None
-//                } else { options.resolve_directory directory;
-//              if resolved == None { {
-//                lookup_timed_out = true;
-//                options.on_warning
-//                  (printf_sprintf
-//                     "Stopped resolving V1 session directories after a \
-//                      timeout: %S"
-//                     directory)
-//              };
-//              directories = (directory, resolved)  /* RT-TODO: cons */ +  directories
-//            };
-//            let owner =
-//              if unowned {
-//                option_join (list_assoc_opt directory directories)
-//              } else { None;
-//            let /* RT-TODO: let* bind */ () = exec db "BEGIN;";
-//            let work =
-//              let /* RT-TODO: let* bind */ () = write_state db (options.now_ms ()) (Sessions (Some(id)));
-//              if effective_project != project_id {
-//                options.on_warning
-//                  (printf_sprintf
-//                     "Reassigned V1 session with missing project: %s %s" id
-//                     project_id);
-//              if directory' != directory {
-//                options.on_warning
-//                  (printf_sprintf
-//                     "Replaced relative V1 session directory: %s %s -> %s"
-//                     id directory directory');
-//              let /* RT-TODO: let* bind */ () =
-//                match owner { /* RT-TODO: match arms/close */
-//                Some(owner) if !(list_mem_assoc owner.project_id projects) =>                     exec db
-//                      (printf_sprintf
-//                         "INSERT INTO project (id, worktree, vcs, \
-//                          sandboxes, time_active) VALUES (%s, %s, %s, \
-//                          '[]', %s) ON CONFLICT(id) DO NOTHING;"
-//                         (crate::sqlite_store::sql_text owner.project_id)
-//                         (crate::sqlite_store::sql_text owner.project_canonical)
-//                         (sql_opt owner.project_vcs)
-//                         time_updated)
-//                _ => Ok ();
-//              let owner_project =
-//                match owner { /* RT-TODO: match arms/close */
-//                Some(owner) => owner.project_id,
-//                None => effective_project;
-//              let owner_path =
-//                match owner { /* RT-TODO: match arms/close */ Some(owner) => Some(owner).path | None => path;
-//              let /* RT-TODO: let* bind */ () =
-//                exec db
-//                  (printf_sprintf
-//                     "INSERT OR IGNORE INTO session_v2 (id, project_id, \
-//                      workspace_id, parent_id, slug, directory, path, \
-//                      title, version, share_url, summary_additions, \
-//                      summary_deletions, summary_files, summary_diffs, \
-//                      metadata, cost, tokens_input, tokens_output, \
-//                      tokens_reasoning, tokens_cache_read, \
-//                      tokens_cache_write, revert, permission, agent, \
-//                      model, time_created, time_updated, \
-//                      time_compacting, time_archived) SELECT id, %s, \
-//                      workspace_id, parent_id, slug, %s, %s, title, \
-//                      version, share_url, summary_additions, \
-//                      summary_deletions, summary_files, summary_diffs, \
-//                      metadata, cost, tokens_input, tokens_output, \
-//                      tokens_reasoning, tokens_cache_read, \
-//                      tokens_cache_write, revert, NULL, agent, model, \
-//                      time_created, time_updated, time_compacting, \
-//                      time_archived FROM session WHERE id = %s;"
-//                     (crate::sqlite_store::sql_text owner_project)
-//                     (crate::sqlite_store::sql_text directory')
-//                     (sql_opt owner_path)
-//                     (crate::sqlite_store::sql_text id));
-//              let /* RT-TODO: let* bind */ copied =
-//                query_one db
-//                  [ "agent", "model", "time_updated" ]
-//                  ("FROM session_v2 WHERE id = "
-//                  + crate::sqlite_store::sql_text id);
-//              match copied { /* RT-TODO: match arms/close */
-//              None =>                   Err
-//                    (crate::sqlite_store::Sqlite_error
-//                       ("Failed to copy V1 session " + id))
-//              Some([ agent, model, Some(copied_updated) ]) =>                   let restore_api () =
-//                    if !api_messages { Ok(false)
-//                    } else {
-//                      let /* RT-TODO: let* bind */ last =
-//                        query_one db [ "seq" ]
-//                          ("FROM migration_v1_api_message WHERE \
-//                            session_id = "
-//                          + crate::sqlite_store::sql_text id
-//                          + " ORDER BY seq DESC LIMIT 1");
-//                      match int_of_row last { /* RT-TODO: match arms/close */
-//                      None => Ok(false),
-//                      Some(last_seq) =>                           let /* RT-TODO: let* bind */ () =
-//                            exec db
-//                              (printf_sprintf
-//                                 "INSERT INTO session_message (id, \
-//                                  session_id, type, seq, time_created, \
-//                                  time_updated, data) SELECT id, \
-//                                  session_id, type, seq, time_created, \
-//                                  time_updated, data FROM \
-//                                  migration_v1_api_message WHERE \
-//                                  session_id = %s ON CONFLICT DO NOTHING;"
-//                                 (crate::sqlite_store::sql_text id));
-//                          let /* RT-TODO: let* bind */ () =
-//                            upsert_event_sequence db id last_seq
-//                              true;
-//                          Ok(true);
-//                  let /* RT-TODO: let* bind */ restored = restore_api ();
-//                  if restored { Ok ()
-//                  } else {
-//                    let /* RT-TODO: let* bind */ message_rows =
-//                      query db
-//                        [
-//                          "id",
-//                          "session_id",
-//                          "time_created",
-//                          "time_updated",
-//                          "data",
-//                        ]
-//                        ("FROM message WHERE session_id = "
-//                        + crate::sqlite_store::sql_text id);
-//                    let /* RT-TODO: let* bind */ part_rows =
-//                      query db
-//                        [
-//                          "id",
-//                          "message_id",
-//                          "session_id",
-//                          "time_created",
-//                          "time_updated",
-//                          "data",
-//                        ]
-//                        ("FROM part WHERE session_id = "
-//                        + crate::sqlite_store::sql_text id);
-//                    let source_messages =
-//                      list_filter_map
-//                        (match _arg { /* RT-TODO: function arms/close */
-//                          [
-//                              Some(mid),
-//                              Some(sid),
-//                              Some(created),
-//                              Some(updated),
-//                              Some(data),
-//                            ] =>                               Some
-//                                {
-//                                  id = mid;
-//                                  session_id = sid;
-//                                  time_created =
-//                                    option_value (int_of_string_opt created)
-//                                      0;
-//                                  time_updated =
-//                                    option_value (int_of_string_opt updated)
-//                                      0;
-//                                  data;
-//}
-//                          _ => None)
-//                        message_rows;
-//                    let source_parts =
-//                      list_filter_map
-//                        (match _arg { /* RT-TODO: function arms/close */
-//                          [
-//                              Some(pid),
-//                              Some(mid),
-//                              Some(sid),
-//                              Some(created),
-//                              Some(updated),
-//                              Some(data),
-//                            ] =>                               Some
-//                                {
-//                                  part_id = pid;
-//                                  message_id = mid;
-//                                  part_session_id = sid;
-//                                  part_time_created =
-//                                    option_value (int_of_string_opt created)
-//                                      0;
-//                                  part_time_updated =
-//                                    option_value (int_of_string_opt updated)
-//                                      0;
-//                                  part_data = data;
-//}
-//                          _ => None)
-//                        part_rows;
-//                    let model_json =
-//                      option_bind model (|text|                           result_to_option (crate::json::parse text));
-//                    let transformed =
-//                      transform_session
-//                        { id, agent, model: model_json }
-//                        source_messages source_parts;
-//                    list_iter
-//                      (|(warning : warning)|                         options.on_warning
-//                          (printf_sprintf "Skipped V1 migration row: %s %s"
-//                             warning.reason warning.session_id))
-//                      transformed.warnings;
-//                    let /* RT-TODO: let* bind */ () =
-//                      exec db
-//                        ("DELETE FROM session_message WHERE session_id = "
-//                        + crate::sqlite_store::sql_text id + ";");
-//                    let /* RT-TODO: let* bind */ () =
-//                      list_fold_left
-//                        (|acc (message : projected)|                           let /* RT-TODO: let* bind */ () = acc;
-//                          exec db
-//                            (printf_sprintf
-//                               "INSERT INTO session_message (id, \
-//                                session_id, type, seq, time_created, \
-//                                time_updated, data) VALUES (%s, %s, %s, \
-//                                %d, %d, %d, %s);"
-//                               (crate::sqlite_store::sql_text message.id)
-//                               (crate::sqlite_store::sql_text message.session_id)
-//                               (crate::sqlite_store::sql_text message.type_)
-//                               message.seq message.time_created
-//                               message.time_updated
-//                               (crate::sqlite_store::sql_text
-//                                  (crate::json::to_string message.data))))
-//                        (Ok ()) transformed.messages;
-//                    let update = transformed.session;
-//                    let /* RT-TODO: let* bind */ () =
-//                      exec db
-//                        (printf_sprintf
-//                           "UPDATE session_v2 SET agent = %s, model = %s, \
-//                            cost = %s, tokens_input = %s, tokens_output \
-//                            = %s, tokens_reasoning = %s, \
-//                            tokens_cache_read = %s, tokens_cache_write = \
-//                            %s, revert = NULL, time_compacting = NULL, \
-//                            time_updated = %s WHERE id = %s;"
-//                           (sql_opt update.agent)
-//                           (sql_opt
-//                              (option_map crate::json::to_string update.model))
-//                           (printf_sprintf "%.15g" update.cost)
-//                           (printf_sprintf "%.15g" update.tokens_input)
-//                           (printf_sprintf "%.15g" update.tokens_output)
-//                           (printf_sprintf "%.15g" update.tokens_reasoning)
-//                           (printf_sprintf "%.15g"
-//                              update.tokens_cache_read)
-//                           (printf_sprintf "%.15g"
-//                              update.tokens_cache_write)
-//                           copied_updated
-//                           (crate::sqlite_store::sql_text id));
-//                    upsert_event_sequence db id transformed.watermark
-//                      false
-//              Some(_) =>                   Err
-//                    (crate::sqlite_store::Sqlite_error
-//                       ("Failed to copy V1 session " + id));
-//            (match work { /* RT-TODO: match arms/close */
-//             Ok () =>                  let /* RT-TODO: let* bind */ () = exec db "COMMIT;";
-//                 (match owner { /* RT-TODO: match arms/close */
-//                  Some(owner)
-//                    if !(list_mem_assoc owner.project_id projects) =>                       projects =
-//                        (owner.project_id, owner.project_canonical)
-//                         /* RT-TODO: cons */ +  projects
-//                  _ => ());
-//                 (match runtime_state { /* RT-TODO: match arms/close */
-//                  `Running(progress) =>                       runtime_state =
-//                        `Running
-//                          {
-//                            progress with
-//                            numerator =
-//                              Some
-//                                (option_value progress.numerator 0
-//                                + 1);
-//}
-//                  _ => ());
-//                 loop ()
-//             Err _ as error =>                  let _ = (exec db "ROLLBACK;");
-//                 error)
-//        _ => Ok ();
-//      let /* RT-TODO: let* bind */ () = loop ();
-//      let /* RT-TODO: let* bind */ () = exec db "BEGIN;";
-//      let finish =
-//        let /* RT-TODO: let* bind */ () =
-//          if api_messages {
-//            exec db "DROP TABLE migration_v1_api_message;"
-//          } else { Ok ();
-//        write_state db (options.now_ms ()) Completed_state;
-//      (match finish { /* RT-TODO: match arms/close */
-//       Ok () =>            let /* RT-TODO: let* bind */ () = exec db "COMMIT;";
-//           Ok(Completed)
-//       Err _ as error =>            let _ = (exec db "ROLLBACK;");
-//           error)
-//
-///* layer: fork run at startup, recording runtime state. Synchronous
-//   here; the caller decides when to invoke it. */
-//}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-    panic!("RT-STUB: v1_migration::run not yet ported");
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum RuntimeState {
+    Idle,
+    Running(Progress),
+    Error(String),
 }
-pub fn run_layer<T0, T1>(db: T0, options: T1) {
-    // RT-STUB: v1_migration::run_layer body not yet ported; original copy-phase body preserved below.
-//runtime_state =
-//    `Running { label: "Clearing old events", numerator: None, denominator: None };
-//  match run db options { /* RT-TODO: match arms/close */
-//  Ok _ as result =>       runtime_state = `Idle;
-//      result
-//  Err(error) =>       runtime_state = `Err (crate::sqlite_store::error_to_string error);
-//      Err(error)
-//}
-//
-//}
-    panic!("RT-STUB: v1_migration::run_layer not yet ported");
+
+pub static RUNTIME_STATE: std::sync::Mutex<RuntimeState> =
+    std::sync::Mutex::new(RuntimeState::Idle);
+
+pub fn runtime_state() -> RuntimeState {
+    RUNTIME_STATE.lock().unwrap().clone()
+}
+
+pub fn update_progress(progress: Progress) {
+    let mut state = RUNTIME_STATE.lock().unwrap();
+    if matches!(*state, RuntimeState::Running(_)) {
+        *state = RuntimeState::Running(progress);
+    }
+}
+
+pub fn exec(db: Db, script: &str) -> Result<(), DbError> {
+    crate::sqlite_store::exec(db, script.to_string())?;
+    Ok(())
+}
+pub fn query(
+    db: Db,
+    columns: Vec<String>,
+    rest: &str,
+) -> Result<Vec<Vec<Option<String>>>, DbError> {
+    crate::sqlite_store::query(db, columns, rest.to_string())
+}
+pub fn query_one(
+    db: Db,
+    columns: Vec<String>,
+    rest: &str,
+) -> Result<Option<Vec<Option<String>>>, DbError> {
+    crate::sqlite_store::query_one(db, columns, rest.to_string())
+}
+fn sql_text(s: &str) -> String {
+    crate::sqlite_store::sql_text(s.to_string())
+}
+fn cols(names: &[&str]) -> Vec<String> {
+    names.iter().map(|s| s.to_string()).collect()
+}
+
+pub fn table_exists(db: Db, name: &str) -> Result<bool, DbError> {
+    let row = query_one(
+        db,
+        cols(&["name"]),
+        &format!(
+            "FROM sqlite_master WHERE type = 'table' AND name = {}",
+            sql_text(name)
+        ),
+    )?;
+    Ok(row.is_some())
+}
+pub fn has_legacy_sessions(db: Db) -> Result<bool, DbError> {
+    table_exists(db, "session")
+}
+
+pub fn parse_state(value: &Json) -> Option<MigrationState> {
+    match value {
+        Json::Object(_) => match fstring("phase", value).as_deref() {
+            Some("completed") => Some(MigrationState::Completed_state),
+            Some("sessions") => match field("cursor", value) {
+                None => Some(MigrationState::Sessions(None)),
+                Some(Json::String(cursor)) => Some(MigrationState::Sessions(Some(cursor))),
+                Some(_) => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub fn read_state(db: Db) -> Result<Option<MigrationState>, DbError> {
+    if !table_exists(db.clone(), "kv")? {
+        return Ok(None);
+    }
+    let row = query_one(
+        db,
+        cols(&["value"]),
+        &format!("FROM kv WHERE key = {}", sql_text(migration_state_key())),
+    )?;
+    match row {
+        Some(row) if row.len() == 1 => match &row[0] {
+            Some(text) => match crate::json::parse(text) {
+                Ok(value) => Ok(parse_state(&value)),
+                Err(_) => Ok(None),
+            },
+            None => Ok(None),
+        },
+        _ => Ok(None),
+    }
+}
+
+pub fn write_state(db: Db, now: i64, state: &MigrationState) -> Result<(), DbError> {
+    let value = match state {
+        MigrationState::Completed_state => Json::Object(vec![(
+            "phase".to_string(),
+            Json::String("completed".to_string()),
+        )]),
+        MigrationState::Sessions(cursor) => {
+            let mut fields = vec![(
+                "phase".to_string(),
+                Json::String("sessions".to_string()),
+            )];
+            if let Some(cursor) = cursor {
+                fields.push(("cursor".to_string(), Json::String(cursor.clone())));
+            }
+            Json::Object(fields)
+        }
+    };
+    exec(
+        db,
+        &format!(
+            "INSERT INTO kv (key, value, time_created, time_updated) VALUES ({}, {}, {}, {}) ON CONFLICT(key) DO UPDATE SET value = excluded.value, time_updated = excluded.time_updated;",
+            sql_text(migration_state_key()),
+            sql_text(&crate::json::to_string(&value)),
+            now,
+            now
+        ),
+    )
+}
+
+pub fn status(db: Db) -> Result<Status, DbError> {
+    if !has_legacy_sessions(db.clone())? {
+        return Ok(Status::Completed);
+    }
+    let state = read_state(db)?;
+    Ok(match runtime_state() {
+        RuntimeState::Running(progress) => Status::Running(progress),
+        RuntimeState::Error(error) => Status::Error(error),
+        RuntimeState::Idle => match state {
+            Some(MigrationState::Completed_state) => Status::Completed,
+            _ => Status::Required,
+        },
+    })
+}
+
+pub fn int_of_row(row: &Option<Vec<Option<String>>>) -> Option<i64> {
+    match row {
+        Some(row) if row.len() == 1 => match &row[0] {
+            Some(text) => text.parse::<i64>().ok(),
+            None => None,
+        },
+        _ => None,
+    }
+}
+
+pub fn count(db: Db, rest: &str) -> Result<i64, DbError> {
+    let row = query_one(db, cols(&["COUNT(*)"]), rest)?;
+    Ok(int_of_row(&row).unwrap_or(0))
+}
+
+pub fn stored_absolute_path(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    if starts_with("/", input) {
+        Some(input.to_string())
+    } else if input.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'/' || bytes[2] == b'\\')
+    {
+        Some(input.to_string())
+    } else if starts_with("\\\\", input) {
+        Some(input.to_string())
+    } else {
+        None
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ResolvedDirectory {
+    pub project_id: String,
+    pub project_canonical: String,
+    pub project_vcs: Option<String>,
+    pub path: String,
+}
+
+pub struct Options {
+    pub data_dir: String,
+    pub next_database_path: Option<String>,
+    pub resolve_directory: Box<dyn Fn(String) -> Option<ResolvedDirectory>>,
+    pub now_ms: Box<dyn Fn() -> i64>,
+    pub on_warning: Box<dyn Fn(String)>,
+}
+
+pub fn default_options(data_dir: &str) -> Options {
+    Options {
+        data_dir: data_dir.to_string(),
+        next_database_path: None,
+        resolve_directory: Box::new(|_| None),
+        now_ms: Box::new(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0)
+        }),
+        on_warning: Box::new(|_| {}),
+    }
+}
+
+pub fn next_path(options: &Options) -> Option<String> {
+    match &options.next_database_path {
+        Some(path) => Some(path.clone()),
+        None => {
+            if std::env::var("OPENCODE_DB").ok().as_deref() == Some(":memory:") {
+                None
+            } else if options.data_dir.is_empty() {
+                Some("opencode-next.db".to_string())
+            } else if options.data_dir.ends_with('/') {
+                Some(format!("{}opencode-next.db", options.data_dir))
+            } else {
+                Some(format!("{}/opencode-next.db", options.data_dir))
+            }
+        }
+    }
+}
+
+// --- opencode-next.db import ---
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum ColumnStrategy {
+    Required,
+    Nullable,
+    Fallback(String),
+}
+
+pub fn next_project_columns() -> Vec<(&'static str, ColumnStrategy)> {
+    use ColumnStrategy::*;
+    vec![
+        ("id", Required),
+        ("worktree", Required),
+        ("vcs", Nullable),
+        ("name", Nullable),
+        ("icon_url", Nullable),
+        ("icon_url_override", Fallback("icon_url".to_string())),
+        ("icon_color", Nullable),
+        ("time_created", Required),
+        ("time_updated", Required),
+        ("time_initialized", Nullable),
+        ("sandboxes", Required),
+        ("commands", Nullable),
+    ]
+}
+
+pub fn next_session_columns() -> Vec<(&'static str, ColumnStrategy)> {
+    use ColumnStrategy::*;
+    vec![
+        ("id", Required),
+        ("project_id", Required),
+        ("workspace_id", Nullable),
+        ("parent_id", Nullable),
+        ("fork_session_id", Nullable),
+        ("fork_boundary", Nullable),
+        ("slug", Required),
+        ("directory", Required),
+        ("path", Nullable),
+        ("title", Nullable),
+        ("version", Required),
+        ("share_url", Nullable),
+        ("summary_additions", Nullable),
+        ("summary_deletions", Nullable),
+        ("summary_files", Nullable),
+        ("summary_diffs", Nullable),
+        ("metadata", Nullable),
+        ("cost", Required),
+        ("tokens_input", Required),
+        ("tokens_output", Required),
+        ("tokens_reasoning", Required),
+        ("tokens_cache_read", Required),
+        ("tokens_cache_write", Required),
+        ("revert", Nullable),
+        ("permission", Nullable),
+        ("agent", Nullable),
+        ("model", Nullable),
+        ("time_created", Required),
+        ("time_updated", Required),
+        ("time_compacting", Nullable),
+        ("time_archived", Nullable),
+        ("time_suspended", Nullable),
+    ]
+}
+
+pub fn table_columns(db: Db, table: &str) -> Result<Vec<String>, DbError> {
+    let rows = query(
+        db,
+        cols(&["name"]),
+        &format!("FROM pragma_table_info({})", sql_text(table)),
+    )?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            if row.len() == 1 {
+                row.into_iter().next().unwrap()
+            } else {
+                None
+            }
+        })
+        .collect())
+}
+
+pub fn select_next_rows(
+    db: Db,
+    table: &str,
+    definition: &[(&str, ColumnStrategy)],
+) -> Result<Vec<Vec<Option<String>>>, DbError> {
+    let columns = table_columns(db.clone(), table)?;
+    let missing: Vec<&str> = definition
+        .iter()
+        .filter(|(column, strategy)| {
+            *strategy == ColumnStrategy::Required
+                && !columns.iter().any(|c| c == column)
+        })
+        .map(|(column, _)| *column)
+        .collect();
+    if !missing.is_empty() {
+        return Err(DbError::Sqlite_error(format!(
+            "Incompatible opencode-next.db: {} is missing required columns: {}",
+            table,
+            missing.join(", ")
+        )));
+    }
+    if definition
+        .iter()
+        .all(|(column, _)| columns.iter().any(|c| c == column))
+    {
+        return query(
+            db,
+            definition.iter().map(|(c, _)| c.to_string()).collect(),
+            &format!(
+                "FROM \"{}\"{}",
+                table,
+                if table == "session" {
+                    " ORDER BY \"id\" DESC"
+                } else {
+                    ""
+                }
+            ),
+        );
+    }
+    let projection: Vec<String> = definition
+        .iter()
+        .map(|(column, strategy)| {
+            if columns.iter().any(|c| c == column) {
+                format!("\"{}\"", column)
+            } else {
+                match strategy {
+                    ColumnStrategy::Fallback(fallback)
+                        if columns.iter().any(|c| c == fallback) =>
+                    {
+                        format!("\"{}\" AS \"{}\"", fallback, column)
+                    }
+                    _ => format!("NULL AS \"{}\"", column),
+                }
+            }
+        })
+        .collect();
+    let lines = crate::sqlite_store::exec(
+        db,
+        format!(
+            "SELECT {} FROM \"{}\"{};",
+            projection
+                .iter()
+                .map(|p| crate::sqlite_store::encoded_column(p.clone()))
+                .collect::<Vec<String>>()
+                .join(", "),
+            table,
+            if table == "session" {
+                " ORDER BY \"id\" DESC"
+            } else {
+                ""
+            }
+        ),
+    )?;
+    Ok(lines
+        .into_iter()
+        .filter(|line| crate::sqlite_store::is_encoded_row(line.clone()))
+        .map(crate::sqlite_store::decode_row)
+        .collect())
+}
+
+pub fn is_next_database(db: Db) -> Result<bool, DbError> {
+    let project = table_exists(db.clone(), "project")?;
+    let session = table_exists(db.clone(), "session")?;
+    let message = table_exists(db, "session_message")?;
+    Ok(project && session && message)
+}
+
+pub fn open_next(path: &str) -> Result<Option<Db>, DbError> {
+    if !std::path::Path::new(path).exists() {
+        Ok(None)
+    } else {
+        match crate::sqlite_store::open_store(None, Some(false), path.to_string()) {
+            Ok(db) => Ok(Some(db)),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+pub fn count_next_sessions(options: &Options) -> Result<i64, DbError> {
+    match next_path(options) {
+        None => Ok(0),
+        Some(path) => match open_next(&path)? {
+            None => Ok(0),
+            Some(source) => {
+                let result = (|| -> Result<i64, DbError> {
+                    if !is_next_database(source.clone())? {
+                        Ok(0)
+                    } else {
+                        count(source.clone(), "FROM session")
+                    }
+                })();
+                crate::sqlite_store::close(source);
+                result
+            }
+        },
+    }
+}
+
+pub fn sql_opt(value: Option<String>) -> String {
+    crate::sqlite_store::sql_text_opt(value)
+}
+
+pub fn upsert_event_sequence(
+    db: Db,
+    session_id: &str,
+    seq: i64,
+    only_raise: bool,
+) -> Result<(), DbError> {
+    let set = if only_raise {
+        format!("seq = max(event_sequence.seq, {}), owner_id = NULL", seq)
+    } else {
+        format!("seq = {}, owner_id = NULL", seq)
+    };
+    exec(
+        db,
+        &format!(
+            "INSERT INTO event_sequence (aggregate_id, seq) VALUES ({}, {}) ON CONFLICT(aggregate_id) DO UPDATE SET {};",
+            sql_text(session_id),
+            seq,
+            set
+        ),
+    )
+}
+
+fn row_get(
+    definition: &[(&str, ColumnStrategy)],
+    row: &[Option<String>],
+    name: &str,
+) -> Option<String> {
+    for (i, (column, _)) in definition.iter().enumerate() {
+        if *column == name {
+            return row.get(i).cloned().unwrap_or(None);
+        }
+    }
+    None
+}
+
+pub fn import_next_database(
+    db: Db,
+    options: &Options,
+    on_progress: &dyn Fn(i64),
+) -> Result<(), DbError> {
+    let path = match next_path(options) {
+        None => return Ok(()),
+        Some(path) => path,
+    };
+    let source = match open_next(&path)? {
+        None => return Ok(()),
+        Some(source) => source,
+    };
+    let result = import_next_open(db, options, on_progress, &path, source.clone());
+    crate::sqlite_store::close(source);
+    result
+}
+
+fn import_next_open(
+    db: Db,
+    options: &Options,
+    on_progress: &dyn Fn(i64),
+    path: &str,
+    source: Db,
+) -> Result<(), DbError> {
+    if !is_next_database(source.clone())? {
+        (options.on_warning)(format!("Skipped incompatible opencode-next.db: {}", path));
+        return Ok(());
+    }
+    let project_columns = next_project_columns();
+    let session_columns = next_session_columns();
+    let project_rows = select_next_rows(source.clone(), "project", &project_columns)?;
+    let session_rows = select_next_rows(source.clone(), "session", &session_columns)?;
+    let projects: Vec<(String, Vec<Option<String>>)> = project_rows
+        .into_iter()
+        .filter_map(|row| match row.first() {
+            Some(Some(id)) => Some((id.clone(), row)),
+            _ => None,
+        })
+        .collect();
+    for (index, row) in session_rows.iter().enumerate() {
+        let get = |name: &str| row_get(&session_columns, row, name);
+        let session_id = get("id").unwrap_or_default();
+        let project_id = get("project_id").unwrap_or_default();
+        let project = projects
+            .iter()
+            .find(|(id, _)| id == &project_id)
+            .map(|(_, row)| row.clone());
+        let effective_project = if project.is_none() {
+            global_project_id().to_string()
+        } else {
+            project_id.clone()
+        };
+        if project.is_none() {
+            (options.on_warning)(format!(
+                "Reassigned previous V2 session with missing project: {} {}",
+                session_id, project_id
+            ));
+        }
+        let messages = query(
+            source.clone(),
+            cols(&[
+                "id",
+                "session_id",
+                "type",
+                "seq",
+                "time_created",
+                "time_updated",
+                "data",
+            ]),
+            &format!(
+                "FROM session_message WHERE session_id = {} ORDER BY seq",
+                sql_text(&session_id)
+            ),
+        )?;
+        exec(db.clone(), "BEGIN;")?;
+        let work = (|| -> Result<(), DbError> {
+            if let Some(prow) = &project {
+                let pget = |name: &str| row_get(&project_columns, prow, name);
+                exec(
+                    db.clone(),
+                    &format!(
+                        "INSERT OR IGNORE INTO project (id, worktree, vcs, name, icon_url, icon_url_override, icon_color, time_created, time_updated, time_initialized, time_active, sandboxes, commands) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {});",
+                        sql_opt(pget("id")),
+                        sql_opt(pget("worktree")),
+                        sql_opt(pget("vcs")),
+                        sql_opt(pget("name")),
+                        sql_opt(pget("icon_url")),
+                        sql_opt(pget("icon_url_override")),
+                        sql_opt(pget("icon_color")),
+                        sql_opt(pget("time_created")),
+                        sql_opt(pget("time_updated")),
+                        sql_opt(pget("time_initialized")),
+                        sql_opt(pget("time_updated")),
+                        sql_opt(pget("sandboxes")),
+                        sql_opt(pget("commands"))
+                    ),
+                )?;
+            }
+            let existing = query_one(
+                db.clone(),
+                cols(&["id"]),
+                &format!("FROM session_v2 WHERE id = {}", sql_text(&session_id)),
+            )?;
+            if existing.is_some() {
+                return Ok(());
+            }
+            let columns: Vec<&str> =
+                session_columns.iter().map(|(c, _)| *c).collect();
+            let values: Vec<String> = columns
+                .iter()
+                .map(|column| {
+                    if *column == "project_id" {
+                        sql_text(&effective_project)
+                    } else {
+                        sql_opt(get(column))
+                    }
+                })
+                .collect();
+            exec(
+                db.clone(),
+                &format!(
+                    "INSERT INTO session_v2 ({}) VALUES ({});",
+                    columns.join(", "),
+                    values.join(", ")
+                ),
+            )?;
+            for message in &messages {
+                if message.len() == 7 {
+                    if let [Some(id), Some(sid), Some(type_), Some(seq), Some(created), Some(updated), Some(data)] =
+                        message.as_slice()
+                    {
+                        exec(
+                            db.clone(),
+                            &format!(
+                                "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES ({}, {}, {}, {}, {}, {}, {});",
+                                sql_text(id),
+                                sql_text(sid),
+                                sql_text(type_),
+                                seq,
+                                created,
+                                updated,
+                                sql_text(data)
+                            ),
+                        )?;
+                    }
+                }
+            }
+            let last_seq = match messages.last() {
+                Some(message) if message.len() == 7 => match &message[3] {
+                    Some(seq) => seq.parse::<i64>().unwrap_or(-1),
+                    None => -1,
+                },
+                _ => -1,
+            };
+            upsert_event_sequence(db.clone(), &session_id, last_seq, false)
+        })();
+        match work {
+            Ok(()) => {
+                exec(db.clone(), "COMMIT;")?;
+                on_progress(index as i64 + 1);
+            }
+            Err(error) => {
+                let _ = exec(db.clone(), "ROLLBACK;");
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
 }

@@ -1,210 +1,252 @@
-// Ported from lib/video_generation.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
-fn list_exists<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.into_iter().any(|x| f(&x)) }
-fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
-fn list_iter<T: Drop, F: FnMut(T) + Drop>(mut f: F, xs: Vec<T>) { for x in xs { f(x); } }
-fn list_iteri<T: Drop, F: FnMut(i64, T) + Drop>(mut f: F, xs: Vec<T>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
-fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
-fn option_map<T: Drop, U: Drop, F: FnOnce(T) -> U + Drop>(f: F, x: Option<T>) -> Option<U> { x.map(f) }
-fn filename_concat<S: AsRef<str> + Drop, T: AsRef<str> + Drop>(a: S, b: T) -> String { std::path::Path::new(a.as_ref()).join(b.as_ref()).to_string_lossy().into_owned() }
-fn filename_dirname<S: AsRef<str> + Drop>(s: S) -> String { std::path::Path::new(s.as_ref()).parent().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default() }
-fn filename_extension<S: AsRef<str> + Drop>(s: S) -> String { std::path::Path::new(s.as_ref()).extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default() }
-fn hashtbl_create<K: std::hash::Hash + Eq + Drop, V: Drop>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
-fn hashtbl_mem<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &std::collections::HashMap<K, V>, k: &K) -> bool { t.contains_key(k) }
-fn string_concat<S: AsRef<str> + Drop>(sep: &str, parts: Vec<S>) -> String { parts.iter().map(|p| p.as_ref()).collect::<Vec<_>>().join(sep) }
-fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
-fn string_lowercase_ascii<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_ascii_lowercase() }
-fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
-fn sys_file_exists<S: AsRef<str> + Drop>(s: S) -> bool { std::path::Path::new(s.as_ref()).exists() }
-fn unix_getpid<T: Drop, R: Drop>() -> R { panic!("RT-STUB: unix_getpid, C shim not landed (rt/C-SHIM.md)") }
-fn unix_mkdir<T0: Drop, T1: Drop, R: Drop>(_a0: T0, _a1: T1) -> R { panic!("RT-STUB: unix_mkdir, C shim not landed (rt/C-SHIM.md)") }
+// Ported from lib/video_generation.ml (ococ 0.1.249).
+// VideoGeneration service (core/src/video-generation.ts): each job
+// is a kv record under [video:<id>] written once the provider
+// accepted it, so a restart resumes polling. One server per
+// database polls and downloads: the holder of the [video-leader]
+// lease (TTL 1min). Every 5s each server drops records 24h after
+// their job finished (a running job counts as finished at its 2h
+// deadline); finished videos are blobs and stay until deleted.
+// The provider's remote id never leaves this service.
+use crate::blob_store;
+use crate::json::Json;
+use crate::kv;
+use crate::sqlite_store::{self, SqliteStore};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 
-fn int_of_float(x: f64) -> i64 { x as i64 }
-fn string_of_int(n: i64) -> String { n.to_string() }
-fn unix_gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+pub fn prefix() -> &'static str { "video:" }
+pub fn leader_key() -> &'static str { "video-leader" }
+pub fn leader_ttl_ms() -> i64 { 60_000 }
+pub fn poll_interval_s() -> f64 { 5.0 }
+pub fn deadline_ms() -> i64 { 2 * 60 * 60 * 1000 }
+pub fn retention_ms() -> i64 { 24 * 60 * 60 * 1000 }
+pub fn unsupported_message() -> &'static str {
+    "Video generation is not supported in this runtime"
+}
 
-/* VideoGeneration service (core/src/video-generation.ts): each job
-   is a kv record under [video:<id>] written once the provider
-   accepted it, so a restart resumes polling. One server per
-   database polls and downloads: the holder of the [video-leader]
-   lease (TTL 1min). Every 5s each server drops records 24h after
-   their job finished (a running job counts as finished at its 2h
-   deadline); finished videos are blobs and stay until deleted.
-   The provider's remote id never leaves this service. */
-pub fn prefix() {
-"video:"
+// Download failures worth another try (2 retries, exponential 1s).
+pub fn retryable_reason(reason: &str) -> bool {
+    matches!(reason, "provider" | "overloaded" | "rate_limit")
 }
-pub fn leader_key() {
-"video-leader"
-}
-pub fn leader_ttl_ms() {
-60_000
-}
-pub fn poll_interval_s() {
-5.0
-}
-pub fn deadline_ms() {
-2 * 60 * 60 * 1000
-}
-pub fn retention_ms() {
-24 * 60 * 60 * 1000
-}
-pub fn unsupported_message() {
-"Video generation is not supported in this runtime"
 
-/* Download failures worth another try (2 retries, exponential 1s). */
-}
-pub fn retryable_reason<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-  "provider" | "overloaded", "rate_limit" => true,
-  _ => false
-}}
-#[derive(Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Record {
-    Running { remote: String, session_id: Option<String>, name: Option<String>, model: crate::json::Json, location: crate::json::Json, created: i64 },
-    Completed { blobs: Vec<String>, finished: i64, model: crate::json::Json, location: crate::json::Json, created: i64 },
-    Error_record { reason: String, error: String, finished: i64, model: crate::json::Json, location: crate::json::Json, created: i64 },
+    Running {
+        remote: String,
+        session_id: Option<String>,
+        name: Option<String>,
+        model: Json,
+        location: Json,
+        created: i64,
+    },
+    Completed {
+        blobs: Vec<String>,
+        finished: i64,
+        model: Json,
+        location: Json,
+        created: i64,
+    },
+    Error_record {
+        reason: String,
+        error: String,
+        finished: i64,
+        model: Json,
+        location: Json,
+        created: i64,
+    },
 }
-pub fn created_of<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-  Record::Running(r) => r.created,
-  Completed(r) => r.created,
-  Error_record(r) => r.created
-}}
-pub fn model_of<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-  Record::Running(r) => r.model,
-  Completed(r) => r.model,
-  Error_record(r) => r.model
-}}
-pub fn location_of<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-  Record::Running(r) => r.location,
-  Completed(r) => r.location,
-  Error_record(r) => r.location
 
-/* A job that never recorded finishing is treated as finished at
-   its deadline. */
-}}
-pub fn expired<T0: Drop, T1: Drop>(record: T0, now: T1) {
-let finished =
-    match record { /* RT-TODO: match arms/close */
-    Record::Running(r) => r.created + deadline_ms(),
-    Completed(r) => r.finished,
-    Error_record(r) => r.finished;
-  finished + retention_ms <= now
-}}
-pub fn encode<T0: Drop>(record: T0) {
-let fields = |model, location, created|
-    [
-      ("model", model),
-      ("location", location),
-      ("created", crate::json::Json::Number((string_of_int(created)))),
-    ];
-  match record { /* RT-TODO: match arms/close */
-  Record::Running(r) =>       crate::json::Object
-        ([
-           ("status", crate::json::Json::String("running")),
-           ("remote", crate::json::Json::String(r.remote)),
-         ]
-        + (match r.session_id { /* RT-TODO: match arms/close */
-           Some(id) => [ ("sessionID", crate::json::Json::String(id)) ],
-           None => Vec::new())
-        + (match r.name { /* RT-TODO: match arms/close */
-           Some(name) => [ ("name", crate::json::Json::String(name)) ],
-           None => Vec::new())
-        + fields r.model r.location r.created)
-  Completed(r) =>       crate::json::Object
-        ([
-           ("status", crate::json::Json::String("completed")),
-           ("blobs", crate::json::Array (list_map((|id| crate::json::Json::String(id)), r.blobs))),
-           ("finished", crate::json::Json::Number((string_of_int(r.finished)))),
-         ]
-        + fields r.model r.location r.created)
-  Error_record(r) =>       crate::json::Object
-        ([
-           ("status", crate::json::Json::String("error")),
-           ("reason", crate::json::Json::String(r.reason)),
-           ("error", crate::json::Json::String(r.error)),
-           ("finished", crate::json::Json::Number((string_of_int(r.finished)))),
-         ]
-        + fields r.model r.location r.created)
-}}}}
-pub fn decode<T0: Drop>(json: T0) {
-let string = |name|
-    match crate::json::find(name, json, { /* RT-TODO: match arms/close */
-    Some (crate::json::Json::String(value)) => Some(value),
-    _ => None;
-  let int = |name|
-    match crate::json::find(name, json, { /* RT-TODO: match arms/close */
-    Some(value) => option_map int_of_float (crate::json::as_float value),
-    None => None;
-  match (string "status", crate::json::find "model" json, crate::json::find "location" json, int "created") { /* RT-TODO: match arms/close */
-  Some("running"), Some(model), Some(location), Some(created) => (
-      match string "remote" { /* RT-TODO: match arms/close */
-      Some(remote) =>           Some((Running
-               {
-                 remote;
-                 session_id = string "sessionID";
-                 name = string "name";
-                 model;
-                 location;
-                 created;
-               }))
-      None => None),
-  Some("completed"), Some(model), Some(location), Some(created) => (
-      match (crate::json::find "blobs" json, int "finished") { /* RT-TODO: match arms/close */
-      Some (crate::json::Json::Array(items)), Some(finished) =>           let blobs =
-            list_filter_map
-              pub crate: :json::String id => Some(id), _ => None),
-              items;
-          if list_length blobs == list_length items {
-            Some((Completed { blobs; finished; model; location; created }))
-          } else { None
-      _ => None),
-  Some("error"), Some(model), Some(location), Some(created) => (
-      match (string "reason", string "error", int "finished") { /* RT-TODO: match arms/close */
-      Some(reason), Some(error), Some(finished) =>           Some((Error_record { reason; error; finished; model; location; created }))
-      _ => None),
-  _ => None
+pub fn created_of(record: &Record) -> i64 {
+    match record {
+        Record::Running { created, .. } => *created,
+        Record::Completed { created, .. } => *created,
+        Record::Error_record { created, .. } => *created,
+    }
+}
 
-/* Where the job's [index]th video is saved: the path itself for
-   the first, then [cat-1.mp4], [cat-2.mp4], ... (win32 extname
-   for drive/UNC paths, posix for absolute, host otherwise). */
-}}}}})})}}
-pub fn video_path<T0: Drop, T1: Drop>(file: T0, index: T1) {
-if index == 0 { file
-  } else {
-    let windows =
-      let len = string_length(file);
-      (len >= 3
-       && ((file[0] >= 'A' && file[0] <= 'Z')
-          || (file[0] >= 'a' && file[0] <= 'z'))
-       && file[1] = ':'
-       && (file[2] = '\\' || file[2] = '/'))
-      || (len >= 2 && file[0] = '\\' && file[1] = '\\')
-      || (len >= 2 && file[0] = '/' && file[1] = '/');
-    let extension =
-      if windows {
-        /* path.win32.extname: last dot after last separator */
-        let /* RT-TODO: local rec fn */ last_sep i =
-          if i < 0 { -1
-          } else { if file[i] = '\\' || file[i] = '/' { i
-          } else { last_sep (i - 1);
-        let sep = last_sep (string_length(file) - 1);
-        let base =
-          string_sub(file, (sep + 1), (string_length(file) - sep - 1));
-        if base == "." || base = ".." { ""
+pub fn model_of(record: &Record) -> Json {
+    match record {
+        Record::Running { model, .. } => model.clone(),
+        Record::Completed { model, .. } => model.clone(),
+        Record::Error_record { model, .. } => model.clone(),
+    }
+}
+
+pub fn location_of(record: &Record) -> Json {
+    match record {
+        Record::Running { location, .. } => location.clone(),
+        Record::Completed { location, .. } => location.clone(),
+        Record::Error_record { location, .. } => location.clone(),
+    }
+}
+
+// A job that never recorded finishing is treated as finished at
+// its deadline.
+pub fn expired(record: &Record, now: i64) -> bool {
+    let finished = match record {
+        Record::Running { created, .. } => created + deadline_ms(),
+        Record::Completed { finished, .. } => *finished,
+        Record::Error_record { finished, .. } => *finished,
+    };
+    finished + retention_ms() <= now
+}
+
+pub fn encode(record: &Record) -> Json {
+    let fields = |model: &Json, location: &Json, created: i64| {
+        vec![
+            ("model".to_string(), model.clone()),
+            ("location".to_string(), location.clone()),
+            ("created".to_string(), Json::Number(created.to_string())),
+        ]
+    };
+    match record {
+        Record::Running { remote, session_id, name, model, location, created } => {
+            let mut out = vec![
+                ("status".to_string(), Json::String("running".to_string())),
+                ("remote".to_string(), Json::String(remote.clone())),
+            ];
+            if let Some(id) = session_id {
+                out.push(("sessionID".to_string(), Json::String(id.clone())));
+            }
+            if let Some(name) = name {
+                out.push(("name".to_string(), Json::String(name.clone())));
+            }
+            out.extend(fields(model, location, *created));
+            Json::Object(out)
+        }
+        Record::Completed { blobs, finished, model, location, created } => {
+            let mut out = vec![
+                ("status".to_string(), Json::String("completed".to_string())),
+                (
+                    "blobs".to_string(),
+                    Json::Array(
+                        blobs.iter().map(|id| Json::String(id.clone())).collect(),
+                    ),
+                ),
+                ("finished".to_string(), Json::Number(finished.to_string())),
+            ];
+            out.extend(fields(model, location, *created));
+            Json::Object(out)
+        }
+        Record::Error_record { reason, error, finished, model, location, created } => {
+            let mut out = vec![
+                ("status".to_string(), Json::String("error".to_string())),
+                ("reason".to_string(), Json::String(reason.clone())),
+                ("error".to_string(), Json::String(error.clone())),
+                ("finished".to_string(), Json::Number(finished.to_string())),
+            ];
+            out.extend(fields(model, location, *created));
+            Json::Object(out)
+        }
+    }
+}
+
+pub fn decode(json: &Json) -> Option<Record> {
+    let string = |name: &str| match crate::json::find(name, json) {
+        Some(Json::String(value)) => Some(value),
+        _ => None,
+    };
+    let int = |name: &str| {
+        crate::json::find(name, json)
+            .and_then(|value| crate::json::as_float(&value))
+            .map(|value| value as i64)
+    };
+    let status = string("status")?;
+    let model = crate::json::find("model", json)?;
+    let location = crate::json::find("location", json)?;
+    let created = int("created")?;
+    match status.as_str() {
+        "running" => Some(Record::Running {
+            remote: string("remote")?,
+            session_id: string("sessionID"),
+            name: string("name"),
+            model,
+            location,
+            created,
+        }),
+        "completed" => {
+            let items = match crate::json::find("blobs", json) {
+                Some(Json::Array(items)) => items,
+                _ => return None,
+            };
+            let finished = int("finished")?;
+            let blobs: Vec<String> = items
+                .iter()
+                .filter_map(|item| match item {
+                    Json::String(id) => Some(id.clone()),
+                    _ => None,
+                })
+                .collect();
+            if blobs.len() == items.len() {
+                Some(Record::Completed { blobs, finished, model, location, created })
+            } else {
+                None
+            }
+        }
+        "error" => Some(Record::Error_record {
+            reason: string("reason")?,
+            error: string("error")?,
+            finished: int("finished")?,
+            model,
+            location,
+            created,
+        }),
+        _ => None,
+    }
+}
+
+// Where the job's [index]th video is saved: the path itself for
+// the first, then [cat-1.mp4], [cat-2.mp4], ... (win32 extname
+// for drive/UNC paths, posix for absolute, host otherwise).
+pub fn video_path(file: &str, index: i64) -> String {
+    if index == 0 {
+        return file.to_string();
+    }
+    let bytes = file.as_bytes();
+    let windows = (file.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/'))
+        || (file.len() >= 2 && bytes[0] == b'\\' && bytes[1] == b'\\')
+        || (file.len() >= 2 && bytes[0] == b'/' && bytes[1] == b'/');
+    let extension: String = if windows {
+        // path.win32.extname: last dot after last separator
+        let sep = file.rfind(|c| c == '\\' || c == '/');
+        let base = match sep {
+            Some(sep) => &file[sep + 1..],
+            None => file,
+        };
+        if base == "." || base == ".." {
+            String::new()
         } else {
-          match string_rindex_opt(base, '.') { /* RT-TODO: match arms/close */
-          Some(0) => "",
-          Some(dot) => string_sub(base, dot, (string_length(base) - dot)),
-          None => ""
-      } else { filename_extension(file);
-    string_sub(file, 0, (string_length(file) - string_length(extension)))
-    + format!("-{}", index) + extension
+            match base.rfind('.') {
+                Some(0) | None => String::new(),
+                Some(dot) => base[dot..].to_string(),
+            }
+        }
+    } else {
+        // Filename.extension: suffix from the last dot of the
+        // basename, empty when the dot leads the basename.
+        let base = match file.rfind('/') {
+            Some(sep) => &file[sep + 1..],
+            None => file,
+        };
+        match base.rfind('.') {
+            Some(0) | None => String::new(),
+            Some(dot) => base[dot..].to_string(),
+        }
+    };
+    format!(
+        "{}-{}{}",
+        &file[..file.len() - extension.len()],
+        index,
+        extension
+    )
+}
 
-/* formatVideoMessage / toJobProgress over a running status'
-   progress fields (queue/refining/rendered/window/step/phase). */
-}}}}}}}
-#[derive(Drop)]
+// formatVideoMessage / toJobProgress over a running status'
+// progress fields (queue/refining/rendered/window/step/phase).
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ProgressFields {
     pub queue_position: Option<f64>,
     pub queue_wait_seconds: Option<f64>,
@@ -220,440 +262,719 @@ pub struct ProgressFields {
     pub eta_seconds: Option<f64>,
     pub preview_urls: Vec<String>,
 }
-pub fn empty_progress() {
-ProgressFields { queue_position: None, queue_wait_seconds: None, phase: None, refine_step: None, refine_total: None, rendered_seconds: None, window: None, total_windows: None, step: None, total_steps: None, progress: None, eta_seconds: None, preview_urls: Vec::new() }}
-pub fn round<T0: Drop>(value: T0) {
-int_of_float((float_round value))
-}
-pub fn format_video_message<T0: Drop>(status: T0) {
-match status.queue_position { /* RT-TODO: match arms/close */
-  Some(position) if position > 0. =>       let parts = [ format!("Queued (#{})", (round(position))) ];
-      let parts =
-        match status.queue_wait_seconds { /* RT-TODO: match arms/close */
-        Some(wait) if wait > 0. =>             parts + [ format!("~{}s wait", (round(wait))) ],
-        _ => parts;
-      Some((string_concat(" \u{b7} ", parts)))
-  _ =>       let refining =
-        match status.phase { /* RT-TODO: match arms/close */
-        Some(phase) => string_lowercase_ascii(phase) = "refining",
-        None => false;
-      if refining {
-        match (status.refine_step, status.refine_total) { /* RT-TODO: match arms/close */
-        Some(step), Some(total) =>             Some
-              (format!("Refining {} of {}", (round(step)), (round(total))))
-        _ => Some("Refining")
-      } else {
-        let parts = Vec::new();
-        let parts =
-          match status.rendered_seconds { /* RT-TODO: match arms/close */
-          Some(rendered) =>               parts + [ format!("{}s rendered", (round(rendered))) ],
-          None => parts;
-        let parts =
-          match (status.window, status.total_windows) { /* RT-TODO: match arms/close */
-          Some(window), Some(total) =>               parts
-              + [ format!("Window {}/{}", (round(window)), (round(total))) ]
-          _ => parts;
-        let parts =
-          match (status.step, status.total_steps) { /* RT-TODO: match arms/close */
-          Some(step), Some(total) if total > 0. =>               parts
-              + [ format!("Step {}/{}", (round(step)), (round(total))) ]
-          _ => parts;
-        if parts != Vec::new() { Some((string_concat(" \u{b7} ", parts)))
-        } else {
-          match status.phase { /* RT-TODO: match arms/close */
-          Some(phase) if phase != "" =>               Some
-                (string_make 1 (char_uppercase_ascii phase[0])
-                + string_sub(phase, 1, (string_length(phase) - 1)))
-          _ => None
-}}}}}}}}}}}
-pub fn to_job_progress<T0: Drop, T1: Drop>(status: T0, progress_fields: T1) {
-let queued =
-    match status.queue_position { /* RT-TODO: match arms/close */ Some(p) => p > 0., None => false;
-  let refining =
-    match status.phase { /* RT-TODO: match arms/close */
-    Some(phase) => string_lowercase_ascii(phase) = "refining",
-    None => false;
-  let progress, total =
-    match status.progress { /* RT-TODO: match arms/close */
-    Some(_) as progress => (progress, None),
-    None =>         if refining {
-          match (status.refine_step, status.refine_total) { /* RT-TODO: match arms/close */
-          Some(step), Some(total) if total > 0. => (Some(step), Some(total)),
-          _ => (None, None)
-        } else {
-          match (status.window, status.total_windows) { /* RT-TODO: match arms/close */
-          Some(window), Some(total) if total > 0. =>               (Some(window), Some(total)),
-          _ => (
-              match (status.step, status.total_steps) { /* RT-TODO: match arms/close */
-              Some(step), Some(total) if total > 0. =>                   (Some(step), Some(total)),
-              _ => (None, None));
-  let number = |name| match _arg { /* RT-TODO: function arms/close */
-    Some(value) => [ (name, crate::json::Json::Number((format!("{}", value)))) ],
-    None => Vec::new();
-  let fields =
-    number "progress" progress + number "total" total
-    + (match format_video_message(status) { /* RT-TODO: match arms/close */
-       Some(message) => [ ("message", crate::json::Json::String(message)) ],
-       None => Vec::new())
-    + (match match status.phase { /* RT-TODO: match arms/close */
-         Some(_) as phase => phase,
-         None => if queued { Some("queued") } else { None
-       with
-       Some(phase) => [ ("phase", crate::json::Json::String(phase)) ],
-       None => Vec::new())
-    + number "etaSeconds" status.eta_seconds
-    +     if status.preview_urls = Vec::new() { Vec::new()
-    } else {
-      [
-        ( "previews",
-          crate::json::Array (ListMap (|Url| crate::json::Json::String(Url)) Status.preview_urls)
-        ),
-      ];
-  if fields == Vec::new() { None } else { Some (crate::json::Json::Object(fields) }
 
-/* ---------- blob storage (blob-store.ts over blob_v2) ---------- */
-}}}}}}}}}}}}}
-pub fn blob_kind_of_mime<T0: Drop>(mime: T0) {
-let has = |prefix|
-    string_length(mime) >= string_length(prefix())
-    && string_sub(mime, 0, (string_length(prefix))) = prefix();
-  if has "image/" { "image"
-  } else { if has "video/" { "video"
-  } else { if has "audio/" { "audio"
-  } else { "file"
-}}}}
-pub fn mkdir_p<T0: Drop>(dir: T0) {
-let /* RT-TODO: local rec fn */ go path =
-    if path != "/" && path != "." && path != "" && !(sys_file_exists(path)) { {
-      go (filename_dirname(path));
-      unix_mkdir(path, 0o700)
+pub fn empty_progress() -> ProgressFields {
+    ProgressFields {
+        queue_position: None,
+        queue_wait_seconds: None,
+        phase: None,
+        refine_step: None,
+        refine_total: None,
+        rendered_seconds: None,
+        window: None,
+        total_windows: None,
+        step: None,
+        total_steps: None,
+        progress: None,
+        eta_seconds: None,
+        preview_urls: Vec::new(),
+    }
+}
+
+pub fn round(value: f64) -> i64 {
+    value.round() as i64
+}
+
+pub fn format_video_message(status: &ProgressFields) -> Option<String> {
+    if let Some(position) = status.queue_position {
+        if position > 0.0 {
+            let mut parts = vec![format!("Queued (#{})", round(position))];
+            if let Some(wait) = status.queue_wait_seconds {
+                if wait > 0.0 {
+                    parts.push(format!("~{}s wait", round(wait)));
+                }
+            }
+            return Some(parts.join(" \u{b7} "));
+        }
+    }
+    let refining = status
+        .phase
+        .as_ref()
+        .map(|phase| phase.to_ascii_lowercase() == "refining")
+        .unwrap_or(false);
+    if refining {
+        return match (status.refine_step, status.refine_total) {
+            (Some(step), Some(total)) => {
+                Some(format!("Refining {} of {}", round(step), round(total)))
+            }
+            _ => Some("Refining".to_string()),
+        };
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(rendered) = status.rendered_seconds {
+        parts.push(format!("{}s rendered", round(rendered)));
+    }
+    if let (Some(window), Some(total)) = (status.window, status.total_windows) {
+        parts.push(format!("Window {}/{}", round(window), round(total)));
+    }
+    if let (Some(step), Some(total)) = (status.step, status.total_steps) {
+        if total > 0.0 {
+            parts.push(format!("Step {}/{}", round(step), round(total)));
+        }
+    }
+    if !parts.is_empty() {
+        Some(parts.join(" \u{b7} "))
+    } else {
+        match &status.phase {
+            Some(phase) if !phase.is_empty() => {
+                let mut chars = phase.chars();
+                let first = chars.next().unwrap().to_ascii_uppercase();
+                Some(format!("{}{}", first, chars.as_str()))
+            }
+            _ => None,
+        }
+    }
+}
+
+// OCaml Printf "%g": 6 significant digits, trailing zeros dropped.
+fn fmt_g(value: f64) -> String {
+    if value == 0.0 {
+        return "0".to_string();
+    }
+    let exponent = value.abs().log10().floor() as i32;
+    if exponent < -4 || exponent >= 6 {
+        let mantissa = value / 10f64.powi(exponent);
+        let mut text = format!("{:.5}", mantissa);
+        while text.contains('.') && text.ends_with('0') {
+            text.pop();
+        }
+        if text.ends_with('.') {
+            text.pop();
+        }
+        format!("{}e{}{:02}", text, if exponent < 0 { "-" } else { "+" }, exponent.abs())
+    } else {
+        let decimals = (5 - exponent).max(0) as usize;
+        let mut text = format!("{:.*}", decimals, value);
+        if text.contains('.') {
+            while text.ends_with('0') {
+                text.pop();
+            }
+            if text.ends_with('.') {
+                text.pop();
+            }
+        }
+        text
+    }
+}
+
+pub fn to_job_progress(status: &ProgressFields) -> Option<Json> {
+    let queued = status.queue_position.map(|p| p > 0.0).unwrap_or(false);
+    let refining = status
+        .phase
+        .as_ref()
+        .map(|phase| phase.to_ascii_lowercase() == "refining")
+        .unwrap_or(false);
+    let (progress, total) = match status.progress {
+        Some(progress) => (Some(progress), None),
+        None => {
+            if refining {
+                match (status.refine_step, status.refine_total) {
+                    (Some(step), Some(total)) if total > 0.0 => {
+                        (Some(step), Some(total))
+                    }
+                    _ => (None, None),
+                }
+            } else {
+                match (status.window, status.total_windows) {
+                    (Some(window), Some(total)) if total > 0.0 => {
+                        (Some(window), Some(total))
+                    }
+                    _ => match (status.step, status.total_steps) {
+                        (Some(step), Some(total)) if total > 0.0 => {
+                            (Some(step), Some(total))
+                        }
+                        _ => (None, None),
+                    },
+                }
+            }
+        }
     };
-  go dir
-}}
-#[derive(Drop)]
-pub struct Service {
-    pub db: crate::sqlite_store::SqliteStore,
-    pub blob_dir: String,
-    pub owner: String,
-    pub mutex: std::sync::Mutex<()>,
-    pub checking: std::collections::HashMap<String, ()>,
+    let mut fields: Vec<(String, Json)> = Vec::new();
+    if let Some(value) = progress {
+        fields.push(("progress".to_string(), Json::Number(fmt_g(value))));
+    }
+    if let Some(value) = total {
+        fields.push(("total".to_string(), Json::Number(fmt_g(value))));
+    }
+    if let Some(message) = format_video_message(status) {
+        fields.push(("message".to_string(), Json::String(message)));
+    }
+    let phase = match &status.phase {
+        Some(phase) => Some(phase.clone()),
+        None => {
+            if queued {
+                Some("queued".to_string())
+            } else {
+                None
+            }
+        }
+    };
+    if let Some(phase) = phase {
+        fields.push(("phase".to_string(), Json::String(phase)));
+    }
+    if let Some(value) = status.eta_seconds {
+        fields.push(("etaSeconds".to_string(), Json::Number(fmt_g(value))));
+    }
+    if !status.preview_urls.is_empty() {
+        fields.push((
+            "previews".to_string(),
+            Json::Array(
+                status
+                    .preview_urls
+                    .iter()
+                    .map(|url| Json::String(url.clone()))
+                    .collect(),
+            ),
+        ));
+    }
+    if fields.is_empty() {
+        None
+    } else {
+        Some(Json::Object(fields))
+    }
+}
+
+// ---------- blob storage (blob-store.ts over blob_v2) ----------
+
+pub fn blob_kind_of_mime(mime: &str) -> &'static str {
+    if mime.starts_with("image/") {
+        "image"
+    } else if mime.starts_with("video/") {
+        "video"
+    } else if mime.starts_with("audio/") {
+        "audio"
+    } else {
+        "file"
+    }
+}
+
+pub fn mkdir_p(dir: &str) {
+    if dir != "/" && dir != "." && !dir.is_empty()
+        && !std::path::Path::new(dir).exists()
+    {
+        let parent = match dir.rfind('/') {
+            Some(0) => "/",
+            Some(i) => &dir[..i],
+            None => ".",
+        };
+        mkdir_p(parent);
+        // OCaml Unix.mkdir 0o700 raises on failure; keep it loud.
+        std::fs::create_dir(dir)
+            .unwrap_or_else(|e| panic!("mkdir {dir}: {e}"));
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(
+                dir,
+                std::fs::Permissions::from_mode(0o700),
+            );
+        }
+    }
+}
+
+#[derive(Clone, Debug, Drop)]
+pub struct ServiceState {
+    pub checking: HashSet<String>,
     pub polling: bool,
     pub wake: bool,
 }
-pub fn make_service<T0: Drop, T1: Drop>(db: T0, blob_dir: T1) /* RT-TODO: labelled/optional params */ {
-Service { db: db, blob_dir: blob_dir, owner: format!("{}-{}-{}", (unix_getpid ()))
-        (int_of_float((unix_gettimeofday () * 1000.)))
-        (random_int 1_000_000_000), mutex: mutex_create (), checking: hashtbl_create(8), polling: false, wake: false }}
-pub fn blob_file<T0: Drop, T1: Drop>(service: T0, hash: T1) {
-filename_concat(service.blob_dir, hash)
 
-/* Video downloads land through the generic BlobStore
-   (video-generation.ts blobs.write(stream, {sessionID, name})):
-   the provider mime is the claimed type, the sniffed type wins
-   when the bytes carry one. */
+#[derive(Clone, Drop)]
+pub struct Service {
+    pub db: SqliteStore,
+    pub blob_dir: String,
+    pub owner: String,
+    pub state: Arc<Mutex<ServiceState>>,
 }
-pub fn write_blob<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop>(service: T0, session_id: T1, name: T2, mime: T3, bytes: T4) /* RT-TODO: labelled/optional params */ {
-match crate::blob_store::write(service.db, service.blob_dir, session_id, name, mime, bytes) { /* RT-TODO: match arms/close */
-  Ok(info) => (
-      match crate::json::find("id", info, { /* RT-TODO: match arms/close */
-      Some (crate::json::Json::String(id)) => Ok(id),
-      _ => Err("blob write returned no id"))),
-  Err(error) => Err((crate::blob_store::error_message(error)))
-}}}
-pub fn blob_info<T0: Drop, T1: Drop>(service: T0, id: T1) {
-match crate::blob_store::get(service.db, id, { /* RT-TODO: match arms/close */
-  Ok(info) =>       /* A completed video whose file vanished reads as missing. */
-      (match crate::blob_store::find_row(service.db, id, { /* RT-TODO: match arms/close */
-      Some(row)
-        when crate::blob_store::is_hash row.crate::blob_store::hash
-             && sys_file_exists (blob_file service row.crate::blob_store::hash) =>           Some(info),
-      _ => None)),
-  Err(_) => None
-}})}
-pub fn blob_bytes<T0: Drop, T1: Drop>(service: T0, id: T1) {
-match crate::blob_store::content(service.db, service.blob_dir, id, (), { /* RT-TODO: match arms/close */
-  Ok((_, Vec<u8>)) => Some(Vec<u8>),
-  Err(_) => None
-})}
-pub fn remove_blob<T0: Drop, T1: Drop>(service: T0, id: T1) {
-let _ = (crate::blob_store::remove(service.db, service.blob_dir, id))
 
-/* ---------- records ---------- */
+pub fn make_service(db: SqliteStore, blob_dir: &str) -> Service {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    // Random.int 1_000_000_000 from /dev/urandom (xorshift fallback).
+    let random = {
+        let mut buf = [0u8; 8];
+        let read = std::fs::File::open("/dev/urandom")
+            .and_then(|mut f| {
+                use std::io::Read;
+                f.read_exact(&mut buf)
+            })
+            .is_ok();
+        let mut state = if read {
+            u64::from_le_bytes(buf)
+        } else {
+            (now_ms as u64) ^ ((std::process::id() as u64) << 32) | 1
+        };
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % 1_000_000_000) as i64
+    };
+    Service {
+        db,
+        blob_dir: blob_dir.to_string(),
+        owner: format!("{}-{}-{}", std::process::id(), now_ms, random),
+        state: Arc::new(Mutex::new(ServiceState {
+            checking: HashSet::new(),
+            polling: false,
+            wake: false,
+        })),
+    }
 }
-pub fn load<T0: Drop, T1: Drop>(service: T0, id: T1) {
-match crate::kv::get(service.db, (prefix() + id), { /* RT-TODO: match arms/close */
-  Some(json) => decode(json),
-  None => None
-})}
-pub fn store<T0: Drop, T1: Drop, T2: Drop>(service: T0, id: T1, record: T2) {
-crate::kv::set(Service.db, (Prefix + Id), (Encode Record))
+
+pub fn blob_file(service: &Service, hash: &str) -> String {
+    format!("{}/{}", service.blob_dir, hash)
 }
-pub fn remove_record<T0: Drop, T1: Drop>(service: T0, id: T1) {
-crate::kv::remove(Service.db, (Prefix + Id))
+
+// Video downloads land through the generic BlobStore
+// (video-generation.ts blobs.write(stream, {sessionID, name})):
+// the provider mime is the claimed type, the sniffed type wins
+// when the bytes carry one.
+pub fn write_blob(
+    service: &Service,
+    session_id: Option<&str>,
+    name: Option<&str>,
+    mime: Option<&str>,
+    bytes: &str,
+) -> Result<String, String> {
+    let mut db = service.db.clone();
+    match blob_store::write(&mut db, &service.blob_dir, session_id, name, mime, bytes) {
+        Ok(info) => match crate::json::find("id", &info) {
+            Some(Json::String(id)) => Ok(id),
+            _ => Err("blob write returned no id".to_string()),
+        },
+        Err(error) => Err(blob_store::error_message(&error)),
+    }
 }
-#[derive(Drop)]
+
+pub fn blob_info(service: &Service, id: &str) -> Option<Json> {
+    let mut db = service.db.clone();
+    match blob_store::get(&mut db, id) {
+        Ok(info) => {
+            // A completed video whose file vanished reads as missing.
+            match blob_store::find_row(&mut db, id) {
+                Some(row)
+                    if blob_store::is_hash(&row.hash)
+                        && std::path::Path::new(&blob_file(service, &row.hash))
+                            .exists() =>
+                {
+                    Some(info)
+                }
+                _ => None,
+            }
+        }
+        Err(_) => None,
+    }
+}
+
+pub fn blob_bytes(service: &Service, id: &str) -> Option<String> {
+    let mut db = service.db.clone();
+    match blob_store::content(&mut db, &service.blob_dir, id, None) {
+        Ok((_, bytes)) => Some(bytes),
+        Err(_) => None,
+    }
+}
+
+pub fn remove_blob(service: &Service, id: &str) {
+    let mut db = service.db.clone();
+    let _ = blob_store::remove(&mut db, &service.blob_dir, id);
+}
+
+// ---------- records ----------
+
+pub fn load(service: &Service, id: &str) -> Option<Record> {
+    match kv::get(service.db.clone(), &format!("{}{}", prefix(), id)) {
+        Some(json) => decode(&json),
+        None => None,
+    }
+}
+
+pub fn store(service: &Service, id: &str, record: &Record) {
+    kv::set(
+        service.db.clone(),
+        &format!("{}{}", prefix(), id),
+        encode(record),
+    )
+}
+
+pub fn remove_record(service: &Service, id: &str) {
+    kv::remove(service.db.clone(), &format!("{}{}", prefix(), id))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub enum Outcome {
     Completed_outcome(Vec<String>),
-    Error_outcome(String , String),
-
-/* Writes the outcome only if the job is still running; one
-   cancelled meanwhile keeps its record and drops what this server
-   downloaded. Returns whether the write landed. */
+    Error_outcome(String, String),
 }
-pub fn finish<T0: Drop, T1: Drop, T2: Drop>(service: T0, id: T1, job: T2) {
-let record =
-    match outcome { /* RT-TODO: match arms/close */
-    Outcome::Completed_outcome(blobs) =>         Completed
-          {
-            blobs;
-            finished = now;
-            model = model_of(job);
-            location = location_of(job);
-            created = created_of(job);
+
+// Writes the outcome only if the job is still running; one
+// cancelled meanwhile keeps its record and drops what this server
+// downloaded. Returns whether the write landed.
+pub fn finish(
+    service: &Service,
+    id: &str,
+    job: &Record,
+    outcome: &Outcome,
+    now: i64,
+) -> bool {
+    let record = match outcome {
+        Outcome::Completed_outcome(blobs) => Record::Completed {
+            blobs: blobs.clone(),
+            finished: now,
+            model: model_of(job),
+            location: location_of(job),
+            created: created_of(job),
+        },
+        Outcome::Error_outcome(reason, error) => Record::Error_record {
+            reason: reason.clone(),
+            error: error.clone(),
+            finished: now,
+            model: model_of(job),
+            location: location_of(job),
+            created: created_of(job),
+        },
+    };
+    let updated = match sqlite_store::exec(
+        service.db.clone(),
+        format!(
+            "UPDATE kv SET value = {}, time_updated = {} WHERE key = {} AND json_extract(value, '$.status') = 'running' RETURNING key;",
+            sqlite_store::sql_text(crate::json::to_string(&encode(&record))),
+            now,
+            sqlite_store::sql_text(format!("{}{}", prefix(), id)),
+        ),
+    ) {
+        Ok(lines) => lines.iter().any(|line| !line.trim().is_empty()),
+        Err(_) => false,
+    };
+    if !updated {
+        if let Outcome::Completed_outcome(blobs) = outcome {
+            for blob in blobs {
+                remove_blob(service, blob);
+            }
+        }
+    }
+    updated
 }
-    Outcome::Error_outcome (reason, error) =>         Error_record
-          {
-            reason;
-            error;
-            finished = now;
-            model = model_of(job);
-            location = location_of(job);
-            created = created_of(job);
-          };
-  let updated =
-    match
-      crate::sqlite_store::exec(Service.db)
-        ("UPDATE kv SET value = "
-        + crate::sqlite_store::sql_text((crate::json::to_string((encode record))))
-        + ", time_updated = " + string_of_int(now) + " WHERE key = "
-        + crate::sqlite_store::sql_text((prefix() + id))
-        + " AND json_extract(value, '$.status') = 'running' RETURNING key;")
-    with
-    Ok(lines) => list_exists((|line| string_trim(line) != ""), lines),
-    Err(_) => false;
-  if (!updated) && match outcome { /* RT-TODO: match arms/close */ Outcome::Completed_outcome(_) => true, _ => false {
-    (match outcome { /* RT-TODO: match arms/close */
-     Outcome::Completed_outcome(blobs) =>          list_iter((remove_blob service), blobs),
-     Outcome::Error_outcome(_) => ());
-  updated
 
-/* Public job shape (schema/generate.ts VideoJob): running, error
-   with reason, or completed with blob infos (deleted blobs
-   dropped; all gone is NotFound). */
-}}}}}
-pub fn public_job<T0: Drop, T1: Drop, T2: Drop>(service: T0, id: T1, now: T2) {
-match load(service, id) { /* RT-TODO: match arms/close */
-  None => None,
-  Some(record) if expired record now => None,
-  Some (Record::Running(_)) =>       Some
-        (crate::json::Object
-           [ ("id", crate::json::Json::String(id)), ("status", crate::json::Json::String("running")) ])
-  Some (Error_record(r)) =>       Some
-        (crate::json::Object
-           [
-             ("id", crate::json::Json::String(id)),
-             ("status", crate::json::Json::String("error")),
-             ("reason", crate::json::Json::String(r.reason)),
-             ("error", crate::json::Json::String(r.error)),
-           ])
-  Some (Completed(r)) =>       let infos = list_filter_map((blob_info service), r.blobs);
-      if infos == Vec::new() { None
-      } else {
-        Some
-          (crate::json::Object
-             [
-               ("id", crate::json::Json::String(id)),
-               ("status", crate::json::Json::String("completed")),
-               ("blobs", crate::json::Json::Array(infos)),
-             ])
+// Public job shape (schema/generate.ts VideoJob): running, error
+// with reason, or completed with blob infos (deleted blobs
+// dropped; all gone is NotFound).
+pub fn public_job(service: &Service, id: &str, now: i64) -> Option<Json> {
+    let record = load(service, id)?;
+    if expired(&record, now) {
+        return None;
+    }
+    match &record {
+        Record::Running { .. } => Some(Json::Object(vec![
+            ("id".to_string(), Json::String(id.to_string())),
+            ("status".to_string(), Json::String("running".to_string())),
+        ])),
+        Record::Error_record { reason, error, .. } => Some(Json::Object(vec![
+            ("id".to_string(), Json::String(id.to_string())),
+            ("status".to_string(), Json::String("error".to_string())),
+            ("reason".to_string(), Json::String(reason.clone())),
+            ("error".to_string(), Json::String(error.clone())),
+        ])),
+        Record::Completed { blobs, .. } => {
+            let infos: Vec<Json> =
+                blobs.iter().filter_map(|blob| blob_info(service, blob)).collect();
+            if infos.is_empty() {
+                None
+            } else {
+                Some(Json::Object(vec![
+                    ("id".to_string(), Json::String(id.to_string())),
+                    ("status".to_string(), Json::String("completed".to_string())),
+                    ("blobs".to_string(), Json::Array(infos)),
+                ]))
+            }
+        }
+    }
+}
 
-/* ---------- polling ---------- */
-}}}
-#[derive(Drop)]
+// ---------- polling ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Downloaded {
     pub bytes: String,
     pub mime: String,
     pub duration_ms: Option<i64>,
 }
-#[derive(Drop)]
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ProviderStatus {
     Status_running(ProgressFields),
     Status_completed,
     Status_failed(String),
     Status_other(String),
 }
-#[derive(Drop)]
+
+#[derive(Clone, Drop)]
 pub struct Callbacks {
-    pub status: Box<dyn Fn(String, Record) -> Result<ProviderStatus, String> + Drop>,
-    /* RT-TODO: field / * Download every video, all or nothing; error is
-     (reason, message) for the retryable-reason check. */
-  pub download: Box<dyn Fn(String, Record) -> Result<Vec<Downloaded>, (String, String)>>,
-    pub cancel: Box<dyn Fn(String, Record) -> () + Drop>,
-    pub progress: Box<dyn Fn(String, crate::json::Json) -> () + Drop>,
-}
-pub fn check<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop>(service: T0, callbacks: T1, retry_delay_s: T2, id: T3, now: T4) /* RT-TODO: labelled/optional params */ {
-match load(service, id) { /* RT-TODO: match arms/close */
-  Some((Running r as job)) =>       if now >= r.created + deadline_ms {
-        let _ =
-          (finish(service, id, job)
-             (Outcome::Error_outcome
-                ( "unknown",
-                  "The provider had no result 2h after submission" ))
-             now)
-      } else {
-        /* A status read that fails is tried again at the next
-           check: The Provider May Be Briefly Unavailable. */
-        let status =
-          match callbacks.status id job { /* RT-TODO: match arms/close */
-          Ok(status) => status,
-          Err(_) => ProviderStatus::Status_running(empty_progress());
-        (match status { /* RT-TODO: match arms/close */
-         ProviderStatus::Status_running(fields) => (
-             match to_job_progress(fields, { /* RT-TODO: match arms/close */
-             Some(progress) => callbacks.progress id progress,
-             None => ())),
-         ProviderStatus::Status_failed(message) =>              let _ =
-               (finish(service, id, job)
-                  (Outcome::Error_outcome ("failed", message))
-                  now)
-         ProviderStatus::Status_other(other) =>              let _ =
-               (finish(service, id, job)
-                  (Outcome::Error_outcome
-                     ( other,
-                       format!("The provider reported the job as {}")
-                         other ))
-                  now)
-         ProviderStatus::Status_completed =>              let /* RT-TODO: local rec fn */ attempt retries_left delay =
-               match callbacks.download id job { /* RT-TODO: match arms/close */
-               Ok(videos) => Ok(videos)
-               Err((reason, _message))
-                 if retries_left > 0 && retryable_reason(reason) =>                    if delay > 0. { thread_delay delay;
-                   attempt (retries_left - 1) (delay * 2.)
-               Err((_reason, message)) => Err(message);
-             let outcome =
-               match attempt 2 retry_delay_s { /* RT-TODO: match arms/close */
-               Err(message) => Outcome::Error_outcome ("failed", message),
-               Ok(videos) =>                    /* All or nothing: a job never reports only some
-                      of its videos; an empty video fails it. */
-                   let mut written = Vec::new();
-                   let mut failure = None;
-                   list_iteri
-                     (|index video|                        if failure = None {
-                         if video.bytes == "" {
-                           failure =
-                             Some("The provider returned an empty video")
-                         } else {
-                           match
-                             write_blob service r.session_id
-                               video.mime 
-                                 (option_map
-                                    (|name| video_path(name, index))
-                                    r.name)
-                               video.bytes
-                           with
-                           Ok(blob) => written = written + [ blob ],
-                           Err(message) => failure = Some(message))
-                     videos;
-                   (match failure { /* RT-TODO: match arms/close */
-                    Some(message) =>                         list_iter((remove_blob service), written);
-                        Outcome::Error_outcome ("failed", message)
-                    None => Outcome::Completed_outcome(written));
-             let _ = (finish(service, id, job) outcome now))
-  _ => ()
-
-/* Records that can't be read are removed with the expired ones. A
-   claim that fails counts as not leading, so two servers never
-   poll at once. */
-}}}}}}}}}}}}
-pub fn tick<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(service: T0, callbacks: T1, retry_delay_s: T2, now: T3) /* RT-TODO: labelled/optional params */ {
-let rows = crate::kv::scan_all(service.db, 500., prefix());
-  let running =
-    list_filter_map
-      (|(entry : crate::kv::entry)|         let id =
-          string_sub entry.key (string_length(prefix()))
-            (string_length(entry.key) - string_length(prefix()));
-        match decode(entry.value) { /* RT-TODO: match arms/close */
-        None =>             crate::kv::remove(service.db, entry.key);
-            None
-        Some(record) if expired record now =>             crate::kv::remove(service.db, entry.key);
-            None
-        Some (Record::Running(_)) => Some(id),
-        Some(_) => None)
-      rows;
-  let leading =
-    running != Vec::new()
-    &&
-    let lease =
-      crate::kv::crate::leader_lease::Make Service.db LeaderKey Service.owner
-        leader_ttl_ms;
-    crate::kv::Leader_lease.claim lease now;
-  if leading {
-    list_iter
-      (|id|         let fresh =
-          mutex_lock service.mutex;
-          let fresh = !(hashtbl_mem(service.checking, id));
-          if fresh { hashtbl_replace(service.checking, id, ());
-          mutex_unlock service.mutex;
-          fresh;
-        if fresh {
-          let _ =
-            (thread_create
-               (|()|                  (/* RT-TODO: try/exception => Result match */ { check(service, callbacks, retry_delay_s, id, now) { /* RT-TODO: match arms/close */ _ => ());
-                 mutex_lock service.mutex;
-                 hashtbl_remove(service.checking, id);
-                 mutex_unlock service.mutex)
-               ()))
-      running
-}}}}}}}
-pub fn wake<T0: Drop>(service: T0) {
-mutex_lock service.mutex;
-  service.wake = true;
-  mutex_unlock service.mutex
-}
-pub fn start_polling<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(service: T0, callbacks: T1, retry_delay_s: T2, now_ms: T3) /* RT-TODO: labelled/optional params */ {
-mutex_lock service.mutex;
-  let start = !service.polling;
-  if start { service.polling == true;
-  mutex_unlock service.mutex;
-  if start {
-    let _ =
-      (thread_create
-         (|()|            while true {
-             (/* RT-TODO: try/exception => Result match */ { tick(service, callbacks, retry_delay_s, (now_ms ())) { /* RT-TODO: match arms/close */ _ => ());
-             let /* RT-TODO: local rec fn */ wait waited =
-               mutex_lock service.mutex;
-               let wake = service.wake;
-               service.wake = false;
-               mutex_unlock service.mutex;
-               if wake || waited >= poll_interval_s { ()
-               } else { {
-                 thread_delay 0.1;
-                 wait (waited + 0.1)
-               };
-             wait 0.
-           })
-         ())
-
-/* cancel: recorded cancelled first, the running check stops, and
-   the provider cancel is best-effort forked. */
-}}}}}}
-pub fn cancel<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(service: T0, callbacks: T1, id: T2, now: T3) {
-match load(service, id) { /* RT-TODO: match arms/close */
-  None => false,
-  Some((Running _ as job)) =>       let _ =
-        (finish(service, id, job)
-           (Outcome::Error_outcome
-              ("cancelled", "The video generation was cancelled"))
-           now);
-      mutex_lock service.mutex;
-      hashtbl_remove(service.checking, id);
-      mutex_unlock service.mutex;
-      let _ =
-        (thread_create
-           (|()| /* RT-TODO: try/exception => Result match */ { callbacks.cancel id job { /* RT-TODO: match arms/close */ _ => ())
-           ());
-      true
-  Some(_) => true
+    pub status: Arc<dyn Fn(&str, &Record) -> Result<ProviderStatus, String> + Send + Sync + Drop>,
+    // Download every video, all or nothing; error is
+    // (reason, message) for the retryable-reason check.
+    pub download:
+        Arc<dyn Fn(&str, &Record) -> Result<Vec<Downloaded>, (String, String)> + Send + Sync + Drop>,
+    pub cancel: Arc<dyn Fn(&str, &Record) + Send + Sync + Drop>,
+    pub progress: Arc<dyn Fn(&str, &Json) + Send + Sync + Drop>,
 }
 
-}}}
+pub fn check(
+    service: &Service,
+    callbacks: &Callbacks,
+    retry_delay_s: f64,
+    id: &str,
+    now: i64,
+) {
+    let job = match load(service, id) {
+        Some(job @ Record::Running { .. }) => job,
+        _ => return,
+    };
+    let (created, session_id, name) = match &job {
+        Record::Running { created, session_id, name, .. } => {
+            (*created, session_id.clone(), name.clone())
+        }
+        _ => return,
+    };
+    if now >= created + deadline_ms() {
+        finish(
+            service,
+            id,
+            &job,
+            &Outcome::Error_outcome(
+                "unknown".to_string(),
+                "The provider had no result 2h after submission".to_string(),
+            ),
+            now,
+        );
+        return;
+    }
+    // A status read that fails is tried again at the next check:
+    // the provider may be briefly unavailable.
+    let status = match (callbacks.status)(id, &job) {
+        Ok(status) => status,
+        Err(_) => ProviderStatus::Status_running(empty_progress()),
+    };
+    match status {
+        ProviderStatus::Status_running(fields) => {
+            if let Some(progress) = to_job_progress(&fields) {
+                (callbacks.progress)(id, &progress);
+            }
+        }
+        ProviderStatus::Status_failed(message) => {
+            finish(
+                service,
+                id,
+                &job,
+                &Outcome::Error_outcome("failed".to_string(), message),
+                now,
+            );
+        }
+        ProviderStatus::Status_other(other) => {
+            finish(
+                service,
+                id,
+                &job,
+                &Outcome::Error_outcome(
+                    other.clone(),
+                    format!("The provider reported the job as {other}"),
+                ),
+                now,
+            );
+        }
+        ProviderStatus::Status_completed => {
+            let mut retries_left = 2;
+            let mut delay = retry_delay_s;
+            let downloaded = loop {
+                match (callbacks.download)(id, &job) {
+                    Ok(videos) => break Ok(videos),
+                    Err((reason, _message))
+                        if retries_left > 0 && retryable_reason(&reason) =>
+                    {
+                        if delay > 0.0 {
+                            std::thread::sleep(std::time::Duration::from_secs_f64(delay));
+                        }
+                        retries_left -= 1;
+                        delay *= 2.0;
+                    }
+                    Err((_reason, message)) => break Err(message),
+                }
+            };
+            let outcome = match downloaded {
+                Err(message) => Outcome::Error_outcome("failed".to_string(), message),
+                Ok(videos) => {
+                    // All or nothing: a job never reports only some
+                    // of its videos; an empty video fails it.
+                    let mut written: Vec<String> = Vec::new();
+                    let mut failure: Option<String> = None;
+                    for (index, video) in videos.iter().enumerate() {
+                        if failure.is_none() {
+                            if video.bytes.is_empty() {
+                                failure = Some(
+                                    "The provider returned an empty video".to_string(),
+                                );
+                            } else {
+                                let blob_name = name
+                                    .as_ref()
+                                    .map(|name| video_path(name, index as i64));
+                                match write_blob(
+                                    service,
+                                    session_id.as_deref(),
+                                    blob_name.as_deref(),
+                                    Some(&video.mime),
+                                    &video.bytes,
+                                ) {
+                                    Ok(blob) => written.push(blob),
+                                    Err(message) => failure = Some(message),
+                                }
+                            }
+                        }
+                    }
+                    match failure {
+                        Some(message) => {
+                            for blob in &written {
+                                remove_blob(service, blob);
+                            }
+                            Outcome::Error_outcome("failed".to_string(), message)
+                        }
+                        None => Outcome::Completed_outcome(written),
+                    }
+                }
+            };
+            finish(service, id, &job, &outcome, now);
+        }
+    }
+}
+
+// Records that can't be read are removed with the expired ones. A
+// claim that fails counts as not leading, so two servers never
+// poll at once.
+pub fn tick(service: &Service, callbacks: &Callbacks, retry_delay_s: f64, now: i64) {
+    let rows = kv::scan_all_with_limit(service.db.clone(), prefix(), Some(500.0));
+    let mut running: Vec<String> = Vec::new();
+    for entry in &rows {
+        let id = entry.key[prefix().len()..].to_string();
+        match decode(&entry.value) {
+            None => kv::remove(service.db.clone(), &entry.key),
+            Some(record) if expired(&record, now) => {
+                kv::remove(service.db.clone(), &entry.key)
+            }
+            Some(Record::Running { .. }) => running.push(id),
+            Some(_) => {}
+        }
+    }
+    let leading = !running.is_empty() && {
+        let lease = kv::leader_lease::make(
+            service.db.clone(),
+            leader_key(),
+            &service.owner,
+            leader_ttl_ms(),
+        );
+        kv::leader_lease::claim(lease, now)
+    };
+    if leading {
+        for id in running {
+            let fresh = {
+                let mut state = service.state.lock();
+                let fresh = !state.checking.contains(&id);
+                if fresh {
+                    state.checking.insert(id.clone());
+                }
+                fresh
+            };
+            if fresh {
+                let service = service.clone();
+                let callbacks = callbacks.clone();
+                std::thread::spawn(move || {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                        || check(&service, &callbacks, retry_delay_s, &id, now),
+                    ));
+                    service.state.lock().checking.remove(&id);
+                });
+            }
+        }
+    }
+}
+
+pub fn wake(service: &Service) {
+    service.state.lock().wake = true;
+}
+
+pub fn start_polling(
+    service: &Service,
+    callbacks: &Callbacks,
+    retry_delay_s: f64,
+    now_ms: Arc<dyn Fn() -> i64 + Send + Sync + Drop>,
+) {
+    let start = {
+        let mut state = service.state.lock();
+        let start = !state.polling;
+        if start {
+            state.polling = true;
+        }
+        start
+    };
+    if start {
+        let service = service.clone();
+        let callbacks = callbacks.clone();
+        std::thread::spawn(move || loop {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                tick(&service, &callbacks, retry_delay_s, now_ms())
+            }));
+            let mut waited = 0.0;
+            loop {
+                let wake = {
+                    let mut state = service.state.lock();
+                    let wake = state.wake;
+                    state.wake = false;
+                    wake
+                };
+                if wake || waited >= poll_interval_s() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs_f64(0.1));
+                waited += 0.1;
+            }
+        });
+    }
+}
+
+// cancel: recorded cancelled first, the running check stops, and
+// the provider cancel is best-effort forked.
+pub fn cancel(service: &Service, callbacks: &Callbacks, id: &str, now: i64) -> bool {
+    match load(service, id) {
+        None => false,
+        Some(job @ Record::Running { .. }) => {
+            finish(
+                service,
+                id,
+                &job,
+                &Outcome::Error_outcome(
+                    "cancelled".to_string(),
+                    "The video generation was cancelled".to_string(),
+                ),
+                now,
+            );
+            service.state.lock().checking.remove(id);
+            let callbacks = callbacks.clone();
+            let id = id.to_string();
+            std::thread::spawn(move || {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                    || (callbacks.cancel)(&id, &job),
+                ));
+            });
+            true
+        }
+        Some(_) => true,
+    }
+}

@@ -1,595 +1,814 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-use super::*; // RT-TODO: cross-part names (split module)
-pub fn turn_fail_tool(publisher: super::TurnPublisher, id: String, error: String, metadata: Option<crate::json::Json>) -> RtAny /*RT-TODO: return type*/ {
-  match crate::server_events::rt_hashtbl_find_opt(publisher.tools,id) {
-  Some((tool)) if *tool.settled => 
-      tool.settled = true;
-      let mut metadata = 
-        match (tool.progress, Metadata) {
-        None, metadata => metadata(Some(progress)), None => Some(progress,Some(progress)), Some((own)) => 
-            Some(crate::server_events::rt_list_filter(,key, _, !(crate::server_events::rt_list_mem_assoc(key,own)),progress)
-              /*RT-TODO: list append @*/ + own,tool_failed,publisher.producer,session_id): publisher.session_id publisher.assistant_message_id id error 
-          (crate::server_events::rt_option_map(,fields|
-               crate::session_cmd::json_of_message_json(crate::message::Json::Object(fields)),metadata)) tool.provider_executed ()
-  _ => ()
+use super::*;
 
+pub fn turn_fail_tool_locked(inner: &mut TurnInner, id: &str,
+                             error: &crate::message::Error,
+                             metadata: Option<Vec<(String, crate::message::Json)>>) {
+    let (progress, provider_executed) = match inner.tools.get_mut(id) {
+        Some(tool) if !tool.settled => {
+            tool.settled = true;
+            (tool.progress.clone(), tool.provider_executed)
+        }
+        _ => return,
+    };
+    let metadata = match (progress, metadata) {
+        (None, metadata) => metadata,
+        (Some(progress), None) => Some(progress),
+        (Some(progress), Some(own)) => {
+            let mut merged: Vec<(String, crate::message::Json)> = progress
+                .into_iter()
+                .filter(|(key, _)| !own.iter().any(|(k, _)| k == key))
+                .collect();
+            merged.extend(own);
+            Some(merged)
+        }
+    };
+    tool_failed(&inner.producer, &inner.session_id,
+                &inner.assistant_message_id, id, error, None,
+                metadata.map(|fields| crate::session_cmd::json_of_message_json(
+                    crate::message::Json::Object(fields))),
+                provider_executed, None)
+}
 /* publish-stream-event INPUT_FAILURES wording. */
-
-
-}}}
-pub fn turn_input_failure(raw: RtAny, reason: String) -> RtAny /*RT-TODO: return type*/ {
-  pub fn type_(__arg0: RtAny, message: RtAny) {  };
-    match reason {
-    Malformed =>, 
-        ( "tool.input-json",
-          "The tool input could ! be(parsed) as JSON, so(the,call) \
-           was ! executed. Reissue the call with valid JSON \
-           arguments." )
-    Length =>, 
-        ( "tool.input-incomplete(",
-          ",The tool,call,was,! executed,because,the,output) token \
-           limit (stop( length) was reached before you could \
-           complete the arguments. Break large payloads into smaller \
-           tool calls and reissue the call with complete arguments." )
-    Incomplete => 
-        ( "tool.input-incomplete(",
-          ",Tool call,arguments,were,! completed) and were ! \
-           executed. Reissue the call with complete arguments." )
-  let mut message = 
-    if raw = "" crate::codemode_exec::SnapshotError{ message } else {
-      let mut excerpt = 
-        if crate::server_events::rt_string_length(&raw) > 2048 { crate::server_events::rt_string_sub(&raw,0,2048) } else { raw(format,!
-        "%s\n\nInput excerpt (first %d(of) %d(characters)):\n%s%s(",message,crate::server_events::rt_string_length(&excerpt),crate::server_events::rt_string_length(&raw),excerpt,if crate::server_events::rt_string_length(&raw) > crate::server_events::rt_string_length(&excerpt) { ")\n[truncated]"
-         } else { "")
-  { crate::message::type_; message; status = None; retryAfterMs = None; response_body = None }
-
-
-
-}}}}}
-pub fn turn_start_tool_input(publisher: super::TurnPublisher, id: String, name: String, provider_executed: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  match crate::server_events::rt_hashtbl_find_opt(publisher.tools,id) {
-  Some(tool) => if tool.name = name({ Some(tool) }) else { None
-  None => 
-      turn_start_assistant(publisher);
-      let mut tool = 
-        TurnTool{ name, called: false, settled: false, provider_executed, progress: None, input_text: [], input_open: true, received: false, malformed_raw: None }
-      crate::server_events::rt_hashtbl_replace(&mut publisher.tools,id,tool),
-      turn_flush_pending(publisher);
-      tool_input_started(publisher.producer, publisher.session_id publisher.assistant_message_id id name;
-      Some(tool)
-
-
-
-}}}
-pub fn turn_end_tool_input(publisher: super::TurnPublisher, id: String, value: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
-  match crate::server_events::rt_hashtbl_find_opt(publisher.tools,id) {
-  Some(tool) if tool.input_open => 
-      tool.input_open = false;
-      let mut text = 
-        crate::server_events::rt_option_value(value, (crate::server_events::rt_string_concat("",crate::server_events::rt_list_rev(tool.input_text)))
-      tool_input_ended publisher.producer publisher.session_id publisher.assistant_message_id id text,
-  _ => ()
-
+#[derive(Clone, Copy, PartialEq, Eq, Drop)]
+pub enum InputFailureReason {
+    Malformed,
+    Length,
+    Incomplete,
+}
+pub fn turn_input_failure(raw: &str, reason: InputFailureReason)
+    -> crate::message::Error
+{
+    let (type_, message) = match reason {
+        InputFailureReason::Malformed => (
+            "tool.input-json",
+            "The tool input could not be parsed as JSON, so the call \
+             was not executed. Reissue the call with valid JSON \
+             arguments."),
+        InputFailureReason::Length => (
+            "tool.input-incomplete",
+            "The tool call was not executed because the output token \
+             limit (stop reason: length) was reached before you could \
+             complete the arguments. Break large payloads into smaller \
+             tool calls and reissue the call with complete arguments."),
+        InputFailureReason::Incomplete => (
+            "tool.input-incomplete",
+            "Tool call arguments were not completed and were not \
+             executed. Reissue the call with complete arguments."),
+    };
+    let message = if raw == "" {
+        message.to_string()
+    } else {
+        let excerpt = if raw.len() > 2048 { &raw[..2048] } else { raw };
+        format!("{}\n\nInput excerpt (first {} of {} characters):\n{}{}",
+                message, excerpt.len(), raw.len(), excerpt,
+                if raw.len() > excerpt.len() { "\n[truncated]" } else { "" })
+    };
+    crate::message::Error {
+        type_: type_.to_string(), message, status: None, retryAfterMs: None,
+        response_body: None,
+    }
+}
+// Returns true when a tool with this id and name is present (OCaml
+// Some tool); callers re-borrow it from inner.tools.
+pub fn turn_start_tool_input_locked(inner: &mut TurnInner, id: &str,
+                                    name: &str, provider_executed: bool)
+    -> bool
+{
+    match inner.tools.get(id) {
+        Some(tool) => tool.name == name,
+        None => {
+            turn_start_assistant_locked(inner);
+            inner.tools.insert(id.to_string(), TurnTool {
+                name: name.to_string(),
+                called: false,
+                settled: false,
+                provider_executed,
+                progress: None,
+                input_text: Vec::new(),
+                input_open: true,
+                received: false,
+                malformed_raw: None,
+            });
+            turn_flush_pending_locked(inner);
+            tool_input_started(&inner.producer, &inner.session_id,
+                               &inner.assistant_message_id, id, name);
+            true
+        }
+    }
+}
+pub fn turn_end_tool_input_locked(inner: &mut TurnInner, id: &str,
+                                  value: Option<String>) {
+    let text = match inner.tools.get_mut(id) {
+        Some(tool) if tool.input_open => {
+            tool.input_open = false;
+            Some(value.unwrap_or_else(|| {
+                tool.input_text.iter().rev().map(|s| s.as_str()).collect()
+            }))
+        }
+        _ => None,
+    };
+    if let Some(text) = text {
+        tool_input_ended(&inner.producer, &inner.session_id,
+                         &inner.assistant_message_id, id, &text)
+    }
+}
 /* Held deltas flush on a 100ms timer while the step runs, as the
    original fragment timers do. One thread per publisher, ending
    when the turn closes. */
-
-
-}}
-pub fn turn_arm_delta_timer(publisher: super::TurnPublisher) -> RtAny /*RT-TODO: return type*/ {
-  crate::server_events::rt_ignore(crate::server_events::rt_thread_create(||
-         let loop = || {  };
-           crate::server_events::rt_thread_delay(0.1),
-           crate::server_events::rt_mutex_lock(publisher.mutex),
-           let mut closed = publisher.closed;
-           if *closed({ turn_flush_pending(publisher);
-           crate::server_events::rt_mutex_unlock(publisher.mutex),
-           if *closed({ loop ()
-         loop (),))
-
+pub fn turn_arm_delta_timer(publisher: &TurnPublisher) {
+    let publisher = publisher.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs_f64(0.1));
+        let closed = {
+            let mut inner = publisher.inner.lock();
+            let closed = inner.closed;
+            if !closed {
+                turn_flush_pending_locked(&mut inner);
+            }
+            closed
+        };
+        if closed {
+            break;
+        }
+    });
+}
 /* execution.ts started, then the drain promotes the admitted
    inbox items (session.inbox.delivered, inbox.ts publish) before
    the first step. */
-
-
-})})}
-pub fn turn_begin(publisher: super::TurnPublisher, inbox_ids: Option<RtAny>) -> Vec<RtAny> /*RT-TODO: return type*/ {
-    []) () ==
-  crate::server_events::rt_mutex_lock(publisher.mutex),
-  execution_started(publisher.producer, publisher.session_id;
-  crate::server_events::rt_list_iter(|inbox_id|
-      inbox_delivered(publisher.producer,publisher.session_id,inbox_id),inbox_ids);
-  turn_fork_start_snapshot(publisher);
-  crate::server_events::rt_mutex_unlock(publisher.mutex),
-  turn_arm_delta_timer(publisher)
-
+pub fn turn_begin(publisher: &TurnPublisher, inbox_ids: Vec<String>) {
+    // OCaml ?(inbox_ids = [])
+    {
+        let mut inner = publisher.inner.lock();
+        execution_started(&inner.producer, &inner.session_id);
+        for inbox_id in &inbox_ids {
+            inbox_delivered(&inner.producer, &inner.session_id, inbox_id);
+        }
+        turn_fork_start_snapshot_locked(&mut inner);
+    }
+    turn_arm_delta_timer(publisher)
+}
 /* Steers promoted at a step boundary while the turn runs. */
-
+pub fn turn_inbox_delivered(publisher: &TurnPublisher,
+                            inbox_ids: Vec<String>) {
+    let inner = publisher.inner.lock();
+    for inbox_id in &inbox_ids {
+        inbox_delivered(&inner.producer, &inner.session_id, inbox_id);
+    }
 }
-pub fn turn_inbox_delivered(publisher: super::TurnPublisher, inbox_ids: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  crate::server_events::rt_mutex_lock(publisher.mutex),
-  crate::server_events::rt_list_iter(|inbox_id|
-      inbox_delivered(publisher.producer,publisher.session_id,inbox_id),inbox_ids);
-  crate::server_events::rt_mutex_unlock(publisher.mutex)
-
-
+pub fn turn_rotate_assistant_locked(inner: &mut TurnInner) {
+    inner.assistant_message_id = crate::message::create_id();
+    inner.step_started = false;
+    inner.first_token = false;
+    inner.streamed = false;
+    inner.started_at = crate::message::now_ms();
+    inner.next_text_ordinal = 0;
+    inner.next_reasoning_ordinal = 0;
+    inner.tools.clear();
+    turn_fork_start_snapshot_locked(inner)
 }
-pub fn turn_rotate_assistant(publisher: super::TurnPublisher) -> RtAny /*RT-TODO: return type*/ {
-  publisher.assistant_message_id = crate::message::create_id();
-  publisher.step_started = false;
-  publisher.first_token = false;
-  publisher.streamed = false;
-  publisher.started_at = crate::message::now_ms();
-  publisher.next_text_ordinal = 0;
-  publisher.next_reasoning_ordinal = 0;
-  crate::server_events::rt_hashtbl_clear(&mut publisher.tools),
-  turn_fork_start_snapshot(publisher)
-
 /* runner/retry.ts wait: RetryScheduled at now+delay for the
    attempt about to run. Before output the same assistant message
    carries the retry (Step.Started first, step.ts); after output
    the step terminal settles and a fresh assistant message takes
    over, the schedule still naming the settled one. */
-
+pub fn turn_retry_scheduled(publisher: &TurnPublisher, attempt: i64,
+                            delay_ms: i64, error: crate::message::Error,
+                            fresh_assistant: bool) {
+    let mut inner = publisher.inner.lock();
+    let assistant_message_id = inner.assistant_message_id.clone();
+    if fresh_assistant {
+        turn_flush_fragments_locked(&mut inner);
+        if inner.failure.is_none() {
+            inner.failure = Some(error.clone());
+        }
+        turn_publish_step_terminal_locked(&mut inner);
+    } else {
+        turn_start_assistant_locked(&mut inner);
+    }
+    retry_scheduled(&inner.producer, &inner.session_id,
+                    &assistant_message_id, attempt,
+                    crate::message::now_ms() + delay_ms, &error);
+    if fresh_assistant {
+        turn_rotate_assistant_locked(&mut inner);
+    }
 }
-pub fn turn_retry_scheduled(publisher: super::TurnPublisher, attempt: RtAny, delay_ms: RtAny, error: String, fresh_assistant: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  crate::server_events::rt_mutex_lock(publisher.mutex),
-  let assistant_message_id = publisher.assistant_message_id;
-  if fresh_assistant { {
-    turn_flush_fragments(publisher);
-    if publisher.failure = None { publisher.failure = Some(error);
-    turn_publish_step_terminal(publisher)
-
-  } else { turn_start_assistant(publisher);
-  retry_scheduled(publisher.producer, publisher.session_id
-    assistant_message_id attempt (i64::add(crate::message::now_ms(),i64::of_int(delay_ms)))
-    error;
-  if fresh_assistant { turn_rotate_assistant(publisher);
-  crate::server_events::rt_mutex_unlock(publisher.mutex)
-
 /* A new provider step: settle the previous step's terminal event,
    then rotate the assistant message id (each step is its own
    assistant message in the original). The first step keeps the
    caller's id so the settled final message matches. */
-
-}}}}}
-pub fn turn_step_start(publisher: super::TurnPublisher, index: i64) -> RtAny /*RT-TODO: return type*/ {
-  crate::server_events::rt_mutex_lock(publisher.mutex),
-  /* A fresh-assistant retry already rotated the assistant in
-     turn_retry_scheduled; its Step_start must not rotate again. */
-  if index > 1 && publisher.step_started { {
-    turn_flush_fragments(publisher);
-    /* Malformed calls settle at the step boundary (flush). */
-    let mut malformed = 
-      crate::server_events::rt_hashtbl_fold(|id, tool, acc|
-          match tool.malformed_raw {
-          Some(raw) if *tool.settled => (id, Raw) /*RT-TODO: cons ::*/ , acc, _ => acc,publisher.tools,[],crate::server_events::rt_list_iter,id, raw,
-        turn_fail_tool(publisher,id,turn_input_failure(raw,Malformed),),malformed);
-    turn_publish_step_terminal(publisher);
-    turn_rotate_assistant(publisher)
-  };
-  crate::server_events::rt_mutex_unlock(publisher.mutex)
-
-
-
-}}}
-pub fn turn_publish_event(publisher: super::TurnPublisher, event: crate::turn::Event) -> RtAny /*RT-TODO: return type*/ {
-  crate::server_events::rt_mutex_lock(publisher.mutex),
-  (match event {
-   crate::turn::Step_start { index } => 
-       /* Handled by turn_step_start from the caller, which knows
-          the step boundary before provider events arrive. */
-       crate::server_events::rt_ignore(index,crate::turn::Text_start) { id, native } => 
-       turn_first_token(publisher);
-       if !(crate::server_events::rt_hashtbl_mem(publisher.text_fragments,id)) { {
-         let mut ordinal = publisher.next_text_ordinal;
-         publisher.next_text_ordinal = ordinal + 1;
-         crate::server_events::rt_hashtbl_replace(&mut publisher.text_fragments,id,TurnFragment){ ordinal, values: [], pending: "", native };
-         turn_flush_pending(publisher);
-         turn_start_assistant(publisher);
-         text_started(publisher.producer, publisher.session_id publisher.assistant_message_id ordinal
-
-   crate::turn::Text_delta { id, text, native } => (
-       match crate::server_events::rt_hashtbl_find_opt(publisher.text_fragments,id) {
-       Some(fragment) => 
-           fragment.values = text /*RT-TODO: cons ::*/ , fragment.values;
-           fragment.pending = fragment.pending + text;
-           fragment.native = merge_native(fragment.native,native),
-       None => ())
-   crate::turn::Text_end { id, text, native } => (
-       match crate::server_events::rt_hashtbl_find_opt(publisher.text_fragments,id) {
-       Some(fragment) => 
-           turn_flush_pending(publisher);
-           crate::server_events::rt_hashtbl_remove(&mut publisher.text_fragments,id),
-           text_ended(publisher.producer, publisher.session_id publisher.assistant_message_id fragment.ordinal 
-               (crate::server_events::rt_option_value(text, (crate::server_events::rt_string_concat("",crate::server_events::rt_list_rev(fragment.values)))) 
-               (json_of_native(merge_native(fragment.native,native))),
-             ()
-       None => ())
-   crate::turn::Reasoning_start { id, native } => 
-       turn_first_token(publisher);
-       if !(crate::server_events::rt_hashtbl_mem(publisher.reasoning_fragments,id)) { {
-         let mut ordinal = publisher.next_reasoning_ordinal;
-         publisher.next_reasoning_ordinal = ordinal + 1;
-         crate::server_events::rt_hashtbl_replace(&mut publisher.reasoning_fragments,id,TurnFragment){ ordinal, values: [], pending: "", native };
-         turn_flush_pending(publisher);
-         turn_start_assistant(publisher);
-         reasoning_started(publisher.producer, publisher.session_id publisher.assistant_message_id ordinal (json_of_native(native)) ()
-       }
-   crate::turn::Reasoning_delta { id, text, native } => (
-       match crate::server_events::rt_hashtbl_find_opt(publisher.reasoning_fragments,id) {
-       Some(fragment) => 
-           fragment.values = text /*RT-TODO: cons ::*/ , fragment.values;
-           fragment.pending = fragment.pending + text;
-           fragment.native = merge_native(fragment.native,native),
-       None => ())
-   crate::turn::Reasoning_end { id, text, native } => (
-       match crate::server_events::rt_hashtbl_find_opt(publisher.reasoning_fragments,id) {
-       Some(fragment) => 
-           turn_flush_pending(publisher);
-           crate::server_events::rt_hashtbl_remove(&mut publisher.reasoning_fragments,id),
-           reasoning_ended(publisher.producer, publisher.session_id publisher.assistant_message_id fragment.ordinal 
-               (crate::server_events::rt_option_value(text, (crate::server_events::rt_string_concat("",crate::server_events::rt_list_rev(fragment.values)))) 
-               (json_of_native(merge_native(fragment.native,native))),
-             ()
-       None => ())
-   crate::turn::Tool_input_start { id, name, providerExecuted, _ } => 
-       turn_first_token(publisher);
-       crate::server_events::rt_ignore(turn_start_tool_input(publisher,id,name,providerExecuted == Some(true)),crate::turn::Tool_input_delta) { id, name, text, _ } => (
-       match crate::server_events::rt_hashtbl_find_opt(publisher.tools,id) {
-       Some(tool) if tool.name == name && tool.input_open => 
-           tool.received = true;
-           tool.input_text = text /*RT-TODO: cons ::*/ , tool.input_text;
-           tool_input_delta(publisher.producer, publisher.session_id publisher.assistant_message_id id text, _ => ())
-   crate::turn::Tool_input_end { id, _ } => 
-       turn_end_tool_input(publisher,id, None
-   crate::turn::Tool_input_error { id, name, raw, _ } => 
-       turn_first_token(publisher);
-       (match
-          turn_start_tool_input(publisher,id,name, false
-        { // RT-TODO: with
-        Some(tool) if *tool.called && *tool.settled => 
-            if tool.input_open {
-              turn_end_tool_input(publisher,id, (Some(raw));
-            tool.malformed_raw = Some(raw)
-        _ => ())
-   crate::turn::Tool_call { id, name, input, providerExecuted, native, _ } => 
-       turn_first_token(publisher);
-       (match
-          turn_start_tool_input(publisher,id,name, (providerExecuted == Some(true))
-        { // RT-TODO: with
-        Some(tool) if tool.name == name && *tool.called => 
-            if tool.input_open {
-              turn_end_tool_input(publisher,id, None;
-            tool.called = true;
-            tool.provider_executed = providerExecuted == Some(true);
-            let mut input = 
-              match input {
-              crate::message::Json::Object, _ => 
-                  crate::session_cmd::json_of_message_json(input)
-              other => 
-                  crate::json::Json::Object([ ("value", crate::session_cmd::json_of_message_json(other)) ],tool_called,publisher.producer,session_id): publisher.session_id publisher.assistant_message_id id
-              input tool.provider_executed (json_of_native(native)) (),
-        _ => ())
-   crate::turn::Tool_progress { id, metadata } => (
-       match crate::server_events::rt_hashtbl_find_opt(publisher.tools,id) {
-       Some(tool) if tool.called && *tool.settled => 
-           tool.progress = Some(metadata);
-           tool_progress(publisher.producer, publisher.session_id publisher.assistant_message_id id 
-               (crate::session_cmd::json_of_message_json(crate::message::Json::Object(metadata))),
-       _ => ())
-   crate::turn::Tool_result { id, name, result, providerExecuted, native, metadata, _ } => (
-       match crate::server_events::rt_hashtbl_find_opt(publisher.tools,id) {
-       Some(tool) if tool.called && tool.name == name => (
-           let mut executed = 
-             providerExecuted = Some(true) || tool.provider_executed
-           let field =,key, {  };
-             match result {
-             crate::message::Json::Object(fields) => crate::server_events::rt_list_assoc_opt(key,fields),
-             _ => None
-           match field("type") {
-           Some(crate::message::Json::String "error") => 
-               if *tool.settled { {
-                 let mut message = 
-                   match field("value") {
-                   Some(crate::message::Json::Object(fields)) => (
-                       match crate::server_events::rt_list_assoc_opt("error",fields) {
-                       Some(crate::message::Json::Object(error_fields)) => (
-                           match
-                             ( crate::server_events::rt_list_assoc_opt("type",error_fields),
-                               crate::server_events::rt_list_assoc_opt("message",error_fields) )
-                           { // RT-TODO: with
-                           Some (crate::message::Json::String(type_)),
-                             Some(crate::message::Json::String(message)) =>
-                               { crate::message::type_; message; status = None; retryAfterMs = None; response_body = None },
-                           _ => 
-                               {
-                                 crate::message::type_ == "tool.execution",
-                                 message ==
-                                   crate::json::to_string(crate::session_cmd::json_of_message_json(result));
-                                 status = None;
-                                 retryAfterMs = None; response_body = None;
-                               }),
-                       _ => 
-                           {
-                             crate::message::type_ == "tool.execution",
-                             message ==
-                               match (match field("value") {
-                                Some(crate::message::Json::String(text)) => text(Some(value)) => 
-                                    crate::json::to_string(crate::session_cmd::json_of_message_json(value)),
-                                None => "");
-                             status = None;
-                             retryAfterMs = None; response_body = None;
-                           })
-                   Some (crate::message::Json::String(text)) => 
-                       {
-                         crate::message::type_ == "tool.execution",
-                         message == text;
-                         status = None;
-                         retryAfterMs = None; response_body = None;
-                       }
-                   _ => 
-                       {
-                         crate::message::type_ == "tool.execution",
-                         message == "";
-                         status = None;
-                         retryAfterMs = None; response_body = None;
-                       }
-                 tool.provider_executed = executed;
-                 turn_fail_tool(publisher,id,message,metadata,)
-               },
-           _ => 
-               if *tool.settled { {
-                 tool.settled = true;
-                 let mut content = 
-                   match (field("type"), field("value")) {
-                   Some(crate::message::Json::String "content"), Some(crate::message::Json::Array(items)) => 
-                       crate::server_events::rt_list_map(crate::session_cmd::json_of_message_json,items,Some(crate::message::Json::String "text")), Some(crate::message::Json::String(text)) => 
-                       [
-                         crate::json::Json::Object([
-                             ("type", crate::json::Json::String "text"),
-                             ("text", crate::json::Json::String(text)),
-                           ]),
-                       ],
-                   _, Some(value) => 
-                       [
-                         crate::json::Json::Object([
-                             ("type", crate::json::Json::String "text"),
-                             ( "text",
-                               crate::json::Json::String
-                                 (crate::json::to_string(crate::session_cmd::json_of_message_json(value))) ),
-                           ]),
-                       ],
-                   _ => []
-                 tool_success publisher.producer publisher.session_id publisher.assistant_message_id
-                   id content 
-                     (crate::server_events::rt_option_map(,fields,
-                          crate::session_cmd::json_of_message_json(crate::message::Json::Object(fields)),metadata))
-                   executed (json_of_native(native)) ()
-               })
-       _ => ())
-   crate::turn::Step_finish { finish, usage, native, _ }
-   crate::turn::Finish { finish, usage, native } => 
-       turn_start_assistant(publisher);
-       turn_flush_fragments(publisher);
-       if publisher.pending_finish = None {
-         publisher.pending_finish = Some(finish, Usage, Native);
-       if finish.reason = crate::turn::Content_filter {
-         publisher.failure =
-           Some({
-               crate::message::type_ == "provider.content-filter(",
-               message ==
-                 match (match finish.detail {
-                  Some(detail) => 
-                      format!("{}{}", ",Provider blocked,the,response): ", detail),
-                  None => "Provider blocked the response");
-               status = None;
-               retryAfterMs = None; response_body = None;
-             }
-   crate::turn::Compaction _ | crate::turn::Raw, _ => ()),
-  crate::server_events::rt_mutex_unlock(publisher.mutex)
-
+pub fn turn_step_start(publisher: &TurnPublisher, index: i64) {
+    let mut inner = publisher.inner.lock();
+    /* A fresh-assistant retry already rotated the assistant in
+       turn_retry_scheduled; its Step_start must not rotate again. */
+    if index > 1 && inner.step_started {
+        turn_flush_fragments_locked(&mut inner);
+        /* Malformed calls settle at the step boundary (flush). */
+        let malformed: Vec<(String, String)> = inner.tools.iter()
+            .filter_map(|(id, tool)| match &tool.malformed_raw {
+                Some(raw) if !tool.settled => Some((id.clone(), raw.clone())),
+                _ => None,
+            })
+            .collect();
+        for (id, raw) in malformed {
+            let error = turn_input_failure(&raw, InputFailureReason::Malformed);
+            turn_fail_tool_locked(&mut inner, &id, &error, None);
+        }
+        turn_publish_step_terminal_locked(&mut inner);
+        turn_rotate_assistant_locked(&mut inner);
+    }
+}
+pub fn turn_publish_event(publisher: &TurnPublisher,
+                          event: crate::turn::Event) {
+    let mut inner = publisher.inner.lock();
+    match event {
+        crate::turn::Event::Step_start { index } => {
+            /* Handled by turn_step_start from the caller, which knows
+               the step boundary before provider events arrive. */
+            let _ = index;
+        }
+        crate::turn::Event::Text_start { id, native } => {
+            turn_first_token_locked(&mut inner);
+            if !inner.text_fragments.contains_key(&id) {
+                let ordinal = inner.next_text_ordinal;
+                inner.next_text_ordinal = ordinal + 1;
+                inner.text_fragments.insert(id, TurnFragment {
+                    ordinal, values: Vec::new(), pending: String::new(), native,
+                });
+                turn_flush_pending_locked(&mut inner);
+                turn_start_assistant_locked(&mut inner);
+                text_started(&inner.producer, &inner.session_id,
+                             &inner.assistant_message_id, ordinal)
+            }
+        }
+        crate::turn::Event::Text_delta { id, text, native } => {
+            if let Some(fragment) = inner.text_fragments.get_mut(&id) {
+                fragment.values.push(text.clone());
+                fragment.pending.push_str(&text);
+                let old = std::mem::take(&mut fragment.native);
+                fragment.native = merge_native(old, native);
+            }
+        }
+        crate::turn::Event::Text_end { id, text, native } => {
+            if inner.text_fragments.contains_key(&id) {
+                turn_flush_pending_locked(&mut inner);
+                if let Some(fragment) = inner.text_fragments.remove(&id) {
+                    let text = text.unwrap_or_else(|| {
+                        fragment.values.iter().rev()
+                            .map(|s| s.as_str()).collect()
+                    });
+                    text_ended(&inner.producer, &inner.session_id,
+                               &inner.assistant_message_id, fragment.ordinal,
+                               &text,
+                               json_of_native(merge_native(fragment.native, native)))
+                }
+            }
+        }
+        crate::turn::Event::Reasoning_start { id, native } => {
+            turn_first_token_locked(&mut inner);
+            if !inner.reasoning_fragments.contains_key(&id) {
+                let ordinal = inner.next_reasoning_ordinal;
+                inner.next_reasoning_ordinal = ordinal + 1;
+                inner.reasoning_fragments.insert(id, TurnFragment {
+                    ordinal, values: Vec::new(), pending: String::new(),
+                    native: native.clone(),
+                });
+                turn_flush_pending_locked(&mut inner);
+                turn_start_assistant_locked(&mut inner);
+                reasoning_started(&inner.producer, &inner.session_id,
+                                  &inner.assistant_message_id, ordinal,
+                                  json_of_native(native))
+            }
+        }
+        crate::turn::Event::Reasoning_delta { id, text, native } => {
+            if let Some(fragment) = inner.reasoning_fragments.get_mut(&id) {
+                fragment.values.push(text.clone());
+                fragment.pending.push_str(&text);
+                let old = std::mem::take(&mut fragment.native);
+                fragment.native = merge_native(old, native);
+            }
+        }
+        crate::turn::Event::Reasoning_end { id, text, native } => {
+            if inner.reasoning_fragments.contains_key(&id) {
+                turn_flush_pending_locked(&mut inner);
+                if let Some(fragment) = inner.reasoning_fragments.remove(&id) {
+                    let text = text.unwrap_or_else(|| {
+                        fragment.values.iter().rev()
+                            .map(|s| s.as_str()).collect()
+                    });
+                    reasoning_ended(&inner.producer, &inner.session_id,
+                                    &inner.assistant_message_id,
+                                    fragment.ordinal, &text,
+                                    json_of_native(merge_native(
+                                        fragment.native, native)))
+                }
+            }
+        }
+        crate::turn::Event::Tool_input_start {
+            id, name, providerExecuted, .. } => {
+            turn_first_token_locked(&mut inner);
+            let _ = turn_start_tool_input_locked(
+                &mut inner, &id, &name, providerExecuted == Some(true));
+        }
+        crate::turn::Event::Tool_input_delta { id, name, text, .. } => {
+            let accepted = match inner.tools.get_mut(&id) {
+                Some(tool) if tool.name == name && tool.input_open => {
+                    tool.received = true;
+                    tool.input_text.push(text.clone());
+                    true
+                }
+                _ => false,
+            };
+            if accepted {
+                tool_input_delta(&inner.producer, &inner.session_id,
+                                 &inner.assistant_message_id, &id, &text)
+            }
+        }
+        crate::turn::Event::Tool_input_end { id, .. } => {
+            turn_end_tool_input_locked(&mut inner, &id, None)
+        }
+        crate::turn::Event::Tool_input_error { id, name, raw, .. } => {
+            turn_first_token_locked(&mut inner);
+            if turn_start_tool_input_locked(&mut inner, &id, &name, false) {
+                let settle = match inner.tools.get(&id) {
+                    Some(tool) => !tool.called && !tool.settled,
+                    None => false,
+                };
+                if settle {
+                    let input_open = inner.tools.get(&id)
+                        .map(|tool| tool.input_open).unwrap_or(false);
+                    if input_open {
+                        turn_end_tool_input_locked(
+                            &mut inner, &id, Some(raw.clone()));
+                    }
+                    if let Some(tool) = inner.tools.get_mut(&id) {
+                        tool.malformed_raw = Some(raw);
+                    }
+                }
+            }
+        }
+        crate::turn::Event::Tool_call {
+            id, name, input, providerExecuted, native, .. } => {
+            turn_first_token_locked(&mut inner);
+            if turn_start_tool_input_locked(
+                &mut inner, &id, &name, providerExecuted == Some(true))
+            {
+                let ready = match inner.tools.get(&id) {
+                    Some(tool) => tool.name == name && !tool.called,
+                    None => false,
+                };
+                if ready {
+                    let input_open = inner.tools.get(&id)
+                        .map(|tool| tool.input_open).unwrap_or(false);
+                    if input_open {
+                        turn_end_tool_input_locked(&mut inner, &id, None);
+                    }
+                    let executed = providerExecuted == Some(true);
+                    if let Some(tool) = inner.tools.get_mut(&id) {
+                        tool.called = true;
+                        tool.provider_executed = executed;
+                    }
+                    let input = match input {
+                        crate::message::Json::Object(_) =>
+                            crate::session_cmd::json_of_message_json(input),
+                        other => crate::json::Json::Object(vec![
+                            ("value".to_string(),
+                             crate::session_cmd::json_of_message_json(other)),
+                        ]),
+                    };
+                    tool_called(&inner.producer, &inner.session_id,
+                                &inner.assistant_message_id, &id, input,
+                                executed, json_of_native(native))
+                }
+            }
+        }
+        crate::turn::Event::Tool_progress { id, metadata } => {
+            let accepted = match inner.tools.get_mut(&id) {
+                Some(tool) if tool.called && !tool.settled => {
+                    tool.progress = Some(metadata.clone());
+                    true
+                }
+                _ => false,
+            };
+            if accepted {
+                tool_progress(&inner.producer, &inner.session_id,
+                              &inner.assistant_message_id, &id,
+                              crate::session_cmd::json_of_message_json(
+                                  crate::message::Json::Object(metadata)))
+            }
+        }
+        crate::turn::Event::Tool_result {
+            id, name, result, providerExecuted, native, metadata, .. } => {
+            let ready = match inner.tools.get(&id) {
+                Some(tool) => tool.called && tool.name == name,
+                None => false,
+            };
+            if ready {
+                let executed = providerExecuted == Some(true)
+                    || inner.tools.get(&id)
+                        .map(|tool| tool.provider_executed).unwrap_or(false);
+                let field = |key: &str| match &result {
+                    crate::message::Json::Object(fields) => fields.iter()
+                        .find(|(k, _)| k == key).map(|(_, v)| v.clone()),
+                    _ => None,
+                };
+                let settled = inner.tools.get(&id)
+                    .map(|tool| tool.settled).unwrap_or(true);
+                if field("type") == Some(crate::message::Json::String(
+                    "error".to_string()))
+                {
+                    if !settled {
+                        let message = tool_result_error(&result, &field);
+                        if let Some(tool) = inner.tools.get_mut(&id) {
+                            tool.provider_executed = executed;
+                        }
+                        turn_fail_tool_locked(&mut inner, &id, &message, metadata)
+                    }
+                } else if !settled {
+                    if let Some(tool) = inner.tools.get_mut(&id) {
+                        tool.settled = true;
+                    }
+                    let content = match (field("type"), field("value")) {
+                        (Some(crate::message::Json::String(t)),
+                         Some(crate::message::Json::Array(items)))
+                            if t == "content" =>
+                            items.into_iter()
+                                .map(crate::session_cmd::json_of_message_json)
+                                .collect(),
+                        (Some(crate::message::Json::String(t)),
+                         Some(crate::message::Json::String(text)))
+                            if t == "text" =>
+                            vec![crate::json::Json::Object(vec![
+                                ("type".to_string(), crate::json::Json::String(
+                                    "text".to_string())),
+                                ("text".to_string(),
+                                 crate::json::Json::String(text)),
+                            ])],
+                        (_, Some(value)) =>
+                            vec![crate::json::Json::Object(vec![
+                                ("type".to_string(), crate::json::Json::String(
+                                    "text".to_string())),
+                                ("text".to_string(), crate::json::Json::String(
+                                    crate::json::to_string(
+                                        &crate::session_cmd::json_of_message_json(
+                                            value)))),
+                            ])],
+                        _ => Vec::new(),
+                    };
+                    tool_success(&inner.producer, &inner.session_id,
+                                 &inner.assistant_message_id, &id, content,
+                                 metadata.map(|fields|
+                                     crate::session_cmd::json_of_message_json(
+                                         crate::message::Json::Object(fields))),
+                                 executed, json_of_native(native))
+                }
+            }
+        }
+        crate::turn::Event::Step_finish { finish, usage, native, .. }
+        | crate::turn::Event::Finish { finish, usage, native } => {
+            turn_start_assistant_locked(&mut inner);
+            turn_flush_fragments_locked(&mut inner);
+            if inner.pending_finish.is_none() {
+                inner.pending_finish = Some((finish.clone(), usage, native));
+            }
+            if finish.reason == crate::turn::FinishReason::Content_filter {
+                inner.failure = Some(crate::message::Error {
+                    type_: "provider.content-filter".to_string(),
+                    message: match &finish.detail {
+                        Some(detail) => format!(
+                            "Provider blocked the response: {}", detail),
+                        None => "Provider blocked the response".to_string(),
+                    },
+                    status: None,
+                    retryAfterMs: None,
+                    response_body: None,
+                });
+            }
+        }
+        crate::turn::Event::Compaction { .. }
+        | crate::turn::Event::Raw(_) => (),
+    }
+}
+fn tool_result_error(
+    result: &crate::message::Json,
+    field: &dyn Fn(&str) -> Option<crate::message::Json>,
+) -> crate::message::Error {
+    let plain = |message: String| crate::message::Error {
+        type_: "tool.execution".to_string(), message, status: None,
+        retryAfterMs: None, response_body: None,
+    };
+    match field("value") {
+        Some(crate::message::Json::Object(fields)) => {
+            let assoc = |key: &str| fields.iter()
+                .find(|(k, _)| k == key).map(|(_, v)| v.clone());
+            match assoc("error") {
+                Some(crate::message::Json::Object(error_fields)) => {
+                    let eassoc = |key: &str| error_fields.iter()
+                        .find(|(k, _)| k == key).map(|(_, v)| v.clone());
+                    match (eassoc("type"), eassoc("message")) {
+                        (Some(crate::message::Json::String(type_)),
+                         Some(crate::message::Json::String(message))) =>
+                            crate::message::Error {
+                                type_, message, status: None,
+                                retryAfterMs: None, response_body: None,
+                            },
+                        _ => plain(crate::json::to_string(
+                            &crate::session_cmd::json_of_message_json(
+                                result.clone()))),
+                    }
+                }
+                _ => plain(match field("value") {
+                    Some(crate::message::Json::String(text)) => text,
+                    Some(value) => crate::json::to_string(
+                        &crate::session_cmd::json_of_message_json(value)),
+                    None => String::new(),
+                }),
+            }
+        }
+        Some(crate::message::Json::String(text)) => plain(text),
+        _ => plain(String::new()),
+    }
+}
 /* Turn end (step.ts settlement + llm.ts idle): streamed marker,
    malformed/incomplete tool settlement, step terminal, then
    execution succeeded/failed and idle status. */
-
-})}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-pub fn turn_finish(publisher: super::TurnPublisher, outcome: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  crate::server_events::rt_mutex_lock(publisher.mutex),
-  if *publisher.closed { {
-    publisher.closed = true;
-    if publisher.step_started && *publisher.streamed { {
-      publisher.streamed = true;
-      step_streamed(publisher.producer, publisher.session_id publisher.assistant_message_id
-    };
-    turn_flush_fragments(publisher);
-    match (match outcome {
-     Ok() => 
-         let mut pending = 
-           crate::server_events::rt_hashtbl_fold(,id, tool, acc,
-               if tool.settled { acc } else {
-                 match tool.malformed_raw {
-                 Some(raw) => (id, turn_input_failure(raw,Malformed)) /*RT-TODO: cons ::*/ , acc,
-                 None => 
-                     if tool.called { acc } else {
-                       let mut raw = 
-                         crate::server_events::rt_string_concat("",crate::server_events::rt_list_rev(tool.input_text))
-                       let mut reason = 
-                         match publisher.pending_finish {
-                         Some(details, _, _)
-                           if details.reason == crate::turn::Length =>,
-                             Length
-                         _ => Incomplete
-                       (id, turn_input_failure(raw,reason)) /*RT-TODO: cons ::*/ , Acc,publisher.tools,[],crate::server_events::rt_list_iter,id, error, turn_fail_tool(publisher,id,error,),pending,Error) error => 
-         if publisher.failure = None { publisher.failure = Some(error);
-         let mut uncalled = 
-           crate::server_events::rt_hashtbl_fold(|id, tool, acc|
-               if (!tool.settled) && *tool.called { id /*RT-TODO: cons ::*/ , acc
-               } else { acc,publisher.tools,[],crate::server_events::rt_list_iter,|id| turn_fail_tool(publisher,id,error,),uncalled));
-    turn_publish_step_terminal(publisher);
-    match (match outcome {
-     Ok() => 
-         execution_succeeded(publisher.producer, publisher.session_id,
-     Err(error) => 
-         if error.type_ = "aborted" {
-           execution_interrupted(publisher.producer, publisher.session_id ()
-         } else {
-           execution_failed(publisher.producer, publisher.session_id error)
-  };
-  crate::server_events::rt_mutex_unlock(publisher.mutex)
+pub fn turn_finish(publisher: &TurnPublisher,
+                   outcome: Result<(), crate::message::Error>) {
+    let mut inner = publisher.inner.lock();
+    if !inner.closed {
+        inner.closed = true;
+        if inner.step_started && !inner.streamed {
+            inner.streamed = true;
+            step_streamed(&inner.producer, &inner.session_id,
+                          &inner.assistant_message_id);
+        }
+        turn_flush_fragments_locked(&mut inner);
+        match &outcome {
+            Ok(()) => {
+                let pending: Vec<(String, crate::message::Error)> =
+                    inner.tools.iter()
+                        .filter(|(_, tool)| !tool.settled)
+                        .filter_map(|(id, tool)| match &tool.malformed_raw {
+                            Some(raw) => Some((id.clone(), turn_input_failure(
+                                raw, InputFailureReason::Malformed))),
+                            None => {
+                                if tool.called {
+                                    None
+                                } else {
+                                    let raw: String = tool.input_text.iter()
+                                        .rev().map(|s| s.as_str()).collect();
+                                    let reason = match &inner.pending_finish {
+                                        Some((details, _, _))
+                                            if details.reason
+                                                == crate::turn::FinishReason::Length =>
+                                            InputFailureReason::Length,
+                                        _ => InputFailureReason::Incomplete,
+                                    };
+                                    Some((id.clone(),
+                                          turn_input_failure(&raw, reason)))
+                                }
+                            }
+                        })
+                        .collect();
+                for (id, error) in pending {
+                    turn_fail_tool_locked(&mut inner, &id, &error, None);
+                }
+            }
+            Err(error) => {
+                if inner.failure.is_none() {
+                    inner.failure = Some(error.clone());
+                }
+                let uncalled: Vec<String> = inner.tools.iter()
+                    .filter(|(_, tool)| !tool.settled && !tool.called)
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                for id in uncalled {
+                    turn_fail_tool_locked(&mut inner, &id, error, None);
+                }
+            }
+        }
+        turn_publish_step_terminal_locked(&mut inner);
+        match &outcome {
+            Ok(()) => execution_succeeded(&inner.producer, &inner.session_id),
+            Err(error) => {
+                if error.type_ == "aborted" {
+                    execution_interrupted(&inner.producer, &inner.session_id, None)
+                } else {
+                    execution_failed(&inner.producer, &inner.session_id, error)
+                }
+            }
+        }
+    }
+}
 
 /* --- handler wrapper --- */
 
+pub fn response_data(response: &crate::http_server::Response)
+    -> Option<crate::json::Json>
+{
+    match crate::json::parse(&response.body) {
+        Ok(json) => crate::json::find("data", &json),
+        Err(_) => None,
+    }
 }
-}}}}}}}}}}}
-pub fn response_data(response: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  match crate::json::parse(response.body) {
-  Ok(json) => crate::json::find("data",json,Error) _ => None
-
+pub fn handler(ctx: &crate::server_handlers::Context, producer: &T,
+               request: &crate::http_server::Request,
+               route: &crate::protocol::Route,
+               params: &[(String, String)])
+    -> Option<crate::http_server::Response>
+{
+    let session_id = params.iter()
+        .find(|(k, _)| k == "sessionID").map(|(_, v)| v.clone());
+    let before = match &session_id {
+        Some(id) => crate::session_store::get(&ctx.store, id),
+        None => None,
+    };
+    let previous_agent = before.as_ref().and_then(|s| s.agent.clone());
+    let previous_model = before.as_ref().and_then(|s| s.model.clone());
+    let previous_title = before.as_ref().and_then(|s| s.title.clone());
+    let previous_archived = before.as_ref().and_then(|s| s.time_archived);
+    let previous_revert_to = before.as_ref()
+        .and_then(|s| s.revert.as_ref().map(|r| r.messageID.clone()));
+    /* Idempotent retries return the existing resource without
+       publishing again (session.ts: existing -> return, no event). */
+    let body_id = match crate::json::parse(&request.body) {
+        Ok(json) => match crate::json::find("id", &json) {
+            Some(crate::json::Json::String(id)) => Some(id),
+            _ => None,
+        },
+        Err(_) => None,
+    };
+    let already_existed = match (route.operation.as_str(), &body_id, &session_id) {
+        ("session.create", Some(id), _) =>
+            crate::session_store::get(&ctx.store, id).is_some(),
+        ("session.prompt" | "session.synthetic" | "session.compact",
+         Some(id), Some(sid)) => {
+            match crate::session_store::get(&ctx.store, sid) {
+                Some(session) =>
+                    session.messages_rev.iter()
+                        .any(|message| crate::message::id(message) == *id)
+                    || match crate::session_deep::find_inbox(&ctx.deep, id) {
+                        Some(item) => item.session_id == *sid,
+                        None => false,
+                    },
+                None => false,
+            }
+        }
+        ("session.compact", None, Some(sid)) =>
+            /* One pending compaction per session: a repeat compact
+               returns the pending item without a second admission. */
+            crate::session_deep::inbox_list(&ctx.deep, sid).iter()
+                .any(|item| item.kind == "compaction"),
+        _ => false,
+    };
+    let response = crate::server_handlers::handler(ctx, request, route, params);
+    if let Some(response) = &response {
+        if response.status < 300 && !already_existed {
+            handler_publish(ctx, producer, request, route,
+                            session_id.as_deref(), response,
+                            previous_agent, previous_model, previous_title,
+                            previous_archived, previous_revert_to);
+        }
+    }
+    response
 }
+fn handler_publish(ctx: &crate::server_handlers::Context, producer: &T,
+                   request: &crate::http_server::Request,
+                   route: &crate::protocol::Route,
+                   session_id: Option<&str>,
+                   response: &crate::http_server::Response,
+                   previous_agent: Option<String>,
+                   previous_model: Option<crate::message::ModelRef>,
+                   previous_title: Option<String>,
+                   previous_archived: Option<i64>,
+                   previous_revert_to: Option<String>) {
+    match (route.operation.as_str(), session_id) {
+        ("session.create", _) => {
+            if let Some(data) = response_data(response) {
+                if let Some(crate::json::Json::String(id)) =
+                    crate::json::find("id", &data)
+                {
+                    if let Some(session) =
+                        crate::session_store::get(&ctx.store, &id)
+                    {
+                        let project_id = match crate::json::find("projectID", &data) {
+                            Some(crate::json::Json::String(project_id)) =>
+                                Some(project_id),
+                            _ => None,
+                        };
+                        session_created(producer, None, None, None,
+                                        project_id, &session);
+                    }
+                }
+            }
+        }
+        ("session.remove", Some(id)) => session_deleted(producer, id),
+        ("session.update", Some(id)) => {
+            /* Session.rename publishes unconditionally: a PATCH
+               carrying a non-empty title emits session.renamed
+               even when the title is unchanged; metadata-only
+               updates do not. */
+            let requested_title = match crate::json::parse(&request.body) {
+                Ok(json) => match crate::json::find("title", &json) {
+                    Some(crate::json::Json::String(title)) if title != "" =>
+                        Some(title),
+                    _ => None,
+                },
+                Err(_) => None,
+            };
+            let _ = previous_title;
+            if let Some(title) = requested_title {
+                session_renamed(producer, id, &title);
+            }
+            /* handlers/session.ts order after rename: setMetadata,
+               setPermissions, archive/unarchive. Metadata and
+               permissions publish on every present payload field,
+               even unchanged (dual-serve v2.5.1, par113: repeats
+               each consume a durable seq); archive/unarchive
+               publish only on a real transition. */
+            let payload = match crate::json::parse(&request.body) {
+                Ok(json) => json,
+                Err(_) => crate::json::Json::Object(Vec::new()),
+            };
+            if let Some(metadata @ crate::json::Json::Object(_)) =
+                crate::json::find("metadata", &payload)
+            {
+                session_metadata_updated(producer, id, metadata);
+            }
+            if let Some(permissions @ crate::json::Json::Array(_)) =
+                crate::json::find("permissions", &payload)
+            {
+                session_permissions(producer, id,
+                    crate::server_handlers::permissions_ruleset(permissions));
+            }
+            if let Some(session) = crate::session_store::get(&ctx.store, id) {
+                match (previous_archived, session.time_archived) {
+                    (None, Some(_)) => session_archived(producer, id),
+                    (Some(_), None) => session_unarchived(producer, id),
+                    _ => (),
+                }
+            }
+        }
+        ("session.switchAgent", Some(id)) => {
+            if let Some(session) = crate::session_store::get(&ctx.store, id) {
+                if let Some(agent) = &session.agent {
+                    if previous_agent.as_deref() != Some(agent.as_str()) {
+                        session_agent_selected(producer, id, agent,
+                                               previous_agent);
+                    }
+                }
+            }
+        }
+        ("session.switchModel", Some(id)) => {
+            if let Some(session) = crate::session_store::get(&ctx.store, id) {
+                if let Some(model) = &session.model {
+                    session_model_selected(producer, id, model, previous_model);
+                }
+            }
+        }
+        ("session.revert.stage", Some(id)) => {
+            if let Some(revert) = response_data(response) {
+                revert_staged(producer, id, revert);
+            }
+        }
+        ("session.revert.clear", Some(id)) => {
+            /* revert.ts clear: no event when nothing was staged. */
+            if previous_revert_to.is_some() {
+                revert_cleared(producer, id);
+            }
+        }
+        ("session.revert.commit", Some(id)) => {
+            if let Some(to_) = &previous_revert_to {
+                revert_committed(producer, id, to_);
+            }
+        }
+        (op @ ("session.prompt" | "session.synthetic" | "session.compact"),
+         Some(id)) => {
+            /* Admission commits a staged revert first; its
+               committed event precedes inbox.enqueued. */
+            if let Some(to_) = &previous_revert_to {
+                let cleared = match crate::session_store::get(&ctx.store, id) {
+                    Some(s) => s.revert.is_none(),
+                    None => false,
+                };
+                if cleared {
+                    revert_committed(producer, id, to_);
+                }
+            }
+            if let Some(item) = response_data(response) {
+                if let Some(crate::json::Json::String(inbox_id)) =
+                    crate::json::find("id", &item)
+                {
+                    /* Admission already published it before the wake
+                       when the hook is wired; publish here otherwise. */
+                    let seen = producer.enqueued_seen.lock()
+                        .remove(&(id.to_string(), inbox_id.clone()));
+                    if !seen {
+                        inbox_enqueued(producer, op == "session.prompt", id,
+                                       &inbox_id, item);
+                    }
+                }
+            }
+        }
+        _ => (),
+    }
 }
-pub fn handler(ctx: crate::server_handlers::Context, producer: super::T, request: crate::http_server::Request, route: crate::protocol::Route, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
-  let mut session_id = crate::server_events::rt_list_assoc_opt("sessionID",params);
-  let mut before = 
-    match session_id {
-    Some(id) => crate::session_store::get(ctx.none) => None
-  let mut previous_agent = crate::server_events::rt_option_bind(before,s, s.agent);
-  let mut previous_model = crate::server_events::rt_option_bind(before,s, s.model);
-  let mut previous_title = crate::server_events::rt_option_bind(before,s, s.title);
-  let mut previous_archived = 
-    crate::server_events::rt_option_bind(before,s| s.time_archived)
-  let mut previous_revert_to = 
-    crate::server_events::rt_option_bind(before,s|
-        crate::server_events::rt_option_map(|r| r.message_id,s.revert))
-  /* Idempotent retries return the existing resource without
-     publishing again (session.ts: existing -> return, no event). */
-  let mut body_id = 
-    match crate::json::parse(request.body) {
-    Ok(json) => (
-        match crate::json::find("id",json) {
-        Some(crate::json::Json::String(id)) => Some(id),
-        _ => None),
-    Err(_) => None
-  let mut already_existed = 
-    match (route.operation, body_id, session_id) {
-    "session.create", Some(id), _ => 
-        crate::session_store::get(ctx.id) != None
-    ("session.prompt", "session.synthetic", "session.compact"), Some(id), Some(sid)
-      => (
-        match crate::session_store::get(ctx.store,sid) {
-        Some(session) => 
-            crate::server_events::rt_list_exists(,message, crate::message::id(message) == id,session.messages_rev)
-            match || (match crate::session_deep::find_inbox(ctx.deep,id) {
-                Some(item) => item.session_id = sid,
-                None => false),
-        None => false),
-    "session.compact", None, Some(sid) => 
-        /* One pending compaction per session: a repeat compact
-           returns the pending item without a second admission. */
-        crate::server_events::rt_list_exists(fun(item : crate::session_deep::inbox_item) => item.kind = "compaction",crate::session_deep::inbox_list(ctx.deep,sid)),
-    _ => false
-  let mut response = crate::server_handlers::handler(ctx,request,route,params);
-  match (match response {
-   Some(response) if response.status < 300 && *already_existed => (
-       match (route.operation, session_id) {
-       "session.create", _ => (
-           match response_data(response) {
-           Some(data) => (
-               match crate::json::find("id",data) {
-               Some(crate::json::Json::String(id)) => (
-                   match crate::session_store::get(ctx.store,id) {
-                   Some(session) => 
-                       let mut project_id = 
-                         match crate::json::find("projectID",data) {
-                         Some(crate::json::Json::String(project_id)) => Some(project_id),
-                         _ => None
-                       session_created producer project_id, (session),
-                   None => ()),
-               _ => ()),
-           None => ()),
-       "session.remove", Some(id) => session_deleted(producer, id("session.update"), Some(id) => (
-           /* crate::session::rename publishes unconditionally: a PATCH
-              carrying a non-empty title emits session.renamed
-              even when the title is unchanged; metadata-only
-              updates do not. */
-           let mut requested_title = 
-             match crate::json::parse(request.body) {
-             Ok(json) => (
-                 match crate::json::find("title",json) {
-                 Some(crate::json::Json::String(title)) if title != "" => Some(title),
-                 _ => None),
-             Err(_) => None
-           crate::server_events::rt_ignore(previous_title);
-           match (match requested_title {
-            Some(title) => session_renamed(producer, id(title),
-            None => ());
-           /* handlers/session.ts order after rename: setMetadata,
-              setPermissions, archive/unarchive. Metadata and
-              permissions publish on every present payload field,
-              even unchanged (dual-serve v2.5.1, par113: repeats
-              each consume a durable seq); archive/unarchive
-              publish only on a real transition. */
-           let mut payload = 
-             match crate::json::parse(request.body) {
-             match Ok(json) => json(Error) _ => crate::json::Json::Object([],match crate::json::find("metadata",payload) {
-            Some(crate::json::Json::Object _ as metadata) => 
-                session_metadata_updated(producer,id,metadata),
-            _ => ());
-           match (match crate::json::find("permissions",payload) {
-            Some(crate::json::Json::Array _ as permissions) => 
-                session_permissions(producer, id(, 
-                    (crate::server_handlers::permissions_ruleset(permissions))
-            _ => ());
-           match crate::session_store::get(ctx.store,id) {
-           Some(session) => (
-               match (previous_archived, session.time_archived) {
-               None, Some(_) => session_archived(producer, id(Some(_)), None => session_unarchived(producer, id, _ => ()),
-           None => ()),
-       "session.switchAgent", Some(id) => (
-           match crate::session_store::get(ctx.store,id) {
-           Some({ crate::session::agent == Some(agent); _ })
-             if previous_agent != Some(agent) =>
-               session_agent_selected(producer, id(agent, previous_agent(),
-           _ => ()),
-       "session.switchModel", Some(id) => (
-           match crate::session_store::get(ctx.store,id) {
-           Some({ crate::session::model == Some(model); _ }) => 
-               session_model_selected(producer, id(model, previous_model(),
-           _ => ()),
-       "session.revert.stage", Some(id) => (
-           match response_data(response) {
-           Some(revert) => revert_staged(producer, id(revert),
-           None => ()),
-       "session.revert.clear", Some(id) => 
-           /* revert.ts clear: no event when nothing was staged. */
-           if previous_revert_to != None {
-             revert_cleared(producer, id("session.revert.commit"), Some(id) => 
-           crate::server_events::rt_option_iter(|to_| revert_committed(producer,id,to_),previous_revert_to,("session.prompt" | "session.synthetic" | "session.compact") as op), Some(id) => (
-           /* Admission commits a staged revert first; its
-              committed event precedes inbox.enqueued. */
-           (match previous_revert_to {
-            Some(to_)
-              if (match crate::session_store::get(ctx.store,id) {
-                    Some(s) => s.revert = None,
-                    None => false) =>
-                revert_committed(producer, id(to_),
-            _ => ());
-           match response_data(response) {
-           Some(item) => (
-               match crate::json::find("id",item) {
-               Some(crate::json::Json::String(inbox_id)) => 
-                   /* Admission already published it before the wake
-                      when the hook is wired; publish here otherwise. */
-                   if crate::server_events::rt_hashtbl_mem(producer.enqueued_seen,id, inbox_id)
-                   {
-                     crate::server_events::rt_hashtbl_remove(&mut producer.enqueued_seen,id, inbox_id)
-                   } else {
-                     inbox_enqueued(producer, (op == "session.prompt") id(inbox_id,item)
-               _ => ())
-           None => ())
-       _ => ())
-   _ => ());
-  response
-
-/* --- serve --- */
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

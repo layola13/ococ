@@ -393,7 +393,7 @@ pub fn azure_deployment(resolved: &Resolved) -> bool {
     let flag = |settings: &Option<Json>| {
         match settings {
             Some(settings) => {
-                (crate::json::find("useDeploymentBasedUrls".to_string(), settings.clone()) == Some(Json::Bool(true)))
+                (crate::json::find("useDeploymentBasedUrls", &settings) == Some(Json::Bool(true)))
             }
             None => {
                 false
@@ -408,7 +408,7 @@ pub fn azure_query(resolved: &Resolved) -> Vec<(String, String)> {
         let pick = |settings: &Option<Json>| {
             match settings {
                 Some(settings) => {
-                    match crate::json::find("queryParams".to_string(), settings.clone()) {
+                    match crate::json::find("queryParams", &settings) {
                         Some(Json::Object(fields)) => {
                             fields.into_iter().filter_map(|__arg| match __arg {
                                 (name, Json::String(value)) => {
@@ -673,7 +673,7 @@ pub fn unsupported_route(resolved: &Resolved, kind: crate::provider_media::Kind)
 }
 
 pub fn parse_json_body(status: Option<i64>, provider: &str, body: &str) -> Result<Json, crate::server_media::GenError> {
-    match crate::json::parse(body.to_string()) {
+    match crate::json::parse(body) {
         Ok(json) => {
             Ok(json)
         }
@@ -684,17 +684,17 @@ pub fn parse_json_body(status: Option<i64>, provider: &str, body: &str) -> Resul
 }
 
 pub fn usage_fields(body: &Json) -> Vec<(String, Json)> {
-    let usage = crate::json::find("usage".to_string(), body.clone());
+    let usage = crate::json::find("usage", &body);
     match usage {
         Some(usage) => {
-            let input = match crate::json::find("input_tokens".to_string(), usage.clone()) {
+            let input = match crate::json::find("input_tokens", &usage) {
                 Some(v) => {
-                    crate::json::as_float(v)
+                    crate::json::as_float(&v)
                 }
                 None => {
-                    match crate::json::find("prompt_tokens".to_string(), usage.clone()) {
+                    match crate::json::find("prompt_tokens", &usage) {
                         Some(v) => {
-                            crate::json::as_float(v)
+                            crate::json::as_float(&v)
                         }
                         None => {
                             None
@@ -702,14 +702,14 @@ pub fn usage_fields(body: &Json) -> Vec<(String, Json)> {
                     }
                 }
             };
-            let output = match crate::json::find("output_tokens".to_string(), usage.clone()) {
+            let output = match crate::json::find("output_tokens", &usage) {
                 Some(v) => {
-                    crate::json::as_float(v)
+                    crate::json::as_float(&v)
                 }
                 None => {
-                    match crate::json::find("completion_tokens".to_string(), usage) {
+                    match crate::json::find("completion_tokens", &usage) {
                         Some(v) => {
-                            crate::json::as_float(v)
+                            crate::json::as_float(&v)
                         }
                         None => {
                             None

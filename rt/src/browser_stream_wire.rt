@@ -1,102 +1,77 @@
 // Ported from lib/browser_stream_wire.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
-fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
-fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
-
-fn bytes_create(n: i64) -> Vec<u8> { vec![0; n as usize] }
-fn bytes_to_string(b: &[u8]) -> String { String::from_utf8_lossy(b).into_owned() }
-fn char_chr(n: i64) -> u8 { n as u8 }
-fn char_code(c: u8) -> i64 { c as i64 }
-
 /* Browser stream tunnel wire codec: a 1:1 semantic port of opencode
    v2.6.6 packages/plugin-browser/src/stream-wire.ts.
 
    One frame per binary WebSocket message: version(1) type(1)
-   streamID(4, BE) payloadLength(4, BE) payload. */
-pub fn stream_protocol_version() {
-1
-}
-pub fn frame_header_bytes() {
-10
+   streamID(4, BE) payloadLength(4, BE) payload.
+
+   OCaml strings are byte strings; frames and payloads are carried
+   in String as latin-1 chars (one char per byte), the convention
+   x25519 already uses. The OCaml Wire_protocol_error exception is
+   a Result error here. */
+
+pub const stream_protocol_version: i64 = 1;
+pub const frame_header_bytes: i64 = 10;
 
 /* Target payload size for outbound DATA frames. */
-}
-pub fn frame_data_chunk_bytes() {
-16 * 1024
+pub const frame_data_chunk_bytes: i64 = 16 * 1024;
 
 /* Maximum payload accepted in any single frame. */
-}
-pub fn max_frame_payload_bytes() {
-64 * 1024
+pub const max_frame_payload_bytes: i64 = 64 * 1024;
 
 /* Hard WebSocket maxPayload cap including header overhead. */
-}
-pub fn max_ws_frame_bytes() {
-max_frame_payload_bytes + frame_header_bytes() + 1024
+pub const max_ws_frame_bytes: i64 =
+    max_frame_payload_bytes + frame_header_bytes + 1024;
 
 /* Default server-side per-stream receive window for uploads (1.5 MiB). */
-}
-pub fn default_stream_window_bytes() {
-1536 * 1024
+pub const default_stream_window_bytes: i64 = 1536 * 1024;
 
 /* Default desktop-side per-stream receive window (512 KiB). */
-}
-pub fn default_client_stream_window_bytes() {
-512 * 1024
+pub const default_client_stream_window_bytes: i64 = 512 * 1024;
 
 /* Hard upper bound on any stream window. */
-}
-pub fn max_stream_window_bytes() {
-4 * 1024 * 1024
+pub const max_stream_window_bytes: i64 = 4 * 1024 * 1024;
 
 /* Bound WebSocket write buffer so control frames are never buried. */
-}
-pub fn max_ws_buffered_bytes() {
-256 * 1024
+pub const max_ws_buffered_bytes: i64 = 256 * 1024;
 
 /* Hard cap on total buffered bytes across one attachment's streams. */
-}
-pub fn max_attachment_buffered_bytes() {
-8 * 1024 * 1024
+pub const max_attachment_buffered_bytes: i64 = 8 * 1024 * 1024;
 
 /* Hard cap on concurrent streams per attachment. */
-}
-pub fn max_streams_per_attachment() {
-128
+pub const max_streams_per_attachment: i64 = 128;
 
 /* Hard cap on concurrent in-flight TCP connects per attachment. */
-}
-pub fn max_pending_connects_per_attachment() {
-32
-}
-pub fn max_host_bytes() {
-253
-}
-pub fn max_reason_bytes() {
-256
-}
+pub const max_pending_connects_per_attachment: i64 = 32;
+
+pub const max_host_bytes: i64 = 253;
+pub const max_reason_bytes: i64 = 256;
+
 pub mod frame_type {
-  pub const open_: i64 = 0x01;
-  pub const opened: i64 = 0x02;
-  pub const data: i64 = 0x03;
-  pub const window_update: i64 = 0x04;
-  pub const fin: i64 = 0x05;
-  pub const reset: i64 = 0x06;
-  pub const ping: i64 = 0x07;
-  pub const pong: i64 = 0x08;
-  pub const goaway: i64 = 0x09;
+    pub const open_: i64 = 0x01;
+    pub const opened: i64 = 0x02;
+    pub const data: i64 = 0x03;
+    pub const window_update: i64 = 0x04;
+    pub const fin: i64 = 0x05;
+    pub const reset: i64 = 0x06;
+    pub const ping: i64 = 0x07;
+    pub const pong: i64 = 0x08;
+    pub const goaway: i64 = 0x09;
 }
+pub use frame_type as Frame_type;
+
 pub mod reset_code {
-  pub const cancelled: i64 = 0x0000;
-  pub const connect_failed: i64 = 0x0001;
-  pub const policy_denied: i64 = 0x0002;
-  pub const limit_exceeded: i64 = 0x0003;
-  pub const protocol_error: i64 = 0x0004;
-  pub const attachment_closed: i64 = 0x0005;
-  pub const internal_error: i64 = 0x0006;
+    pub const cancelled: i64 = 0x0000;
+    pub const connect_failed: i64 = 0x0001;
+    pub const policy_denied: i64 = 0x0002;
+    pub const limit_exceeded: i64 = 0x0003;
+    pub const protocol_error: i64 = 0x0004;
+    pub const attachment_closed: i64 = 0x0005;
+    pub const internal_error: i64 = 0x0006;
 }
-#[derive(Drop)]
+pub use reset_code as Reset_code;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Frame {
     Open { stream_id: i64, host: String, port: i64, initial_window: i64 },
     Opened { stream_id: i64, initial_window: i64 },
@@ -108,230 +83,399 @@ pub enum Frame {
     Pong { token: String },
     Goaway { code: i64, reason: String },
 }
-/* RT-TODO: exception */ pub struct Wire_protocol_error(pub String);
-pub fn fail<T0: Drop>(message: T0) {
-return Err(/* RT-TODO: raise */ (Wire_protocol_error message)
+pub use Frame::*;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Wire_protocol_error(pub String);
+
+pub fn fail<T: Drop>(message: String) -> Result<T, Wire_protocol_error> {
+    Err(Wire_protocol_error(message))
 }
-pub fn host_pattern_ok<T0: Drop>(host: T0) {
-string_for_all
-    (|c|       (c >= 'a' && c <= 'z')
-      || (c >= 'A' && c <= 'Z')
-      || (c >= '0' && c <= '9')
-      || c = '.' || c = '_' || c = ':' || c = '%' || c = '-')
-    host
+
+/* Byte-string helpers: one latin-1 char per byte. */
+fn bytes_of(text: &str) -> Vec<u8> {
+    text.chars().map(|c| c as u32 as u8).collect()
 }
-pub fn assert_stream_id<T0: Drop>(stream_id: T0) {
-if stream_id < 1 || stream_id > 0xffffffff {
-    fail((format!("Invalid streamID: {}.", stream_id)))
-}}
-pub fn assert_port<T0: Drop>(port: T0) {
-if port < 1 || port > 65_535 {
-    fail((format!("Invalid port: {}.", port)))
-}}
-pub fn assert_window<T0: Drop>(bytes: T0) {
-if bytes < 1 || bytes > max_stream_window_bytes {
-    fail((format!("Invalid window/credit size: {}.", bytes)))
-}}
-pub fn set_u16<T0: Drop, T1: Drop, T2: Drop>(buffer: T0, offset: T1, value: T2) {
-bytes_set(buffer, offset, (char_chr(((value lsr 8) & 0xff))));
-  bytes_set(buffer, (offset + 1), (char_chr((value & 0xff))))
+fn string_of(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| *b as char).collect()
 }
-pub fn set_u32<T0: Drop, T1: Drop, T2: Drop>(buffer: T0, offset: T1, value: T2) {
-bytes_set(buffer, offset, (char_chr(((value lsr 24) & 0xff))));
-  bytes_set(buffer, (offset + 1), (char_chr(((value lsr 16) & 0xff))));
-  bytes_set(buffer, (offset + 2), (char_chr(((value lsr 8) & 0xff))));
-  bytes_set(buffer, (offset + 3), (char_chr((value & 0xff))))
+fn byte_len(text: &str) -> i64 {
+    text.chars().count() as i64
 }
-pub fn get_u16<T0: Drop, T1: Drop>(text: T0, offset: T1) {
-(char_code(text[offset]) lsl 8) | char_code(text[offset + 1])
+
+pub fn host_pattern_ok(host: &str) -> bool {
+    host.chars().all(|c| {
+        (c >= 'a' && c <= 'z')
+            || (c >= 'A' && c <= 'Z')
+            || (c >= '0' && c <= '9')
+            || c == '.' || c == '_' || c == ':' || c == '%' || c == '-'
+    })
 }
-pub fn get_u32<T0: Drop, T1: Drop>(text: T0, offset: T1) {
-(char_code(text[offset]) lsl 24)
-  (char_code(text[offset + 1]) lsl 16)
-  (char_code(text[offset + 2]) lsl 8)
-  | char_code(text[offset + 3])
+
+pub fn assert_stream_id(stream_id: i64) -> Result<(), Wire_protocol_error> {
+    if stream_id < 1 || stream_id > 0xffffffff {
+        fail(format!("Invalid streamID: {}.", stream_id))
+    } else {
+        Ok(())
+    }
 }
-pub fn alloc_header<T0: Drop, T1: Drop, T2: Drop>(type_: T0, stream_id: T1, payload_length: T2) {
-let out = bytes_create((frame_header_bytes() + payload_length));
-  bytes_set(out, 0, (char_chr(stream_protocol_version)));
-  bytes_set(out, 1, (char_chr(type_)));
-  set_u32(out, 2, stream_id);
-  set_u32(out, 6, payload_length);
-  out
+
+pub fn assert_port(port: i64) -> Result<(), Wire_protocol_error> {
+    if port < 1 || port > 65_535 {
+        fail(format!("Invalid port: {}.", port))
+    } else {
+        Ok(())
+    }
+}
+
+pub fn assert_window(bytes: i64) -> Result<(), Wire_protocol_error> {
+    if bytes < 1 || bytes > max_stream_window_bytes {
+        fail(format!("Invalid window/credit size: {}.", bytes))
+    } else {
+        Ok(())
+    }
+}
+
+fn set_u16(buffer: &mut [u8], offset: usize, value: i64) {
+    buffer[offset] = ((value >> 8) & 0xff) as u8;
+    buffer[offset + 1] = (value & 0xff) as u8;
+}
+
+fn set_u32(buffer: &mut [u8], offset: usize, value: i64) {
+    buffer[offset] = ((value >> 24) & 0xff) as u8;
+    buffer[offset + 1] = ((value >> 16) & 0xff) as u8;
+    buffer[offset + 2] = ((value >> 8) & 0xff) as u8;
+    buffer[offset + 3] = (value & 0xff) as u8;
+}
+
+fn get_u16(text: &[u8], offset: usize) -> i64 {
+    ((text[offset] as i64) << 8) | (text[offset + 1] as i64)
+}
+
+fn get_u32(text: &[u8], offset: usize) -> i64 {
+    ((text[offset] as i64) << 24)
+        | ((text[offset + 1] as i64) << 16)
+        | ((text[offset + 2] as i64) << 8)
+        | (text[offset + 3] as i64)
+}
+
+fn alloc_header(type_: i64, stream_id: i64, payload_length: i64) -> Vec<u8> {
+    let mut out = vec![0u8; (frame_header_bytes + payload_length) as usize];
+    out[0] = stream_protocol_version as u8;
+    out[1] = type_ as u8;
+    set_u32(&mut out, 2, stream_id);
+    set_u32(&mut out, 6, payload_length);
+    out
+}
 
 /* reason.slice(0, 256) then encode then subarray(0, 256): the JS
    slice is by UTF-16 code units; reasons we send are ASCII, and a
    byte cap of 256 matches the wire limit either way. */
+fn reason_bytes(reason: &str) -> String {
+    /* Reasons are text (decode_utf8 yields real Unicode); the cap
+       is on the UTF-8 byte length, as in the OCaml original. */
+    if reason.len() as i64 > max_reason_bytes {
+        String::from_utf8_lossy(&reason.as_bytes()[..max_reason_bytes as usize])
+            .into_owned()
+    } else {
+        reason.to_string()
+    }
 }
-pub fn reason_bytes<T0: Drop>(reason: T0) {
-if string_length(reason) > max_reason_bytes {
-    string_sub(reason, 0, max_reason_bytes())
-  } else { reason
-}}
-pub fn encode_frame<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-  Open { stream_id; host; port; initial_window } =>       assert_stream_id(stream_id);
-      assert_port(port);
-      assert_window(initial_window);
-      if
-        string_length(host) < 1
-        || string_length(host) > max_host_bytes
-        || !(host_pattern_ok(host))
-      { fail((format!("Invalid OPEN host: {}", host))); }
-      let out =
-        alloc_header(frame_type::open_, stream_id, (6 + string_length(host)));
-      set_u16(out, frame_header_bytes(), port);
-      set_u32(out, (frame_header_bytes() + 2), initial_window);
-      bytes_blit_string host 0 out (frame_header_bytes() + 6)
-        (string_length(host));
-      bytes_to_string(out)
-  Opened { stream_id; initial_window } =>       assert_stream_id(stream_id);
-      assert_window(initial_window);
-      let out = alloc_header(frame_type::opened, stream_id, 4);
-      set_u32(out, frame_header_bytes(), initial_window);
-      bytes_to_string(out)
-  Data { stream_id; data } =>       assert_stream_id(stream_id);
-      if string_length(data) < 1 || string_length(data) > max_frame_payload_bytes {
-        fail((format!("Invalid DATA length: {}", (string_length data))));
-      let out = alloc_header(frame_type::data, stream_id, (string_length(data)));
-      bytes_blit_string data 0 out frame_header_bytes (string_length(data));
-      bytes_to_string(out)
-  Window_update { stream_id; delta } =>       assert_stream_id(stream_id);
-      assert_window(delta);
-      let out = alloc_header(frame_type::window_update, stream_id, 4);
-      set_u32(out, frame_header_bytes(), delta);
-      bytes_to_string(out)
-  Fin { stream_id } =>       assert_stream_id(stream_id);
-      bytes_to_string((alloc_header(frame_type::fin, stream_id, 0)))
-  Reset { stream_id; code; reason } =>       assert_stream_id(stream_id);
-      let reason = reason_bytes(reason);
-      let out =
-        alloc_header(frame_type::reset, stream_id, (2 + string_length(reason)));
-      set_u16(out, frame_header_bytes(), code);
-      bytes_blit_string reason 0 out (frame_header_bytes() + 2)
-        (string_length(reason));
-      bytes_to_string(out)
-  Ping { token } =>       if string_length(token) != 8 {
-        fail("PING/PONG token must be 8 bytes.");
-      let out = alloc_header(frame_type::ping, 0, 8);
-      bytes_blit_string token 0 out frame_header_bytes 8;
-      bytes_to_string(out)
-  Pong { token } =>       if string_length(token) != 8 {
-        fail("PING/PONG token must be 8 bytes.");
-      let out = alloc_header(frame_type::pong, 0, 8);
-      bytes_blit_string token 0 out frame_header_bytes 8;
-      bytes_to_string(out)
-  Goaway { code; reason } =>       let reason = reason_bytes(reason);
-      let out =
-        alloc_header(frame_type::goaway, 0, (2 + string_length(reason)));
-      set_u16(out, frame_header_bytes(), code);
-      bytes_blit_string reason 0 out (frame_header_bytes() + 2)
-        (string_length(reason));
-      bytes_to_string(out)
-}}}}}
-pub fn normalize_reset_code<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
-  0x0000 | 0x0001 | 0x0002 | 0x0003 | 0x0004 | 0x0005 | 0x0006 as code =>       code,
-  _ => reset_code::internal_error
+
+fn blit(out: &mut [u8], offset: usize, text: &str) {
+    let bytes = bytes_of(text);
+    out[offset..offset + bytes.len()].copy_from_slice(&bytes);
+}
+
+/* Text fields (host, reason) go on the wire as UTF-8 bytes. */
+fn blit_text(out: &mut [u8], offset: usize, text: &str) {
+    out[offset..offset + text.len()].copy_from_slice(text.as_bytes());
+}
+
+pub fn encode_frame(frame: &Frame) -> Result<String, Wire_protocol_error> {
+    let header = frame_header_bytes as usize;
+    match frame {
+        Frame::Open { stream_id, host, port, initial_window } => {
+            assert_stream_id(*stream_id)?;
+            assert_port(*port)?;
+            assert_window(*initial_window)?;
+            if byte_len(host) < 1
+                || byte_len(host) > max_host_bytes
+                || !host_pattern_ok(host)
+            {
+                return fail(format!("Invalid OPEN host: {}", host));
+            }
+            let mut out = alloc_header(
+                frame_type::open_,
+                *stream_id,
+                6 + byte_len(host),
+            );
+            set_u16(&mut out, header, *port);
+            set_u32(&mut out, header + 2, *initial_window);
+            blit(&mut out, header + 6, host);
+            Ok(string_of(&out))
+        }
+        Frame::Opened { stream_id, initial_window } => {
+            assert_stream_id(*stream_id)?;
+            assert_window(*initial_window)?;
+            let mut out = alloc_header(frame_type::opened, *stream_id, 4);
+            set_u32(&mut out, header, *initial_window);
+            Ok(string_of(&out))
+        }
+        Frame::Data { stream_id, data } => {
+            assert_stream_id(*stream_id)?;
+            if byte_len(data) < 1 || byte_len(data) > max_frame_payload_bytes {
+                return fail(format!("Invalid DATA length: {}", byte_len(data)));
+            }
+            let mut out =
+                alloc_header(frame_type::data, *stream_id, byte_len(data));
+            blit(&mut out, header, data);
+            Ok(string_of(&out))
+        }
+        Frame::Window_update { stream_id, delta } => {
+            assert_stream_id(*stream_id)?;
+            assert_window(*delta)?;
+            let mut out =
+                alloc_header(frame_type::window_update, *stream_id, 4);
+            set_u32(&mut out, header, *delta);
+            Ok(string_of(&out))
+        }
+        Frame::Fin { stream_id } => {
+            assert_stream_id(*stream_id)?;
+            Ok(string_of(&alloc_header(frame_type::fin, *stream_id, 0)))
+        }
+        Frame::Reset { stream_id, code, reason } => {
+            assert_stream_id(*stream_id)?;
+            let reason = reason_bytes(reason);
+            let mut out = alloc_header(
+                frame_type::reset,
+                *stream_id,
+                2 + reason.len() as i64,
+            );
+            set_u16(&mut out, header, *code);
+            blit_text(&mut out, header + 2, &reason);
+            Ok(string_of(&out))
+        }
+        Frame::Ping { token } => {
+            if byte_len(token) != 8 {
+                return fail("PING/PONG token must be 8 bytes.".to_string());
+            }
+            let mut out = alloc_header(frame_type::ping, 0, 8);
+            blit(&mut out, header, token);
+            Ok(string_of(&out))
+        }
+        Frame::Pong { token } => {
+            if byte_len(token) != 8 {
+                return fail("PING/PONG token must be 8 bytes.".to_string());
+            }
+            let mut out = alloc_header(frame_type::pong, 0, 8);
+            blit(&mut out, header, token);
+            Ok(string_of(&out))
+        }
+        Frame::Goaway { code, reason } => {
+            let reason = reason_bytes(reason);
+            let mut out = alloc_header(
+                frame_type::goaway,
+                0,
+                2 + reason.len() as i64,
+            );
+            set_u16(&mut out, header, *code);
+            blit_text(&mut out, header + 2, &reason);
+            Ok(string_of(&out))
+        }
+    }
+}
+
+pub fn normalize_reset_code(code: i64) -> i64 {
+    match code {
+        0x0000 | 0x0001 | 0x0002 | 0x0003 | 0x0004 | 0x0005 | 0x0006 => code,
+        _ => reset_code::internal_error,
+    }
+}
 
 /* TextDecoder("utf-8", {fatal:true}) */
-}}
-pub fn decode_utf8<T0: Drop>(text: T0) {
-let length = string_length(text);
-  let /* RT-TODO: local rec fn */ loop index =
-    if index >= length { text
-    } else {
-      let byte = char_code(text[index]);
-      let width, minimum =
-        if byte < 0x80 { (1, 0)
-        } else { if byte >= 0xc2 && byte <= 0xdf { (2, 0x80)
-        } else { if byte >= 0xe0 && byte <= 0xef { (3, 0x800)
-        } else { if byte >= 0xf0 && byte <= 0xf4 { (4, 0x10000)
-        } else { fail("Frame contains invalid UTF-8.");
-      if index + width > length { fail("Frame contains invalid UTF-8.");
-      let mut codepoint = (byte & (0x7f lsr width));
-      for offset in 1..=width - 1 {
-        let continuation = char_code(text[index + offset]);
-        if continuation & 0xc0 != 0x80 {
-          fail("Frame contains invalid UTF-8.");
-        codepoint = (codepoint lsl 6) | (continuation & 0x3f)
-      };
-      if
-        codepoint < minimum || codepoint > 0x10ffff
-        || (codepoint >= 0xd800 && codepoint <= 0xdfff)
-      { fail("Frame contains invalid UTF-8."); }
-      loop (index + width);
-  loop 0
-}}}}}}}}
-pub fn decode_frame<T0: Drop>(raw: T0) {
-if string_length(raw) < frame_header_bytes {
-    fail((format!("Frame too short: {} bytes.", (string_length raw))));
-  let version = char_code(raw[0]);
-  if version != stream_protocol_version {
-    fail((format!("Unsupported stream protocol version: {}.", version)));
-  let type_ = char_code(raw[1]);
-  let stream_id = get_u32(raw, 2);
-  let length = get_u32(raw, 6);
-  if length > max_frame_payload_bytes {
-    fail((format!("Frame payload exceeds limit: {} bytes.", length)));
-  if string_length(raw) != frame_header_bytes() + length {
-    fail((format!("Frame length mismatch: header declares {}, actual {}.")
-         length
-         (string_length(raw) - frame_header_bytes)));
-  let payload = string_sub(raw, frame_header_bytes(), length);
-  match type_ { /* RT-TODO: match arms/close */
-  0x01 =>       assert_stream_id(stream_id);
-      if length < 7 || length > 6 + max_host_bytes {
-        fail((format!("Invalid OPEN payload length: {}.", length)));
-      let port = get_u16(raw, frame_header_bytes());
-      assert_port(port);
-      let initial_window = get_u32(raw, (frame_header_bytes() + 2));
-      assert_window(initial_window);
-      let host = decode_utf8((string_sub(payload, 6, (length - 6))));
-      if
-        string_length(host) < 1
-        || string_length(host) > max_host_bytes
-        || !(host_pattern_ok(host))
-      { fail("Invalid OPEN target host."); }
-      Open { stream_id; host; port; initial_window }
-  0x02 =>       assert_stream_id(stream_id);
-      if length != 4 {
-        fail((format!("Invalid OPENED payload length: {}.", length)));
-      let initial_window = get_u32(raw, frame_header_bytes());
-      assert_window(initial_window);
-      Opened { stream_id; initial_window }
-  0x03 =>       assert_stream_id(stream_id);
-      if length < 1 { fail("DATA frame must carry at least 1 byte.");
-      Data { stream_id, data: payload }
-  0x04 =>       assert_stream_id(stream_id);
-      if length != 4 {
-        fail((format!("Invalid WINDOW_UPDATE payload length: {}.", length)));
-      let delta = get_u32(raw, frame_header_bytes());
-      assert_window(delta);
-      Window_update { stream_id; delta }
-  0x05 =>       assert_stream_id(stream_id);
-      if length != 0 {
-        fail((format!("Invalid FIN payload length: {}.", length)));
-      Fin { stream_id }
-  0x06 =>       assert_stream_id(stream_id);
-      if length < 2 || length > 2 + max_reason_bytes {
-        fail((format!("Invalid RESET payload length: {}.", length)));
-      let code = normalize_reset_code((get_u16(raw, frame_header_bytes)));
-      let reason =
-        if length > 2 { decode_utf8((string_sub(payload, 2, (length - 2))))
-        } else { "";
-      Reset { stream_id; code; reason }
-  0x07 | 0x08 =>       if stream_id != 0 { fail("PING/PONG must use streamID 0.");
-      if length != 8 {
-        fail((format!("Invalid PING/PONG payload length: {}.", length)));
-      if type_ == 0x07 { Ping { token: payload } else { Pong { token: payload }
-  0x09 =>       if stream_id != 0 { fail("GOAWAY must use streamID 0.");
-      if length < 2 || length > 2 + max_reason_bytes {
-        fail((format!("Invalid GOAWAY payload length: {}.", length)));
-      let code = normalize_reset_code((get_u16(raw, frame_header_bytes)));
-      let reason =
-        if length > 2 { decode_utf8((string_sub(payload, 2, (length - 2))))
-        } else { "";
-      Goaway { code; reason }
-  _ => fail((format!("Unknown stream frame type: {}.", type_)))
+pub fn decode_utf8(text: &str) -> Result<String, Wire_protocol_error> {
+    let bytes = bytes_of(text);
+    let length = bytes.len();
+    let mut index = 0usize;
+    while index < length {
+        let byte = bytes[index] as i64;
+        let (width, minimum) = if byte < 0x80 {
+            (1usize, 0i64)
+        } else if (0xc2..=0xdf).contains(&byte) {
+            (2, 0x80)
+        } else if (0xe0..=0xef).contains(&byte) {
+            (3, 0x800)
+        } else if (0xf0..=0xf4).contains(&byte) {
+            (4, 0x10000)
+        } else {
+            return fail("Frame contains invalid UTF-8.".to_string());
+        };
+        if index + width > length {
+            return fail("Frame contains invalid UTF-8.".to_string());
+        }
+        let mut codepoint = byte & (0x7f >> width);
+        for offset in 1..width {
+            let continuation = bytes[index + offset] as i64;
+            if continuation & 0xc0 != 0x80 {
+                return fail("Frame contains invalid UTF-8.".to_string());
+            }
+            codepoint = (codepoint << 6) | (continuation & 0x3f);
+        }
+        if codepoint < minimum
+            || codepoint > 0x10ffff
+            || (0xd800..=0xdfff).contains(&codepoint)
+        {
+            return fail("Frame contains invalid UTF-8.".to_string());
+        }
+        index += width;
+    }
+    /* The OCaml original returns the byte string unchanged; here the
+       validated UTF-8 bytes become the String they encode. */
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-}}}}}}}}}}}}}}}}}}}
+pub fn decode_frame(raw: &str) -> Result<Frame, Wire_protocol_error> {
+    let raw_bytes = bytes_of(raw);
+    let raw_length = raw_bytes.len() as i64;
+    if raw_length < frame_header_bytes {
+        return fail(format!("Frame too short: {} bytes.", raw_length));
+    }
+    let version = raw_bytes[0] as i64;
+    if version != stream_protocol_version {
+        return fail(format!(
+            "Unsupported stream protocol version: {}.",
+            version
+        ));
+    }
+    let type_ = raw_bytes[1] as i64;
+    let stream_id = get_u32(&raw_bytes, 2);
+    let length = get_u32(&raw_bytes, 6);
+    if length > max_frame_payload_bytes {
+        return fail(format!("Frame payload exceeds limit: {} bytes.", length));
+    }
+    if raw_length != frame_header_bytes + length {
+        return fail(format!(
+            "Frame length mismatch: header declares {}, actual {}.",
+            length,
+            raw_length - frame_header_bytes
+        ));
+    }
+    let header = frame_header_bytes as usize;
+    let payload = string_of(&raw_bytes[header..header + length as usize]);
+    match type_ {
+        0x01 => {
+            assert_stream_id(stream_id)?;
+            if length < 7 || length > 6 + max_host_bytes {
+                return fail(format!("Invalid OPEN payload length: {}.", length));
+            }
+            let port = get_u16(&raw_bytes, header);
+            assert_port(port)?;
+            let initial_window = get_u32(&raw_bytes, header + 2);
+            assert_window(initial_window)?;
+            let host = decode_utf8(&string_of(
+                &raw_bytes[header + 6..header + length as usize],
+            ))?;
+            if byte_len(&host) < 1
+                || byte_len(&host) > max_host_bytes
+                || !host_pattern_ok(&host)
+            {
+                return fail("Invalid OPEN target host.".to_string());
+            }
+            Ok(Frame::Open { stream_id, host, port, initial_window })
+        }
+        0x02 => {
+            assert_stream_id(stream_id)?;
+            if length != 4 {
+                return fail(format!(
+                    "Invalid OPENED payload length: {}.",
+                    length
+                ));
+            }
+            let initial_window = get_u32(&raw_bytes, header);
+            assert_window(initial_window)?;
+            Ok(Frame::Opened { stream_id, initial_window })
+        }
+        0x03 => {
+            assert_stream_id(stream_id)?;
+            if length < 1 {
+                return fail("DATA frame must carry at least 1 byte.".to_string());
+            }
+            Ok(Frame::Data { stream_id, data: payload })
+        }
+        0x04 => {
+            assert_stream_id(stream_id)?;
+            if length != 4 {
+                return fail(format!(
+                    "Invalid WINDOW_UPDATE payload length: {}.",
+                    length
+                ));
+            }
+            let delta = get_u32(&raw_bytes, header);
+            assert_window(delta)?;
+            Ok(Frame::Window_update { stream_id, delta })
+        }
+        0x05 => {
+            assert_stream_id(stream_id)?;
+            if length != 0 {
+                return fail(format!("Invalid FIN payload length: {}.", length));
+            }
+            Ok(Frame::Fin { stream_id })
+        }
+        0x06 => {
+            assert_stream_id(stream_id)?;
+            if length < 2 || length > 2 + max_reason_bytes {
+                return fail(format!(
+                    "Invalid RESET payload length: {}.",
+                    length
+                ));
+            }
+            let code = normalize_reset_code(get_u16(&raw_bytes, header));
+            let reason = if length > 2 {
+                decode_utf8(&string_of(
+                    &raw_bytes[header + 2..header + length as usize],
+                ))?
+            } else {
+                String::new()
+            };
+            Ok(Frame::Reset { stream_id, code, reason })
+        }
+        0x07 | 0x08 => {
+            if stream_id != 0 {
+                return fail("PING/PONG must use streamID 0.".to_string());
+            }
+            if length != 8 {
+                return fail(format!(
+                    "Invalid PING/PONG payload length: {}.",
+                    length
+                ));
+            }
+            if type_ == 0x07 {
+                Ok(Frame::Ping { token: payload })
+            } else {
+                Ok(Frame::Pong { token: payload })
+            }
+        }
+        0x09 => {
+            if stream_id != 0 {
+                return fail("GOAWAY must use streamID 0.".to_string());
+            }
+            if length < 2 || length > 2 + max_reason_bytes {
+                return fail(format!(
+                    "Invalid GOAWAY payload length: {}.",
+                    length
+                ));
+            }
+            let code = normalize_reset_code(get_u16(&raw_bytes, header));
+            let reason = if length > 2 {
+                decode_utf8(&string_of(
+                    &raw_bytes[header + 2..header + length as usize],
+                ))?
+            } else {
+                String::new()
+            };
+            Ok(Frame::Goaway { code, reason })
+        }
+        _ => fail(format!("Unknown stream frame type: {}.", type_)),
+    }
+}

@@ -191,9 +191,9 @@ pub fn http_stats(dispatch: &Dispatch, path: &str,
                         match parsed {
                             (Ok(_year), Ok(_month), Ok(_day)) => {
                                 // Unix.mktime: no std local
-                                // broken-down time (see
-                                // token_price::localtime)
-                                panic!("RT-STUB: Unix.mktime")
+                                // broken-down time and no
+                                // crate::cshim localtime yet
+                                panic!("RT-STUB: Unix.mktime (crate::cshim localtime missing)")
                             }
                             _ => now_s() * 1000.0,
                         }

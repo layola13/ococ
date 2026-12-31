@@ -1,14 +1,18 @@
 // Ported from lib/tui_notty.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+// part 01 of tui_notty
+use super::*;
+use super::{p02::*, p03::*, p04::*, p05::*};
 
-/* notty adapter for the opencode TUI. Interface semantics are 1:1
-   opencode (docs/TUI.md); notty is only the rendering/input engine
-   (docs/NOTTY-SPIKE.md). Layout, keybindings and theme stay in
-   lib/tui.ml, lib/tui_dialog.ml and lib/tui_theme.ml: this module
-   turns their render lines into notty images and notty events into
-   their key types, and owns the Term run loop (alternate screen,
-   resize, mouse, bracketed paste).  */
+// notty adapter for the opencode TUI. Interface semantics are 1:1
+// opencode (docs/TUI.md); notty is only the rendering/input engine
+// (docs/NOTTY-SPIKE.md). Layout, keybindings and theme stay in
+// lib/tui.ml, lib/tui_dialog.ml and lib/tui_theme.ml: this module
+// turns their render lines into notty images and notty events into
+// their key types, and owns the Term run loop (alternate screen,
+// resize, mouse, bracketed paste).
+
 // --- render lines -> notty image ---
+
 /* Tui_theme.style emits one combined SGR sequence per styled
    segment (ESC[1;38;2;..;48;2;..m text ESC[0m); parse them back
    into notty attributes so the theme colors survive the trip
@@ -21,8 +25,8 @@
    the row fell back to the terminal default background -- dark
    ghost bands trailing the logo/prompt rows. Dim/strikethrough
    have no notty style and are dropped. Unknown sequences are
-   dropped too.  */
-pub fn clamp_channel(v: super::RtTodo) {
+   dropped too. */
+pub fn clamp_channel(v: i64) -> i64 {
     std::cmp::max(0, std::cmp::min(255, v))
 }
 
@@ -32,27 +36,28 @@ pub fn clamp_channel(v: super::RtTodo) {
    non-numeric channel used to parse as the -1 sentinel and
    reach Notty.A.rgb_888, crashing the TUI with channel out of
    range. Colon color forms normalize to semicolon form here;
-   channels clamp in attr_of_sgr.  */
-pub fn parse_sgr_params(raw: super::RtTodo) {
-    {
-        fn num(p: super::RtTodo) {
-            if (p == "") {
-                0
-            } else {
-                (int_of_string_opt)(p).unwrap_or((-1))
-            }
-        }
-        raw.split(b';' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().flat_map(|segment| if segment.contains(b':' as char) {
-            match segment.split(b':' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(num).collect::<Vec<_>>() {
-                [kind @ 38 | 48, 2, _colorspace, r, g, b] => vec![kind, 2, r, g, b],
-                [kind @ 38 | 48, 2, r, g, b] => vec![kind, 2, r, g, b],
-                [kind @ 38 | 48, 5, n] => vec![kind, 5, n],
-                parts => parts,
+   channels clamp in attr_of_sgr. */
+pub fn parse_sgr_params(raw: &str) -> Vec<i64> {
+    let num = |p: &str| {
+        if p.is_empty() { 0 } else { p.parse::<i64>().unwrap_or(-1) }
+    };
+    let mut params = Vec::new();
+    for segment in raw.split(';') {
+        if segment.contains(':') {
+            let parts: Vec<i64> = segment.split(':').map(|p| num(p)).collect();
+            match parts.as_slice() {
+                [kind @ (38 | 48), 2, _colorspace, r, g, b] =>
+                    params.extend([*kind, 2, *r, *g, *b]),
+                [kind @ (38 | 48), 2, r, g, b] =>
+                    params.extend([*kind, 2, *r, *g, *b]),
+                [kind @ (38 | 48), 5, n] => params.extend([*kind, 5, *n]),
+                _ => params.extend(parts),
             }
         } else {
-            vec![(num)(segment)]
-        }).collect::<Vec<_>>()
+            params.push(num(segment));
+        }
     }
+    params
 }
 
 /* Tracked SGR state (not a bare Notty.A.attr) so the renderer
@@ -60,11 +65,11 @@ pub fn parse_sgr_params(raw: super::RtTodo) {
    without one take the frame's default background (the theme
    background.base the original paints full-screen) instead of
    the terminal's own default, which showed through as ghost
-   bands wherever a row's padding lost its bg.  */
-#[derive(Clone, Debug, PartialEq)]
+   bands wherever a row's padding lost its bg. */
+#[derive(Clone, Copy, PartialEq, Drop)]
 pub struct SgrState {
-    pub sgr_fg: Option<crate::notty::a::Color>,
-    pub sgr_bg: Option<crate::notty::a::Color>,
+    pub sgr_fg: Option<super::notty::a::Color>,
+    pub sgr_bg: Option<super::notty::a::Color>,
     pub sgr_bold: bool,
     pub sgr_italic: bool,
     pub sgr_underline: bool,
@@ -72,110 +77,111 @@ pub struct SgrState {
     pub sgr_reverse: bool,
 }
 
-pub fn sgr_empty() {
-    SgrState { sgr_fg: None, sgr_bg: None, sgr_bold: false, sgr_italic: false, sgr_underline: false, sgr_blink: false, sgr_reverse: false }
+pub fn sgr_empty() -> SgrState {
+    SgrState {
+        sgr_fg: None,
+        sgr_bg: None,
+        sgr_bold: false,
+        sgr_italic: false,
+        sgr_underline: false,
+        sgr_blink: false,
+        sgr_reverse: false,
+    }
 }
 
-pub fn attr_of_sgr_state(state: super::RtTodo, default_bg: super::RtTodo) {
-    {
-        let attr = crate::notty::a::empty;
-        {
-            let attr = match state.sgr_fg {
-                Some(color) => crate::notty::A[((attr ++ (fg)(color))) as usize],
-                None => attr,
-            };
-            {
-                let attr = match (state.sgr_bg, default_bg) {
-                    (Some(color), _) => crate::notty::A[((attr ++ (bg)(color))) as usize],
-                    (None, Some(color)) => crate::notty::A[((attr ++ (bg)(color))) as usize],
-                    (None, None) => attr,
-                };
-                {
-                    let attr = if state.sgr_bold {
-                        crate::notty::A[((attr ++ (st)(bold))) as usize]
+pub fn attr_of_sgr_state(state: SgrState,
+                         default_bg: Option<super::notty::a::Color>)
+    -> super::notty::a::Attr {
+    let mut attr = super::notty::a::empty;
+    if let Some(color) = state.sgr_fg {
+        attr = super::notty::a::combine(attr, super::notty::a::fg(color));
+    }
+    match (state.sgr_bg, default_bg) {
+        (Some(color), _) =>
+            attr = super::notty::a::combine(attr, super::notty::a::bg(color)),
+        (None, Some(color)) =>
+            attr = super::notty::a::combine(attr, super::notty::a::bg(color)),
+        (None, None) => {}
+    }
+    if state.sgr_bold {
+        attr = super::notty::a::combine(attr,
+            super::notty::a::st(super::notty::a::bold));
+    }
+    if state.sgr_italic {
+        attr = super::notty::a::combine(attr,
+            super::notty::a::st(super::notty::a::italic));
+    }
+    if state.sgr_underline {
+        attr = super::notty::a::combine(attr,
+            super::notty::a::st(super::notty::a::underline));
+    }
+    if state.sgr_blink {
+        attr = super::notty::a::combine(attr,
+            super::notty::a::st(super::notty::a::blink));
+    }
+    if state.sgr_reverse {
+        attr = super::notty::a::combine(attr,
+            super::notty::a::st(super::notty::a::reverse));
+    }
+    attr
+}
+
+pub fn sgr_apply(current: SgrState, params: Vec<i64>) -> SgrState {
+    fn ansi_color(n: i64) -> super::notty::a::Color {
+        let c = crate::tui_themes::ansi_to_rgba(clamp_channel(n));
+        super::notty::a::rgb_888(c.r, c.g, c.b)
+    }
+    fn rgb(r: i64, g: i64, b: i64) -> super::notty::a::Color {
+        super::notty::a::rgb_888(clamp_channel(r), clamp_channel(g),
+            clamp_channel(b))
+    }
+    let mut state = current;
+    let mut rest = params.as_slice();
+    while let Some((&n, tail)) = rest.split_first() {
+        rest = tail;
+        match n {
+            0 => state = sgr_empty(),
+            1 => state.sgr_bold = true,
+            2 => {} // dim: no notty equivalent
+            3 => state.sgr_italic = true,
+            4 => state.sgr_underline = true,
+            5 => state.sgr_blink = true,
+            7 => state.sgr_reverse = true,
+            9 => {} // strikethrough: no notty style
+            22 => state.sgr_bold = false,
+            23 => state.sgr_italic = false,
+            24 => state.sgr_underline = false,
+            25 => state.sgr_blink = false,
+            27 => state.sgr_reverse = false,
+            39 => state.sgr_fg = None,
+            49 => state.sgr_bg = None,
+            38 | 48 => match rest {
+                [2, r, g, b, tail @ ..] => {
+                    if n == 38 {
+                        state.sgr_fg = Some(rgb(*r, *g, *b));
                     } else {
-                        attr
-                    };
-                    {
-                        let attr = if state.sgr_italic {
-                            crate::notty::A[((attr ++ (st)(italic))) as usize]
-                        } else {
-                            attr
-                        };
-                        {
-                            let attr = if state.sgr_underline {
-                                crate::notty::A[((attr ++ (st)(underline))) as usize]
-                            } else {
-                                attr
-                            };
-                            {
-                                let attr = if state.sgr_blink {
-                                    crate::notty::A[((attr ++ (st)(blink))) as usize]
-                                } else {
-                                    attr
-                                };
-                                if state.sgr_reverse {
-                                    crate::notty::A[((attr ++ (st)(reverse))) as usize]
-                                } else {
-                                    attr
-                                }
-                            }
-                        }
+                        state.sgr_bg = Some(rgb(*r, *g, *b));
                     }
+                    rest = tail;
                 }
-            }
+                [5, index, tail @ ..] => {
+                    if n == 38 {
+                        state.sgr_fg = Some(ansi_color(*index));
+                    } else {
+                        state.sgr_bg = Some(ansi_color(*index));
+                    }
+                    rest = tail;
+                }
+                _ => {}
+            },
+            30..=37 => state.sgr_fg = Some(ansi_color(n - 30)),
+            40..=47 => state.sgr_bg = Some(ansi_color(n - 40)),
+            90..=97 => state.sgr_fg = Some(ansi_color(n - 90 + 8)),
+            100..=107 => state.sgr_bg = Some(ansi_color(n - 100 + 8)),
+            _ => {}
         }
     }
-}
-
-pub fn sgr_apply(current: super::RtTodo, params: super::RtTodo) {
-    {
-        fn ansi_color(n: super::RtTodo) {
-            {
-                let c = crate::tui_themes::ansi_to_rgba((clamp_channel)(n));
-                crate::notty::a::rgb_888(c.r, c.g, c.b)
-            }
-        }
-        {
-            fn rgb(r: super::RtTodo, g: super::RtTodo, b: super::RtTodo) {
-                crate::notty::a::rgb_888((clamp_channel)(r), (clamp_channel)(g), (clamp_channel)(b))
-            }
-            {
-                fn go(state: super::RtTodo, __arg: super::RtTodo) {
-                    match __arg {
-                        [] => state,
-                        /* RT-TODO: cons pattern head/tail */ [0, ..] /* tail: rest */ => (go)(sgr_empty, rest),
-                        /* RT-TODO: cons pattern head/tail */ [1, ..] /* tail: rest */ => (go)({ sgr_bold: true, ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [2, ..] /* tail: rest */ => (go)(state, rest),
-                        // dim: no notty equivalent
-                        /* RT-TODO: cons pattern head/tail */ [3, ..] /* tail: rest */ => (go)({ sgr_italic: true, ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [4, ..] /* tail: rest */ => (go)({ sgr_underline: true, ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [5, ..] /* tail: rest */ => (go)({ sgr_blink: true, ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [7, ..] /* tail: rest */ => (go)({ sgr_reverse: true, ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [9, ..] /* tail: rest */ => (go)(state, rest),
-                        // strikethrough: no notty style
-                        /* RT-TODO: cons pattern head/tail */ [22, ..] /* tail: rest */ => (go)({ sgr_bold: false, ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [23, ..] /* tail: rest */ => (go)({ sgr_italic: false, ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [24, ..] /* tail: rest */ => (go)({ sgr_underline: false, ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [25, ..] /* tail: rest */ => (go)({ sgr_blink: false, ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [27, ..] /* tail: rest */ => (go)({ sgr_reverse: false, ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [39, ..] /* tail: rest */ => (go)({ sgr_fg: None, ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [49, ..] /* tail: rest */ => (go)({ sgr_bg: None, ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [38, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [2, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [r, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [g, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [b, ..] /* tail: rest */ */ */ */ */ => (go)({ sgr_fg: Some((rgb)(r, g, b)), ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [48, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [2, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [r, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [g, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [b, ..] /* tail: rest */ */ */ */ */ => (go)({ sgr_bg: Some((rgb)(r, g, b)), ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [38, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [5, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [n, ..] /* tail: rest */ */ */ => (go)({ sgr_fg: Some((ansi_color)(n)), ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [48, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [5, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [n, ..] /* tail: rest */ */ */ => (go)({ sgr_bg: Some((ansi_color)(n)), ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [n, ..] /* tail: rest */ if ((n >= 30) && (n <= 37)) => (go)({ sgr_fg: Some((ansi_color)((n - 30))), ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [n, ..] /* tail: rest */ if ((n >= 40) && (n <= 47)) => (go)({ sgr_bg: Some((ansi_color)((n - 40))), ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [n, ..] /* tail: rest */ if ((n >= 90) && (n <= 97)) => (go)({ sgr_fg: Some((ansi_color)(((n - 90) + 8))), ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [n, ..] /* tail: rest */ if ((n >= 100) && (n <= 107)) => (go)({ sgr_bg: Some((ansi_color)(((n - 100) + 8))), ..state.clone() }, rest),
-                        /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: rest */ => (go)(state, rest),
-                    }
-                }
-                (go)(current, params)
-            }
-        }
-    }
+    state
 }
 
 /* notty rejects control characters (tab included) with
@@ -184,84 +190,45 @@ pub fn sgr_apply(current: super::RtTodo, params: super::RtTodo) {
    text. Expand tabs to the next multiple-of-8 stop (the VT tab
    rule tui_feature uses) and drop other C0/C1 controls before
    any segment reaches Notty.I.string. Column tracking counts
-   code points of the visible text so far in this line.  */
-pub fn sanitize_segment(col: super::RtTodo, text: super::RtTodo) {
-    {
-        /* notty also rejects malformed UTF-8: a lone lead byte (half a
-     streamed Chinese character cut by a byte budget) raised
-     Invalid_argument and killed the TUI. Legalize first: invalid
-     bytes become U+FFFD, a truncated tail sequence is dropped
-     until its remaining bytes arrive.  */
-        let text = crate::tui_util::utf8_sanitize(text);
-        {
-            let mut buf = String::with_capacity((((text.len() as i64) + 8)) as usize);
-            {
-                let mut col = Box::new(col);
-                {
-                    let mut i = Box::new(0);
-                    {
-                        let n = (text.len() as i64);
-                        {
-                            while ((*i) < n) {
-                                {
-                                    let c = text[((*i)) as usize];
-                                    if (c == b'\t') {
-                                        {
-                                            let spaces = (8 - ((*col) % 8));
-                                            {
-                                                { buf.push_str(&std::iter::repeat(b' ' as char).take((spaces) as usize).collect::<String>()); };
-                                                {
-                                                    { *col = ((*col) + spaces); };
-                                                    { *i += 1; }
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        if (((c as i64) < 0x20) || (c == '\u{7f}')) {
-                                            { *i += 1; }
-                                        } else {
-                                            if ((((((c as i64) >= 0xc2) && ((c as i64) < 0xe0)) && (((*i) + 1) < n)) && ((text[(((*i) + 1)) as usize] as i64) >= 0x80)) && ((text[(((*i) + 1)) as usize] as i64) < 0xa0)) {
-                                                { *i = ((*i) + 2); }
-                                            } else {
-                                                {
-                                                    // C1 control encoded as UTF-8 (U+0080..U+009F): drop
-                                                    // copy one UTF-8 code point
-                                                    let len = if ((c as i64) < 0x80) {
-                                                        1
-                                                    } else {
-                                                        if ((c as i64) < 0xe0) {
-                                                            2
-                                                        } else {
-                                                            if ((c as i64) < 0xf0) {
-                                                                3
-                                                            } else {
-                                                                4
-                                                            }
-                                                        }
-                                                    };
-                                                    {
-                                                        let len = std::cmp::min(len, (n - (*i)));
-                                                        {
-                                                            { buf.push_str(&text[((*i)) as usize..(((*i)) + (len)) as usize]); };
-                                                            {
-                                                                { *col = ((*col) + 1); };
-                                                                { *i = ((*i) + len); }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                };
-                            };
-                            (buf.clone(), (*col))
-                        }
-                    }
-                }
-            }
+   code points of the visible text so far in this line. */
+pub fn sanitize_segment(col: i64, text: String) -> (String, i64) {
+    /* notty also rejects malformed UTF-8: a lone lead byte (half a
+       streamed Chinese character cut by a byte budget) raised
+       Invalid_argument and killed the TUI. Legalize first: invalid
+       bytes become U+FFFD, a truncated tail sequence is dropped
+       until its remaining bytes arrive. */
+    let text = crate::tui_util::utf8_sanitize(&text);
+    let bytes = text.as_bytes();
+    let mut buf = String::with_capacity(text.len() + 8);
+    let mut col = col;
+    let mut i = 0usize;
+    let n = bytes.len();
+    while i < n {
+        let c = bytes[i];
+        if c == b'\t' {
+            let spaces = 8 - (col % 8);
+            for _ in 0..spaces { buf.push(' '); }
+            col += spaces;
+            i += 1;
+        } else if c < 0x20 || c == 0x7f {
+            i += 1;
+        } else if (0xc2..0xe0).contains(&c) && i + 1 < n
+            && (0x80..0xa0).contains(&bytes[i + 1]) {
+            // C1 control encoded as UTF-8 (U+0080..U+009F): drop
+            i += 2;
+        } else {
+            // copy one UTF-8 code point
+            let len = if c < 0x80 { 1 }
+                else if c < 0xe0 { 2 }
+                else if c < 0xf0 { 3 }
+                else { 4 };
+            let len = std::cmp::min(len, n - i);
+            buf.push_str(&text[i..i + len]);
+            col += 1;
+            i += len;
         }
     }
+    (buf, col)
 }
 
 /* Balanced pairwise concatenation: Notty.I.vcat/hcat pair up
@@ -269,167 +236,130 @@ pub fn sanitize_segment(col: super::RtTodo, text: super::RtTodo) {
    tens of thousands of lines (absurd terminal height, long
    panel) overflowed the stack in List.map/accum before a cell
    was drawn. Pairing iteratively keeps both the construction
-   and the resulting image tree at log depth.  */
-pub fn cat_balanced(empty: super::RtTodo, join: super::RtTodo, images: super::RtTodo) {
-    {
-        fn pair(acc: super::RtTodo, __arg: super::RtTodo) {
-            match __arg {
-                [] => { let mut v = acc.clone(); v.reverse(); v },
-                [x] => { let mut v = { let mut v = vec![x]; v.extend(acc); v }.clone(); v.reverse(); v },
-                /* RT-TODO: cons pattern head/tail */ [a, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [b, ..] /* tail: rest */ */ => (pair)({ let mut v = vec![(join)(a, b)]; v.extend(acc); v }, rest),
-            }
-        }
-        {
-            fn go(__arg: super::RtTodo) {
-                match __arg {
-                    [] => empty,
-                    [x] => x,
-                    xs => (go)((pair)(Vec::new(), xs)),
+   and the resulting image tree at log depth. */
+pub fn cat_balanced(empty: super::notty::i::Image,
+                    join: fn(super::notty::i::Image, super::notty::i::Image)
+                        -> super::notty::i::Image,
+                    images: Vec<super::notty::i::Image>)
+    -> super::notty::i::Image {
+    let mut images = images;
+    loop {
+        match images.len() {
+            0 => return empty,
+            1 => return images.into_iter().next()
+                .unwrap_or_else(|| panic!("Failure hd")),
+            _ => {
+                let mut paired = Vec::with_capacity((images.len() + 1) / 2);
+                let mut iter = images.into_iter();
+                loop {
+                    match (iter.next(), iter.next()) {
+                        (Some(a), Some(b)) => paired.push(join(a, b)),
+                        (Some(a), None) => paired.push(a),
+                        _ => break,
+                    }
                 }
+                images = paired;
             }
-            (go)(images)
         }
     }
 }
 
-pub fn vcat_balanced(images: super::RtTodo) {
-    (cat_balanced)(crate::notty::i::empty, /* RT-TODO: operator function (<->) */ |a, b| a <-> b, images)
+pub fn vcat_balanced(images: Vec<super::notty::i::Image>)
+    -> super::notty::i::Image {
+    cat_balanced(super::notty::i::empty(), super::notty::i::vcat2, images)
 }
 
-pub fn hcat_balanced(images: super::RtTodo) {
-    (cat_balanced)(crate::notty::i::empty, /* RT-TODO: operator function (<|>) */ |a, b| a <|> b, images)
+pub fn hcat_balanced(images: Vec<super::notty::i::Image>)
+    -> super::notty::i::Image {
+    cat_balanced(super::notty::i::empty(), super::notty::i::hcat2, images)
 }
 
 /* [default_bg] paints cells whose segment carries no bg (plain
    padding, unstyled text) with the frame background instead of
-   the terminal default.  */
-pub fn image_of_line_uncached(line: super::RtTodo, default_bg: super::RtTodo) {
-    {
-        let len = (line.len() as i64);
-        {
-            let mut col = Box::new(0);
-            {
-                let mut segments = Box::new(Vec::new());
-                {
-                    let mut state = Box::new(sgr_empty);
-                    {
-                        /* Nested Tui_theme.style composition: an outer style wraps
-     inner styled segments, each opening with one combined SGR
-     sequence and ending in reset, and the outer style continues
-     after them (prompt bg around metadata segments, then bg
-     padding; home background.base around the whole row). Every
-     non-reset sequence therefore pushes the current state and a
-     reset pops back to it; only the outermost reset clears.
-     Adjacent segments (reset immediately followed by the next
-     segment's sequence) keep the outer bg this way -- the old
-     push-only-after-text heuristic lost it on the second
-     segment, leaving the rest of the row on the terminal
-     default background (ghost bands).  */
-                        let mut state_stack = Box::new(Vec::new());
-                        {
-                            let mut start = Box::new(0);
-                            {
-                                fn flush(upto: super::RtTodo) {
-                                    if (upto > (*start)) {
-                                        {
-                                            let (text, next_col) = (sanitize_segment)((*col), line[((*start)) as usize..(((*start)) + ((upto - (*start)))) as usize].to_string());
-                                            {
-                                                { *col = next_col; };
-                                                if (text != "") {
-                                                    { *segments = { let mut v = vec![crate::notty::i::string((attr_of_sgr_state)(default_bg, (*state)), text)]; v.extend((*segments)); v }; };
-                                                }
-                                            }
-                                        };
-                                    }
-                                }
-                                {
-                                    fn scan(i: super::RtTodo) {
-                                        if (i < len) {
-                                            if (((line[(i) as usize] == '\u{1b}') && ((i + 1) < len)) && (line[((i + 1)) as usize] == b'[')) {
-                                                {
-                                                    fn find_m(j: super::RtTodo) {
-                                                        if (j >= len) {
-                                                            None
-                                                        } else {
-                                                            if (line[(j) as usize] == b'm') {
-                                                                Some(j)
-                                                            } else {
-                                                                (find_m)((j + 1))
-                                                            }
-                                                        }
-                                                    }
-                                                    match (find_m)((i + 2)) {
-                                                        Some(j) => {
-                                                            (flush)(i);
-                                                            {
-                                                                let params = (parse_sgr_params)(line[((i + 2)) as usize..(((i + 2)) + (((j - i) - 2))) as usize].to_string());
-                                                                {
-                                                                    if (params == vec![0]) {
-                                                                        match (*state_stack) {
-                                                                            /* RT-TODO: cons pattern head/tail */ [outer, ..] /* tail: rest */ => {
-                                                                                { *state = outer; };
-                                                                                { *state_stack = rest; }
-                                                                            },
-                                                                            [] => { *state = sgr_empty; },
-                                                                        }
-                                                                    } else {
-                                                                        if ((params != Vec::new()) && params.iter().cloned().all(|p| vec![7, 22, 23, 24, 25, 27, 39, 49].contains(&p))) {
-                                                                            {
-                                                                                { *state = (sgr_apply)((*state), params); };
-                                                                                { *state_stack = (*state_stack).iter().cloned().map(|outer| (sgr_apply)(outer, params)).collect::<Vec<_>>(); }
-                                                                            }
-                                                                        } else {
-                                                                            {
-                                                                                { *state_stack = { let mut v = vec![(*state)]; v.extend((*state_stack)); v }; };
-                                                                                { *state = (sgr_apply)((*state), params); }
-                                                                            }
-                                                                        }
-                                                                    };
-                                                                    {
-                                                                        { *start = (j + 1); };
-                                                                        (scan)((j + 1))
-                                                                    }
-                                                                }
-                                                            }
-                                                        },
-                                                        /* Attribute toggles are orthogonal to the styled-
-                  segment nesting: the selection highlight layer
-                  emits bare 7m/27m inside whatever segment it
-                  crosses, and tool output emits bare off-codes.
-                  Pushing them made the segment's closing 0m pop
-                  back to the pre-27m state, resurrecting reverse
-                  video over every following segment -- the
-                  transcript selection painted the sidebar layer.
-                  Apply toggles to the current state and every
-                  stacked outer state, without pushing, so a later
-                  pop cannot resurrect a cleared attribute and a
-                  set one survives the pop (highlight re-emits 7m
-                  after each escape, but the stack must agree).  */
-                                                        None => (scan)((i + 1)),
-                                                    }
-                                                }
-                                            } else {
-                                                (scan)((i + 1))
-                                            };
-                                        }
-                                    }
-                                    {
-                                        (scan)(0);
-                                        {
-                                            (flush)(len);
-                                            match { let mut v = (*segments).clone(); v.reverse(); v } {
-                                                [] => crate::notty::i::empty,
-                                                images => (hcat_balanced)(images),
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+   the terminal default. */
+pub fn image_of_line_uncached(default_bg: Option<super::notty::a::Color>,
+                              line: &str) -> super::notty::i::Image {
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut col = 0i64;
+    let mut segments: Vec<super::notty::i::Image> = Vec::new();
+    let mut state = sgr_empty();
+    /* Nested Tui_theme.style composition: an outer style wraps
+       inner styled segments, each opening with one combined SGR
+       sequence and ending in reset, and the outer style continues
+       after them (prompt bg around metadata segments, then bg
+       padding; home background.base around the whole row). Every
+       non-reset sequence therefore pushes the current state and a
+       reset pops back to it; only the outermost reset clears.
+       Adjacent segments (reset immediately followed by the next
+       segment's sequence) keep the outer bg this way -- the old
+       push-only-after-text heuristic lost it on the second
+       segment, leaving the rest of the row on the terminal
+       default background (ghost bands). */
+    let mut state_stack: Vec<SgrState> = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < len {
+        if bytes[i] == 0x1b && i + 1 < len && bytes[i + 1] == b'[' {
+            let mut j = i + 2;
+            while j < len && bytes[j] != b'm' { j += 1; }
+            if j < len {
+                if i > start {
+                    let (text, next_col) = sanitize_segment(col,
+                        line[start..i].to_string());
+                    col = next_col;
+                    if !text.is_empty() {
+                        segments.push(super::notty::i::string(
+                            attr_of_sgr_state(state, default_bg), text));
                     }
                 }
+                let params = parse_sgr_params(&line[i + 2..j]);
+                if params == vec![0] {
+                    match state_stack.pop() {
+                        Some(outer) => state = outer,
+                        None => state = sgr_empty(),
+                    }
+                } else if !params.is_empty() && params.iter()
+                    .all(|p| [7, 22, 23, 24, 25, 27, 39, 49].contains(p)) {
+                    /* Attribute toggles are orthogonal to the styled-
+                       segment nesting: the selection highlight layer
+                       emits bare 7m/27m inside whatever segment it
+                       crosses, and tool output emits bare off-codes.
+                       Pushing them made the segment's closing 0m pop
+                       back to the pre-27m state, resurrecting reverse
+                       video over every following segment -- the
+                       transcript selection painted the sidebar layer.
+                       Apply toggles to the current state and every
+                       stacked outer state, without pushing, so a later
+                       pop cannot resurrect a cleared attribute and a
+                       set one survives the pop (highlight re-emits 7m
+                       after each escape, but the stack must agree). */
+                    state = sgr_apply(state, params.clone());
+                    state_stack = state_stack.into_iter()
+                        .map(|outer| sgr_apply(outer, params.clone()))
+                        .collect();
+                } else {
+                    state_stack.push(state);
+                    state = sgr_apply(state, params);
+                }
+                start = j + 1;
+                i = j + 1;
+                continue;
             }
         }
+        i += 1;
+    }
+    if len > start {
+        let (text, _) = sanitize_segment(col, line[start..len].to_string());
+        if !text.is_empty() {
+            segments.push(super::notty::i::string(
+                attr_of_sgr_state(state, default_bg), text));
+        }
+    }
+    if segments.is_empty() {
+        super::notty::i::empty()
+    } else {
+        hcat_balanced(segments)
     }
 }
 
@@ -438,55 +368,57 @@ pub fn image_of_line_uncached(line: super::RtTodo, default_bg: super::RtTodo) {
    but every frame re-parsed their ANSI into notty segments.
    Images are immutable, so sharing is safe. Bounded: clear at
    4096 entries (a few screens of distinct rows); long lines
-   bypass so one huge row cannot pin the table.  */
-pub fn line_image_cache() -> std::collections::HashMap<String, (Option<crate::notty::a::Color>, crate::notty::i::I)> {
-    std::collections::HashMap::new()
+   bypass so one huge row cannot pin the table. */
+fn line_image_cache()
+    -> &'static std::sync::Mutex<std::collections::HashMap<String,
+        (Option<super::notty::a::Color>, super::notty::i::Image)>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<
+        std::collections::HashMap<String,
+            (Option<super::notty::a::Color>, super::notty::i::Image)>>>
+        = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(
+        std::collections::HashMap::new()))
 }
 
-pub fn image_of_line(line: super::RtTodo, default_bg: super::RtTodo) {
-    if ((line.len() as i64) > 4096) {
-        (image_of_line_uncached)(default_bg, line)
+pub fn image_of_line(line: String, default_bg: super::notty::a::Color)
+    -> super::notty::i::Image {
+    let default_bg = Some(default_bg);
+    if line.len() > 4096 {
+        image_of_line_uncached(default_bg, &line)
     } else {
-        match line_image_cache.get(&line).cloned() {
-            Some(cached_bg, image) if (cached_bg == default_bg) => image,
+        let mut cache = line_image_cache().lock();
+        match cache.get(&line) {
+            Some((cached_bg, image)) if *cached_bg == default_bg =>
+                image.clone(),
             _ => {
-                let image = (image_of_line_uncached)(default_bg, line);
-                {
-                    if ((line_image_cache.len() as i64) >= 4096) {
-                        {
-                            /* evict half instead of clear-all: switching between two
-           long sessions alternates two row sets, and clear-all
-           made every switch re-parse every row's ANSI  */
-                            let mut drop = Box::new(2048);
-                            /* RT-TODO: stdlib Hashtbl.filter_map_inplace */ crate::ocaml_std::hashtbl::filter_map_inplace(|_, value| if ((*drop) > 0) {
-                                {
-                                    { *drop -= 1; };
-                                    None
-                                }
-                            } else {
-                                Some(value)
-                            }, line_image_cache)
-                        };
-                    };
-                    {
-                        { line_image_cache.insert(line, (default_bg, image)); };
-                        image
-                    }
+                let image = image_of_line_uncached(default_bg, &line);
+                /* evict half instead of clear-all: switching between two
+                   long sessions alternates two row sets, and clear-all
+                   made every switch re-parse every row's ANSI */
+                if cache.len() >= 4096 {
+                    let mut drop = 2048;
+                    cache.retain(|_, _| {
+                        if drop > 0 { drop -= 1; false } else { true }
+                    });
                 }
-            },
+                cache.insert(line, (default_bg, image.clone()));
+                image
+            }
         }
     }
 }
 
-pub fn notty_color(c: crate::tui_theme::Color) {
-    crate::notty::a::rgb_888((clamp_channel)(c.r), (clamp_channel)(c.g), (clamp_channel)(c.b))
+pub fn notty_color(c: crate::tui_theme::Color) -> super::notty::a::Color {
+    super::notty::a::rgb_888(clamp_channel(c.r), clamp_channel(c.g),
+        clamp_channel(c.b))
 }
 
-/* --- hyperlinks (ui/link.tsx) ---
-   opentui marks every cell of an <a href> with its URL and emits
+// --- hyperlinks (ui/link.tsx) ---
+/* opentui marks every cell of an <a href> with its URL and emits
    OSC 8; notty cells carry no hyperlink, so the app layer
    resolves clicks from the rendered text (urlRanges) and the
-   OSC 8 sequence is available for line-based output.  */
+   OSC 8 sequence is available for line-based output. */
+
 /* urlRanges: scheme URLs up to whitespace or angle/quote
    delimiters, sentence punctuation and closing brackets trimmed
    from the end; unparseable dropped. Byte ranges returned.
@@ -497,124 +429,79 @@ pub fn notty_color(c: crate::tui_theme::Color) {
    swallowed the NBSP and the following word into the href, so
    a click on the painted user-prompt link
    (which stops at the NBSP, tui_message user_text_rendered)
-   opened a different URL and the range covered the next word.  */
-pub fn url_ranges(text: super::RtTodo) {
-    {
-        let n = (text.len() as i64);
-        {
-            fn starts_with(i: super::RtTodo, prefix: super::RtTodo) {
-                {
-                    let m = (prefix.len() as i64);
-                    (((i + m) <= n) && (text[(i) as usize..((i) + (m)) as usize].to_string() == prefix))
-                }
+   opened a different URL and the range covered the next word. */
+pub fn url_ranges(text: &str) -> Vec<(i64, i64, String)> {
+    let n = text.len();
+    let starts_with = |i: usize, prefix: &str| {
+        i + prefix.len() <= n && &text[i..i + prefix.len()] == prefix
+    };
+    let is_url_char = |cp: i64| {
+        !(crate::tui_util::is_js_whitespace(cp)
+            || cp == '<' as i64 || cp == '>' as i64 || cp == '"' as i64
+            || cp == '\'' as i64 || cp == '`' as i64)
+    };
+    let is_trim = |c: u8| {
+        matches!(c, b')' | b',' | b'.' | b';' | b':' | b'!' | b'?' | b']')
+    };
+    let mut acc = Vec::new();
+    let mut i = 0usize;
+    while i < n {
+        if starts_with(i, "http://") || starts_with(i, "https://") {
+            let mut j = i;
+            while j < n {
+                let (cp, step) = crate::tui_util::decode(text, j as i64);
+                if is_url_char(cp) { j += step as usize; } else { break; }
             }
-            {
-                fn is_url_char(cp: super::RtTodo) {
-                    (!(((((crate::tui_util::is_js_whitespace(cp) || (cp == (b'<' as i64))) || (cp == (b'>' as i64))) || (cp == (b'"' as i64))) || (cp == (b'\'' as i64))) || (cp == (b'`' as i64))))
-                }
-                {
-                    fn is_trim(c: super::RtTodo) {
-                        ((((((((c == b')') || (c == b',')) || (c == b'.')) || (c == b';')) || (c == b':')) || (c == b'!')) || (c == b'?')) || (c == b']'))
-                    }
-                    {
-                        fn scan(i: super::RtTodo, acc: super::RtTodo) {
-                            if (i >= n) {
-                                { let mut v = acc.clone(); v.reverse(); v }
-                            } else {
-                                if ((starts_with)(i, "http://") || (starts_with)(i, "https://")) {
-                                    {
-                                        fn extend(j: super::RtTodo) {
-                                            if (j < n) {
-                                                {
-                                                    let (cp, step) = crate::tui_util::decode(text, j);
-                                                    if (is_url_char)(cp) {
-                                                        (extend)((j + step))
-                                                    } else {
-                                                        j
-                                                    }
-                                                }
-                                            } else {
-                                                j
-                                            }
-                                        }
-                                        {
-                                            let raw_end = (extend)(i);
-                                            {
-                                                fn trim(j: super::RtTodo) {
-                                                    if ((j > i) && (is_trim)(text[((j - 1)) as usize])) {
-                                                        (trim)((j - 1))
-                                                    } else {
-                                                        j
-                                                    }
-                                                }
-                                                {
-                                                    let stop = (trim)(raw_end);
-                                                    {
-                                                        let href = text[(i) as usize..((i) + ((stop - i))) as usize].to_string();
-                                                        if (crate::tui_util::parse_http_url(href) != None) {
-                                                            (scan)(raw_end, { let mut v = vec![(i, stop, href)]; v.extend(acc); v })
-                                                        } else {
-                                                            (scan)(raw_end, acc)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    (scan)((i + 1), acc)
-                                }
-                            }
-                        }
-                        (scan)(0, Vec::new())
-                    }
-                }
+            let raw_end = j;
+            let mut stop = raw_end;
+            while stop > i && is_trim(text.as_bytes()[stop - 1]) {
+                stop -= 1;
             }
+            let href = text[i..stop].to_string();
+            /* URL.canParse (ui/link.tsx): the whole href must parse,
+               not just carry a non-empty host -- a bad port
+               (https://a:99999, https://a:80x), an empty host
+               (https://#frag, https://@/), a malformed bracket host
+               (https://[::1, https://[foo]/), a forbidden host code
+               point (https://a|b) or an IPv4-overflow host
+               (https://999.1.1.1/) is dropped whole, exactly as the
+               painted user-prompt link drops it (tui_message
+               user_text_rendered gates on the same parse_http_url).
+               Scanning still resumes after the raw match. */
+            if crate::tui_util::parse_http_url(&href).is_some() {
+                acc.push((i as i64, stop as i64, href));
+            }
+            i = raw_end;
+        } else {
+            i += 1;
         }
     }
+    acc
 }
 
-/* URL.canParse (ui/link.tsx): the whole href must parse,
-         not just carry a non-empty host -- a bad port
-         (https://a:99999, https://a:80x), an empty host
-         (https://#frag, https://@/), a malformed bracket host
-         (https://[::1, https://[foo]/), a forbidden host code
-         point (https://a|b) or an IPv4-overflow host
-         (https://999.1.1.1/) is dropped whole, exactly as the
-         painted user-prompt link drops it (tui_message
-         user_text_rendered gates on the same parse_http_url).
-         Scanning still resumes after the raw match.  */
 // OSC 8 hyperlink sequence around display text
-pub fn osc8(href: super::RtTodo, text: super::RtTodo) {
-    format!("{}{}", "\u{1b}]8;;", format!("{}{}", href, format!("{}{}", "\u{1b}\\", format!("{}{}", text, "\u{1b}]8;;\u{1b}\\"))))
+pub fn osc8(href: &str, text: &str) -> String {
+    format!("\u{1b}]8;;{}\u{1b}\\{}\u{1b}]8;;\u{1b}\\", href, text)
 }
 
 /* clickedLink over plain rendered lines: the URL whose range
    covers cell (x, y), if any. A wrapped link resolves on any
    row it occupies because each row's text carries its segment
-   only when the URL itself is printed there.  */
-pub fn link_at_lines(lines: super::RtTodo, x: super::RtTodo, y: super::RtTodo) {
-    match if (y < 0) {
-        None
-    } else {
-        lines.get((y) as usize).cloned()
-    } {
-        None => None,
-        Some(line) => (url_ranges)(line).iter().cloned().find_map(|__p0| {
-            let (start, stop, href) = __p0;
-            {
-                let col_start = crate::tui::text_width(line[(0) as usize..((0) + (start)) as usize].to_string());
-                {
-                    let col_stop = (col_start + crate::tui::text_width(line[(start) as usize..((start) + ((stop - start))) as usize].to_string()));
-                    if ((x >= col_start) && (x < col_stop)) {
-                        Some(href)
-                    } else {
-                        None
-                    }
-                }
-            }
-        }),
+   only when the URL itself is printed there. */
+pub fn link_at_lines(lines: Vec<String>, x: i64, y: i64) -> Option<String> {
+    if y < 0 {
+        return None;
     }
+    let line = lines.get(y as usize)?;
+    for (start, stop, href) in url_ranges(line) {
+        let col_start = crate::tui::text_width(&line[..start as usize]);
+        let col_stop = col_start
+            + crate::tui::text_width(&line[start as usize..stop as usize]);
+        if x >= col_start && x < col_stop {
+            return Some(href);
+        }
+    }
+    None
 }
 
 /* A frame image covers its full rectangle: rows shorter than
@@ -622,45 +509,31 @@ pub fn link_at_lines(lines: super::RtTodo, x: super::RtTodo, y: super::RtTodo) {
    [height] are filled with [default_bg] spaces, never notty
    void -- void cells are transparent in Term.image diffing, so
    the previous frame showed through as ghost residue wherever
-   a row shrank (dialog close, prompt narrowing, resize).  */
-pub fn image_of_lines(lines: super::RtTodo, default_bg: super::RtTodo, width: super::RtTodo, height: super::RtTodo) {
-    {
-        let images = crate::tui_util::map_tail((image_of_line)(default_bg), lines);
-        {
-            let width = match width {
-                Some(width) => std::cmp::max(0, width),
-                None => images.iter().cloned().fold(0, |acc, x| (|acc, image| std::cmp::max(acc, crate::notty::i::width(image)))(acc, x)),
-            };
-            {
-                let fill_attr = match default_bg {
-                    Some(color) => crate::notty::A[((empty ++ (bg)(color))) as usize],
-                    None => crate::notty::a::empty,
-                };
-                {
-                    let images = crate::tui_util::map_tail(|image| {
-                        let missing = (width - crate::notty::i::width(image));
-                        if (missing <= 0) {
-                            image
-                        } else {
-                            crate::notty::I[((image <|> (char)(fill_attr, b' ', missing, 1))) as usize]
-                        }
-                    }, images);
-                    {
-                        let image = (vcat_balanced)(images);
-                        match height {
-                            Some(frame_height) if (crate::notty::i::height(image) < frame_height) => {
-                                let missing = (frame_height - crate::notty::i::height(image));
-                                {
-                                    let fill = crate::notty::i::char(fill_attr, b' ', width, missing);
-                                    crate::notty::I[((image <-> fill)) as usize]
-                                }
-                            },
-                            _ => image,
-                        }
-                    }
-                }
-            }
+   a row shrank (dialog close, prompt narrowing, resize). */
+pub fn image_of_lines(default_bg: super::notty::a::Color, width: i64,
+                      height: i64, lines: Vec<String>)
+    -> super::notty::i::Image {
+    let images: Vec<super::notty::i::Image> = lines.into_iter()
+        .map(|line| image_of_line(line, default_bg)).collect();
+    let width = std::cmp::max(0, width);
+    let fill_attr = super::notty::a::combine(super::notty::a::empty,
+        super::notty::a::bg(default_bg));
+    let images: Vec<super::notty::i::Image> = images.into_iter().map(|image| {
+        let missing = width - super::notty::i::width(&image);
+        if missing <= 0 {
+            image
+        } else {
+            super::notty::i::hcat2(image,
+                super::notty::i::char(fill_attr, b' ', missing, 1))
         }
+    }).collect();
+    let image = vcat_balanced(images);
+    if super::notty::i::height(&image) < height {
+        let missing = height - super::notty::i::height(&image);
+        let fill = super::notty::i::char(fill_attr, b' ', width, missing);
+        super::notty::i::vcat2(image, fill)
+    } else {
+        image
     }
 }
 
@@ -669,80 +542,58 @@ pub fn image_of_lines(lines: super::RtTodo, default_bg: super::RtTodo, width: su
    the ANSI base lines by (255-150)/255 before parsing them back.
    Segments without an explicit color take the dimmed frame
    background, where the original darkens the default
-   background too.  */
-pub fn dim_channel(c: super::RtTodo) {
-    (((clamp_channel)(c) * (255 - 150)) / 255)
+   background too. */
+pub fn dim_channel(c: i64) -> i64 {
+    clamp_channel(c) * (255 - 150) / 255
 }
 
 pub fn dim_color(c: crate::tui_theme::Color) -> crate::tui_theme::Color {
-    { r: (dim_channel)(c.r), g: (dim_channel)(c.g), b: (dim_channel)(c.b), ..c.clone() }
+    crate::tui_theme::Color {
+        r: dim_channel(c.r),
+        g: dim_channel(c.g),
+        b: dim_channel(c.b),
+        a: c.a,
+    }
 }
 
-pub fn dim_line(line: super::RtTodo) {
-    {
-        let len = (line.len() as i64);
-        {
-            let mut buf = String::with_capacity(((len + 16)) as usize);
-            {
-                fn scan(i: super::RtTodo) {
-                    if (i < len) {
-                        if (((line[(i) as usize] == '\u{1b}') && ((i + 1) < len)) && (line[((i + 1)) as usize] == b'[')) {
-                            {
-                                fn find_m(j: super::RtTodo) {
-                                    if (j >= len) {
-                                        None
-                                    } else {
-                                        if (line[(j) as usize] == b'm') {
-                                            Some(j)
-                                        } else {
-                                            (find_m)((j + 1))
-                                        }
-                                    }
-                                }
-                                match (find_m)((i + 2)) {
-                                    Some(j) => {
-                                        let params = (parse_sgr_params)(line[((i + 2)) as usize..(((i + 2)) + (((j - i) - 2))) as usize].to_string());
-                                        {
-                                            fn dim(__arg: super::RtTodo) {
-                                                match __arg {
-                                                    /* RT-TODO: cons pattern head/tail */ [kind @ 38 | 48, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [2, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [r, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [g, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [b, ..] /* tail: rest */ */ */ */ */ => { let mut v = vec![kind]; v.extend({ let mut v = vec![2]; v.extend({ let mut v = vec![(dim_channel)(r)]; v.extend({ let mut v = vec![(dim_channel)(g)]; v.extend({ let mut v = vec![(dim_channel)(b)]; v.extend((dim)(rest)); v }); v }); v }); v }); v },
-                                                    /* RT-TODO: cons pattern head/tail */ [p, ..] /* tail: rest */ => { let mut v = vec![p]; v.extend((dim)(rest)); v },
-                                                    [] => Vec::new(),
-                                                }
-                                            }
-                                            {
-                                                { buf.push_str(&"\u{1b}["); };
-                                                {
-                                                    { buf.push_str(&(dim)(params).iter().cloned().map(string_of_int).collect::<Vec<_>>().join(&";")); };
-                                                    {
-                                                        { buf.push(b'm' as char); };
-                                                        (scan)((j + 1))
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    },
-                                    None => {
-                                        { buf.push(line[(i) as usize] as char); };
-                                        (scan)((i + 1))
-                                    },
-                                }
-                            }
-                        } else {
-                            {
-                                { buf.push(line[(i) as usize] as char); };
-                                (scan)((i + 1))
-                            }
-                        };
+pub fn dim_line(line: &str) -> String {
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut buf = String::with_capacity(len + 16);
+    let mut i = 0usize;
+    while i < len {
+        if bytes[i] == 0x1b && i + 1 < len && bytes[i + 1] == b'[' {
+            let mut j = i + 2;
+            while j < len && bytes[j] != b'm' { j += 1; }
+            if j < len {
+                let params = parse_sgr_params(&line[i + 2..j]);
+                let mut dimmed: Vec<i64> = Vec::new();
+                let mut rest = params.as_slice();
+                while let Some((&p, tail)) = rest.split_first() {
+                    match (p, tail) {
+                        (38 | 48, [2, r, g, b, tail @ ..]) => {
+                            dimmed.extend([p, 2, dim_channel(*r),
+                                dim_channel(*g), dim_channel(*b)]);
+                            rest = tail;
+                        }
+                        _ => {
+                            dimmed.push(p);
+                            rest = tail;
+                        }
                     }
                 }
-                {
-                    (scan)(0);
-                    buf.clone()
-                }
+                buf.push_str("\u{1b}[");
+                buf.push_str(&dimmed.iter().map(|p| p.to_string())
+                    .collect::<Vec<_>>().join(";"));
+                buf.push('m');
+                i = j + 1;
+                continue;
             }
         }
+        buf.push_str(&line[i..i + 1]);
+        i += 1;
     }
+    buf
 }
 
 /* Dimmed backdrop rows repeat verbatim across dialog frames
@@ -750,185 +601,65 @@ pub fn dim_line(line: super::RtTodo) {
    static dialog does not re-allocate the whole dimmed screen
    every frame. Bounded: clear past 1024 rows / long rows are
    not retained. Frame output bytes are unchanged (span diff
-   already emits 0 for a static dialog).  */
-pub fn dim_cache() -> std::collections::HashMap<String, String> {
-    std::collections::HashMap::new()
+   already emits 0 for a static dialog). */
+fn dim_cache() -> &'static std::sync::Mutex<
+    std::collections::HashMap<String, String>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<
+        std::collections::HashMap<String, String>>>
+        = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(
+        std::collections::HashMap::new()))
 }
 
-pub fn dim_line_cached(line: super::RtTodo) {
-    match dim_cache.get(&line).cloned() {
-        Some(dimmed) => dimmed,
+pub fn dim_line_cached(line: String) -> String {
+    let mut cache = dim_cache().lock();
+    match cache.get(&line) {
+        Some(dimmed) => dimmed.clone(),
         None => {
-            let dimmed = (dim_line)(line);
-            {
-                if ((line.len() as i64) <= 4096) {
-                    {
-                        if ((dim_cache.len() as i64) >= 1024) {
-                            { dim_cache.clear(); };
-                        };
-                        { dim_cache.insert(line, dimmed); }
-                    };
-                };
-                dimmed
+            let dimmed = dim_line(&line);
+            if line.len() <= 4096 {
+                if cache.len() >= 1024 { cache.clear(); }
+                cache.insert(line, dimmed.clone());
             }
-        },
+            dimmed
+        }
     }
 }
 
-pub fn dim_lines(lines: super::RtTodo) {
+pub fn dim_lines(lines: Vec<String>) -> Vec<String> {
     crate::tui_util::map_tail(dim_line_cached, lines)
 }
 
-pub fn dim_image_of_lines(lines: super::RtTodo, default_bg: super::RtTodo, width: super::RtTodo, height: super::RtTodo) {
-    {
-        let default_bg = default_bg.map(|c| (notty_color)((dim_color)(c)));
-        (image_of_lines)(default_bg, width, height, (dim_lines)(lines))
-    }
+pub fn dim_image_of_lines(default_bg: crate::tui_theme::Color, width: i64,
+                          height: i64, lines: Vec<String>)
+    -> super::notty::i::Image {
+    image_of_lines(notty_color(dim_color(default_bg)), width, height,
+        dim_lines(lines))
 }
 
-pub fn image_of_state(width: super::RtTodo, height: super::RtTodo, state: super::RtTodo) {
-    (image_of_lines)((notty_color)(state.theme.background_base), width, height, crate::tui::render_lines(width, height, state))
+pub fn image_of_state(width: i64, height: i64, state: &crate::tui::State)
+    -> super::notty::i::Image {
+    image_of_lines(
+        notty_color(state.theme.background_base.clone()), width, height,
+        crate::tui::render_lines(None, width, height, state))
 }
 
-pub fn image_of_dialog(width: super::RtTodo, height: super::RtTodo, dialog: super::RtTodo) {
-    (image_of_lines)((notty_color)(dialog.theme.background_base), width, height, crate::tui_dialog::render_lines(width, height, dialog))
+pub fn image_of_dialog(width: i64, height: i64,
+                       dialog: crate::tui_dialog::State)
+    -> super::notty::i::Image {
+    let default_bg = notty_color(dialog.theme.background_base.clone());
+    image_of_lines(default_bg, width, height,
+        crate::tui_dialog::render_lines(width, height, dialog))
 }
 
 /* Render an image to a string; used by tests to diff against the
-   pure render lines exactly as the spike did.  */
-pub fn render_to_string(width: super::RtTodo, height: super::RtTodo, image: super::RtTodo, cap: super::RtTodo) {
-    let cap = cap.unwrap_or(crate::notty::cap::dumb);
-    {
-        let mut buf = String::with_capacity((4096) as usize);
-        {
-            crate::notty::render::to_buffer(buf, cap, (0, 0), (width, height), image);
-            buf.clone()
-        }
-    }
-}
-
-/* --- frame diff renderer ---
-
-   Notty_unix.Term.image is a whole-screen repaint on every draw:
-   Render.to_buffer emits every row, and each row begins with
-   SGR-reset + erase-to-EOL, so the terminal first clears the row
-   to its own default background and only then paints the cells.
-   On a fast GPU terminal (Windows Terminal under WSL, ~59fps
-   measured) that is invisible; on GNOME Terminal/VTE under native
-   Ubuntu the intermediate cleared bands show as dark ghost lines
-   jumping around the logo/prompt, and processing ~20KB of
-   truecolor repaint per frame at 220x60 drags the loop to a few
-   fps. The original renderer (OpenTUI) diffs cells and wraps the
-   frame in DEC synchronized output (mode 2026) where supported.
-
-   Mirror that here at row granularity: render each row to its
-   ANSI string, emit only changed rows (cursor-addressed, no
-   erase-to-EOL anywhere), in one write, wrapped in synchronized
-   output where the capability policy below allows it. An
-   unchanged frame emits nothing at all.  */
-/* DEC 2026 synchronized output, following the original
-   renderer's "auto" policy (OpenTUI >= 0.8, verified against
-   the v2.5.1 binary in a pty): at startup it sends a capability
-   query batch -- DECRQM for modes 1016/2027/2031/1004/2004/2026,
-   XTGETTCAP RGB/Tc, XTVERSION, kitty keyboard/graphics queries
-   -- terminated by DA1, and applies replies whenever they
-   arrive. Frames are wrapped by default; the wrapper is
-   removed in a remote session (SSH/mosh env) once the terminal
-   has answered without reporting mode 2026, and inside a
-   multiplexer (tmux/screen/Zellij), whose own answer does not
-   describe the client terminal. A partial implementation (web
-   terminals in particular) buffers the frame waiting for the
-   sync-end and shows a black screen for seconds, and a chunk
-   boundary inside the buffered frame leaks escape tails as
-   text, so here an answered terminal that did not report 2026
-   never gets the wrapper, local or remote -- one step stricter
-   than the original, which keeps wrapping locally. Before any
-   answer, only terminals known to implement it are wrapped.
-   OPENCODE_SYNC_OUTPUT=1/0 overrides either way; the row diff
-   alone prevents ghosting everywhere else.  */
-pub fn env_set(name: super::RtTodo) {
-    match std::env::var(name).ok() {
-        Some("") | None => false,
-        Some(_) => true,
-    }
-}
-
-pub fn term_name(_unit: ()) {
-    std::env::var("TERM").ok().unwrap_or("")
-}
-
-pub fn term_has(prefix: super::RtTodo) {
-    {
-        let term = (term_name)(());
-        (((term.len() as i64) >= (prefix.len() as i64)) && (term[(0) as usize..((0) + ((prefix.len() as i64))) as usize].to_string() == prefix))
-    }
-}
-
-pub fn remote_session(_unit: ()) {
-    ((((env_set)("SSH_CONNECTION") || (env_set)("SSH_CLIENT")) || (env_set)("SSH_TTY")) || (env_set)("MOSH_CONNECTION"))
-}
-
-pub fn multiplexer_session(_unit: ()) {
-    ((((((env_set)("TMUX") || (env_set)("STY")) || (env_set)("ZELLIJ")) || (term_has)("tmux")) || (term_has)("screen")) || (term_has)("zellij"))
-}
-
-/* Capability replies, fed by the input decoder below. [reported]
-   is the DECRQM 2026 answer (mode recognized), [answered] turns
-   true on the DA1 reply that terminates the query batch (or on
-   the DECRQM reply itself).  */
-/* RT-TODO: global ref sync_reported; Mutex cell */ pub static sync_reported: std::sync::Mutex<Option<super::RtTodo>> = std::sync::Mutex::new(None);
-
-/* RT-TODO: global ref caps_answered; Mutex cell */ pub static caps_answered: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
-
-/* Replies to the rest of the startup batch, recorded as they
-   arrive: DECRPM mode support (1016 SGR pixel mouse, 2027
-   grapheme clustering, 2031 color-scheme notifications, 1004
-   focus tracking, 2004 bracketed paste), XTGETTCAP RGB/Tc and
-   XTVERSION (truecolor), kitty keyboard flags and graphics.
-   Focus (CSI I/O) and color-scheme reports (CSI ?997;Ps n)
-   are consumed here too so they never reach the key decoder.  */
-pub fn caps_modes() -> std::collections::HashMap<i64, bool> {
-    std::collections::HashMap::new()
-}
-
-pub fn caps_mode_supported(mode: super::RtTodo) {
-    false.unwrap_or(caps_modes.get(&mode).cloned())
-}
-
-/* RT-TODO: global ref truecolor_reported; Mutex cell */ pub static truecolor_reported: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
-
-/* RT-TODO: global ref terminal_version; Mutex cell */ pub static terminal_version: std::sync::Mutex<Option<super::RtTodo>> = std::sync::Mutex::new(None);
-
-/* RT-TODO: global ref kitty_keyboard_flags; Mutex cell */ pub static kitty_keyboard_flags: std::sync::Mutex<Option<super::RtTodo>> = std::sync::Mutex::new(None);
-
-/* RT-TODO: global ref kitty_graphics_reported; Mutex cell */ pub static kitty_graphics_reported: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
-
-/* context/session-tabs.tsx focused signal: createSignal<boolean>()
-   starts undefined; renderer focus/blur and any keyboard event
-   (useKeyboard(onFocus)) set it. The session.view ack requires
-   focused === true, so an untouched terminal must not ack.  */
-/* RT-TODO: global ref terminal_focused; Mutex cell */ pub static terminal_focused: std::sync::Mutex<Option<super::RtTodo>> = std::sync::Mutex::new(None);
-
-/* Focus-in after switching away (web terminal tab remount)
-   can land on a cleared screen at the same size: the row
-   diff would emit nothing and the pending question options
-   stay gone. Flag a full repaint for the next draw.  */
-/* RT-TODO: global ref focus_repaint_pending; Mutex cell */ pub static focus_repaint_pending: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
-
-pub fn take_focus_repaint(_unit: ()) {
-    {
-        let pending = (*focus_repaint_pending);
-        {
-            { *focus_repaint_pending = false; };
-            pending
-        }
-    }
-}
-
-/* session-tabs.tsx focused signal, for program-status done/error
-   suppression while the viewed session is being read (suppressed
-   unless focused === false, undefined included) and the
-   session.view ack (only when === true)  */
-pub fn terminal_focused_value(_unit: ()) {
-    (*terminal_focused)
+   pure render lines exactly as the spike did. */
+pub fn render_to_string(width: i64, height: i64,
+                        image: super::notty::i::Image,
+                        cap: Option<super::notty::cap::Cap>) -> String {
+    let mut buf = String::with_capacity(4096);
+    super::notty::render::to_buffer(&mut buf,
+        cap.unwrap_or(super::notty::cap::dumb), (0, 0), (width, height),
+        &image);
+    buf
 }

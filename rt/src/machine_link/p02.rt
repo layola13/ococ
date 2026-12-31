@@ -24,12 +24,12 @@ pub mod noise {
 
     #[derive(Clone, Drop)]
     pub struct CipherState {
-        pub key: Option<String>,
+        pub key: Option<Vec<u8>>,
         pub nonce: i64,
         pub failed: bool,
     }
 
-    pub fn cipher_state(key: Option<String>) -> CipherState {
+    pub fn cipher_state(key: Option<Vec<u8>>) -> CipherState {
         CipherState {
             key,
             nonce: 0,
@@ -37,19 +37,19 @@ pub mod noise {
         }
     }
 
-    pub fn nonce_bytes(n: i64) -> String {
+    pub fn nonce_bytes(n: i64) -> Vec<u8> {
         let mut bytes = vec![0u8; 12];
         for i in 0..8usize {
             bytes[11 - i] = ((n >> (i * 8)) & 0xff) as u8;
         }
-        String::from_utf8_lossy(&bytes).into_owned()
+        bytes
     }
 
     pub fn cipher_encrypt(
         state: &mut CipherState,
-        ad: String,
-        plaintext: String,
-    ) -> Result<String, Failure> {
+        ad: &[u8],
+        plaintext: Vec<u8>,
+    ) -> Result<Vec<u8>, Failure> {
         match state.key.clone() {
             None => Ok(plaintext),
             Some(key) => {
@@ -61,10 +61,10 @@ pub mod noise {
                     Err(Failure::Too_long)
                 } else {
                     let out = aes_gcm_encrypt(
-                        key,
-                        nonce_bytes(state.nonce),
+                        &key,
+                        &nonce_bytes(state.nonce),
                         ad,
-                        plaintext,
+                        &plaintext,
                     );
                     state.nonce += 1;
                     Ok(out)
@@ -75,9 +75,9 @@ pub mod noise {
 
     pub fn cipher_decrypt(
         state: &mut CipherState,
-        ad: String,
-        ciphertext: String,
-    ) -> Result<String, Failure> {
+        ad: &[u8],
+        ciphertext: Vec<u8>,
+    ) -> Result<Vec<u8>, Failure> {
         match state.key.clone() {
             None => Ok(ciphertext),
             Some(key) => {
@@ -89,10 +89,10 @@ pub mod noise {
                     Err(Failure::Too_long)
                 } else {
                     let result = aes_gcm_decrypt(
-                        key,
-                        nonce_bytes(state.nonce),
+                        &key,
+                        &nonce_bytes(state.nonce),
                         ad,
-                        ciphertext,
+                        &ciphertext,
                     );
                     state.nonce += 1;
                     match result {
@@ -110,12 +110,12 @@ pub mod noise {
     pub fn cipher_rekey(state: &mut CipherState) {
         if let Some(key) = state.key.clone() {
             let out = aes_gcm_encrypt(
-                key,
-                nonce_bytes(-1),
-                "".to_string(),
-                String::from_utf8_lossy(&[0u8; 32]).into_owned(),
+                &key,
+                &nonce_bytes(-1),
+                &[],
+                &[0u8; 32],
             );
-            state.key = Some(out[..32].to_string());
+            state.key = Some(out[..32].to_vec());
         }
     }
 
@@ -127,18 +127,18 @@ pub mod noise {
 
     pub fn transport_encrypt(
         transport: Transport,
-        plaintext: String,
-    ) -> Result<String, Failure> {
+        plaintext: Vec<u8>,
+    ) -> Result<Vec<u8>, Failure> {
         let mut state = transport.send_state.lock();
-        cipher_encrypt(&mut state, "".to_string(), plaintext)
+        cipher_encrypt(&mut state, &[], plaintext)
     }
 
     pub fn transport_decrypt(
         transport: Transport,
-        ciphertext: String,
-    ) -> Result<String, Failure> {
+        ciphertext: Vec<u8>,
+    ) -> Result<Vec<u8>, Failure> {
         let mut state = transport.receive_state.lock();
-        cipher_decrypt(&mut state, "".to_string(), ciphertext)
+        cipher_decrypt(&mut state, &[], ciphertext)
     }
 
     pub fn transport_rekey_send(transport: Transport) {
@@ -153,9 +153,9 @@ pub mod noise {
 
     #[derive(Clone, Drop)]
     pub struct Snapshot {
-        pub send_key: String,
+        pub send_key: Vec<u8>,
         pub send_nonce: i64,
-        pub receive_key: String,
+        pub receive_key: Vec<u8>,
         pub receive_nonce: i64,
     }
 
@@ -201,20 +201,15 @@ pub mod noise {
         }
     }
 
-    pub fn hkdf(chaining_key: String, input: String) -> (String, String) {
+    pub fn hkdf(
+        chaining_key: &[u8],
+        input: &[u8],
+    ) -> (Vec<u8>, Vec<u8>) {
         let temp = hmac_sha256(chaining_key, input);
-        let output1 = hmac_sha256(
-            temp.clone(),
-            String::from_utf8_lossy(&[1u8]).into_owned(),
-        );
-        let output2 = hmac_sha256(
-            temp,
-            format!(
-                "{}{}",
-                output1,
-                String::from_utf8_lossy(&[2u8]).into_owned()
-            ),
-        );
+        let output1 = hmac_sha256(&temp, &[1u8]);
+        let mut second_input = output1.clone();
+        second_input.push(2u8);
+        let output2 = hmac_sha256(&temp, &second_input);
         (output1, output2)
     }
 
@@ -223,11 +218,11 @@ pub mod noise {
         pub initiator: bool,
         pub static_: KeyPair,
         pub ephemeral: KeyPair,
-        pub h: String,
-        pub ck: String,
+        pub h: Vec<u8>,
+        pub ck: Vec<u8>,
         pub cipher: CipherState,
-        pub remote_ephemeral: Option<String>,
-        pub remote_static: Option<String>,
+        pub remote_ephemeral: Option<Vec<u8>>,
+        pub remote_static: Option<Vec<u8>>,
         pub step: i64,
         pub taken: bool,
         pub failed: bool,
@@ -243,7 +238,7 @@ pub mod noise {
 
     pub fn handshake_create(
         initiator: bool,
-        prologue_text: String,
+        prologue_text: &[u8],
         static_: KeyPair,
         ephemeral: Option<KeyPair>,
     ) -> Result<Handshake, Failure> {
@@ -265,14 +260,8 @@ pub mod noise {
         match ephemeral {
             None => Err(Failure::Bad_key),
             Some(ephemeral) => {
-                let h = format!(
-                    "{}{}",
-                    protocol_name,
-                    String::from_utf8_lossy(
-                        &vec![0u8; 32 - protocol_name.len()],
-                    )
-                    .into_owned()
-                );
+                let mut h = protocol_name.as_bytes().to_vec();
+                h.resize(32, 0);
                 let mut hs = Handshake {
                     initiator,
                     static_,
@@ -286,29 +275,33 @@ pub mod noise {
                     taken: false,
                     failed: false,
                 };
-                hs.h = sha256(format!("{}{}", hs.h, prologue_text));
+                let mut prologue_input = hs.h.clone();
+                prologue_input.extend_from_slice(prologue_text);
+                hs.h = sha256(&prologue_input);
                 Ok(hs)
             }
         }
     }
 
-    pub fn mix_hash(hs: &mut Handshake, data: String) {
-        hs.h = sha256(format!("{}{}", hs.h, data));
+    pub fn mix_hash(hs: &mut Handshake, data: &[u8]) {
+        let mut input = hs.h.clone();
+        input.extend_from_slice(data);
+        hs.h = sha256(&input);
     }
 
-    pub fn mix_key(hs: &mut Handshake, input: String) {
-        let (chaining, temp) = hkdf(hs.ck.clone(), input);
+    pub fn mix_key(hs: &mut Handshake, input: &[u8]) {
+        let (chaining, temp) = hkdf(&hs.ck.clone(), input);
         hs.ck = chaining;
         hs.cipher = cipher_state(Some(temp));
     }
 
     pub fn encrypt_and_hash(
         hs: &mut Handshake,
-        plaintext: String,
-    ) -> Result<String, Failure> {
-        match cipher_encrypt(&mut hs.cipher, hs.h.clone(), plaintext) {
+        plaintext: Vec<u8>,
+    ) -> Result<Vec<u8>, Failure> {
+        match cipher_encrypt(&mut hs.cipher, &hs.h.clone(), plaintext) {
             Ok(ciphertext) => {
-                mix_hash(hs, ciphertext.clone());
+                mix_hash(hs, &ciphertext);
                 Ok(ciphertext)
             }
             Err(e) => Err(e),
@@ -317,11 +310,11 @@ pub mod noise {
 
     pub fn decrypt_and_hash(
         hs: &mut Handshake,
-        ciphertext: String,
-    ) -> Result<String, Failure> {
-        match cipher_decrypt(&mut hs.cipher, hs.h.clone(), ciphertext.clone()) {
+        ciphertext: Vec<u8>,
+    ) -> Result<Vec<u8>, Failure> {
+        match cipher_decrypt(&mut hs.cipher, &hs.h.clone(), ciphertext.clone()) {
             Ok(plaintext) => {
-                mix_hash(hs, ciphertext);
+                mix_hash(hs, &ciphertext);
                 Ok(plaintext)
             }
             Err(e) => Err(e),
@@ -345,10 +338,10 @@ pub mod noise {
                 } else {
                     hs.static_.clone()
                 };
-                match x25519_shared(local.private_key, remote_key) {
+                match x25519_shared(&local.private_key, &remote_key) {
                     None => Err(Failure::Bad_message),
                     Some(shared) => {
-                        mix_key(hs, shared);
+                        mix_key(hs, &shared);
                         Ok(())
                     }
                 }
@@ -367,22 +360,22 @@ pub mod noise {
         result
     }
 
-    pub fn write(hs: &mut Handshake, payload: String) -> Result<String, Failure> {
+    pub fn write(hs: &mut Handshake, payload: Vec<u8>) -> Result<Vec<u8>, Failure> {
         let result = write_inner(hs, payload);
         guard(hs, result)
     }
 
-    fn write_inner(hs: &mut Handshake, payload: String) -> Result<String, Failure> {
+    fn write_inner(hs: &mut Handshake, payload: Vec<u8>) -> Result<Vec<u8>, Failure> {
         if !turn(hs, true) {
             return Err(Failure::Wrong_step);
         }
-        let mut parts: Vec<String> = vec![];
+        let mut parts: Vec<Vec<u8>> = vec![];
         let tokens = pattern()[hs.step as usize].clone();
         for token in tokens {
             match token {
                 "e" => {
                     parts.push(hs.ephemeral.public_key.clone());
-                    mix_hash(hs, hs.ephemeral.public_key.clone());
+                    mix_hash(hs, &hs.ephemeral.public_key.clone());
                 }
                 "s" => {
                     let encrypted = encrypt_and_hash(hs, hs.static_.public_key.clone())?;
@@ -395,7 +388,7 @@ pub mod noise {
         }
         let encrypted_payload = encrypt_and_hash(hs, payload)?;
         parts.push(encrypted_payload);
-        let message = parts.concat();
+        let message: Vec<u8> = parts.concat();
         if message.len() as i64 > max_message {
             Err(Failure::Too_long)
         } else {
@@ -404,12 +397,12 @@ pub mod noise {
         }
     }
 
-    pub fn read(hs: &mut Handshake, message: String) -> Result<String, Failure> {
+    pub fn read(hs: &mut Handshake, message: Vec<u8>) -> Result<Vec<u8>, Failure> {
         let result = read_inner(hs, message);
         guard(hs, result)
     }
 
-    fn read_inner(hs: &mut Handshake, message: String) -> Result<String, Failure> {
+    fn read_inner(hs: &mut Handshake, message: Vec<u8>) -> Result<Vec<u8>, Failure> {
         if !turn(hs, false) {
             return Err(Failure::Wrong_step);
         }
@@ -424,10 +417,10 @@ pub mod noise {
                     if message.len() - offset < 32 {
                         return Err(Failure::Bad_message);
                     }
-                    let remote = message[offset..offset + 32].to_string();
+                    let remote = message[offset..offset + 32].to_vec();
                     hs.remote_ephemeral = Some(remote.clone());
                     offset += 32;
-                    mix_hash(hs, remote);
+                    mix_hash(hs, &remote);
                 }
                 "s" => {
                     let length = 32
@@ -439,7 +432,7 @@ pub mod noise {
                     if message.len() - offset < length {
                         return Err(Failure::Bad_message);
                     }
-                    let encrypted = message[offset..offset + length].to_string();
+                    let encrypted = message[offset..offset + length].to_vec();
                     offset += length;
                     let remote = decrypt_and_hash(hs, encrypted)?;
                     hs.remote_static = Some(remote);
@@ -449,12 +442,12 @@ pub mod noise {
                 }
             }
         }
-        let payload = decrypt_and_hash(hs, message[offset..].to_string())?;
+        let payload = decrypt_and_hash(hs, message[offset..].to_vec())?;
         hs.step += 1;
         Ok(payload)
     }
 
-    pub fn remote_static(hs: &Handshake) -> Option<String> {
+    pub fn remote_static(hs: &Handshake) -> Option<Vec<u8>> {
         if hs.failed {
             None
         } else {
@@ -462,7 +455,7 @@ pub mod noise {
         }
     }
 
-    pub fn hash(hs: &Handshake) -> Option<String> {
+    pub fn hash(hs: &Handshake) -> Option<Vec<u8>> {
         if hs.failed {
             None
         } else {
@@ -481,7 +474,7 @@ pub mod noise {
         } else {
             hs.taken = true;
             let (initiator_to_responder, responder_to_initiator) =
-                hkdf(hs.ck.clone(), "".to_string());
+                hkdf(&hs.ck.clone(), &[]);
             Ok(Transport {
                 send_state: std::sync::Arc::new(std::sync::Mutex::new(cipher_state(
                     Some(if hs.initiator {
@@ -505,9 +498,13 @@ pub mod noise {
 // --- frames (frames.ts) ---
 
 #[derive(Clone, Drop)]
+// One framed binary message each way: ciphertext / handshake
+// bytes, never text. (machine_iroh's carrier lane must switch
+// with this; its RT-TODO anticipates exactly that.)
 pub struct Carrier {
-    pub send: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
-    pub receive: std::sync::Arc<dyn Fn(()) -> Option<String> + Send + Sync + Drop>,
+    pub send: std::sync::Arc<dyn Fn(Vec<u8>) -> () + Send + Sync + Drop>,
+    pub receive:
+        std::sync::Arc<dyn Fn(()) -> Option<Vec<u8>> + Send + Sync + Drop>,
     pub describe:
         Option<std::sync::Arc<dyn Fn(()) -> crate::json::Json + Send + Sync + Drop>>,
 }
@@ -518,7 +515,7 @@ pub const piece_length: i64 = max_frame - min_frame - 1;
 pub const max_message: i64 = 160 * 1024 * 1024;
 pub const rekey_interval: i64 = 1 << 20;
 
-pub type Hook = std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>;
+pub type Hook = std::sync::Arc<dyn Fn(Vec<u8>) -> () + Send + Sync + Drop>;
 
 #[derive(Clone, Drop)]
 pub struct CiphersInner {
@@ -562,8 +559,8 @@ pub fn make_ciphers(
 
 pub fn cipher_encrypt(
     ciphers: Ciphers,
-    plaintext: String,
-) -> Result<String, noise::Failure> {
+    plaintext: Vec<u8>,
+) -> Result<Vec<u8>, noise::Failure> {
     let mut inner = ciphers.inner.lock();
     match noise::transport_encrypt(inner.transport.clone(), plaintext.clone()) {
         Ok(ciphertext) => {
@@ -582,8 +579,8 @@ pub fn cipher_encrypt(
 
 pub fn cipher_decrypt(
     ciphers: Ciphers,
-    ciphertext: String,
-) -> Result<String, noise::Failure> {
+    ciphertext: Vec<u8>,
+) -> Result<Vec<u8>, noise::Failure> {
     let mut inner = ciphers.inner.lock();
     match noise::transport_decrypt(inner.transport.clone(), ciphertext) {
         Ok(plaintext) => {
@@ -600,11 +597,11 @@ pub fn cipher_decrypt(
     }
 }
 
-pub fn frame_continues(frame: String) -> bool {
-    !frame.is_empty() && frame.as_bytes()[0] == 1
+pub fn frame_continues(frame: &[u8]) -> bool {
+    !frame.is_empty() && frame[0] == 1
 }
 
-pub fn write_frames(carrier: Carrier, ciphers: Ciphers, message: String) {
+pub fn write_frames(carrier: Carrier, ciphers: Ciphers, message: Vec<u8>) {
     if message.len() as i64 > max_message {
         panic!("Refused");
     }
@@ -614,9 +611,8 @@ pub fn write_frames(carrier: Carrier, ciphers: Ciphers, message: String) {
         let take = std::cmp::min(piece_length as usize, message.len() - offset);
         let final_ = offset + piece_length as usize >= message.len();
         let mut frame_bytes = vec![if final_ { 0u8 } else { 1u8 }];
-        frame_bytes.extend_from_slice(&message.as_bytes()[offset..offset + take]);
-        let frame = String::from_utf8_lossy(&frame_bytes).into_owned();
-        match cipher_encrypt(ciphers.clone(), frame) {
+        frame_bytes.extend_from_slice(&message[offset..offset + take]);
+        match cipher_encrypt(ciphers.clone(), frame_bytes) {
             Ok(ciphertext) => (carrier.send)(ciphertext),
             Err(_) => panic!("Refused"),
         }
@@ -627,9 +623,9 @@ pub fn write_frames(carrier: Carrier, ciphers: Ciphers, message: String) {
     }
 }
 
-pub fn read_frames(carrier: Carrier, ciphers: Ciphers) -> String {
+pub fn read_frames(carrier: Carrier, ciphers: Ciphers) -> Vec<u8> {
     let _guard = ciphers.receive_mutex.lock();
-    let mut pieces: Vec<String> = vec![];
+    let mut pieces: Vec<Vec<u8>> = vec![];
     let mut size = 0i64;
     loop {
         let ciphertext = match (carrier.receive)(()) {
@@ -643,7 +639,7 @@ pub fn read_frames(carrier: Carrier, ciphers: Ciphers) -> String {
         if frame.is_empty() {
             panic!("Refused");
         }
-        let tag = frame.as_bytes()[0] as i64;
+        let tag = frame[0] as i64;
         if tag != 0 && (tag != 1 || frame.len() as i64 != piece_length + 1) {
             panic!("Refused");
         }
@@ -651,7 +647,7 @@ pub fn read_frames(carrier: Carrier, ciphers: Ciphers) -> String {
         if size > max_message {
             panic!("Refused");
         }
-        pieces.push(frame[1..].to_string());
+        pieces.push(frame[1..].to_vec());
         if tag == 0 {
             return pieces.concat();
         }
@@ -712,7 +708,7 @@ pub fn welcome_name(machine: String) -> String {
     }
 }
 
-pub fn receive_exact(carrier: Carrier, length: i64) -> String {
+pub fn receive_exact(carrier: Carrier, length: i64) -> Vec<u8> {
     match (carrier.receive)(()) {
         Some(message) if message.len() as i64 == length => message,
         _ => panic!("Refused"),
@@ -727,7 +723,7 @@ pub fn noise_result<T: Drop>(result: Result<T, noise::Failure>) -> T {
 }
 
 pub type Authenticate = std::sync::Arc<
-    dyn Fn(String, bool, String) -> Option<String> + Send + Sync + Drop,
+    dyn Fn(Vec<u8>, bool, Vec<u8>) -> Option<String> + Send + Sync + Drop,
 >;
 
 // Home side: proves home identity, verifies worker identity, calls
@@ -740,7 +736,7 @@ pub fn accept_handshake(
     static_: Option<KeyPair>,
     ephemeral: Option<KeyPair>,
     rekey_interval_opt: Option<i64>,
-) -> (String, String, Ciphers) {
+) -> (String, Vec<u8>, Ciphers) {
     let static_ = match static_ {
         Some(pair) => pair,
         None => match x25519_generate() {
@@ -750,7 +746,7 @@ pub fn accept_handshake(
     };
     let mut noise = noise_result(noise::handshake_create(
         false,
-        prologue.to_string(),
+        prologue.as_bytes(),
         static_.clone(),
         ephemeral,
     ));
@@ -760,17 +756,16 @@ pub fn accept_handshake(
         Some(h) => h,
         None => panic!("Refused"),
     };
-    let signature = match identity_sign(
-        identity.clone(),
-        format!("{}{}{}", home_label, static_.public_key, hash),
-    ) {
+    let mut sign_message = home_label.as_bytes().to_vec();
+    sign_message.extend_from_slice(&static_.public_key);
+    sign_message.extend_from_slice(&hash);
+    let signature = match identity_sign(identity.clone(), &sign_message) {
         Some(signature) if signature.len() == 64 => signature,
         _ => panic!("Refused"),
     };
-    let second = noise_result(noise::write(
-        &mut noise,
-        format!("{}{}", identity.public_key, signature),
-    ));
+    let mut second_payload = identity.public_key.clone();
+    second_payload.extend_from_slice(&signature);
+    let second = noise_result(noise::write(&mut noise, second_payload));
     (carrier.send)(second);
     let h2 = match noise::hash(&noise) {
         Some(h) => h,
@@ -783,23 +778,21 @@ pub fn accept_handshake(
     if payload.len() != 32 + 64 + 1 + 32 {
         panic!("Refused");
     }
-    let key = payload[..32].to_string();
+    let key = payload[..32].to_vec();
     let remote_static = match noise::remote_static(&noise) {
         Some(s) => s,
         None => panic!("Refused"),
     };
-    if !identity_verify(
-        key.clone(),
-        format!("{}{}{}", machine_label, remote_static, h2),
-        payload[32..96].to_string(),
-    ) {
+    let mut verify_message = machine_label.as_bytes().to_vec();
+    verify_message.extend_from_slice(&remote_static);
+    verify_message.extend_from_slice(&h2);
+    if !identity_verify(&key, &verify_message, &payload[32..96]) {
         panic!("Refused");
     }
-    let flag = payload.as_bytes()[96] as i64;
-    let secret = payload[97..129].to_string();
+    let flag = payload[96] as i64;
+    let secret = payload[97..129].to_vec();
     if flag > 1
-        || (flag == 0
-            && secret != String::from_utf8_lossy(&[0u8; 32]).into_owned())
+        || (flag == 0 && secret != vec![0u8; 32])
     {
         panic!("Refused");
     }
@@ -809,7 +802,10 @@ pub fn accept_handshake(
     };
     let transport = noise_result(noise::split(&mut noise));
     let ciphers = make_ciphers(rekey_interval_opt, None, None, transport);
-    match cipher_encrypt(ciphers.clone(), welcome_name(machine.clone())) {
+    match cipher_encrypt(
+        ciphers.clone(),
+        welcome_name(machine.clone()).into_bytes(),
+    ) {
         Ok(welcome) => (carrier.send)(welcome),
         Err(_) => panic!("Refused"),
     }
@@ -820,16 +816,16 @@ pub fn accept_handshake(
 // sending the join secret (link.ts dial).
 pub fn dial_handshake(
     carrier: Carrier,
-    home: String,
+    home: Vec<u8>,
     identity: Identity,
-    secret: Option<String>,
+    secret: Option<Vec<u8>>,
     static_: Option<KeyPair>,
     ephemeral: Option<KeyPair>,
     rekey_interval_opt: Option<i64>,
 ) -> (String, Ciphers) {
     let secret_bytes = match &secret {
         Some(s) => s.clone(),
-        None => String::from_utf8_lossy(&[0u8; 32]).into_owned(),
+        None => vec![0u8; 32],
     };
     if home.len() != 32 || secret_bytes.len() != 32 {
         panic!("Refused");
@@ -843,11 +839,11 @@ pub fn dial_handshake(
     };
     let mut noise = noise_result(noise::handshake_create(
         true,
-        prologue.to_string(),
+        prologue.as_bytes(),
         static_.clone(),
         ephemeral,
     ));
-    let first = noise_result(noise::write(&mut noise, "".to_string()));
+    let first = noise_result(noise::write(&mut noise, Vec::new()));
     (carrier.send)(first);
     let h1 = match noise::hash(&noise) {
         Some(h) => h,
@@ -864,12 +860,11 @@ pub fn dial_handshake(
         Some(s) => s,
         None => panic!("Refused"),
     };
-    if !constant_time_equal(payload[..32].to_string(), home.clone())
-        || !identity_verify(
-            home,
-            format!("{}{}{}", home_label, remote_static, h1),
-            payload[32..96].to_string(),
-        )
+    let mut verify_message = home_label.as_bytes().to_vec();
+    verify_message.extend_from_slice(&remote_static);
+    verify_message.extend_from_slice(&h1);
+    if !constant_time_equal(&payload[..32], &home)
+        || !identity_verify(&home, &verify_message, &payload[32..96])
     {
         panic!("Refused");
     }
@@ -877,25 +872,18 @@ pub fn dial_handshake(
         Some(h) => h,
         None => panic!("Refused"),
     };
-    let signature = match identity_sign(
-        identity.clone(),
-        format!("{}{}{}", machine_label, static_.public_key, hash),
-    ) {
+    let mut sign_message = machine_label.as_bytes().to_vec();
+    sign_message.extend_from_slice(&static_.public_key);
+    sign_message.extend_from_slice(&hash);
+    let signature = match identity_sign(identity.clone(), &sign_message) {
         Some(signature) if signature.len() == 64 => signature,
         _ => panic!("Refused"),
     };
-    let flag = if secret.is_none() {
-        String::from_utf8_lossy(&[0u8]).into_owned()
-    } else {
-        String::from_utf8_lossy(&[1u8]).into_owned()
-    };
-    let third = noise_result(noise::write(
-        &mut noise,
-        format!(
-            "{}{}{}{}",
-            identity.public_key, signature, flag, secret_bytes
-        ),
-    ));
+    let mut third_payload = identity.public_key.clone();
+    third_payload.extend_from_slice(&signature);
+    third_payload.push(if secret.is_none() { 0u8 } else { 1u8 });
+    third_payload.extend_from_slice(&secret_bytes);
+    let third = noise_result(noise::write(&mut noise, third_payload));
     (carrier.send)(third);
     let transport = noise_result(noise::split(&mut noise));
     let ciphers = make_ciphers(rekey_interval_opt, None, None, transport);
@@ -906,6 +894,8 @@ pub fn dial_handshake(
             Err(_) => panic!("Refused"),
         },
     };
+    // Welcome is a machine name: text boundary.
+    let welcome = String::from_utf8_lossy(&welcome).into_owned();
     if !valid_machine_name(welcome.clone()) {
         panic!("Refused");
     }

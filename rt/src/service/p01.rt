@@ -393,7 +393,7 @@ pub fn storage_key(
     let address = server_address(server);
     let file = registration_file(paths, channel);
     let registered_url = read_file(&file).and_then(|text| {
-        match crate::json::parse(text) {
+        match crate::json::parse(&text) {
             Ok(json) => json_string(&json, "url"),
             Err(_) => None,
         }
@@ -580,7 +580,7 @@ pub fn write_config_file(path: &str, config: &Config) {
         path,
         &format!(
             "{}\n",
-            crate::json::to_string_pretty(config_to_json(config))
+            crate::json::to_string_pretty(&config_to_json(config))
         ),
     );
 }
@@ -588,7 +588,7 @@ pub fn write_config_file(path: &str, config: &Config) {
 pub fn read_config_file(path: &str) -> Result<Config, String> {
     match read_file(path) {
         None => Ok(empty_config()),
-        Some(text) => match crate::json::parse(text) {
+        Some(text) => match crate::json::parse(&text) {
             Err(parse_error) => Err(format!(
                 "Invalid service config at {}: {}",
                 path,

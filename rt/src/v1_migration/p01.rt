@@ -1,20 +1,8 @@
-// Ported from lib/v1_migration.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-use super::*;
-/* V1 session migration, mirroring
-   packages/core/src/database/v1-migration.bun.ts: the
-   [transformSession] projection of legacy [message]/[part] rows
-   into [session_message] rows, the resumable [run] that copies
-   legacy [session] rows into [session_v2] (plus the previous V2
-   [opencode-next.db] import), and [status].
+// Ported from lib/v1_migration.ml (ococ 0.1.249), part 1.
+// V1 session migration (v1-migration.bun.ts transformSession + run).
+use crate::json::Json;
 
-   The original runs [run] forked at layer startup and tracks
-   runtime progress in memory; here [run] is synchronous and the
-   runtime state is module state updated through the same
-   progress labels, with directory resolution injected (the
-   original resolves through Project.Service with a 5 second
-   timeout; [resolve_directory] returning [None] is that timeout
-   or any failure, keeping the session under global). */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct SourceMessage {
     pub id: String,
     pub session_id: String,
@@ -22,6 +10,7 @@ pub struct SourceMessage {
     pub time_updated: i64,
     pub data: String,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct SourcePart {
     pub part_id: String,
     pub message_id: String,
@@ -30,6 +19,7 @@ pub struct SourcePart {
     pub part_time_updated: i64,
     pub part_data: String,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Warning {
     pub reason: String,
     pub session_id: String,
@@ -37,6 +27,7 @@ pub struct Warning {
     pub part_id: Option<String>,
     pub observed_type: Option<String>,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Projected {
     pub id: String,
     pub session_id: String,
@@ -44,11 +35,12 @@ pub struct Projected {
     pub seq: i64,
     pub time_created: i64,
     pub time_updated: i64,
-    pub data: crate::json::Json,
+    pub data: Json,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct SessionUpdate {
     pub agent: Option<String>,
-    pub model: Option<crate::json::Json>,
+    pub model: Option<Json>,
     pub cost: f64,
     pub tokens_input: f64,
     pub tokens_output: f64,
@@ -56,149 +48,158 @@ pub struct SessionUpdate {
     pub tokens_cache_read: f64,
     pub tokens_cache_write: f64,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct TransformResult {
     pub messages: Vec<Projected>,
     pub session: SessionUpdate,
     pub watermark: i64,
     pub warnings: Vec<Warning>,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Progress {
     pub label: String,
     pub numerator: Option<i64>,
     pub denominator: Option<i64>,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Status {
     Required,
     Completed,
     Running(Progress),
     Error(String),
 }
-pub fn status_to_json(status: &Status) -> crate::json::Json {
-    use crate::json::Json;
+pub use Status::{Completed, Required};
+
+pub fn status_to_json(status: &Status) -> Json {
     match status {
-        Status::Required => Json::Object(vec![
-            ("status".to_string(), Json::String("required".to_string()))]),
-        Status::Completed => Json::Object(vec![
-            ("status".to_string(), Json::String("completed".to_string()))]),
+        Status::Required => Json::Object(vec![(
+            "status".to_string(),
+            Json::String("required".to_string()),
+        )]),
+        Status::Completed => Json::Object(vec![(
+            "status".to_string(),
+            Json::String("completed".to_string()),
+        )]),
         Status::Running(progress) => {
-            let mut fields = vec![
-                ("label".to_string(), Json::String(progress.label.clone()))];
+            let mut inner = vec![(
+                "label".to_string(),
+                Json::String(progress.label.clone()),
+            )];
             if let Some(n) = progress.numerator {
-                fields.push(("numerator".to_string(),
-                    Json::Number(n.to_string())));
+                inner.push(("numerator".to_string(), Json::Number(n.to_string())));
             }
             if let Some(n) = progress.denominator {
-                fields.push(("denominator".to_string(),
-                    Json::Number(n.to_string())));
+                inner.push(("denominator".to_string(), Json::Number(n.to_string())));
             }
             Json::Object(vec![
                 ("status".to_string(), Json::String("running".to_string())),
-                ("progress".to_string(), Json::Object(fields))])
+                ("progress".to_string(), Json::Object(inner)),
+            ])
         }
         Status::Error(error) => Json::Object(vec![
             ("status".to_string(), Json::String("error".to_string())),
-            ("error".to_string(), Json::String(error.clone()))]),
+            ("error".to_string(), Json::String(error.clone())),
+        ]),
     }
 }
-pub fn migration_state_key() -> &'static str {
-"migration.v1-v2"
+
+pub fn migration_state_key() -> &'static str { "migration.v1-v2" }
+pub fn event_delete_batch_size() -> i64 { 1000 }
+pub fn global_project_id() -> &'static str { "global" }
+
+// --- JSON helpers ---
+pub fn field(name: &str, value: &Json) -> Option<Json> {
+    crate::json::find(name, value)
 }
-pub fn event_delete_batch_size() -> i64 {
-1000
+pub fn fstring(name: &str, value: &Json) -> Option<String> {
+    field(name, value).as_ref().and_then(crate::json::as_string)
 }
-pub fn global_project_id() {
-    // RT-STUB: v1_migration::global_project_id body not yet ported; original copy-phase body preserved below.
-//"global"
-//
-///* --- JSON helpers --- */
-//}
-    panic!("RT-STUB: v1_migration::global_project_id not yet ported");
+pub fn fbool(name: &str, value: &Json) -> Option<bool> {
+    field(name, value).as_ref().and_then(crate::json::as_bool)
 }
-pub fn field<T0, T1>(name: T0, value: T1) {
-    // RT-STUB: v1_migration::field body not yet ported; original copy-phase body preserved below.
-//crate::json::find Name Value
-//}
-    panic!("RT-STUB: v1_migration::field not yet ported");
+pub fn ffloat(name: &str, value: &Json) -> Option<f64> {
+    field(name, value).as_ref().and_then(crate::json::as_float)
 }
-pub fn fstring<T0, T1>(name: T0, value: T1) {
-    // RT-STUB: v1_migration::fstring body not yet ported; original copy-phase body preserved below.
-//option_bind (field name value) crate::json::as_string
-//}
-    panic!("RT-STUB: v1_migration::fstring not yet ported");
+pub fn fint(name: &str, value: &Json) -> Option<i64> {
+    field(name, value).as_ref().and_then(crate::json::as_int)
 }
-pub fn fbool<T0, T1>(name: T0, value: T1) {
-    // RT-STUB: v1_migration::fbool body not yet ported; original copy-phase body preserved below.
-//option_bind (field name value) crate::json::as_bool
-//}
-    panic!("RT-STUB: v1_migration::fbool not yet ported");
+pub fn is_object(value: &Json) -> bool {
+    matches!(value, Json::Object(_))
 }
-pub fn ffloat<T0, T1>(name: T0, value: T1) {
-    // RT-STUB: v1_migration::ffloat body not yet ported; original copy-phase body preserved below.
-//option_bind (field name value) crate::json::as_float
-//}
-    panic!("RT-STUB: v1_migration::ffloat not yet ported");
+pub fn nonneg_int(name: &str, value: &Json) -> Option<i64> {
+    match fint(name, value) {
+        Some(n) if n >= 0 => Some(n),
+        _ => None,
+    }
 }
-pub fn fint<T0, T1>(name: T0, value: T1) {
-    // RT-STUB: v1_migration::fint body not yet ported; original copy-phase body preserved below.
-//option_bind (field name value) crate::json::as_int
-//}
-    panic!("RT-STUB: v1_migration::fint not yet ported");
+pub fn json_int(n: i64) -> Json {
+    Json::Number(n.to_string())
 }
-pub fn is_object() {
-    // RT-STUB: v1_migration::is_object body not yet ported; original copy-phase body preserved below.
-//pub crate: :json::Object _ => true | _ => false,
-//}
-    panic!("RT-STUB: v1_migration::is_object not yet ported");
+// Printf "%.15g".
+pub fn fmt_g15(value: f64) -> String {
+    if value == 0.0 {
+        return if value.is_sign_negative() { "-0" } else { "0" }.to_string();
+    }
+    if !value.is_finite() {
+        return if value.is_nan() {
+            "nan".to_string()
+        } else if value > 0.0 {
+            "inf".to_string()
+        } else {
+            "-inf".to_string()
+        };
+    }
+    let exponent = value.abs().log10().floor() as i32;
+    if (-4..15).contains(&exponent) {
+        let decimals = (14 - exponent).max(0) as usize;
+        let text = format!("{:.*}", decimals, value);
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        let text = format!("{:.14e}", value);
+        let (mantissa, exp) = text.split_once('e').unwrap();
+        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+        format!("{}e{:+03}", mantissa, exp.parse::<i32>().unwrap_or(0))
+    }
 }
-pub fn nonneg_int<T0, T1>(name: T0, value: T1) {
-    // RT-STUB: v1_migration::nonneg_int body not yet ported; original copy-phase body preserved below.
-//match fint name value { /* RT-TODO: match arms/close */
-//  Some(n) if n >= 0 => Some(n),
-//  _ => None
-//}}
-    panic!("RT-STUB: v1_migration::nonneg_int not yet ported");
+pub fn json_float(value: f64) -> Json {
+    if value.fract() == 0.0 && value.abs() < 9.007199254740992e15 {
+        Json::Number((value as i64).to_string())
+    } else {
+        Json::Number(fmt_g15(value))
+    }
 }
-pub fn json_int<T0>(n: T0) {
-    // RT-STUB: v1_migration::json_int body not yet ported; original copy-phase body preserved below.
-//crate::json::Number (StringOfInt N)
-//}
-    panic!("RT-STUB: v1_migration::json_int not yet ported");
+pub fn opt_field<T: Drop>(
+    name: &str,
+    encode: &dyn Fn(T) -> Json,
+    value: Option<T>,
+) -> Vec<(String, Json)> {
+    match value {
+        None => Vec::new(),
+        Some(value) => vec![(name.to_string(), encode(value))],
+    }
 }
-pub fn json_float<T0>(value: T0) {
-    // RT-STUB: v1_migration::json_float body not yet ported; original copy-phase body preserved below.
-//if float_is_integer value && abs_float value < 9.007199254740992e15 {
-//    crate::json::Number (StringOfInt (IntOfFloat Value))
-//  } else { crate::json::Number (printf_sprintf "%.15g" value }
-//}
-    panic!("RT-STUB: v1_migration::json_float not yet ported");
+pub fn starts_with(prefix: &str, value: &str) -> bool {
+    value.len() >= prefix.len() && &value[..prefix.len()] == prefix
 }
-pub fn opt_field<T0, T1>(name: T0, encode: T1) {
-    // RT-STUB: v1_migration::opt_field body not yet ported; original copy-phase body preserved below.
-//match _arg { /* RT-TODO: function arms/close */
-//  None => Vec::new(),
-//  Some(value) => [ (name, encode value) ]
-//}}
-    panic!("RT-STUB: v1_migration::opt_field not yet ported");
+fn js(s: &str) -> Json {
+    Json::String(s.to_string())
 }
-pub fn starts_with<T0, T1>(prefix: T0, value: T1) {
-    // RT-STUB: v1_migration::starts_with body not yet ported; original copy-phase body preserved below.
-//string_length value >= string_length prefix
-//  && string_sub value 0 (string_length prefix) = prefix
-//
-///* --- SessionV1 decode (schema/src/v1/session.ts) --- */
-//
-///* Only the fields the projection reads are validated, with the
-//   schema's required/optional shape: a row that does not decode is
-//   skipped with a warning, never failing the session. */
-//}
-    panic!("RT-STUB: v1_migration::starts_with not yet ported");
+fn opt_string_field(name: &str, value: Option<String>) -> Vec<(String, Json)> {
+    opt_field(name, &|s: String| Json::String(s), value)
 }
+fn opt_json_field(name: &str, value: Option<Json>) -> Vec<(String, Json)> {
+    opt_field(name, &|v: Json| v, value)
+}
+
+// --- SessionV1 decode ---
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct UserInfo {
     pub agent: String,
     pub model_provider: String,
     pub model_id: String,
     pub model_variant: Option<String>,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct AssistantInfo {
     pub parent_id: String,
     pub model_id: String,
@@ -213,646 +214,743 @@ pub struct AssistantInfo {
     pub tokens_cache_write: f64,
     pub variant: Option<String>,
     pub finish: Option<String>,
-    pub error: Option<crate::json::Json>,
+    pub error: Option<Json>,
     pub time_completed: Option<i64>,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum V1Message {
     User(UserInfo),
     Assistant(AssistantInfo),
 }
-pub fn decode_error<T0>(value: T0) {
-    // RT-STUB: v1_migration::decode_error body not yet ported; original copy-phase body preserved below.
-//match (fstring "name" value, field "data" value) { /* RT-TODO: match arms/close */
-//  Some(name), Some (crate::json::Object _ as data) =>       let valid =
-//        match name { /* RT-TODO: match arms/close */
-//        "MessageOutputLengthError" => true,
-//        "ProviderAuthError" =>             fstring "providerID" data != None
-//            && fstring "message" data != None
-//        "MessageAbortedError" | "ContextOverflowError"
-//        "ContentFilterError" =>             fstring "message" data != None,
-//        "UnknownError" => fstring "message" data != None,
-//        "StructuredOutputError" =>             fstring "message" data != None
-//            && nonneg_int "retries" data != None
-//        "APIError" =>             fstring "message" data != None && fbool "isRetryable" data != None,
-//        _ => false;
-//      if valid { Some(value) } else { None
-//  _ => None
-//}}}}
-    panic!("RT-STUB: v1_migration::decode_error not yet ported");
+
+pub fn decode_error(value: &Json) -> Option<Json> {
+    match (fstring("name", value), field("data", value)) {
+        (Some(name), Some(data @ Json::Object(_))) => {
+            let valid = match name.as_str() {
+                "MessageOutputLengthError" => true,
+                "ProviderAuthError" => {
+                    fstring("providerID", &data).is_some()
+                        && fstring("message", &data).is_some()
+                }
+                "MessageAbortedError" | "ContextOverflowError" | "ContentFilterError" => {
+                    fstring("message", &data).is_some()
+                }
+                "UnknownError" => fstring("message", &data).is_some(),
+                "StructuredOutputError" => {
+                    fstring("message", &data).is_some()
+                        && nonneg_int("retries", &data).is_some()
+                }
+                "APIError" => {
+                    fstring("message", &data).is_some()
+                        && fbool("isRetryable", &data).is_some()
+                }
+                _ => false,
+            };
+            if valid {
+                Some(value.clone())
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
 }
-pub fn decode_message<T0>(value: T0) {
-    // RT-STUB: v1_migration::decode_message body not yet ported; original copy-phase body preserved below.
-//match fstring "role" value { /* RT-TODO: match arms/close */
-//  Some("user") => (
-//      let time = field "time" value;
-//      let model = field "model" value;
-//      match
-//        ( option_bind time (ffloat "created"),
-//          fstring "agent" value,
-//          option_bind model (fstring "providerID"),
-//          option_bind model (fstring "modelID") )
-//      with
-//      Some(created), Some(agent), Some(provider), Some(model_id)
-//        if created >= 0. =>           Some
-//            (User
-//               {
-//                 agent;
-//                 model_provider = provider;
-//                 model_id;
-//                 model_variant = option_bind model (fstring "variant");
-//               })
-//      _ => None),
-//  Some("assistant") => (
-//      let time = field "time" value;
-//      let tokens = field "tokens" value;
-//      let cache = option_bind tokens (field "cache");
-//      let error =
-//        match field "error" value { /* RT-TODO: match arms/close */
-//        None => Some(None),
-//        Some(error) => option_map option_some (decode_error error);
-//      match
-//        ( option_bind time (nonneg_int "created"),
-//          fstring "parentID" value,
-//          fstring "modelID" value,
-//          fstring "providerID" value,
-//          fstring "mode" value,
-//          fstring "agent" value,
-//          option_bind (field "path" value) (fstring "cwd"),
-//          option_bind (field "path" value) (fstring "root"),
-//          ffloat "cost" value,
-//          option_bind tokens (ffloat "input"),
-//          option_bind tokens (ffloat "output"),
-//          option_bind tokens (ffloat "reasoning"),
-//          option_bind cache (ffloat "read"),
-//          option_bind cache (ffloat "write"),
-//          error )
-//      with
-//      ( Some(_),
-//          Some(parent_id),
-//          Some(model_id),
-//          Some(provider_id),
-//          Some(_),
-//          Some(agent),
-//          Some(_),
-//          Some(_),
-//          Some(cost),
-//          Some(tokens_input),
-//          Some(tokens_output),
-//          Some(tokens_reasoning),
-//          Some(tokens_cache_read),
-//          Some(tokens_cache_write),
-//          Some(error) )
-//        if starts_with "msg" parent_id =>           Some
-//            (Assistant
-//               {
-//                 parent_id;
-//                 model_id;
-//                 provider_id;
-//                 agent;
-//                 summary = fbool "summary" value;
-//                 cost;
-//                 tokens_input;
-//                 tokens_output;
-//                 tokens_reasoning;
-//                 tokens_cache_read;
-//                 tokens_cache_write;
-//                 variant = fstring "variant" value;
-//                 finish = fstring "finish" value;
-//                 error;
-//                 time_completed =
-//                   option_bind time (nonneg_int "completed");
-//               })
-//      _ => None),
-//  _ => None
-//}}}
-    panic!("RT-STUB: v1_migration::decode_message not yet ported");
+
+pub fn decode_message(value: &Json) -> Option<V1Message> {
+    match fstring("role", value).as_deref() {
+        Some("user") => {
+            let time = field("time", value);
+            let model = field("model", value);
+            let created = time.as_ref().and_then(|t| ffloat("created", t));
+            let agent = fstring("agent", value);
+            let provider = model.as_ref().and_then(|m| fstring("providerID", m));
+            let model_id = model.as_ref().and_then(|m| fstring("modelID", m));
+            match (created, agent, provider, model_id) {
+                (Some(created), Some(agent), Some(provider), Some(model_id))
+                    if created >= 0.0 =>
+                {
+                    Some(V1Message::User(UserInfo {
+                        agent,
+                        model_provider: provider,
+                        model_id,
+                        model_variant: model.as_ref().and_then(|m| fstring("variant", m)),
+                    }))
+                }
+                _ => None,
+            }
+        }
+        Some("assistant") => {
+            let time = field("time", value);
+            let tokens = field("tokens", value);
+            let cache = tokens.as_ref().and_then(|t| field("cache", t));
+            let error: Option<Option<Json>> = match field("error", value) {
+                None => Some(None),
+                Some(error) => decode_error(&error).map(Some),
+            };
+            let created = time.as_ref().and_then(|t| nonneg_int("created", t));
+            let parent_id = fstring("parentID", value);
+            let model_id = fstring("modelID", value);
+            let provider_id = fstring("providerID", value);
+            let mode = fstring("mode", value);
+            let agent = fstring("agent", value);
+            let cwd = field("path", value).as_ref().and_then(|p| fstring("cwd", p));
+            let root = field("path", value).as_ref().and_then(|p| fstring("root", p));
+            let cost = ffloat("cost", value);
+            let tokens_input = tokens.as_ref().and_then(|t| ffloat("input", t));
+            let tokens_output = tokens.as_ref().and_then(|t| ffloat("output", t));
+            let tokens_reasoning = tokens.as_ref().and_then(|t| ffloat("reasoning", t));
+            let tokens_cache_read = cache.as_ref().and_then(|c| ffloat("read", c));
+            let tokens_cache_write = cache.as_ref().and_then(|c| ffloat("write", c));
+            match (
+                created, parent_id, model_id, provider_id, mode, agent, cwd, root, cost,
+                tokens_input, tokens_output, tokens_reasoning, tokens_cache_read,
+                tokens_cache_write, error,
+            ) {
+                (
+                    Some(_),
+                    Some(parent_id),
+                    Some(model_id),
+                    Some(provider_id),
+                    Some(_),
+                    Some(agent),
+                    Some(_),
+                    Some(_),
+                    Some(cost),
+                    Some(tokens_input),
+                    Some(tokens_output),
+                    Some(tokens_reasoning),
+                    Some(tokens_cache_read),
+                    Some(tokens_cache_write),
+                    Some(error),
+                ) if starts_with("msg", &parent_id) => Some(V1Message::Assistant(AssistantInfo {
+                    parent_id,
+                    model_id,
+                    provider_id,
+                    agent,
+                    summary: fbool("summary", value),
+                    cost,
+                    tokens_input,
+                    tokens_output,
+                    tokens_reasoning,
+                    tokens_cache_read,
+                    tokens_cache_write,
+                    variant: fstring("variant", value),
+                    finish: fstring("finish", value),
+                    error,
+                    time_completed: time.as_ref().and_then(|t| nonneg_int("completed", t)),
+                })),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
-pub fn valid_part<T0>(value: T0) {
-    // RT-STUB: v1_migration::valid_part body not yet ported; original copy-phase body preserved below.
-//let metadata_ok =
-//    match field "metadata" value { /* RT-TODO: match arms/close */
-//    None => true,
-//    Some (crate::json::Object _) => true,
-//    Some(_) => false;
-//  match fstring "type" value { /* RT-TODO: match arms/close */
-//  Some("text") => fstring "text" value != None && metadata_ok,
-//  Some("reasoning") =>       fstring "text" value != None && metadata_ok
-//      && option_bind (field "time" value) (nonneg_int "start") != None
-//  Some("file") =>       fstring "mime" value != None && fstring "url" value != None,
-//  Some("agent") => fstring "name" value != None,
-//  Some("compaction") => fbool "auto" value != None,
-//  Some("subtask") =>       fstring "prompt" value != None
-//      && fstring "description" value != None
-//      && fstring "agent" value != None
-//  Some("retry") =>       nonneg_int "attempt" value != None
-//      && option_bind (field "error" value) decode_error != None
-//      && option_bind (field "time" value) (nonneg_int "created") != None
-//  Some("step-start") => true,
-//  Some("step-finish") =>       fstring "reason" value != None
-//      && ffloat "cost" value != None
-//      && option_bind (field "tokens" value) (ffloat "input") != None
-//      && option_bind (field "tokens" value) (ffloat "output") != None
-//      && option_bind (field "tokens" value) (ffloat "reasoning") != None
-//      && option_bind
-//           (option_bind (field "tokens" value) (field "cache"))
-//           (ffloat "read")
-//         != None
-//      && option_bind
-//           (option_bind (field "tokens" value) (field "cache"))
-//           (ffloat "write")
-//         != None
-//  Some("snapshot") => fstring "snapshot" value != None,
-//  Some("patch") =>       fstring "hash" value != None
-//      &&
-//      (match field "files" value { /* RT-TODO: match arms/close */
-//       Some (crate::json::Array files) =>            list_for_all (|f| crate::json::as_string f != None) files,
-//       _ => false),
-//  Some("tool") => (
-//      let state = field "state" value;
-//      let input_ok =
-//        match option_bind state (field "input") { /* RT-TODO: match arms/close */
-//        Some (crate::json::Object _) => true,
-//        _ => false;
-//      fstring "callID" value != None
-//      && fstring "tool" value != None
-//      && metadata_ok && input_ok
-//      &&
-//      match option_bind state (fstring "status") { /* RT-TODO: match arms/close */
-//      Some("pending") => option_bind state (fstring "raw") != None,
-//      Some("running") =>           option_bind
-//            (option_bind state (field "time"))
-//            (nonneg_int "start")
-//          != None
-//      Some("completed") =>           option_bind state (fstring "output") != None
-//          && option_bind state (fstring "title") != None
-//          && (match option_bind state (field "metadata") { /* RT-TODO: match arms/close */
-//              Some (crate::json::Object _) => true,
-//              _ => false)
-//          && option_bind
-//               (option_bind state (field "time"))
-//               (nonneg_int "start")
-//             != None
-//          && option_bind
-//               (option_bind state (field "time"))
-//               (nonneg_int "end")
-//             != None
-//      Some("error") =>           option_bind state (fstring "error") != None
-//          && option_bind
-//               (option_bind state (field "time"))
-//               (nonneg_int "start")
-//             != None
-//          && option_bind
-//               (option_bind state (field "time"))
-//               (nonneg_int "end")
-//             != None
-//      _ => false),
-//  _ => false
-//
-///* --- projection helpers --- */
-//}}}}}}}
-    panic!("RT-STUB: v1_migration::valid_part not yet ported");
+
+pub fn valid_part(value: &Json) -> bool {
+    let metadata_ok = match field("metadata", value) {
+        None => true,
+        Some(Json::Object(_)) => true,
+        Some(_) => false,
+    };
+    match fstring("type", value).as_deref() {
+        Some("text") => fstring("text", value).is_some() && metadata_ok,
+        Some("reasoning") => {
+            fstring("text", value).is_some()
+                && metadata_ok
+                && field("time", value)
+                    .as_ref()
+                    .and_then(|t| nonneg_int("start", t))
+                    .is_some()
+        }
+        Some("file") => fstring("mime", value).is_some() && fstring("url", value).is_some(),
+        Some("agent") => fstring("name", value).is_some(),
+        Some("compaction") => fbool("auto", value).is_some(),
+        Some("subtask") => {
+            fstring("prompt", value).is_some()
+                && fstring("description", value).is_some()
+                && fstring("agent", value).is_some()
+        }
+        Some("retry") => {
+            nonneg_int("attempt", value).is_some()
+                && field("error", value)
+                    .as_ref()
+                    .and_then(|e| decode_error(e))
+                    .is_some()
+                && field("time", value)
+                    .as_ref()
+                    .and_then(|t| nonneg_int("created", t))
+                    .is_some()
+        }
+        Some("step-start") => true,
+        Some("step-finish") => {
+            let tokens = field("tokens", value);
+            let cache = tokens.as_ref().and_then(|t| field("cache", t));
+            fstring("reason", value).is_some()
+                && ffloat("cost", value).is_some()
+                && tokens.as_ref().and_then(|t| ffloat("input", t)).is_some()
+                && tokens.as_ref().and_then(|t| ffloat("output", t)).is_some()
+                && tokens.as_ref().and_then(|t| ffloat("reasoning", t)).is_some()
+                && cache.as_ref().and_then(|c| ffloat("read", c)).is_some()
+                && cache.as_ref().and_then(|c| ffloat("write", c)).is_some()
+        }
+        Some("snapshot") => fstring("snapshot", value).is_some(),
+        Some("patch") => {
+            fstring("hash", value).is_some()
+                && match field("files", value) {
+                    Some(Json::Array(files)) => files
+                        .iter()
+                        .all(|f| crate::json::as_string(f).is_some()),
+                    _ => false,
+                }
+        }
+        Some("tool") => {
+            let state = field("state", value);
+            let input_ok = matches!(
+                state.as_ref().and_then(|s| field("input", s)),
+                Some(Json::Object(_))
+            );
+            let state_time = state.as_ref().and_then(|s| field("time", s));
+            let start_ok = state_time
+                .as_ref()
+                .and_then(|t| nonneg_int("start", t))
+                .is_some();
+            let end_ok = state_time
+                .as_ref()
+                .and_then(|t| nonneg_int("end", t))
+                .is_some();
+            fstring("callID", value).is_some()
+                && fstring("tool", value).is_some()
+                && metadata_ok
+                && input_ok
+                && match state.as_ref().and_then(|s| fstring("status", s)).as_deref() {
+                    Some("pending") => {
+                        state.as_ref().and_then(|s| fstring("raw", s)).is_some()
+                    }
+                    Some("running") => start_ok,
+                    Some("completed") => {
+                        state.as_ref().and_then(|s| fstring("output", s)).is_some()
+                            && state.as_ref().and_then(|s| fstring("title", s)).is_some()
+                            && matches!(
+                                state.as_ref().and_then(|s| field("metadata", s)),
+                                Some(Json::Object(_))
+                            )
+                            && start_ok
+                            && end_ok
+                    }
+                    Some("error") => {
+                        state.as_ref().and_then(|s| fstring("error", s)).is_some()
+                            && start_ok
+                            && end_ok
+                    }
+                    _ => false,
+                }
+        }
+        _ => false,
+    }
 }
-pub fn synthetic_id<T0, T1>(source: T0, used: T1) {
-    // RT-STUB: v1_migration::synthetic_id body not yet ported; original copy-phase body preserved below.
-//let prefix =
-//    string_sub source 0 (min 16 (string_length source));
-//  pub const alphabet: &str =
-//    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-//  let /* RT-TODO: local rec fn */ attempt salt =
-//    let hex =
-//      crate::provider_bedrock::sha256_hex
-//        ("v1-synthetic:" + source
-//        + if salt = 0 { "" } else { ":" + string_of_int salt);
-//    /* BigInt(hex) in base 62, least significant digit first,
-//       padded on the left with alphabet[0] to 14 digits. */
-//    let digits =
-//      array_init (string_length hex) (|i|           let c = hex[i];
-//          if c >= '0' && c <= '9' { char_code c - char_code '0'
-//          } else { char_code c - char_code 'a' + 10);
-//    let suffix = buffer_create 14;
-//    let mut = |value| digits;
-//    while buffer_length suffix < 14 {
-//      let mut = |remainder| 0;
-//      let quotient = array_make (array_length value) 0;
-//      array_iteri
-//        (|i digit|           let current = (remainder * 16) + digit;
-//          quotient[i] = current / 62;
-//          remainder = current % 62)
-//        value;
-//      buffer_add_char suffix alphabet[remainder];
-//      value = quotient
-//    };
-//    let reversed =
-//      let text = buffer_contents suffix;
-//      string_init (string_length text) (|i|           text[string_length text - 1 - i]);
-//    let id = prefix + reversed;
-//    if list_mem id used { attempt (salt + 1)
-//    } else { {
-//      used = id  /* RT-TODO: cons */ +  used;
-//      id
-//    };
-//  attempt 0
-//}}}}
-    panic!("RT-STUB: v1_migration::synthetic_id not yet ported");
+
+// --- projection helpers ---
+pub fn synthetic_id(source: &str, used: &mut Vec<String>) -> String {
+    let prefix = &source[..std::cmp::min(16, source.len())];
+    let alphabet = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    let mut salt = 0i64;
+    loop {
+        let input = if salt == 0 {
+            format!("v1-synthetic:{}", source)
+        } else {
+            format!("v1-synthetic:{}:{}", source, salt)
+        };
+        let hex = crate::provider_bedrock::sha256_hex(&input);
+        let mut digits: Vec<i64> = hex
+            .bytes()
+            .map(|c| {
+                if c.is_ascii_digit() {
+                    (c - b'0') as i64
+                } else {
+                    (c - b'a' + 10) as i64
+                }
+            })
+            .collect();
+        let mut suffix: Vec<u8> = Vec::new();
+        while suffix.len() < 14 {
+            let mut remainder = 0i64;
+            let mut quotient = vec![0i64; digits.len()];
+            for (i, digit) in digits.iter().enumerate() {
+                let current = remainder * 16 + digit;
+                quotient[i] = current / 62;
+                remainder = current % 62;
+            }
+            suffix.push(alphabet[remainder as usize]);
+            digits = quotient;
+        }
+        suffix.reverse();
+        let id = format!("{}{}", prefix, String::from_utf8_lossy(&suffix));
+        if used.contains(&id) {
+            salt += 1;
+        } else {
+            used.push(id.clone());
+            return id;
+        }
+    }
 }
-pub fn percent_decode<T0>(text: T0) {
-    // RT-STUB: v1_migration::percent_decode body not yet ported; original copy-phase body preserved below.
-//let buf = buffer_create (string_length text);
-//  let hex = |c|
-//    if c >= '0' && c <= '9' { Some (char_code c - char_code '0')
-//    } else { if c >= 'a' && c <= 'f' { Some (char_code c - char_code 'a' + 10)
-//    } else { if c >= 'A' && c <= 'F' { Some (char_code c - char_code 'A' + 10)
-//    } else { None;
-//  let /* RT-TODO: local rec fn */ loop i =
-//    if i < string_length text {
-//      if
-//        text[i] = '%' && i + 2 < string_length text
-//        && hex text[i + 1] != None && hex text[i + 2] != None
-//      { { }
-//        buffer_add_char buf
-//          (char_chr
-//             ((option_get (hex text[i + 1]) * 16)
-//             + option_get (hex text[i + 2])));
-//        loop (i + 3)
-//}
-//      else { {
-//        buffer_add_char buf text[i];
-//        loop (i + 1)
-//      };
-//  loop 0;
-//  buffer_contents buf
-//}}}}}
-//}
-    panic!("RT-STUB: v1_migration::percent_decode not yet ported");
+
+pub fn percent_decode(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let hex = |c: u8| -> Option<u8> {
+        match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            b'A'..=b'F' => Some(c - b'A' + 10),
+            _ => None,
+        }
+    };
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && hex(bytes[i + 1]).is_some()
+            && hex(bytes[i + 2]).is_some()
+        {
+            out.push(hex(bytes[i + 1]).unwrap() * 16 + hex(bytes[i + 2]).unwrap());
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    out
 }
-pub fn migrate_file<T0>(part: T0) {
-    // RT-STUB: v1_migration::migrate_file body not yet ported; original copy-phase body preserved below.
-//let url = option_value (fstring "url" part) "";
-//  if !(starts_with "data:" url) { Vec::new()
-//  } else {
-//    match string_index_opt url ',' { /* RT-TODO: match arms/close */
-//    None => Vec::new(),
-//    Some(comma) =>         let header = string_sub url 0 comma;
-//        let payload =
-//          string_sub url (comma + 1) (string_length url - comma - 1);
-//        let data =
-//          if
-//            string_length header >= 7
-//            && string_sub header (string_length header - 7) 7 = ";base64"
-//          {
-//            /* Buffer.from(payload, "base64").toString("base64") */
-//            match crate::provider_bedrock::base64_decode payload { /* RT-TODO: match arms/close */
-//            Some(raw) => crate::provider_bedrock::base64_encode raw,
-//            None => crate::provider_bedrock::base64_encode payload
-//          } else { crate::provider_bedrock::base64_encode (percent_decode payload);
-//        let source = field "source" part;
-//        let source_json =
-//          match
-//            ( option_bind source (fstring "type"),
-//              option_bind source (fstring "uri") )
-//          with
-//          Some("resource"), Some(uri) =>               crate::json::Object
-//                [ ("type", crate::json::String "uri"), ("uri", crate::json::String uri) ]
-//          _ => crate::json::Object [ ("type", crate::json::String "inline") ];
-//        let mention =
-//          match option_bind source (field "text") { /* RT-TODO: match arms/close */
-//          Some(text) =>               (match
-//                 ( fstring "value" text,
-//                   ffloat "start" text,
-//                   ffloat "end" text )
-//               with
-//               Some(value), Some(start), Some(end_) =>                    [
-//                     ( "mention",
-//                       crate::json::Object
-//                         [
-//                           ("text", crate::json::String value),
-//                           ("start", json_float start),
-//                           ("end", json_float end_),
-//                         ] ),
-//                   ]
-//               _ => Vec::new()),
-//          None => Vec::new();
-//        [
-//          crate::json::Object
-//            ([
-//               ("data", crate::json::String data),
-//               ( "mime",
-//                 crate::json::String (OptionValue (Fstring "Mime" Part) "")
-//               ),
-//               ("source", source_json),
-//             ]
-//             + opt_field "name" (|s| crate::json::String s)
-//                 (fstring "filename" part)
-//             + mention),
-//        ]
-//}}}}}}
-    panic!("RT-STUB: v1_migration::migrate_file not yet ported");
+
+// Provider_bedrock base64 (not yet exported there), byte-exact.
+fn base64_encode_bytes(text: &[u8]) -> String {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    let mut i = 0usize;
+    while i < text.len() {
+        let b0 = text[i] as usize;
+        let b1 = if i + 1 < text.len() { text[i + 1] as usize } else { 0 };
+        let b2 = if i + 2 < text.len() { text[i + 2] as usize } else { 0 };
+        out.push(alphabet[b0 >> 2] as char);
+        out.push(alphabet[((b0 & 3) << 4) | (b1 >> 4)] as char);
+        out.push(if i + 1 < text.len() {
+            alphabet[((b1 & 15) << 2) | (b2 >> 6)] as char
+        } else {
+            '='
+        });
+        out.push(if i + 2 < text.len() {
+            alphabet[b2 & 63] as char
+        } else {
+            '='
+        });
+        i += 3;
+    }
+    out
 }
-pub fn unavailable_file<T0>(part: T0) {
-    // RT-STUB: v1_migration::unavailable_file body not yet ported; original copy-phase body preserved below.
-//let label =
-//    match fstring "filename" part { /* RT-TODO: match arms/close */
-//    Some(filename) => filename,
-//    None => (
-//        let source = field "source" part;
-//        match
-//          ( option_bind source (fstring "type"),
-//            option_bind source (fstring "uri") )
-//        with
-//        Some("resource"), Some(uri) => uri,
-//        _ => option_value (fstring "url" part) "");
-//  printf_sprintf "[Attachment unavailable after migration: %s (%s)]" label
-//    (option_value (fstring "mime" part) "")
-//}}
-    panic!("RT-STUB: v1_migration::unavailable_file not yet ported");
+fn base64_decode_bytes(text: &str) -> Option<Vec<u8>> {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let value = |c: u8| -> i64 {
+        match alphabet.iter().position(|a| *a == c) {
+            Some(i) => i as i64,
+            None => -1,
+        }
+    };
+    let clean: Vec<u8> = text
+        .bytes()
+        .filter(|c| *c != b'=' && *c != b'\n' && *c != b'\r' && *c != b' ')
+        .collect();
+    if clean.iter().any(|c| value(*c) < 0) {
+        return None;
+    }
+    let n = clean.len();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0usize;
+    while i < n {
+        let v = |j: usize| -> i64 {
+            if j < n {
+                value(clean[j])
+            } else {
+                0
+            }
+        };
+        out.push(((v(i) << 2) | (v(i + 1) >> 4)) as u8);
+        if i + 2 < n {
+            out.push((((v(i + 1) & 15) << 4) | (v(i + 2) >> 2)) as u8);
+        }
+        if i + 3 < n {
+            out.push((((v(i + 2) & 3) << 6) | v(i + 3)) as u8);
+        }
+        i += 4;
+    }
+    Some(out)
 }
-pub fn migrate_error<T0>(error: T0) {
-    // RT-STUB: v1_migration::migrate_error body not yet ported; original copy-phase body preserved below.
-//let name = option_value (fstring "name" error) "";
-//  let data = option_value (field "data" error) crate::json::Null;
-//  let message =
-//    match fstring "message" data { /* RT-TODO: match arms/close */
-//    Some(message) => message,
-//    None =>         if name = "MessageOutputLengthError" {
-//          "The model exceeded its output limit"
-//        } else { name;
-//  let type_ =
-//    match name { /* RT-TODO: match arms/close */
-//    "ProviderAuthError" => "provider.auth",
-//    "ContentFilterError" => "provider.content-filter",
-//    "ContextOverflowError" => "provider.invalid-request",
-//    "StructuredOutputError" | "MessageOutputLengthError" =>         "provider.invalid-output",
-//    "MessageAbortedError" => "aborted",
-//    "APIError" => "provider.error",
-//    _ => "unknown";
-//  crate::json::Object
-//    [ ("type", crate::json::String type_), ("message", crate::json::String message) ]
-//}}}}
-    panic!("RT-STUB: v1_migration::migrate_error not yet ported");
+
+pub fn migrate_file(part: &Json) -> Vec<Json> {
+    let url = fstring("url", part).unwrap_or_default();
+    if !starts_with("data:", &url) {
+        return Vec::new();
+    }
+    let comma = match url.find(',') {
+        None => return Vec::new(),
+        Some(comma) => comma,
+    };
+    let header = &url[..comma];
+    let payload = &url[comma + 1..];
+    let data = if header.len() >= 7 && &header[header.len() - 7..] == ";base64" {
+        match base64_decode_bytes(payload) {
+            Some(raw) => base64_encode_bytes(&raw),
+            None => base64_encode_bytes(payload.as_bytes()),
+        }
+    } else {
+        base64_encode_bytes(&percent_decode(payload))
+    };
+    let source = field("source", part);
+    let source_json = match (
+        source.as_ref().and_then(|s| fstring("type", s)),
+        source.as_ref().and_then(|s| fstring("uri", s)),
+    ) {
+        (Some(t), Some(uri)) if t == "resource" => Json::Object(vec![
+            ("type".to_string(), js("uri")),
+            ("uri".to_string(), Json::String(uri)),
+        ]),
+        _ => Json::Object(vec![("type".to_string(), js("inline"))]),
+    };
+    let mut fields = vec![
+        ("data".to_string(), Json::String(data)),
+        (
+            "mime".to_string(),
+            Json::String(fstring("mime", part).unwrap_or_default()),
+        ),
+        ("source".to_string(), source_json),
+    ];
+    fields.extend(opt_string_field("name", fstring("filename", part)));
+    if let Some(text) = source.as_ref().and_then(|s| field("text", s)) {
+        if let (Some(value), Some(start), Some(end)) = (
+            fstring("value", &text),
+            ffloat("start", &text),
+            ffloat("end", &text),
+        ) {
+            fields.push((
+                "mention".to_string(),
+                Json::Object(vec![
+                    ("text".to_string(), Json::String(value)),
+                    ("start".to_string(), json_float(start)),
+                    ("end".to_string(), json_float(end)),
+                ]),
+            ));
+        }
+    }
+    vec![Json::Object(fields)]
 }
-pub fn normalize_finish() {
-    // RT-STUB: v1_migration::normalize_finish body not yet ported; original copy-phase body preserved below.
-//match _arg { /* RT-TODO: function arms/close */
-//  None => None,
-//  Some(finish) =>       if
-//        list_mem finish
-//          [ "stop", "length", "tool-calls", "content-filter", "error", "unknown" ]
-//      { Some(finish) }
-//      else { Some("unknown" }
-//}}
-    panic!("RT-STUB: v1_migration::normalize_finish not yet ported");
+
+pub fn unavailable_file(part: &Json) -> String {
+    let label = match fstring("filename", part) {
+        Some(filename) => filename,
+        None => {
+            let source = field("source", part);
+            match (
+                source.as_ref().and_then(|s| fstring("type", s)),
+                source.as_ref().and_then(|s| fstring("uri", s)),
+            ) {
+                (Some(t), Some(uri)) if t == "resource" => uri,
+                _ => fstring("url", part).unwrap_or_default(),
+            }
+        }
+    };
+    format!(
+        "[Attachment unavailable after migration: {} ({})]",
+        label,
+        fstring("mime", part).unwrap_or_default()
+    )
 }
-pub fn migrate_tool<T0, T1>(part: T0, fallback: T1) {
-    // RT-STUB: v1_migration::migrate_tool body not yet ported; original copy-phase body preserved below.
-//let state = option_value (field "state" part) crate::json::Null;
-//  let status = option_value (fstring "status" state) "";
-//  let input = option_value (field "input" state) crate::json::Null;
-//  let base =
-//    [
-//      ("type", crate::json::String "tool"),
-//      ("id", crate::json::String (option_value (fstring "callID" part) "")),
-//      ("name", crate::json::String (option_value (fstring "tool" part) "")),
-//    ]
-//    + opt_field "native" fun::id (field "metadata" part);
-//  let time = field "time" state;
-//  let start = option_bind time (nonneg_int "start");
-//  let end_ = option_bind time (nonneg_int "end");
-//  match status { /* RT-TODO: match arms/close */
-//  "completed" =>       let content =
-//        if option_bind time (nonneg_int "compacted") == None {
-//          crate::json::Object
-//            [
-//              ("type", crate::json::String "text"),
-//              ( "text",
-//                crate::json::String
-//                  (option_value (fstring "output" state) "") ),
-//            ]
-//           /* RT-TODO: cons */ +  (match field "attachments" state { /* RT-TODO: match arms/close */
-//              Some (crate::json::Array files) =>                   list_map
-//                    (|file|                       crate::json::Object
-//                        ([
-//                           ("type", crate::json::String "file"),
-//                           ( "uri",
-//                             crate::json::String
-//                               (option_value (fstring "url" file) "")
-//                           ),
-//                           ( "mime",
-//                             crate::json::String
-//                               (option_value (fstring "mime" file) "")
-//                           ),
-//                         ]
-//                         + opt_field "name" (|s| crate::json::String s)
-//                             (fstring "filename" file)))
-//                    files
-//              _ => Vec::new())
-//        } else {
-//          [
-//            crate::json::Object
-//              [
-//                ("type", crate::json::String "text"),
-//                ("text", crate::json::String "[Old tool result content cleared]"),
-//              ],
-//          ];
-//      crate::json::Object
-//        (base
-//         + [
-//             ( "state",
-//               crate::json::Object
-//                 [
-//                   ("status", crate::json::String "completed"),
-//                   ("input", input),
-//                   ("content", crate::json::Array content),
-//                   ( "metadata",
-//                     option_value (field "metadata" state) crate::json::Null
-//                   ),
-//                 ] ),
-//             ( "time",
-//               crate::json::Object
-//                 [
-//                   ("created", json_int (option_value start 0)),
-//                   ("completed", json_int (option_value end_ 0)),
-//                 ] ),
-//           ])
-//  "error" =>       let metadata = field "metadata" state;
-//      let content =
-//        match option_bind metadata (fstring "output") { /* RT-TODO: match arms/close */
-//        Some(output) =>             [
-//              ( "content",
-//                crate::json::Array
-//                  [
-//                    crate::json::Object
-//                      [
-//                        ("type", crate::json::String "text"),
-//                        ("text", crate::json::String output),
-//                      ],
-//                  ] ),
-//            ]
-//        None => Vec::new();
-//      crate::json::Object
-//        (base
-//         + [
-//             ( "state",
-//               crate::json::Object
-//                 ([
-//                    ("status", crate::json::String "error"),
-//                    ("input", input),
-//                    ( "error",
-//                      crate::json::Object
-//                        [
-//                          ("type", crate::json::String "tool.execution"),
-//                          ( "message",
-//                            crate::json::String
-//                              (option_value (fstring "error" state)
-//                                 "") ),
-//                        ] ),
-//                  ]
-//                  + content
-//                  + opt_field "metadata" fun::id metadata) ),
-//             ( "time",
-//               crate::json::Object
-//                 [
-//                   ("created", json_int (option_value start 0)),
-//                   ("completed", json_int (option_value end_ 0)),
-//                 ] ),
-//           ])
-//  _ =>       let metadata =
-//        if status == "running" { field "metadata" state } else { None;
-//      crate::json::Object
-//        (base
-//         + [
-//             ( "state",
-//               crate::json::Object
-//                 ([
-//                    ("status", crate::json::String "error"),
-//                    ("input", input),
-//                    ( "error",
-//                      crate::json::Object
-//                        [
-//                          ("type", crate::json::String "tool.interrupted"),
-//                          ( "message",
-//                            crate::json::String
-//                              "Tool execution was interrupted before V2 \
-//                               migration" ),
-//                        ] ),
-//                  ]
-//                  + opt_field "metadata" fun::id metadata) ),
-//             ( "time",
-//               crate::json::Object
-//                 [
-//                   ( "created",
-//                     json_int
-//                       (if status = "running" {
-//                          option_value start fallback
-//                        } else { fallback) ),
-//                 ] ),
-//           ])
-//}}}}}}}
-    panic!("RT-STUB: v1_migration::migrate_tool not yet ported");
+
+pub fn migrate_error(error: &Json) -> Json {
+    let name = fstring("name", error).unwrap_or_default();
+    let data = field("data", error).unwrap_or(Json::Null);
+    let message = match fstring("message", &data) {
+        Some(message) => message,
+        None => {
+            if name == "MessageOutputLengthError" {
+                "The model exceeded its output limit".to_string()
+            } else {
+                name.clone()
+            }
+        }
+    };
+    let type_ = match name.as_str() {
+        "ProviderAuthError" => "provider.auth",
+        "ContentFilterError" => "provider.content-filter",
+        "ContextOverflowError" => "provider.invalid-request",
+        "StructuredOutputError" | "MessageOutputLengthError" => "provider.invalid-output",
+        "MessageAbortedError" => "aborted",
+        "APIError" => "provider.error",
+        _ => "unknown",
+    };
+    Json::Object(vec![
+        ("type".to_string(), js(type_)),
+        ("message".to_string(), Json::String(message)),
+    ])
 }
-pub fn renamed_tools() {
-    // RT-STUB: v1_migration::renamed_tools body not yet ported; original copy-phase body preserved below.
-//[ ("bash", "shell"), ("task", "subagent"), ("apply_patch", "patch") ]
-//}
-    panic!("RT-STUB: v1_migration::renamed_tools not yet ported");
+
+pub fn normalize_finish(finish: Option<String>) -> Option<String> {
+    match finish {
+        None => None,
+        Some(finish) => {
+            if ["stop", "length", "tool-calls", "content-filter", "error", "unknown"]
+                .contains(&finish.as_str())
+            {
+                Some(finish)
+            } else {
+                Some("unknown".to_string())
+            }
+        }
+    }
 }
-pub fn path_tools() {
-    // RT-STUB: v1_migration::path_tools body not yet ported; original copy-phase body preserved below.
-//[ "read", "edit", "write" ]
-//}
-    panic!("RT-STUB: v1_migration::path_tools not yet ported");
+
+pub fn migrate_tool(part: &Json, fallback: i64) -> Json {
+    let state = field("state", part).unwrap_or(Json::Null);
+    let status = fstring("status", &state).unwrap_or_default();
+    let input = field("input", &state).unwrap_or(Json::Null);
+    let mut base = vec![
+        ("type".to_string(), js("tool")),
+        (
+            "id".to_string(),
+            Json::String(fstring("callID", part).unwrap_or_default()),
+        ),
+        (
+            "name".to_string(),
+            Json::String(fstring("tool", part).unwrap_or_default()),
+        ),
+    ];
+    base.extend(opt_json_field("native", field("metadata", part)));
+    let time = field("time", &state);
+    let start = time.as_ref().and_then(|t| nonneg_int("start", t));
+    let end = time.as_ref().and_then(|t| nonneg_int("end", t));
+    let time_obj = |created: i64, completed: Option<i64>| -> (String, Json) {
+        let mut fields = vec![("created".to_string(), json_int(created))];
+        if let Some(completed) = completed {
+            fields.push(("completed".to_string(), json_int(completed)));
+        }
+        ("time".to_string(), Json::Object(fields))
+    };
+    match status.as_str() {
+        "completed" => {
+            let content: Vec<Json> =
+                if time.as_ref().and_then(|t| nonneg_int("compacted", t)).is_none() {
+                    let mut content = vec![Json::Object(vec![
+                        ("type".to_string(), js("text")),
+                        (
+                            "text".to_string(),
+                            Json::String(fstring("output", &state).unwrap_or_default()),
+                        ),
+                    ])];
+                    if let Some(Json::Array(files)) = field("attachments", &state) {
+                        for file in &files {
+                            let mut fields = vec![
+                                ("type".to_string(), js("file")),
+                                (
+                                    "uri".to_string(),
+                                    Json::String(fstring("url", file).unwrap_or_default()),
+                                ),
+                                (
+                                    "mime".to_string(),
+                                    Json::String(fstring("mime", file).unwrap_or_default()),
+                                ),
+                            ];
+                            fields.extend(opt_string_field(
+                                "name",
+                                fstring("filename", file),
+                            ));
+                            content.push(Json::Object(fields));
+                        }
+                    }
+                    content
+                } else {
+                    vec![Json::Object(vec![
+                        ("type".to_string(), js("text")),
+                        ("text".to_string(), js("[Old tool result content cleared]")),
+                    ])]
+                };
+            let mut fields = base;
+            fields.push((
+                "state".to_string(),
+                Json::Object(vec![
+                    ("status".to_string(), js("completed")),
+                    ("input".to_string(), input),
+                    ("content".to_string(), Json::Array(content)),
+                    (
+                        "metadata".to_string(),
+                        field("metadata", &state).unwrap_or(Json::Null),
+                    ),
+                ]),
+            ));
+            fields.push(time_obj(start.unwrap_or(0), Some(end.unwrap_or(0))));
+            Json::Object(fields)
+        }
+        "error" => {
+            let metadata = field("metadata", &state);
+            let mut state_fields = vec![
+                ("status".to_string(), js("error")),
+                ("input".to_string(), input),
+                (
+                    "error".to_string(),
+                    Json::Object(vec![
+                        ("type".to_string(), js("tool.execution")),
+                        (
+                            "message".to_string(),
+                            Json::String(fstring("error", &state).unwrap_or_default()),
+                        ),
+                    ]),
+                ),
+            ];
+            if let Some(output) = metadata.as_ref().and_then(|m| fstring("output", m)) {
+                state_fields.push((
+                    "content".to_string(),
+                    Json::Array(vec![Json::Object(vec![
+                        ("type".to_string(), js("text")),
+                        ("text".to_string(), Json::String(output)),
+                    ])]),
+                ));
+            }
+            state_fields.extend(opt_json_field("metadata", metadata));
+            let mut fields = base;
+            fields.push(("state".to_string(), Json::Object(state_fields)));
+            fields.push(time_obj(start.unwrap_or(0), Some(end.unwrap_or(0))));
+            Json::Object(fields)
+        }
+        _ => {
+            let metadata = if status == "running" {
+                field("metadata", &state)
+            } else {
+                None
+            };
+            let mut state_fields = vec![
+                ("status".to_string(), js("error")),
+                ("input".to_string(), input),
+                (
+                    "error".to_string(),
+                    Json::Object(vec![
+                        ("type".to_string(), js("tool.interrupted")),
+                        (
+                            "message".to_string(),
+                            js("Tool execution was interrupted before V2 migration"),
+                        ),
+                    ]),
+                ),
+            ];
+            state_fields.extend(opt_json_field("metadata", metadata));
+            let mut fields = base;
+            fields.push(("state".to_string(), Json::Object(state_fields)));
+            fields.push(time_obj(
+                if status == "running" {
+                    start.unwrap_or(fallback)
+                } else {
+                    fallback
+                },
+                None,
+            ));
+            Json::Object(fields)
+        }
+    }
 }
-pub fn removed_tools() {
-    // RT-STUB: v1_migration::removed_tools body not yet ported; original copy-phase body preserved below.
-//[ "todowrite" ]
-//}
-    panic!("RT-STUB: v1_migration::removed_tools not yet ported");
+
+pub fn renamed_tools() -> Vec<(&'static str, &'static str)> {
+    vec![("bash", "shell"), ("task", "subagent"), ("apply_patch", "patch")]
 }
-pub fn legacy_tool_notice<T0>(messages: T0) {
-    // RT-STUB: v1_migration::legacy_tool_notice body not yet ported; original copy-phase body preserved below.
-//let start =
-//    list_fold_left
-//      (|acc (index, message)|         if message.type_ = "compaction" { index } else { acc }
-//      (-1)
-//      (list_mapi (|i m| (i, m)) messages);
-//  let called =
-//    list_concat_map
-//      (|(index, (message : projected))|         if index <= start || message.type_ != "assistant" { Vec::new()
-//        } else {
-//          match field "content" message.data { /* RT-TODO: match arms/close */
-//          Some (crate::json::Array items) =>               list_filter_map
-//                (|item|                   if fstring "type" item = Some("tool") {
-//                    fstring "name" item
-//                  } else { None }
-//                items
-//          _ => Vec::new())
-//      (list_mapi (|i m| (i, m)) messages);
-//  let has = |name| list_mem name called;
-//  let list = |names|
-//    string_concat ", " (list_map (|name| "`" + name + "`") names);
-//  let renamed = list_filter (|(name, _)| has name) renamed_tools;
-//  let paths = list_filter has path_tools;
-//  let removed = list_filter has removed_tools;
-//  let parts =
-//    (match renamed { /* RT-TODO: match arms/close */
-//     [ (name, next) ] =>          [
-//           printf_sprintf "The `%s` tool is now `%s` and must be called by \
-//                           that name."
-//             name next,
-//         ]
-//     Vec::new() => Vec::new(),
-//     _ =>          [
-//           "The following tools were renamed and must be called by their \
-//            new names: "
-//           + string_concat "; "
-//               (list_map
-//                  (|(name, next)|                     printf_sprintf "`%s` is now `%s`" name next)
-//                  renamed)
-//           + ".",
-//         ])
-//    + (if has "task" {
-//         [
-//           "The `subagent` tool takes `agent` instead of `subagent_type` \
-//            and `sessionID` instead of `task_id`.",
-//         ]
-//       } else { Vec::new() }
-//    + (match paths { /* RT-TODO: match arms/close */
-//       [ name ] =>            [
-//             printf_sprintf
-//               "The `%s` tool now takes `path` instead of `filePath`." name,
-//           ]
-//       Vec::new() => Vec::new(),
-//       _ =>            [
-//             printf_sprintf
-//               "The following tools now take `path` instead of `filePath`: \
-//                %s."
-//               (list paths),
-//           ])
-//    + (if has "skill" {
-//         [ "The `skill` tool now takes `id` instead of `name`." ]
-//       } else { Vec::new() }
-//    + (match removed { /* RT-TODO: match arms/close */
-//       [ name ] =>            [
-//             printf_sprintf
-//               "The `%s` tool is no longer available by default. Only call \
-//                it if it is in your tool list."
-//               name,
-//           ]
-//       Vec::new() => Vec::new(),
-//       _ =>            [
-//             printf_sprintf
-//               "The following tools are no longer available by default. \
-//                Only call them if they are in your tool list: %s."
-//               (list removed),
-//           ]);
-//  if parts == Vec::new() { None
-//  } else { Some (string_concat "\n\n" ("The available tools have changed."  /* RT-TODO: cons */ +  parts) }
-//
-///* --- transformSession --- */
-//}}}}}}
-    panic!("RT-STUB: v1_migration::legacy_tool_notice not yet ported");
+pub fn path_tools() -> Vec<&'static str> {
+    vec!["read", "edit", "write"]
 }
-pub struct SessionRow {
-    pub id: String,
-    pub agent: Option<String>,
-    pub model: Option<crate::json::Json>,
+pub fn removed_tools() -> Vec<&'static str> {
+    vec!["todowrite"]
+}
+
+pub fn legacy_tool_notice(messages: &[Projected]) -> Option<String> {
+    let mut start: i64 = -1;
+    for (index, message) in messages.iter().enumerate() {
+        if message.type_ == "compaction" {
+            start = index as i64;
+        }
+    }
+    let mut called: Vec<String> = Vec::new();
+    for (index, message) in messages.iter().enumerate() {
+        if index as i64 <= start || message.type_ != "assistant" {
+            continue;
+        }
+        if let Some(Json::Array(items)) = field("content", &message.data) {
+            for item in &items {
+                if fstring("type", item).as_deref() == Some("tool") {
+                    if let Some(name) = fstring("name", item) {
+                        called.push(name);
+                    }
+                }
+            }
+        }
+    }
+    let has = |name: &str| called.iter().any(|n| n == name);
+    let list = |names: &[&str]| -> String {
+        names
+            .iter()
+            .map(|name| format!("`{}`", name))
+            .collect::<Vec<String>>()
+            .join(", ")
+    };
+    let renamed: Vec<(&str, &str)> = renamed_tools()
+        .into_iter()
+        .filter(|(name, _)| has(name))
+        .collect();
+    let paths: Vec<&str> = path_tools().into_iter().filter(|n| has(n)).collect();
+    let removed: Vec<&str> = removed_tools().into_iter().filter(|n| has(n)).collect();
+    let mut parts: Vec<String> = Vec::new();
+    match renamed.as_slice() {
+        [(name, next)] => parts.push(format!(
+            "The `{}` tool is now `{}` and must be called by that name.",
+            name, next
+        )),
+        [] => {}
+        _ => parts.push(format!(
+            "The following tools were renamed and must be called by their new names: {}.",
+            renamed
+                .iter()
+                .map(|(name, next)| format!("`{}` is now `{}`", name, next))
+                .collect::<Vec<String>>()
+                .join("; ")
+        )),
+    }
+    if has("task") {
+        parts.push(
+            "The `subagent` tool takes `agent` instead of `subagent_type` and `sessionID` instead of `task_id`.".to_string(),
+        );
+    }
+    match paths.as_slice() {
+        [name] => parts.push(format!(
+            "The `{}` tool now takes `path` instead of `filePath`.",
+            name
+        )),
+        [] => {}
+        _ => parts.push(format!(
+            "The following tools now take `path` instead of `filePath`: {}.",
+            list(&paths)
+        )),
+    }
+    if has("skill") {
+        parts.push("The `skill` tool now takes `id` instead of `name`.".to_string());
+    }
+    match removed.as_slice() {
+        [name] => parts.push(format!(
+            "The `{}` tool is no longer available by default. Only call it if it is in your tool list.",
+            name
+        )),
+        [] => {}
+        _ => parts.push(format!(
+            "The following tools are no longer available by default. Only call them if they are in your tool list: {}.",
+            list(&removed)
+        )),
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        let mut all = vec!["The available tools have changed.".to_string()];
+        all.extend(parts);
+        Some(all.join("\n\n"))
+    }
 }

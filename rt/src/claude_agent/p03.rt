@@ -198,7 +198,7 @@ pub storage: super::Storage,
 pub watch: Option<Watch>, }
 #[derive(Clone, Drop)]
 pub struct Live {
-pub proc: crate::claude_agent_proc::Proc,
+pub proc: crate::claude_agent_proc::ClaudeAgentProc,
 pub pending: std::sync::Arc<std::sync::Mutex<super::Pending>>,
 pub model: String,
 pub effort: Option<String>,
@@ -230,7 +230,7 @@ static CELL: std::sync::OnceLock<std::sync::Mutex<bool>> = std::sync::OnceLock::
 CELL.get_or_init(|| std::sync::Mutex::new(false)) }
 pub fn launch_fingerprint(request: &Request) -> String {
     use crate::json::Json;
-    crate::json::to_string(Json::Array(vec![
+    crate::json::to_string(&Json::Array(vec![
         match request.max_output_tokens {
             Some(tokens) => Json::Number(tokens.to_string()),
             None => Json::Null, },
@@ -248,8 +248,8 @@ pub fn launch_fingerprint(request: &Request) -> String {
             ("inputSchema".to_string(), tool.input_schema)])).collect()),
     ])) }
 pub fn stop_entry(entry: &mut Entry) {
-    if let Some(live) = entry.process.take() {
-        crate::claude_agent_proc::close(&live.proc);
+    if let Some(mut live) = entry.process.take() {
+        crate::claude_agent_proc::close(&mut live.proc);
         super::pending_clear(&live.proc, &mut live.pending.lock()); } }
 /* Idle retire: a finished process stops after IDLE_MS; its
    saved Claude session stays, so the next request resumes it. A
@@ -294,21 +294,21 @@ pub fn store_entry(session_id: &str, entry: Entry) {
    tools/call parks until opencode resolves the tool result. */
 pub fn reverse_handler(pending: std::sync::Arc<std::sync::Mutex<super::Pending>>,
     tools: Vec<String>)
-    -> impl Fn(crate::json::Json) -> super::Reply + Drop {
+    -> crate::claude_agent_proc::ReverseHandler {
     use super::Reply;
     use crate::json::Json;
-    move |frame: Json| {
-        let request = crate::json::find("request", frame.clone()) .unwrap_or(Json::Object(Vec::new()));
-        match super::string_field("subtype", request.clone()).as_deref() {
+    Box::new(move |frame: &Json| {
+        let request = crate::json::find("request", frame) .unwrap_or(Json::Object(Vec::new()));
+        match super::string_field("subtype", &request).as_deref() {
             Some("hook_callback") => {
-                let input = crate::json::find("input", request) .unwrap_or(Json::Object(Vec::new()));
+                let input = crate::json::find("input", &request) .unwrap_or(Json::Object(Vec::new()));
                 let tool_use_id = super::string_field(
-                    "tool_use_id", input.clone()).unwrap_or_default();
-                match super::string_field("hook_event_name", input.clone()) .as_deref() {
+                    "tool_use_id", &input).unwrap_or_default();
+                match super::string_field("hook_event_name", &input) .as_deref() {
                     Some("PreToolUse") => {
                         let name = crate::provider_plugins::claude_agent::rewrite_bare_tool_name(
                             crate::provider_plugins::claude_agent::tool_aliases(tools.clone()),
-                            super::string_field("tool_name", input) .unwrap_or_default());
+                            super::string_field("tool_name", &input) .unwrap_or_default());
                         let _ = super::pending_before(
                             &mut pending.lock(), tool_use_id, name);
                         Reply::Reply(Json::Object(Vec::new())) }
@@ -323,14 +323,14 @@ pub fn reverse_handler(pending: std::sync::Arc<std::sync::Mutex<super::Pending>>
                             None => Reply::Reply(Json::Object(Vec::new())), } }
                     _ => Reply::Reply(Json::Object(Vec::new())), } }
             Some("mcp_message") => {
-                let message = crate::json::find("message", request) .unwrap_or(Json::Object(Vec::new()));
-                let rpc_id = crate::json::find("id", message.clone()).unwrap_or(Json::Null);
+                let message = crate::json::find("message", &request) .unwrap_or(Json::Object(Vec::new()));
+                let rpc_id = crate::json::find("id", &message).unwrap_or(Json::Null);
                 let reply = |result: Json| Reply::Reply(Json::Object(vec![
                     ("mcp_response".to_string(), Json::Object(vec![
                         ("result".to_string(), result),
                         ("jsonrpc".to_string(), Json::String("2.0".to_string())),
                         ("id".to_string(), rpc_id.clone())]))]));
-                match super::string_field("method", message.clone()).as_deref() {
+                match super::string_field("method", &message).as_deref() {
                     Some("initialize") => reply(Json::Object(vec![
                         ("protocolVersion".to_string(), Json::String("2025-11-25".to_string())),
                         ("capabilities".to_string(), Json::Object(vec![
@@ -340,23 +340,23 @@ pub fn reverse_handler(pending: std::sync::Arc<std::sync::Mutex<super::Pending>>
                             ("version".to_string(), Json::String("1.0.0".to_string()))]))])),
                     Some("tools/list") => reply(Json::Object(vec![
                         ("tools".to_string(), crate::claude_agent_proc::tool_definitions(
-                            tools.iter().cloned().map(|name| crate::claude_agent_proc::ToolDef {
+                            &tools.iter().cloned().map(|name| crate::claude_agent_proc::ToolDef {
                                 name,
                                 description: String::new(),
                                 input_schema: Json::Object(Vec::new()),
-                            }).collect()))])),
+                            }).collect::<Vec<_>>()))])),
                     Some("tools/call") => {
-                        let params = crate::json::find("params", message) .unwrap_or(Json::Object(Vec::new()));
+                        let params = crate::json::find("params", &message) .unwrap_or(Json::Object(Vec::new()));
                         let name = format!("{}{}",
                             crate::provider_plugins::claude_agent::tool_prefix(),
-                            super::string_field("name", params.clone()) .unwrap_or_default());
+                            super::string_field("name", &params) .unwrap_or_default());
                         if crate::provider_plugins::claude_agent::original_tool_name(
                             name.clone(), tools.clone()).is_none() {
                             Reply::Error_reply(format!(
                                 "Claude Code called an unregistered OpenCode tool: {}", name)) } else {
-                            let tool_use_id = match crate::json::find("_meta", params) {
+                            let tool_use_id = match crate::json::find("_meta", &params) {
                                 Some(meta) => super::string_field(
-                                    "claudecode/toolUseId", meta),
+                                    "claudecode/toolUseId", &meta),
                                 None => None, };
                             let request_id = super::string_field(
                                 "request_id", frame).unwrap_or_default();
@@ -366,25 +366,26 @@ pub fn reverse_handler(pending: std::sync::Arc<std::sync::Mutex<super::Pending>>
                                 Ok(None) => Reply::Defer,
                                 Err(message) => Reply::Error_reply(message), } } }
                     _ => Reply::Reply(Json::Object(Vec::new())), } }
-            _ => Reply::Reply(Json::Object(Vec::new())), } } }
+            _ => Reply::Reply(Json::Object(Vec::new())), } }) }
 /* Open (or reuse) the session's process: spawn, initialize,
    version gate, login check, model/effort controls -- all before
    sending input or releasing parked tool results. */
 pub fn open_process(entry: &mut Entry, request: &Request) -> Result<(), String> {
     use crate::claude_agent_proc as proc;
-    let getenv = |name: &str| (request.getenv)(name.to_string());
+    let getenv_fn = |name: &str| (request.getenv)(name.to_string());
+    let getenv: &dyn Fn(&str) -> Option<String> = &getenv_fn;
     let starting = entry.process.is_none();
     if starting {
-        let executable = match proc::which_claude(&getenv) {
+        let executable = match proc::which_claude(getenv) {
             Some(executable) => executable,
             None => return super::fail(
                 "Install Claude Code and run `claude auth login` first".to_string()), };
         let resume = entry.record.as_ref().map(|record| record.claude_session_id.clone());
         let session_id = resume.clone().unwrap_or_else(proc::uuid);
-        let process = proc::spawn(&getenv, executable, request.directory.clone(),
-            request.connection.clone(), request.max_output_tokens,
-            proc::argv(Some(request.model.clone()), request.effort.clone(), true,
-                Some(session_id.clone()), resume, request.session_id.is_some()));
+        let process = proc::spawn(getenv, &executable, &request.directory,
+            &request.connection, request.max_output_tokens,
+            &proc::argv(&Some(request.model.clone()), &request.effort, true,
+                &Some(session_id.clone()), &resume, request.session_id.is_some()))?;
         entry.process = Some(Live {
             proc: process,
             pending: Arc::new(Mutex::new(super::make_pending())),
@@ -407,17 +408,17 @@ pub fn open_process_ready(entry: &mut Entry, request: &Request, tool_names: Vec<
         entry.process.as_ref().expect("process opened").pending.clone(), tool_names);
     if starting {
         let init = {
-            let live = entry.process.as_ref().expect("process opened");
-            proc::control(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, Some(60_000),
-                proc::initialize_request(true, request.system.clone(), request.tools.clone())) };
+            let live = entry.process.as_mut().expect("process opened");
+            proc::control(&mut live.proc, &on_reverse, Some(60_000),
+                proc::initialize_request(true, &request.system, &request.tools)) };
         let init = match init {
             Ok(init) => init,
-            Err(e) if e == "timeout" => {
+            Err(e) if e.message == "timeout" => {
                 stop_entry(entry);
                 return super::fail("claude did not start within 60 seconds".to_string()); }
-            Err(message) => {
+            Err(e) => {
                 stop_entry(entry);
-                return super::fail(message); } };
+                return super::fail(e.message); } };
         let probe = super::probe_of_init(init);
         if let Some(message) = super::version_error(probe.version.clone()) {
             stop_entry(entry);
@@ -426,9 +427,11 @@ pub fn open_process_ready(entry: &mut Entry, request: &Request, tool_names: Vec<
     let switching = entry.process.as_ref().expect("process opened").model != request.model;
     if switching {
         let result = {
-            let live = entry.process.as_ref().expect("process opened");
-            proc::set_model(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, None, request.model.clone()) };
-        if let Err(message) = result { return super::fail(message); }
+            let live = entry.process.as_mut().expect("process opened");
+            // owner set_model timeout is i64 (no Option); 30s as in
+            // owner set_effort/interrupt defaults.
+            proc::set_model(&mut live.proc, &on_reverse, 30_000, &request.model) };
+        if let Err(e) = result { return super::fail(e.message); }
         entry.process.as_mut().expect("process opened").model = request.model.clone(); }
     if starting || switching {
         let probe = entry.process.as_ref().expect("process opened")
@@ -444,10 +447,9 @@ pub fn open_process_ready(entry: &mut Entry, request: &Request, tool_names: Vec<
         != request.effort;
     if effort_differs {
         let result = {
-            let live = entry.process.as_ref().expect("process opened");
-            proc::set_effort(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply,
-                request.effort.clone().unwrap_or_default()) };
-        if let Err(message) = result { return super::fail(message); }
+            let live = entry.process.as_mut().expect("process opened");
+            proc::set_effort(&mut live.proc, &on_reverse, &request.effort) };
+        if let Err(e) = result { return super::fail(e.message); }
         entry.process.as_mut().expect("process opened").effort = request.effort.clone(); }
     Ok(()) }
 /* Interrupt and drain: interrupt resolves before the result and
@@ -455,13 +457,13 @@ pub fn open_process_ready(entry: &mut Entry, request: &Request, tool_names: Vec<
    starts; only then clear pending tool handlers. */
 pub fn interrupt_and_drain(live: &mut Live, tools: Vec<String>) {
     use crate::claude_agent_proc as proc;
-    if live.turn_running && !proc::ended(&live.proc) {
+    if live.turn_running && !proc::ended(&mut live.proc) {
         let on_reverse = reverse_handler(live.pending.clone(), tools);
-        let _ = proc::interrupt(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply);
+        let _ = proc::interrupt(&mut live.proc, &on_reverse);
         loop {
-            match proc::next_frame(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, Some(30_000)) {
+            match proc::next_frame(&mut live.proc, &on_reverse, Some(30_000)) {
                 Ok(frame) => {
-                    if proc::frame_type(frame).as_deref() == Some("result") {
+                    if proc::frame_type(&frame).as_deref() == Some("result") {
                         live.turn_running = false;
                         break; } }
                 Err(_) => {
@@ -487,49 +489,49 @@ pub fn read_step(live: &mut Live, request: &Request, convert: &mut super::Conver
     let mut seen: Vec<String> = Vec::new();
     loop {
         let frame = if live.inbox.is_empty() {
-            match proc::next_frame(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, None) {
+            match proc::next_frame(&mut live.proc, &on_reverse, None) {
                 Ok(frame) => frame,
-                Err(message) => {
+                Err(e) => {
                     return Err(super::failure_of(
-                        if message == "Claude Code session has stopped" {
+                        if e.message == "Claude Code session has stopped" {
                             "Claude Code stopped before finishing its reply".to_string()
-                        } else { message })); } } } else {
+                        } else { e.message })); } } } else {
             live.inbox.remove(0) };
-        let kind = proc::frame_type(frame.clone());
-        let parent_is_null = crate::json::find("parent_tool_use_id", frame.clone())
+        let kind = proc::frame_type(&frame);
+        let parent_is_null = crate::json::find("parent_tool_use_id", &frame)
             == Some(Json::Null);
         match kind.as_deref() {
-            Some("system") if proc::string_field("subtype", frame.clone()).as_deref()
+            Some("system") if proc::string_field("subtype", &frame).as_deref()
                 == Some("init") && !request.tools.is_empty() => {
-                let connected = match crate::json::find("mcp_servers", frame.clone()) {
+                let connected = match crate::json::find("mcp_servers", &frame) {
                     Some(Json::Array(servers)) => servers.iter().any(|server| {
-                        proc::string_field("name", server.clone()).as_deref() == Some("opencode") && proc::string_field("status", server.clone()).as_deref()
+                        proc::string_field("name", &server).as_deref() == Some("opencode") && proc::string_field("status", &server).as_deref()
                                 == Some("connected")
                     }),
                     _ => false, };
                 if !connected {
                     return Err(super::failure_of(
                         "The OpenCode tool server did not connect to Claude Code".to_string())); } }
-            Some("assistant") if parent_is_null && proc::string_field("error", frame.clone()).is_none() => {
+            Some("assistant") if parent_is_null && proc::string_field("error", &frame).is_none() => {
                 live.persisted = true;
-                let uuid = proc::string_field("uuid", frame.clone()).unwrap_or_default();
+                let uuid = proc::string_field("uuid", &frame).unwrap_or_default();
                 if !seen.contains(&uuid) {
                     seen.insert(0, uuid.clone());
                     message_id = Some(uuid);
-                    let content = match crate::json::find("message", frame.clone()) {
-                        Some(message) => match crate::json::find("content", message) {
+                    let content = match crate::json::find("message", &frame) {
+                        Some(message) => match crate::json::find("content", &message) {
                             Some(Json::Array(blocks)) => blocks,
                             _ => Vec::new(), },
                         None => Vec::new(), };
                     for block in content {
-                        match proc::string_field("type", block.clone()).as_deref() {
+                        match proc::string_field("type", &block).as_deref() {
                             Some("text") => reply.push(super::Part::Text(
-                                proc::string_field("text", block).unwrap_or_default())),
+                                proc::string_field("text", &block).unwrap_or_default())),
                             Some("tool_use") => {
-                                let raw_name = proc::string_field("name", block.clone()) .unwrap_or_default();
+                                let raw_name = proc::string_field("name", &block) .unwrap_or_default();
                                 let name = crate::provider_plugins::claude_agent::rewrite_bare_tool_name(
                                     convert.aliases.clone(), raw_name);
-                                let id = proc::string_field("id", block.clone()) .unwrap_or_default();
+                                let id = proc::string_field("id", &block) .unwrap_or_default();
                                 match crate::provider_plugins::claude_agent::original_tool_name(
                                     name.clone(), tool_names.clone()) {
                                     Some(original) => {
@@ -540,7 +542,7 @@ pub fn read_step(live: &mut Live, request: &Request, convert: &mut super::Conver
                                         reply.push(super::Part::Tool_call {
                                             id,
                                             name: original,
-                                            input: crate::json::find("input", block) .unwrap_or(Json::Object(Vec::new())),
+                                            input: crate::json::find("input", &block) .unwrap_or(Json::Object(Vec::new())),
                                         }); }
                                     None => {
                                         if name.starts_with(
@@ -566,13 +568,13 @@ pub fn read_step(live: &mut Live, request: &Request, convert: &mut super::Conver
                             _ => {} } } } }
             Some("user") => {
                 if let (Some(uuid), Some(message)) = (
-                    proc::string_field("uuid", frame.clone()),
-                    crate::json::find("message", frame.clone())) {
-                    if let Some(Json::Array(blocks)) = crate::json::find("content", message) {
+                    proc::string_field("uuid", &frame),
+                    crate::json::find("message", &frame)) {
+                    if let Some(Json::Array(blocks)) = crate::json::find("content", &message) {
                         for block in blocks {
-                            if proc::string_field("type", block.clone()).as_deref()
+                            if proc::string_field("type", &block).as_deref()
                                 == Some("tool_result") {
-                                if let Some(id) = proc::string_field("tool_use_id", block) {
+                                if let Some(id) = proc::string_field("tool_use_id", &block) {
                                     tool_messages.retain(|(k, _)| k != &id);
                                     tool_messages.insert(0, (id, uuid.clone())); } } } } } }
             Some("result") => { live.persisted = true; }
@@ -585,7 +587,7 @@ pub fn read_step(live: &mut Live, request: &Request, convert: &mut super::Conver
         if watch_pending {
             let watch = request.watch.as_ref().expect("watch present");
             let visible = kind.as_deref() == Some("stream_event") || (kind.as_deref() == Some("assistant")
-                    && proc::string_field("error", frame.clone()).is_none());
+                    && proc::string_field("error", &frame).is_none());
             if visible {
                 *watch.shown.lock() = true;
                 let held: Vec<crate::turn::Event> = watch.held.lock().drain(..).collect();
@@ -593,8 +595,8 @@ pub fn read_step(live: &mut Live, request: &Request, convert: &mut super::Conver
                 for event in events { (request.emit)(event); } } else {
                 watch.held.lock().extend(events); } } else {
             for event in events { (request.emit)(event); } }
-        let reply_ended = kind.as_deref() == Some("stream_event") && parent_is_null && match crate::json::find("event", frame.clone()) {
-                Some(event) => proc::string_field("type", event).as_deref()
+        let reply_ended = kind.as_deref() == Some("stream_event") && parent_is_null && match crate::json::find("event", &frame) {
+                Some(event) => proc::string_field("type", &event).as_deref()
                     == Some("message_stop"),
                 None => false, };
         if called_tools && reply_ended {
@@ -612,10 +614,10 @@ pub fn pump_until_deferred(live: &mut Live, tools: Vec<String>, id: String)
     loop {
         if live.pending.lock().deferred.iter().any(|(call_id, _, _)| call_id == &id) {
             return Ok(()); }
-        let frame = proc::read_frame(&live.proc, Some(60_000))?;
-        if proc::frame_type(frame.clone()).as_deref() == Some("control_request") {
-            proc::handle_reverse(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, frame); } else {
-            let is_result = proc::frame_type(frame.clone()).as_deref() == Some("result");
+        let frame = proc::read_frame(&mut live.proc, Some(60_000)).map_err(|e| e.message)?;
+        if proc::frame_type(&frame).as_deref() == Some("control_request") {
+            let _ = proc::handle_reverse(&live.proc, &on_reverse, &frame); } else {
+            let is_result = proc::frame_type(&frame).as_deref() == Some("result");
             live.inbox.push(frame);
             if is_result {
                 live.turn_running = false;
@@ -674,12 +676,15 @@ pub fn run_turn_inner(entry: &mut Entry, request: &Request, content: Vec<crate::
                 return Err(super::failure_of(
                     "Claude Code is still finishing the previous turn".to_string())); }
             live.turn_running = true;
-            proc::send_user(&live.proc, None,
-                user_id.clone().expect("user id for a fresh turn"), content); }
+            proc::send_user(&live.proc, &None,
+                &user_id.clone().expect("user id for a fresh turn"),
+                Json::Array(content))
+                .map_err(|e| super::failure_of(e.message))?; }
         Some((_, results)) => {
             if let Some(user_id) = user_id {
-                proc::send_user(&live.proc, Some("next".to_string()),
-                    user_id.clone(), content); }
+                proc::send_user(&live.proc, &Some("next".to_string()),
+                    &user_id, Json::Array(content))
+                    .map_err(|e| super::failure_of(e.message))?; }
             for (id, result) in results {
                 pump_until_deferred(live, tool_names.clone(), id.clone()).map_err(super::failure_of)?;
                 super::pending_resolve(&live.proc, &mut live.pending.lock(),

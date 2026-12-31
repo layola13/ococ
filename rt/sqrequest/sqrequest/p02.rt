@@ -17,10 +17,9 @@ use super::p01::*;
 // this is wired into [perform] only, re-resolved on every
 // redirect hop.
 
-pub fn base64_encode(s: &str) -> String {
+pub fn base64_encode(bytes: &[u8]) -> String {
     let alphabet =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let bytes = s.as_bytes();
     let mut buf = String::new();
     let mut i = 0;
     while i < bytes.len() {
@@ -52,7 +51,7 @@ pub fn base64_encode(s: &str) -> String {
     buf
 }
 
-pub fn percent_decode(s: &str) -> String {
+pub fn percent_decode_bytes(s: &str) -> Vec<u8> {
     let hex = |c: u8| -> i64 {
         match c {
             b'0'..=b'9' => (c - b'0') as i64,
@@ -77,7 +76,14 @@ pub fn percent_decode(s: &str) -> String {
             i += 1;
         }
     }
-    String::from_utf8_lossy(&buf).into_owned()
+    buf
+}
+
+// Text view of percent_decode_bytes for callers that truly want
+// text; credential paths below stay on bytes so a non-UTF-8
+// password survives into base64 / the SOCKS5 auth packet.
+pub fn percent_decode(s: &str) -> String {
+    String::from_utf8_lossy(&percent_decode_bytes(s)).into_owned()
 }
 
 // Basic credentials from a URL userinfo, percent-decoded.
@@ -88,12 +94,10 @@ pub fn basic_auth_of_userinfo(
     match userinfo {
         None => None,
         Some(ui) => {
-            let decoded = percent_decode(ui);
-            let pair = if decoded.contains(':') {
-                decoded
-            } else {
-                format!("{}:", decoded)
-            };
+            let mut pair = percent_decode_bytes(ui);
+            if !pair.contains(&b':') {
+                pair.push(b':');
+            }
             Some(format!("Basic {}", base64_encode(&pair)))
         }
     }
@@ -388,7 +392,7 @@ pub fn proxy_for(url: &Url) -> Option<Proxy> {
 // Channel that first drains [prefix] (bytes a buffered reader
 // already pulled past a CONNECT response head), then the
 // underlying channel.
-pub fn channel_with_prefix(prefix: String, ch: Channel) -> Channel {
+pub fn channel_with_prefix(prefix: Vec<u8>, ch: Channel) -> Channel {
     if prefix.is_empty() {
         return ch;
     }
@@ -405,9 +409,8 @@ pub fn channel_with_prefix(prefix: String, ch: Channel) -> Channel {
             let (prefix, pos) = &mut *guard;
             if *pos < prefix.len() {
                 let take = (len as usize).min(prefix.len() - *pos);
-                buf[off as usize..off as usize + take].copy_from_slice(
-                    &prefix.as_bytes()[*pos..*pos + take],
-                );
+                buf[off as usize..off as usize + take]
+                    .copy_from_slice(&prefix[*pos..*pos + take]);
                 *pos += take;
                 take as i64
             } else {
@@ -415,7 +418,7 @@ pub fn channel_with_prefix(prefix: String, ch: Channel) -> Channel {
                 read_ch.read(buf, off, len)
             }
         }),
-        write_all: Box::new(move |s: String| write_ch.write_all(s)),
+        write_all: Box::new(move |bytes: &[u8]| write_ch.write_all(bytes)),
         close: Box::new(move || close_ch.close()),
         shutdown: Box::new(move || shutdown_ch.shutdown()),
         set_read_timeout: Box::new(move |secs: f64| {
@@ -461,13 +464,10 @@ pub fn socks5_handshake(ch: &Channel, proxy_url: &Url, target: &Url) {
     let credentials = match &proxy_url.userinfo {
         None => None,
         Some(ui) => {
-            let decoded = percent_decode(ui);
-            let (user, pass) = match decoded.find(':') {
-                Some(j) => (
-                    decoded[..j].to_string(),
-                    decoded[j + 1..].to_string(),
-                ),
-                None => (decoded, String::new()),
+            let decoded = percent_decode_bytes(ui);
+            let (user, pass) = match decoded.iter().position(|c| *c == b':') {
+                Some(j) => (decoded[..j].to_vec(), decoded[j + 1..].to_vec()),
+                None => (decoded, Vec::new()),
             };
             if user.is_empty() || user.len() > 255 || pass.len() > 255 {
                 fail(
@@ -478,10 +478,7 @@ pub fn socks5_handshake(ch: &Channel, proxy_url: &Url, target: &Url) {
         }
     };
     let method_offered: u8 = if credentials.is_some() { 0x02 } else { 0x00 };
-    ch.write_all(
-        String::from_utf8_lossy(&[0x05, 0x01, method_offered])
-            .into_owned(),
-    );
+    ch.write_all(&[0x05, 0x01, method_offered]);
     let greeting = read_exactly(2);
     if greeting[0] != 0x05 {
         fail("proxy replied with a non-SOCKS5 greeting");
@@ -499,10 +496,10 @@ pub fn socks5_handshake(ch: &Channel, proxy_url: &Url, target: &Url) {
     }
     if let Some((user, pass)) = &credentials {
         let mut buf: Vec<u8> = vec![0x01, user.len() as u8];
-        buf.extend_from_slice(user.as_bytes());
+        buf.extend_from_slice(&user);
         buf.push(pass.len() as u8);
-        buf.extend_from_slice(pass.as_bytes());
-        ch.write_all(String::from_utf8_lossy(&buf).into_owned());
+        buf.extend_from_slice(&pass);
+        ch.write_all(&buf);
         let reply = read_exactly(2);
         if reply[0] != 0x01 || reply[1] != 0x00 {
             fail("SOCKS5 proxy rejected the credentials");
@@ -531,7 +528,7 @@ pub fn socks5_handshake(ch: &Channel, proxy_url: &Url, target: &Url) {
     }
     buf.push(((target.port >> 8) & 0xff) as u8);
     buf.push((target.port & 0xff) as u8);
-    ch.write_all(String::from_utf8_lossy(&buf).into_owned());
+    ch.write_all(&buf);
     let head = read_exactly(4);
     if head[0] != 0x05 {
         fail("proxy replied with a non-SOCKS5 connect response");
@@ -569,8 +566,7 @@ fn tls_over(
             Ok(read_ch.read(buf, off, len))
         }),
         Box::new(move |bytes: &[u8]| {
-            write_ch
-                .write_all(String::from_utf8_lossy(bytes).into_owned());
+            write_ch.write_all(bytes);
             Ok(())
         }),
         Box::new(move || close_ch.close()),
@@ -588,8 +584,8 @@ fn tls_over(
                         read_ch.read(buf, off, len)
                     },
                 ),
-                write_all: Box::new(move |s: String| {
-                    write_ch.write_all(s)
+                write_all: Box::new(move |bytes: &[u8]| {
+                    write_ch.write_all(bytes)
                 }),
                 close: Box::new(move || close_ch.close()),
                 shutdown: Box::new(move || shutdown_ch.shutdown()),
@@ -674,7 +670,7 @@ pub fn connect_target_inner(
             request.push_str("\r\n");
             let result = std::panic::catch_unwind(
                 std::panic::AssertUnwindSafe(|| {
-                    proxy_ch.write_all(request);
+                    proxy_ch.write_str(&request);
                     let mut r = make_reader(proxy_ch.clone());
                     let (status, text) = loop {
                         let head = read_head(&mut r);
@@ -699,10 +695,9 @@ pub fn connect_target_inner(
                             authority, status, text
                         );
                     }
-                    let prefix = String::from_utf8_lossy(
-                        &r.buf[r.start..r.start + r.len],
-                    )
-                    .into_owned();
+                    // Bytes past the CONNECT head may already be
+                    // TLS records: keep them raw.
+                    let prefix = r.buf[r.start..r.start + r.len].to_vec();
                     let tunnel =
                         channel_with_prefix(prefix, proxy_ch.clone());
                     (

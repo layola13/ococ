@@ -55,13 +55,14 @@ pub const POOL_QUEUE_CAP: i64 = 4 * 1024 * 1024;
 pub fn pool_max_active() -> i64 { POOL_MAX_ACTIVE }
 pub fn pool_queue_cap() -> i64 { POOL_QUEUE_CAP }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub enum PoolItem {
     PoolChunk(String),
     PoolEnd,
     PoolFailed(String, Option<String>),
 }
 
+#[derive(Drop)]
 pub struct PoolEntry {
     pub id: i64,
     pub queue: Mutex<VecDeque<PoolItem>>,
@@ -74,6 +75,7 @@ pub struct PoolEntry {
     pub host_died: Mutex<bool>,
 }
 
+#[derive(Drop)]
 pub struct PoolHost {
     pub path: String,
     pub pid: i64,
@@ -102,7 +104,7 @@ pub fn pool_enqueue(host: &Arc<PoolHost>, entry: &Arc<PoolEntry>, item: PoolItem
             && !*entry.closed.lock()
             && !*host.dead.lock()
         {
-            bytes = host.queue_cond.wait(bytes).unwrap();
+            bytes = host.queue_cond.wait(bytes);
         }
         *bytes += text.len() as i64;
     }
@@ -499,13 +501,19 @@ pub fn pool_pop_wait(
     if let Some(item) = pool_pop(host, entry) {
         return Some(item);
     }
-    let queue = entry.queue.lock();
-    let (queue, _) = entry
-        .wake
-        .wait_timeout(queue, std::time::Duration::from_secs_f64(wait.max(0.0)))
-        .unwrap();
-    drop(queue);
-    pool_pop(host, entry)
+    // Condvar has no timed wait in this std; poll the queue to
+    // the deadline (enqueue also notify_alls, kept for parity).
+    let deadline = std::time::Instant::now()
+        + std::time::Duration::from_secs_f64(wait.max(0.0));
+    loop {
+        if let Some(item) = pool_pop(host, entry) {
+            return Some(item);
+        }
+        if std::time::Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
 }
 
 // Test hooks: observe/kill the resident host to exercise crash

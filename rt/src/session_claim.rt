@@ -24,308 +24,325 @@
    views the persisted history, shows busy, refreshes while the
    owner runs, and queues prompts until ownership frees. */
 
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn mutex() {
-    mutex::create ()
+// The OCaml original holds Unix.lockf (POSIX fcntl) locks; std
+// File::try_lock is flock(2). Both die with the process and
+// conflict across processes; flock also conflicts between two
+// opens in one process, which the held table + owned_by_self
+// checks below already guard. Signals go through crate::cshim.
+use std::sync::Mutex;
 
+static HELD: Mutex<Vec<(String, std::fs::File, i64)>> =
+    Mutex::new(Vec::new());
+static FOREIGN_CACHE: Mutex<Vec<(String, f64, bool)>> =
+    Mutex::new(Vec::new());
+
+fn concat(dir: &str, name: &str) -> String {
+    // Filename.concat
+    if dir.is_empty() || dir == "." {
+        name.to_string()
+    } else if dir.ends_with('/') {
+        format!("{}{}", dir, name)
+    } else {
+        format!("{}/{}", dir, name)
+    }
 }
-pub fn held(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string, Unix.file_descr * int ref)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
-    hashtbl::create 8
 
-
+fn dirname(path: &str) -> String {
+    // Filename.dirname
+    match path.rfind('/') {
+        None => ".".to_string(),
+        Some(0) => "/".to_string(),
+        Some(i) => path[..i].to_string(),
+    }
 }
-pub fn lock_dir() {
-  filename::concat (crate::platform::paths::current ()).crate::platform::paths::state
-    "session-locks"
 
-
+fn gettimeofday() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
 }
-pub fn sanitize(id: RtAny) {
-  String::map
-    (|c|
-      if
-        (c >= b'a' && c <= b'z')
-        || (c >= b'A' && c <= b'Z')
-        || (c >= b'0' && c <= b'9')
-        || c = b'_' || c = b'-'
-      { c
-      } else { b'_')
-    id
 
+fn getpid() -> i64 {
+    std::process::id() as i64
+}
 
+pub fn lock_dir() -> String {
+    concat(
+        &crate::platform::paths::current().state,
+        "session-locks",
+    )
+}
 
-}}
-pub fn lock_path(id: RtAny) {
-    filename::concat (lock_dir ()) (sanitize id + ".lock")
+pub fn sanitize<S: AsRef<str> + Drop>(id: S) -> String {
+    id.as_ref()
+        .chars()
+        .map(|c| {
+            if (c >= 'a' && c <= 'z')
+                || (c >= 'A' && c <= 'Z')
+                || (c >= '0' && c <= '9')
+                || c == '_'
+                || c == '-'
+            {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+pub fn lock_path<S: AsRef<str> + Drop>(id: S) -> String {
+    concat(&lock_dir(), &format!("{}.lock", sanitize(id.as_ref())))
+}
 
 /* Cross-process interrupt request flag: SIGUSR1 alone proved
    unreliable in the field (owner main thread blocked in select/
    read defers the OCaml handler; Windows has no SIGUSR1 at all),
    so the requester also drops this file and the owner polls it
    from its drive poller. Content: "<requester-pid> <unix-time>". */
-
+pub fn interrupt_path<S: AsRef<str> + Drop>(id: S) -> String {
+    concat(
+        &lock_dir(),
+        &format!("{}.interrupt", sanitize(id.as_ref())),
+    )
 }
-pub fn interrupt_path(id: RtAny) {
-  filename::concat (lock_dir ()) (sanitize id + ".interrupt")
 
 /* Kill-current-session request flag (user addition 2026-12-31
    /kill-currentsession): like the interrupt flag, plus the
    requester escalates to TERM if the owner does not release. */
-
+pub fn kill_path<S: AsRef<str> + Drop>(id: S) -> String {
+    concat(&lock_dir(), &format!("{}.kill", sanitize(id.as_ref())))
 }
-pub fn kill_path(id: RtAny) {
-  filename::concat (lock_dir ()) (sanitize id + ".kill")
 
-
+pub fn clear_interrupt<S: AsRef<str> + Drop>(id: S) {
+    let _ = std::fs::remove_file(interrupt_path(id.as_ref()));
 }
-pub fn clear_interrupt(id: RtAny) {
-  /*RT-TODO: try*/ unix::unlink (interrupt_path id) { // RT-TODO: with _ -> ()
 
-
-
-}}
-pub fn clear_kill(id: RtAny) {
-    try unix::unlink (kill_path id) with _ -> ()
+pub fn clear_kill<S: AsRef<str> + Drop>(id: S) {
+    let _ = std::fs::remove_file(kill_path(id.as_ref()));
+}
 
 /* Process start time (clock ticks since boot, /proc/<pid>/stat
    field 22) so a recycled pid is never mistaken for the lock
    owner. None on Windows / unreadable /proc: identity then
    degrades to pid-only, and TERM escalation still requires the
    pid to hold the lock at signal time. */
-
-}
-pub fn process_start_time(pid: RtAny) {
-  /*RT-TODO: try*/
-    let mut ic = open_in (format! "/proc/%d/stat" pid);
-    /* /proc files report length 0: read a line, not a length */
-    let mut text = /*RT-TODO: try*/ input_line ic { // RT-TODO: with _ -> "";
-    close_in ic;
+pub fn process_start_time(pid: i64) -> Option<i64> {
+    let text = std::fs::read_to_string(format!("/proc/{}/stat", pid))
+        .ok()?;
+    let text = text.lines().next().unwrap_or("");
     /* comm may contain spaces/parens: fields after the last ')' */
-    match String::rindex_opt text b')' {
-    None => None
-    Some(close) => 
-        let mut rest = 
-          String::sub text (close + 1) (String::length text - close - 1)
-        let mut fields = 
-          String::split_on_char b' ' (String::trim rest)
-          /*RT-TODO: pipe |>*/ list::filter (|s| s != "")
-        /* rest starts at field 3 (state); starttime is field 22 */
-        (Vec<Match>::nth_opt fields (22 - 3) {
-         Some(value) => int_of_string_opt value
-         None => None)
-  { // RT-TODO: with _ -> None
-
-
-
-}}}}}
-pub fn interrupt_requested(id: RtAny, since: RtAny) {
-  /*RT-TODO: try*/
-    let mut ic = open_in (interrupt_path id);
-    let mut text = 
-      /*RT-TODO: try*/ really_input_string ic (in_channel_length ic) { // RT-TODO: with _ -> ""
-    close_in ic;
-    match String::split_on_char b' ' (String::trim text) {
-    [ _pid; at ] => (
-        match float_of_string_opt at {
-        Some(at) => at >= since - 1.
-        None => true)
-    _ => true
-  { // RT-TODO: with _ -> false
-
-
-
-}}}}}
-pub fn kill_requested(id: RtAny, since: RtAny) {
-  /*RT-TODO: try*/
-    let mut ic = open_in (kill_path id);
-    let mut text = 
-      /*RT-TODO: try*/ really_input_string ic (in_channel_length ic) { // RT-TODO: with _ -> ""
-    close_in ic;
-    match String::split_on_char b' ' (String::trim text) {
-    [ _pid; at ] => (
-        match float_of_string_opt at {
-        Some(at) => at >= since - 1.
-        None => true)
-    _ => true
-  { // RT-TODO: with _ -> false
-
-
-
-}}}}}
-pub fn mkdir_p(dir: RtAny) {
-  pub fn go(path: RtAny) {  };
-    if path = "" || path = "." || sys::file_exists path { ()
-    } else { {
-      go (filename::dirname path);
-      /*RT-TODO: try*/ unix::mkdir path 0o755
-      { // RT-TODO: with unix::Unix_error (unix::EEXIST, _, _) -> ()
-
-  go dir
-
-
-}}}}
-pub fn open_lock(id: RtAny) {
-  mkdir_p (lock_dir ());
-  unix::openfile (lock_path id)
-    [ unix::O_CREAT; unix::O_RDWR; unix::O_CLOEXEC ]
-    0o600
-
-
+    let close = text.rfind(')')?;
+    let rest = &text[close + 1..];
+    let fields: Vec<&str> = rest
+        .trim()
+        .split(' ')
+        .filter(|field| !field.is_empty())
+        .collect();
+    /* rest starts at field 3 (state); starttime is field 22 */
+    fields.get(22 - 3).and_then(|value| value.parse().ok())
 }
-pub fn try_lock(fd: RtAny) {
-  /*RT-TODO: try*/
-    unix::lockf fd unix::F_TLOCK 0,
-    true
-  { // RT-TODO: with unix::Unix_error ((unix::EACCES | unix::EAGAIN), _, _) -> false
+
+fn flag_requested(path: String, since: f64) -> bool {
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(_) => return false,
+    };
+    let parts: Vec<&str> = text.trim().split(' ').collect();
+    match parts.as_slice() {
+        [_pid, at] => match at.parse::<f64>() {
+            Ok(at) => at >= since - 1.0,
+            Err(_) => true,
+        },
+        _ => true,
+    }
+}
+
+pub fn interrupt_requested<S: AsRef<str> + Drop>(id: S, since: f64) -> bool {
+    flag_requested(interrupt_path(id.as_ref()), since)
+}
+
+pub fn kill_requested<S: AsRef<str> + Drop>(id: S, since: f64) -> bool {
+    flag_requested(kill_path(id.as_ref()), since)
+}
+
+pub fn mkdir_p(dir: &str) {
+    fn go(path: &str) {
+        if path.is_empty() || path == "." {
+            return;
+        }
+        if std::path::Path::new(path).exists() {
+            return;
+        }
+        go(&dirname(path));
+        match std::fs::create_dir(path) {
+            Ok(()) => {}
+            Err(error)
+                if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => panic!("Unix_error: {}", error),
+        }
+    }
+    go(dir)
+}
+
+pub fn open_lock<S: AsRef<str> + Drop>(
+    id: S,
+) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    mkdir_p(&lock_dir());
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .open(lock_path(id.as_ref()))
+}
 
 /* Acquire ownership for this process. [false] means another
    process is driving the session right now. Re-entrant for
    nested drives of the same session in this process. */
-
-
-}}
-pub fn acquire(id: RtAny) {
-  mutex::lock mutex,
-  fun_mod::protect
-    /*~*/finally: (|| mutex::unlock mutex)
-    (||
-      match hashtbl::find_opt held id {
-      Some (_, Depth) => 
-          depth += 1;
-          true
-      None => (
-          /*RT-TODO: try*/
-            let mut fd = open_lock id;
-            if try_lock fd { {
-              (/*RT-TODO: try*/
-                 let mut _ = (unix::lseek fd 0 unix::SEEK_SET);
-                 let mut _ = (unix::ftruncate fd 0);
-                 let mut pid = unix::getpid ();
-                 let mut identity = 
-                   match process_start_time pid {
-                   Some(start) => format! "%d %d" pid start
-                   None => string_of_int pid
-                 ignore
-                   (unix::write_substring fd identity 0
-                      (String::length identity))
-               { // RT-TODO: with _ -> ());
-              clear_interrupt id;
-              clear_kill id;
-              hashtbl::replace held id (fd, ref 1),
-              true
-
-            } else { {
-              unix::close fd,
-              false
-            }
-          { // RT-TODO: with _ ->
+pub fn acquire<S: AsRef<str> + Drop>(id: S) -> bool {
+    use std::io::{Seek as _, SeekFrom, Write as _};
+    let id = id.as_ref();
+    let mut held = HELD.lock();
+    if let Some((_, _, depth)) =
+        held.iter_mut().find(|(held_id, _, _)| held_id == id)
+    {
+        *depth += 1;
+        return true;
+    }
+    let mut fd = match open_lock(id) {
+        Ok(fd) => fd,
+        Err(_) => {
             /* Locking unavailable (read-only state dir, exotic
                fs): fall back to process-local ownership rather
                than refusing to run at all. */
-            true))
-
-
-}}}}}}}
-pub fn release(id: RtAny) {
-  mutex::lock mutex,
-  fun_mod::protect
-    /*~*/finally: (|| mutex::unlock mutex)
-    (||
-      match hashtbl::find_opt held id {
-      Some (fd, Depth) => 
-          depth -= 1;
-          if *depth <= 0 { {
-            hashtbl::remove held id,
-            (/*RT-TODO: try*/ unix::lockf fd unix::F_ULOCK 0 { // RT-TODO: with _ -> ());
-            (/*RT-TODO: try*/ unix::close fd { // RT-TODO: with _ -> ())
-
-      None => ())
-
-
-}}}}}}
-pub fn owned_by_self(id: RtAny) {
-  mutex::lock mutex,
-  let owned = hashtbl::mem held id;
-  mutex::unlock mutex,
-  owned
-
-
+            return true;
+        }
+    };
+    match fd.try_lock() {
+        Ok(()) => {
+            let pid = getpid();
+            let identity = match process_start_time(pid) {
+                Some(start) => format!("{} {}", pid, start),
+                None => pid.to_string(),
+            };
+            let _ = fd.seek(SeekFrom::Start(0));
+            let _ = fd.set_len(0);
+            let _ = fd.write_all(identity.as_bytes());
+            clear_interrupt(id);
+            clear_kill(id);
+            held.push((id.to_string(), fd, 1));
+            true
+        }
+        Err(std::fs::TryLockError::WouldBlock) => false,
+        Err(_) => true,
+    }
 }
-pub fn foreign_cache(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string, float * bool)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
-    hashtbl::create 8
+
+pub fn release<S: AsRef<str> + Drop>(id: S) {
+    let id = id.as_ref();
+    let mut held = HELD.lock();
+    if let Some(index) =
+        held.iter().position(|(held_id, _, _)| held_id == id)
+    {
+        held[index].2 -= 1;
+        if held[index].2 <= 0 {
+            let (_, fd, _) = held.remove(index);
+            let _ = fd.unlock();
+            drop(fd);
+        }
+    }
+}
+
+pub fn owned_by_self<S: AsRef<str> + Drop>(id: S) -> bool {
+    HELD.lock().iter().any(|(held_id, _, _)| held_id == id.as_ref())
+}
 
 /* Another process is driving this session right now. Cached
    briefly: tab status asks per frame. */
-
+pub fn foreign_active<S: AsRef<str> + Drop>(id: S) -> bool {
+    let id = id.as_ref();
+    if owned_by_self(id) {
+        return false;
+    }
+    let now = gettimeofday();
+    {
+        let cache = FOREIGN_CACHE.lock();
+        if let Some((_, at, value)) =
+            cache.iter().find(|(cached_id, _, _)| cached_id == id)
+        {
+            if now - at < 0.5 {
+                return *value;
+            }
+        }
+    }
+    let value = foreign_active_uncached(id);
+    let mut cache = FOREIGN_CACHE.lock();
+    match cache.iter_mut().find(|(cached_id, _, _)| cached_id == id) {
+        Some(slot) => {
+            slot.1 = now;
+            slot.2 = value;
+        }
+        None => cache.push((id.to_string(), now, value)),
+    }
+    value
 }
-pub fn foreign_active(id: RtAny) {
-  if owned_by_self id { false
-  } else {
-    let mut now = unix::gettimeofday ();
-    match hashtbl::find_opt foreign_cache id {
-    Some (at, Value) if now - at < 0.5 => value
-    _ => 
-        let mut value = foreign_active_uncached id;
-        hashtbl::replace foreign_cache id (now, Value),
-        value
 
-and foreign_active_uncached id =
-    /*RT-TODO: try*/
-      let mut fd = open_lock id;
-      if try_lock fd { {
-        (/*RT-TODO: try*/ unix::lockf fd unix::F_ULOCK 0 { // RT-TODO: with _ -> ());
-        unix::close fd,
-        false
-
-      } else { {
-        unix::close fd,
-        true
-      }
-    { // RT-TODO: with _ -> false
+pub fn foreign_active_uncached<S: AsRef<str> + Drop>(id: S) -> bool {
+    match open_lock(id.as_ref()) {
+        Ok(fd) => match fd.try_lock() {
+            Ok(()) => {
+                let _ = fd.unlock();
+                false
+            }
+            Err(std::fs::TryLockError::WouldBlock) => true,
+            Err(_) => false,
+        },
+        Err(_) => false,
+    }
+}
 
 /* The identity the owner wrote into the lock file at acquire
    time: "<pid> <starttime>", or bare "<pid>" from older builds
    and on Windows. */
+pub fn owner_identity<S: AsRef<str> + Drop>(
+    id: S,
+) -> Option<(i64, Option<i64>)> {
+    let text = std::fs::read_to_string(lock_path(id.as_ref())).ok()?;
+    let parts: Vec<&str> = text
+        .trim()
+        .split(' ')
+        .filter(|part| !part.is_empty())
+        .collect();
+    match parts.as_slice() {
+        [pid, rest @ ..] => match pid.parse::<i64>() {
+            Ok(pid) if pid > 1 => {
+                let start = rest
+                    .first()
+                    .and_then(|value| value.parse::<i64>().ok());
+                Some((pid, start))
+            }
+            _ => None,
+        },
+        [] => None,
+    }
+}
 
-}}}}}}}
-pub fn owner_identity(id: RtAny) {
-  /*RT-TODO: try*/
-    let mut ic = open_in (lock_path id);
-    let mut text = 
-      /*RT-TODO: try*/ really_input_string ic (in_channel_length ic)
-      { // RT-TODO: with _ -> ""
-    close_in ic;
-    match
-      String::split_on_char b' ' (String::trim text)
-      /*RT-TODO: pipe |>*/ list::filter (|s| s != "")
-    { // RT-TODO: with
-    | pid /*RT-TODO: cons ::*/ , rest => (
-        match int_of_string_opt pid {
-        Some(pid) if pid > 1 => 
-            let mut start = 
-              match rest {
-              | value /*RT-TODO: cons ::*/ , _ => int_of_string_opt value
-              [] => None
-            Some (pid, Start)
-        _ => None)
-    [] => None
-  { // RT-TODO: with _ -> None
-
-
-
-}}}}}}
-pub fn owner_pid(id: RtAny) {
-    option::map fst (owner_identity id)
+pub fn owner_pid<S: AsRef<str> + Drop>(id: S) -> Option<i64> {
+    owner_identity(id.as_ref()).map(|(pid, _)| pid)
+}
 
 /* The recorded owner is still the same process instance:
    pid alive with the same start time (when recorded). A
    recycled pid fails this and must never be signalled. */
-
+pub fn owner_identity_valid(identity: (i64, Option<i64>)) -> bool {
+    match identity.1 {
+        None => true, /* pid-only identity: lock-hold check gates */
+        Some(start) => process_start_time(identity.0) == Some(start),
+    }
 }
-pub fn owner_identity_valid(__arg0: RtAny /*RT-TODO: pattern (pid, start)*/) {
-  match start {
-  None => true /* pid-only identity: lock-hold check gates */
-  Some(start) => process_start_time pid = Some(start)
 
 /* Ask the foreign owner to interrupt its turn, the replica
    equivalent of the original's shared-server session.interrupt
@@ -335,38 +352,38 @@ pub fn owner_identity_valid(__arg0: RtAny /*RT-TODO: pattern (pid, start)*/) {
    "session cannot continue". The owner installs a SIGUSR1
    handler that sets its drive interrupt flags. Only signal a
    pid that still holds the lock (foreign_active) and is not us. */
+pub fn request_interrupt<S: AsRef<str> + Drop>(id: S) -> bool {
+    let id = id.as_ref();
+    if owned_by_self(id) || !foreign_active(id) {
+        return false;
+    }
+    match owner_pid(id) {
+        Some(pid) if pid != getpid() => {
+            let wrote = (|| -> bool {
+                mkdir_p(&lock_dir());
+                std::fs::write(
+                    interrupt_path(id),
+                    format!("{} {:.3}", getpid(), gettimeofday()),
+                )
+                .is_ok()
+            })();
+            let _ = crate::cshim::kill_pid(pid as i32, 10);
+            wrote
+        }
+        _ => false,
+    }
+}
 
-
-}}
-pub fn request_interrupt(id: RtAny) {
-  if owned_by_self id || !(foreign_active id) { false
-  } else {
-    match owner_pid id {
-    Some(pid) if pid != unix::getpid () => 
-        let mut wrote = 
-          /*RT-TODO: try*/
-            mkdir_p (lock_dir ());
-            let mut oc = open_out (interrupt_path id);
-            write! oc "%d %.3f" (unix::getpid ())
-              (unix::gettimeofday ());
-            close_out oc;
-            true
-          { // RT-TODO: with _ -> false
-        (/*RT-TODO: try*/ crate::platform::process::kill pid crate::platform::process::Usr1 { // RT-TODO: with _ -> ());
-        wrote
-    _ => false
-
-
-
-}}}}}
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub enum KillResult {
-    No_foreign /* nobody else drives it; nothing to kill */,
-    Owned_by_self /* this process drives it */,
-    Released_cooperative(i64 /* owner pid stopped on request */),
-    Released_term(i64 /* owner pid needed TERM */),
+    No_foreign,       /* nobody else drives it; nothing to kill */
+    Owned_by_self,    /* this process drives it */
+    Released_cooperative(i64), /* owner pid stopped on request */
+    Released_term(i64),        /* owner pid needed TERM */
     Failed(String),
-    
-    /* /kill-currentsession (user addition 2026-12-31): the user
+}
+
+/* /kill-currentsession (user addition 2026-12-31): the user
    switched away in one terminal and reopened the session in
    another; the foreign owner keeps driving (or is stuck) and
    double-esc cannot reclaim it. Stop the foreign driver and
@@ -377,76 +394,93 @@ pub enum KillResult {
    while the recorded pid+starttime still holds the lock and
    is not us -- a recycled pid is never signalled. Blocks the
    caller while polling; run it off the UI thread. */
-
-}
-pub fn kill_foreign(cooperative_timeout: Option<RtAny>) {
-    3.) term_timeout: RtAny id =
-  if owned_by_self id { Owned_by_self
-  } else { if !(foreign_active_uncached id) { No_foreign
-  } else {
-    match owner_identity id {
-    None => Failed "session is busy but its owner pid is unknown"
-    Some (pid, _) if pid = unix::getpid () => Owned_by_self
-    Some ((pid, _) as identity) => 
-        if !(owner_identity_valid identity) {
-          Failed
-            (format!
-               "owner pid %d was recycled; refusing to signal it" pid)
-        } else { {
-          let write_flag = |path| {  };
-            /*RT-TODO: try*/
-              mkdir_p (lock_dir ());
-              let mut oc = open_out path;
-              write! oc "%d %.3f" (unix::getpid ())
-                (unix::gettimeofday ());
-              close_out oc
-            { // RT-TODO: with _ -> ()
-          write_flag (kill_path id);
-          write_flag (interrupt_path id);
-          (/*RT-TODO: try*/ crate::platform::process::kill pid crate::platform::process::Usr1
-           { // RT-TODO: with _ -> ());
-          let wait_release = |timeout| {  };
-            let mut deadline = unix::gettimeofday () + timeout;
-            let poll = || {  };
-              if !(foreign_active_uncached id) { true
-              } else { if unix::gettimeofday () >= deadline { false
-              } else { {
-                thread::delay 0.05,
-                poll ()
-
-            poll ()
-          let finish = |result| {  };
-            hashtbl::remove foreign_cache id,
-            clear_kill id;
-            result
-          if wait_release cooperative_timeout {
-            finish (Released_cooperative pid)
-          } else { if
-            /* Re-validate immediately before TERM: same process
-               instance, still holding the lock, not us. */
-            owner_identity id = Some(identity)
-            && owner_identity_valid identity
-            && foreign_active_uncached id
-          { {
-            (/*RT-TODO: try*/ crate::platform::process::kill pid crate::platform::process::Term
-             { // RT-TODO: with _ -> ());
-            if wait_release term_timeout {
-              finish (Released_term pid)
-            } else {
-              finish
-                (Failed
-                   (format!
-                      "owner pid %d did not release the session" pid))
-          }
-          } else { if !(foreign_active_uncached id) {
-            finish (Released_cooperative pid)
-          } else {
-            finish
-              (Failed
-                 (format!
-                    "owner changed while stopping pid %d" pid))
+pub fn kill_foreign_with(
+    cooperative_timeout: f64,
+    term_timeout: f64,
+    id: &str,
+) -> KillResult {
+    if owned_by_self(id) {
+        return KillResult::Owned_by_self;
+    }
+    if !foreign_active_uncached(id) {
+        return KillResult::No_foreign;
+    }
+    let identity = match owner_identity(id) {
+        None => {
+            return KillResult::Failed(
+                "session is busy but its owner pid is unknown"
+                    .to_string(),
+            )
         }
+        Some((pid, _)) if pid == getpid() => {
+            return KillResult::Owned_by_self
+        }
+        Some(identity) => identity,
+    };
+    let pid = identity.0;
+    if !owner_identity_valid(identity) {
+        return KillResult::Failed(format!(
+            "owner pid {} was recycled; refusing to signal it",
+            pid
+        ));
+    }
+    let write_flag = |path: String| {
+        mkdir_p(&lock_dir());
+        let _ = std::fs::write(
+            path,
+            format!("{} {:.3}", getpid(), gettimeofday()),
+        );
+    };
+    write_flag(kill_path(id));
+    write_flag(interrupt_path(id));
+    let _ = crate::cshim::kill_pid(pid as i32, 10);
+    let wait_release = |timeout: f64| -> bool {
+        let deadline = gettimeofday() + timeout;
+        loop {
+            if !foreign_active_uncached(id) {
+                return true;
+            }
+            if gettimeofday() >= deadline {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
+    let finish = |result: KillResult| -> KillResult {
+        FOREIGN_CACHE
+            .lock()
+            .retain(|(cached_id, _, _)| cached_id != id);
+        clear_kill(id);
+        result
+    };
+    if wait_release(cooperative_timeout) {
+        finish(KillResult::Released_cooperative(pid))
+    } else if
+        /* Re-validate immediately before TERM: same process
+           instance, still holding the lock, not us. */
+        owner_identity(id) == Some(identity)
+            && owner_identity_valid(identity)
+            && foreign_active_uncached(id)
+    {
+        let _ = crate::cshim::kill_pid(pid as i32, 15);
+        if wait_release(term_timeout) {
+            finish(KillResult::Released_term(pid))
+        } else {
+            finish(KillResult::Failed(format!(
+                "owner pid {} did not release the session",
+                pid
+            )))
+        }
+    } else if !foreign_active_uncached(id) {
+        finish(KillResult::Released_cooperative(pid))
+    } else {
+        finish(KillResult::Failed(format!(
+            "owner changed while stopping pid {}",
+            pid
+        )))
+    }
+}
 
-
-
-}}}}}}}}}}}}}}}
+pub fn kill_foreign<S: AsRef<str> + Drop>(id: S) -> KillResult {
+    kill_foreign_with(3.0, 3.0, id.as_ref())
+}

@@ -9,37 +9,33 @@
 pub fn dispatch_command_b(state: super::State, command: String) -> (super::State, super::Action) {
     match command.as_str() {
         "session.tabs.toggle" =>
-            if state.media_viewer || !super::tabs_toggle_available(state) {
+            if state.media_viewer || !super::tabs_toggle_available(state.clone()) {
                 (state, super::Action::Continue)
             } else {
-                let (state, action) = super::set_rail_hidden(super::close_dialog(state), !super::rail_hidden(state));
+                let (state, action) = super::set_rail_hidden(super::close_dialog(state), !super::rail_hidden(state.clone()));
                 (state, action)
             },
-        "session.sidebar.toggle" if super::is_home(state) => (state, super::Action::Continue),
+        "session.sidebar.toggle" if super::is_home(state.clone()) => (state, super::Action::Continue),
         "session.sidebar.toggle" if state.sidebar.locked =>
             (
                 super::show_toast(None, state,
-                    crate::tui_screens::toast_make(
-                    crate::tui_screens::ToastVariant::Toast_info,
-                    5000,
-                    "Sidebar locked — click the lock in the sidebar to unlock".to_string(),
-                ),
+                    crate::tui_screens::toast_make(None, Some(5000 as i64), None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_info, "Sidebar locked — click the lock in the sidebar to unlock".to_string()),
                 ),
                 super::Action::Continue,
             ),
         "session.sidebar.toggle" => {
-            let layout = super::layout(state);
+            let layout = super::layout(state.clone());
             let had_panel = state.screens.plugin_panel != None;
-            let shown = super::sidebar_floating_shown(state)
-                || !had_panel && !state.terminal_active && !super::diff_panel_open(state)
+            let shown = super::sidebar_floating_shown(state.clone())
+                || !had_panel && !state.terminal_active && !super::diff_panel_open(state.clone())
                 && (layout.sidebar_width > 0 || layout.sidebar_overlay);
             let next = if shown { "hide".to_string() } else { "auto".to_string() };
             let state = super::State {
                 layout_sidebar: Some(next),
                 sidebar_floating: false,
-                screens: crate::tui_screens::Data { plugin_panel: None, ..state.screens },
+                screens: crate::tui_screens::Data { plugin_panel: None, ..state.screens.clone() },
                 plugin_panel_focused: false,
-                sidebar: crate::tui_sidebar::Sidebar { visible: !shown, open_: !shown, ..state.sidebar },
+                sidebar: crate::tui_sidebar::Sidebar { visible: !shown, open_: !shown, ..state.sidebar.clone() },
                 ..state
             };
             let state = if shown {
@@ -67,9 +63,9 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
             if state.dialog != None {
                 (state, super::Action::Continue)
             } else if state.screens.plugin_panel != None
-                && super::panel_presentation_at(super::width(state), state) == Some("fullscreen".to_string()) {
+                && super::panel_presentation_at(super::width(state.clone()), state.clone()) == Some("fullscreen".to_string()) {
                 (state, super::Action::Continue)
-            } else if super::diff_panel_open(state) && !state.diff_docked {
+            } else if super::diff_panel_open(state.clone()) && !state.diff_docked {
                 (state, super::Action::Continue)
             } else {
                 (
@@ -82,10 +78,10 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                 (state, super::Action::Continue)
             } else {
                 let closed =
-                    super::State { composer: crate::tui_sidebar::Composer { open_: false, ..state.composer }, ..state };
+                    super::State { composer: crate::tui_sidebar::Composer { open_: false, ..state.composer.clone() }, ..state.clone() };
                 if state.screens.plugin_panel != None {
                     (super::State { plugin_panel_focused: true, ..closed }, super::Action::Continue)
-                } else if super::diff_docked_at(super::width(state), state) {
+                } else if super::diff_docked_at(super::width(state.clone()), state.clone()) {
                     (super::State { diff_focused: true, ..closed }, super::Action::Continue)
                 } else if state.terminal_active {
                     (super::State { terminal_focused: true, ..closed }, super::Action::Continue)
@@ -96,27 +92,27 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
         "session.child.first" => super::open_subagents_composer(None, state),
         "session.background" => (state, super::Action::Background),
         "session.parent" =>
-            match super::tui(state).session.parentID {
+            match super::tui(state.clone()).session.parentID {
                 Some(parent) if parent != "" => (state, super::Action::Activate_session(parent)),
                 _ => (state, super::Action::Continue),
             },
         "composer.toggle" =>
             (
                 super::State {
-                    composer: crate::tui_sidebar::Composer { open_: !state.composer.open_, ..state.composer },
+                    composer: crate::tui_sidebar::Composer { open_: !state.composer.open_, ..state.composer.clone() },
                     ..state
                 },
                 super::Action::Continue,
             ),
         "agent.cycle" => super::cycle_agent(state),
         "agent.cycle.reverse" => super::cycle_agent_dir(state, -1),
-        "prompt.editor" => (state, super::Action::Open_editor(crate::tui_input::expanded_text(state.input))),
+        "prompt.editor" => (state, super::Action::Open_editor(crate::tui_input::expanded_text(&state.input))),
         "prompt.editor_context.clear" => {
             (*super::editor_clear_hook().lock())(());
             (
                 super::close_dialog(
                     super::State {
-                    editor_context: crate::editor_context::dismiss(state.editor_context, super::editor_context_enabled(state)),
+                    editor_context: crate::editor_context::dismiss(state.editor_context.clone(), super::editor_context_enabled(state.clone())),
                     ..state
                 },
                 ),
@@ -124,15 +120,16 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
             )
         }
         "app.toggle.diffwrap" => {
-            let next = if super::diff_wrap_setting(state) == "word" { "none".to_string() } else { "word".to_string() };
-            let previous = state.settings_stored;
-            let settings_stored = |candidate| if crate::tui_dialogs::setting_id(candidate) == "diffs.wrap" {
-                    Some(crate::tui_dialogs::SettingValue::SString(next))
+            let next = if super::diff_wrap_setting(state.clone()) == "word" { "none".to_string() } else { "word".to_string() };
+            let previous = state.settings_stored.clone();
+            let next_c = next.clone();
+            let settings_stored = move |candidate: crate::tui_dialogs::Setting| if crate::tui_dialogs::setting_id(&candidate) == "diffs.wrap" {
+                    Some(crate::tui_dialogs::SettingValue::SString(next_c.clone()))
                 } else {
-                    previous(candidate)
+                    (previous)(candidate)
                 };
             (
-                super::close_dialog(super::State { settings_stored: settings_stored, ..state }),
+                super::close_dialog(super::State { settings_stored: std::sync::Arc::new(settings_stored), ..state }),
                 super::Action::Setting_changed("diffs.wrap".to_string(), crate::tui_dialogs::SettingValue::SString(next)),
             )
         }
@@ -140,20 +137,20 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
             let next = !state.screens.session_scrollbar;
             (
                 super::close_dialog(
-                    super::State { screens: crate::tui_screens::Data { session_scrollbar: next, ..state.screens }, ..state },
+                    super::State { screens: crate::tui_screens::Data { session_scrollbar: next, ..state.screens.clone() }, ..state },
                 ),
                 super::Action::Setting_changed("session.scrollbar".to_string(), crate::tui_dialogs::SettingValue::SBool(next)),
             )
         }
         "session.toggle.thinking" => {
             let next = !state.screens.session_thinking_show;
-            let app = state.live.app;
-            let tui = crate::tui::Tui { thinking_show: next, ..app.tui };
+            let app = state.live.app.clone();
+            let tui = crate::tui::State { thinking_show: next, ..app.tui.clone() };
             (
                 super::close_dialog(
                     super::State {
-                    screens: crate::tui_screens::Data { session_thinking_show: next, ..state.screens },
-                    live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
+                    screens: crate::tui_screens::Data { session_thinking_show: next, ..state.screens.clone() },
+                    live: crate::tui_live::State { app: crate::tui_notty::App { tui: tui, ..app }, ..state.live.clone() },
                     ..state
                 },
                 ),
@@ -165,13 +162,13 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
         }
         "session.toggle.exploration_grouping" => {
             let next = !state.screens.session_grouping_auto;
-            let app = state.live.app;
-            let tui = crate::tui::Tui { session_grouping_auto: next, ..app.tui };
+            let app = state.live.app.clone();
+            let tui = crate::tui::State { session_grouping_auto: next, ..app.tui.clone() };
             (
                 super::close_dialog(
                     super::State {
-                    screens: crate::tui_screens::Data { session_grouping_auto: next, ..state.screens },
-                    live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
+                    screens: crate::tui_screens::Data { session_grouping_auto: next, ..state.screens.clone() },
+                    live: crate::tui_live::State { app: crate::tui_notty::App { tui: tui, ..app }, ..state.live.clone() },
                     ..state
                 },
                 ),
@@ -182,37 +179,37 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
             )
         }
         "session.verbosity.cycle" => {
-            let next = match state.screens.session_verbosity {
+            let next = match state.screens.session_verbosity.as_str() {
                 "low" => "medium".to_string(),
                 "medium" => "high".to_string(),
                 _ => "low".to_string(),
             };
-            let app = state.live.app;
-            let tui = crate::tui::Tui { session_verbosity: next, ..app.tui };
+            let app = state.live.app.clone();
+            let tui = crate::tui::State { session_verbosity: next.clone(), ..app.tui.clone() };
             let after = super::close_dialog(
                 super::State {
-                screens: crate::tui_screens::Data { session_verbosity: next, ..state.screens },
+                screens: crate::tui_screens::Data { session_verbosity: next.clone(), ..state.screens.clone() },
                 live: crate::tui_live::State {
-                    app: crate::tui_live::App { tui: tui, ..app },
-                    expanded_reasoning_groups: super::retranslate_group_choices(super::verbosity_high(next), state.live.expanded_reasoning_groups),
+                    app: crate::tui_notty::App { tui: tui, ..app },
+                    expanded_reasoning_groups: super::retranslate_group_choices(super::verbosity_high(next.clone()), state.live.expanded_reasoning_groups.clone()),
                     ..state.live
                 },
                 ..state
             },
             );
             (
-                super::anchor_after_auto_fold(state, after, ()),
+                super::anchor_after_auto_fold(state, after, None),
                 super::Action::Setting_changed("session.verbosity".to_string(), crate::tui_dialogs::SettingValue::SString(next)),
             )
         }
         "session.compaction.toggle" => {
-            let tui = super::tui(state);
+            let tui = super::tui(state.clone());
             if !tui.compaction_fold {
                 (super::close_dialog(state), super::Action::Continue)
             } else {
-                let (_, view, _, offset) = super::transcript_metrics(state);
-                let shown = super::group_summary_spans_of(state)
-        .into_iter().filter(|span: crate::tui_message::SummarySpan| (span.span_key.len() as i64) > 11
+                let (_, view, _, offset) = super::transcript_metrics(state.clone());
+                let shown = super::group_summary_spans_of(state.clone())
+        .into_iter().filter(|span: &crate::tui_message::SummarySpan| (span.span_key.len() as i64) > 11
                         && span.span_key[0 as usize..(0 + 11) as usize].to_string() == "compaction:"
                         && span.span_offset + 1 < offset + view
                         && span.span_offset + span.span_height + 1 > offset)
@@ -220,7 +217,7 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                 match shown {
                     None => (super::close_dialog(state), super::Action::Continue),
                     Some(span) =>
-                        match super::stuck_header_of(state) {
+                        match super::stuck_header_of(state.clone()) {
                             Some(stuck) if stuck.span_key == span.span_key => (super::close_dialog(super::collapse_stuck(state)), super::Action::Continue),
                             _ => {
                                 let message_id =
@@ -236,19 +233,19 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
         }
         "session.group.collapse" => (super::close_dialog(super::collapse_stuck(state)), super::Action::Continue),
         "session.page.up" => {
-            let (_, view, _, _) = super::transcript_metrics(state);
+            let (_, view, _, _) = super::transcript_metrics(state.clone());
             (super::move_transcript(state, -((1).max(view / 2))), super::Action::Continue)
         }
         "session.page.down" => {
-            let (_, view, _, _) = super::transcript_metrics(state);
+            let (_, view, _, _) = super::transcript_metrics(state.clone());
             (super::move_transcript(state, (1).max(view / 2)), super::Action::Continue)
         }
         "session.half.page.up" => {
-            let (_, view, _, _) = super::transcript_metrics(state);
+            let (_, view, _, _) = super::transcript_metrics(state.clone());
             (super::move_transcript(state, -((1).max(view / 4))), super::Action::Continue)
         }
         "session.half.page.down" => {
-            let (_, view, _, _) = super::transcript_metrics(state);
+            let (_, view, _, _) = super::transcript_metrics(state.clone());
             (super::move_transcript(state, (1).max(view / 4)), super::Action::Continue)
         }
         "session.line.up" => (super::move_transcript(state, -1), super::Action::Continue),
@@ -259,7 +256,7 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
             if (command.len() as i64) > 15 && command[0 as usize..(0 + 15) as usize].to_string() == "plugin.command:" {
                 (state, super::Action::Command(command))
             } else if state.candidates.commands.clone()
-                .into_iter().any(|o: crate::tui_input::CompletionOption| o.command_id == Some(command))
+                .into_iter().any(|o: crate::tui_input::CompletionOption| o.command_id == Some(command.clone()))
                 || state.commands.clone()
                     .into_iter().any(|c: crate::tui_dialog::Command| c.id == command) {
                 (state, super::Action::Command(format!("{}{}", "plugin.command:", command)))
@@ -295,11 +292,11 @@ pub fn dispatch_command(state: super::State, command: String) -> (super::State, 
 pub fn dispatch_slash(state: super::State, name: String) -> (super::State, super::Action) {
     // Tui_slash registry: name/alias -> command id, 1:1. Unknown
     //     names pass through as server (custom) commands.
-    match crate::tui_slash::resolve(name) {
+    match crate::tui_slash::resolve(&name) {
         Some(command) => super::dispatch_command(state, command.id),
         None =>
             if state.candidates.commands.clone()
-        .into_iter().any(|o: crate::tui_input::CompletionOption| o.command_id == Some(name)) {
+        .into_iter().any(|o: crate::tui_input::CompletionOption| o.command_id == Some(name.clone())) {
                 (state, super::Action::Command(format!("{}{}", "plugin.command:", name)))
             } else {
                 (state, super::Action::Command(name))
@@ -313,13 +310,13 @@ pub fn dispatch_slash(state: super::State, name: String) -> (super::State, super
 //   Local stored view updates immediately so the footer re-renders
 //   with the new value before the save settles.
 pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, direction: i64) -> (super::State, super::Action) {
-    match crate::tui_dialog::selected_option(dialog) {
+    match crate::tui_dialog::selected_option(dialog.clone()) {
         None => (state, super::Action::Continue),
         Some(item) =>
             match item.value.parse::<i64>().ok() {
-                Some(index) if index >= 0 && index < (crate::tui_dialogs::settings.len() as i64) => {
-                    let setting = crate::tui_dialogs::settings[index as usize].clone();
-                    if setting.opens_picker && direction == 0 && super::new_designs(state) {
+                Some(index) if index >= 0 && index < (crate::tui_dialogs::settings().len() as i64) => {
+                    let setting = crate::tui_dialogs::settings()[index as usize].clone();
+                    if setting.opens_picker && direction == 0 && super::new_designs(state.clone()) {
                         (
                             super::open_dialog(None, None,
                                 super::State {
@@ -329,48 +326,50 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                             },
                                 super::DialogKind::Themes,
                             ),
-                            super::Action::Setting_open_picker(crate::tui_dialogs::setting_id(setting)),
+                            super::Action::Setting_open_picker(crate::tui_dialogs::setting_id(&setting)),
                         )
                     } else {
-                        let theme_names = if crate::tui_dialogs::setting_id(setting) == "theme.name" {
-                            Some(crate::tui_themes::theme_list(state.themes))
+                        let theme_names = if crate::tui_dialogs::setting_id(&setting) == "theme.name" {
+                            Some(crate::tui_themes::theme_list(state.themes.clone()))
                         } else {
                             None
                         };
-                        let stored = if crate::tui_dialogs::setting_id(setting) == "theme.name" {
-                            Some(crate::tui_dialogs::SettingValue::SString(state.theme_name))
+                        let stored = if crate::tui_dialogs::setting_id(&setting) == "theme.name" {
+                            Some(crate::tui_dialogs::SettingValue::SString(state.theme_name.clone()))
                         } else {
-                            (state.settings_stored)(setting)
+                            (state.settings_stored)(setting.clone())
                         };
                         match crate::tui_dialogs::setting_change(
-                            theme_names,
-                            super::rich_media(state),
-                            stored,
-                            setting,
+                            theme_names.as_deref(),
+                            super::rich_media(state.clone()),
+                            stored.as_ref(),
+                            &setting,
                             if direction == 0 { 1 } else { direction },
                         ) {
                             None => (state, super::Action::Continue),
                             Some(next) => {
-                                let previous = state.settings_stored;
-                                let settings_stored = |candidate| if crate::tui_dialogs::setting_id(candidate) == crate::tui_dialogs::setting_id(setting) {
-                                        Some(next)
+                                let previous = state.settings_stored.clone();
+                                let (setting_c, next_c) = (setting.clone(), next.clone());
+                                let settings_stored = move |candidate: crate::tui_dialogs::Setting| if crate::tui_dialogs::setting_id(&candidate) == crate::tui_dialogs::setting_id(&setting_c) {
+                                        Some(next_c.clone())
                                     } else {
-                                        previous(candidate)
+                                        (previous)(candidate)
                                     };
-                                let state = super::State { settings_stored: settings_stored, ..state };
-                                let state = match (crate::tui_dialogs::setting_id(setting), next) {
-                                    ("theme.name", crate::tui_dialogs::SettingValue::SString(value)) => super::set_theme(state, value).0.clone(),
-                                    ("theme.mode", crate::tui_dialogs::SettingValue::SString("dark")) => super::set_theme_mode(state, crate::tui_theme::Mode::Dark).0.clone(),
-                                    ("theme.mode", crate::tui_dialogs::SettingValue::SString("light")) => super::set_theme_mode(state, crate::tui_theme::Mode::Light).0.clone(),
-                                    ("theme.mode", crate::tui_dialogs::SettingValue::SString("system")) => super::apply_system_theme_mode(state),
+                                let settings_stored: super::SettingsStored = std::sync::Arc::new(settings_stored);
+                                let state = super::State { settings_stored: settings_stored.clone(), ..state };
+                                let state = match (crate::tui_dialogs::setting_id(&setting).as_str(), next.clone()) {
+                                    ("theme.name", crate::tui_dialogs::SettingValue::SString(value)) => super::set_theme(state, value).0,
+                                    ("theme.mode", crate::tui_dialogs::SettingValue::SString(v)) if v == "dark" => super::set_theme_mode(state, crate::tui_theme::Mode::Dark).0,
+                                    ("theme.mode", crate::tui_dialogs::SettingValue::SString(v)) if v == "light" => super::set_theme_mode(state, crate::tui_theme::Mode::Light).0,
+                                    ("theme.mode", crate::tui_dialogs::SettingValue::SString(v)) if v == "system" => super::apply_system_theme_mode(state),
                                     ("animations", crate::tui_dialogs::SettingValue::SBool(value)) => super::apply_animations(state, value),
                                     ("session.tps", crate::tui_dialogs::SettingValue::SBool(value)) => {
-                                        let app = state.live.app;
-                                        let tui = crate::tui::Tui { tps_show: value, ..app.tui };
+                                        let app = state.live.app.clone();
+                                        let tui = crate::tui::State { tps_show: value, ..app.tui.clone() };
                                         super::State {
-                                            screens: crate::tui_screens::Data { session_tps: value, ..state.screens },
+                                            screens: crate::tui_screens::Data { session_tps: value, ..state.screens.clone() },
                                             live: crate::tui_live::State {
-                                                app: crate::tui_live::App { tui: tui, ..app },
+                                                app: crate::tui_notty::App { tui: tui, ..app },
                                                 ..state.live
                                             },
                                             ..state
@@ -378,12 +377,12 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                                     }
                                     ("session.thinking", crate::tui_dialogs::SettingValue::SString(value)) => {
                                         let show = value == "show";
-                                        let app = state.live.app;
-                                        let tui = crate::tui::Tui { thinking_show: show, ..app.tui };
+                                        let app = state.live.app.clone();
+                                        let tui = crate::tui::State { thinking_show: show, ..app.tui.clone() };
                                         super::State {
-                                            screens: crate::tui_screens::Data { session_thinking_show: show, ..state.screens },
+                                            screens: crate::tui_screens::Data { session_thinking_show: show, ..state.screens.clone() },
                                             live: crate::tui_live::State {
-                                                app: crate::tui_live::App { tui: tui, ..app },
+                                                app: crate::tui_notty::App { tui: tui, ..app },
                                                 ..state.live
                                             },
                                             ..state
@@ -391,27 +390,27 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                                     }
                                     ("session.grouping", crate::tui_dialogs::SettingValue::SString(value)) => {
                                         let auto = value != "none";
-                                        let app = state.live.app;
-                                        let tui = crate::tui::Tui { session_grouping_auto: auto, ..app.tui };
+                                        let app = state.live.app.clone();
+                                        let tui = crate::tui::State { session_grouping_auto: auto, ..app.tui.clone() };
                                         super::State {
-                                            screens: crate::tui_screens::Data { session_grouping_auto: auto, ..state.screens },
+                                            screens: crate::tui_screens::Data { session_grouping_auto: auto, ..state.screens.clone() },
                                             live: crate::tui_live::State {
-                                                app: crate::tui_live::App { tui: tui, ..app },
+                                                app: crate::tui_notty::App { tui: tui, ..app },
                                                 ..state.live
                                             },
                                             ..state
                                         }
                                     }
                                     ("session.verbosity", crate::tui_dialogs::SettingValue::SString(value)) => {
-                                        let app = state.live.app;
-                                        let tui = crate::tui::Tui { session_verbosity: value, ..app.tui };
+                                        let app = state.live.app.clone();
+                                        let tui = crate::tui::State { session_verbosity: value.clone(), ..app.tui.clone() };
                                         super::State {
-                                            screens: crate::tui_screens::Data { session_verbosity: value, ..state.screens },
+                                            screens: crate::tui_screens::Data { session_verbosity: value.clone(), ..state.screens.clone() },
                                             live: crate::tui_live::State {
-                                                app: crate::tui_live::App { tui: tui, ..app },
+                                                app: crate::tui_notty::App { tui: tui, ..app },
                                                 expanded_reasoning_groups: super::retranslate_group_choices(
-                                                    super::verbosity_high(value),
-                                                    state.live.expanded_reasoning_groups,
+                                                    super::verbosity_high(value.clone()),
+                                                    state.live.expanded_reasoning_groups.clone(),
                                                 ),
                                                 ..state.live
                                             },
@@ -420,15 +419,15 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                                     }
                                     ("session.markdown", crate::tui_dialogs::SettingValue::SString(value)) => {
                                         let source = value == "source";
-                                        let app = state.live.app;
-                                        let tui = crate::tui::Tui { session_markdown_source: source, ..app.tui };
+                                        let app = state.live.app.clone();
+                                        let tui = crate::tui::State { session_markdown_source: source, ..app.tui.clone() };
                                         super::State {
                                             screens: crate::tui_screens::Data {
                                                 session_markdown_source: source,
                                                 ..state.screens
                                             },
                                             live: crate::tui_live::State {
-                                                app: crate::tui_live::App { tui: tui, ..app },
+                                                app: crate::tui_notty::App { tui: tui, ..app },
                                                 ..state.live
                                             },
                                             ..state
@@ -437,44 +436,45 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                                     ("session.sidebar", crate::tui_dialogs::SettingValue::SString(_)) =>
                                         super::State {
                                             layout_sidebar: None,
-                                            sidebar: crate::tui_sidebar::Sidebar { open_: false, ..state.sidebar },
+                                            sidebar: crate::tui_sidebar::Sidebar { open_: false, ..state.sidebar.clone() },
                                             ..state
                                         },
                                     ("tabs.scope", crate::tui_dialogs::SettingValue::SString(scope)) => {
-                                        let directory = super::tui(state).directory;
-                                        let stored = crate::tui_sidebar::load_stored_tabs(scope, directory, ());
-                                        let session = super::tui(state).session;
-                                        let session_id = crate::session::id(session);
+                                        let directory = super::tui(state.clone()).directory;
+                                        let stored = crate::tui_sidebar::load_stored_tabs(None, scope, directory);
+                                        let session = super::tui(state.clone()).session;
+                                        let session_id = crate::session::id(&session);
                                         let tabs = if stored.clone()
         .into_iter().any(|tab: crate::tui_sidebar::Tab| tab.session_id == session_id) {
                                             stored
                                         } else {
-                                            super::rt_append(stored, vec![crate::tui_sidebar::make_tab(Some(session.title), session_id)])
+                                            super::rt_append(stored, vec![crate::tui_sidebar::make_tab(session.title.clone(), "".to_string(), None, false, None, false, session_id.clone())])
                                         };
-                                        crate::tui_sidebar::TabsState {
-                                            tabs: crate::tui_sidebar::TuiSidebar {
+                                        super::State {
+                                            tabs: crate::tui_sidebar::TabsState {
                                                 tabs: tabs,
                                                 active: session_id,
-                                                ..state.tabs
+                                                ..state.tabs.clone()
                                             },
                                             ..state
                                         }
                                     }
                                     _ => state,
                                 };
-                                let tui = super::tui(state);
+                                let tui = super::tui(state.clone());
+                                let stored_fn = |candidate: &crate::tui_dialogs::Setting| (settings_stored)((*candidate).clone());
                                 let fresh = crate::tui_dialogs::config_dialog(
-                                    tui.theme,
-                                    tui.color_enabled,
-                                    super::new_designs(state),
-                                    super::rich_media(state),
-                                    state.theme_name,
-                                    crate::tui_dialogs::setting_id(setting),
-                                    settings_stored,
-                                    (),
+                                    Some(tui.theme.clone()),
+                                    Some(tui.color_enabled),
+                                    state.settings_current.as_deref(),
+                                    Some(&crate::tui_dialogs::setting_id(&setting)),
+                                    super::new_designs(state.clone()),
+                                    super::rich_media(state.clone()),
+                                    Some(&state.theme_name),
+                                    &stored_fn,
                                 );
-                                let dialog = crate::tui_dialog::TuiDialog {
-                                    filter: dialog.filter,
+                                let dialog = crate::tui_dialog::State {
+                                    filter: dialog.filter.clone(),
                                     selected: dialog.selected,
                                     navigated: dialog.navigated,
                                     scroll_offset: dialog.scroll_offset,
@@ -484,7 +484,7 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                                 };
                                 (
                                     super::State { dialog: Some((super::DialogKind::Settings, dialog)), ..state },
-                                    super::Action::Setting_changed(crate::tui_dialogs::setting_id(setting), next),
+                                    super::Action::Setting_changed(crate::tui_dialogs::setting_id(&setting), next),
                                 )
                             }
                         }
@@ -510,17 +510,17 @@ pub fn set_connect_view(state: super::State, view: Option<super::ConnectView>) -
 
 // Executor feeds: OAuth attempt arrived (auto/code/paste),
 //   command output, key/code error.
-pub fn set_connect_attempt(state: super::State, attempt: i64) -> super::State {
-    match state.connect_view {
+pub fn set_connect_attempt(state: super::State, attempt: crate::connect::Attempt) -> super::State {
+    match state.connect_view.clone() {
         Some(super::ConnectView::Connect_oauth { integration_id, title, .. }) => {
             let prompt = super::ConnectPrompt {
-                cp_integration: integration_id,
-                cp_title: title,
+                cp_integration: integration_id.clone(),
+                cp_title: title.clone(),
                 cp_error: None,
                 cp_text: "".to_string(),
                 cp_cursor: 0,
             };
-            if attempt.mode == crate::connect::Mode::Code {
+            if attempt.mode == crate::connect::AttemptMode::Code {
                 super::set_connect_view(state, Some(super::ConnectView::Connect_oauth_code(prompt, attempt)))
             } else if attempt.paste {
                 super::set_connect_view(state, Some(super::ConnectView::Connect_oauth_paste(prompt, attempt)))
@@ -532,7 +532,7 @@ pub fn set_connect_attempt(state: super::State, attempt: i64) -> super::State {
                     integration_id: integration_id,
                     title: title,
                     attempt: Some(attempt),
-                    message: crate::connect::waiting_authorization,
+                    message: crate::connect::waiting_authorization.to_string(),
                 },
                 ),
                 )
@@ -543,7 +543,7 @@ pub fn set_connect_attempt(state: super::State, attempt: i64) -> super::State {
 }
 
 pub fn set_connect_command_output(state: super::State, output: String, message: String) -> super::State {
-    match state.connect_view {
+    match state.connect_view.clone() {
         Some(super::ConnectView::Connect_command { integration_id, title, .. }) =>
             super::set_connect_view(
                 state,
@@ -559,7 +559,7 @@ pub fn set_connect_command_output(state: super::State, output: String, message: 
 //   link succeeded; "I finished" stays disabled until it has
 //   (externalAnswer opened ||= result).
 pub fn set_connect_external_opened(state: super::State, opened: bool) -> super::State {
-    match state.connect_view {
+    match state.connect_view.clone() {
         Some(super::ConnectView::Connect_form(form)) =>
             super::set_connect_view(
                 state,
@@ -569,7 +569,7 @@ pub fn set_connect_external_opened(state: super::State, opened: bool) -> super::
                 cf_opening: false,
                 cf_filter: "".to_string(),
                 cf_selected: 0,
-                ..form
+                ..form.clone()
             }),
             ),
             ),
@@ -580,24 +580,24 @@ pub fn set_connect_external_opened(state: super::State, opened: bool) -> super::
 }
 
 pub fn set_connect_error(state: super::State, error: String) -> super::State {
-    match state.connect_view {
+    match state.connect_view.clone() {
         Some(super::ConnectView::Connect_key(prompt)) =>
             super::set_connect_view(
                 state,
-                Some(super::ConnectView::Connect_key(super::ConnectPrompt { cp_error: Some(error), ..prompt })),
+                Some(super::ConnectView::Connect_key(super::ConnectPrompt { cp_error: Some(error), ..prompt.clone() })),
             ),
         Some(super::ConnectView::Connect_oauth_code(prompt, attempt)) =>
             super::set_connect_view(
                 state,
                 Some(
-                super::ConnectView::Connect_oauth_code(super::ConnectPrompt { cp_error: Some(error), ..prompt }, attempt),
+                super::ConnectView::Connect_oauth_code(super::ConnectPrompt { cp_error: Some(error), ..prompt.clone() }, attempt),
             ),
             ),
         Some(super::ConnectView::Connect_oauth_paste(prompt, attempt)) =>
             super::set_connect_view(
                 state,
                 Some(
-                super::ConnectView::Connect_oauth_paste(super::ConnectPrompt { cp_error: Some(error), ..prompt }, attempt),
+                super::ConnectView::Connect_oauth_paste(super::ConnectPrompt { cp_error: Some(error), ..prompt.clone() }, attempt),
             ),
             ),
         _ => state,
@@ -615,69 +615,61 @@ pub fn set_connect_error(state: super::State, error: String) -> super::State {
 //   and the last value). cf_done marks passed fields by key, with
 //   later duplicates index-qualified so they stay distinct.
 pub fn connect_form_marker(fields: Vec<crate::auth_login::FormField>, index: i64, field: crate::auth_login::FormField) -> String {
-    // RT-TODO: recursive local fn occurrence as closure; recursion needs a fn item or fixpoint in compile phase
-    let occurrence = |at| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-            [] => 0,
-            [other, rest @ ..] => if at >= index { 0 } else { (if other.key == field.key { 1 } else { 0 }) + occurrence(at + 1, rest) },
-        };
-    if occurrence(0, fields) == 0 { field.key } else { format!("{}{}{}{}", "\u{0}", index.to_string(), ":", field.key) }
+    let mut occurrence = 0;
+    let mut at = 0;
+    while at < index && (at as usize) < fields.len() {
+        if fields[at as usize].key == field.key { occurrence += 1; }
+        at += 1;
+    }
+    if occurrence == 0 { field.key.clone() } else { format!("{}{}{}{}", "\u{0}", index.to_string(), ":", field.key) }
 }
 
 // Pass unknown/inactive/hidden fields in order until the first
 //   field to ask, inserting hidden defaults as they are passed.
 pub fn connect_form_advance(form: super::ConnectForm) -> super::ConnectForm {
-    // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
-    let go = |index, answers, done_| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-            [] => (answers, done_),
-            [field, rest @ ..] => {
-                let marker = super::connect_form_marker(form.cf_fields, index, field);
-                if done_.contains(&marker) {
-                    go(index + 1, answers, done_, rest)
-                } else {
-                    // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match crate::connect::form_plan(vec![field], answers).as_slice() {
-                        [] => go(index + 1, answers, super::rt_cons(marker, done_), rest),
-                        [crate::permission::Action::Default(field)] => {
-                            let answers = match field.default {
-                                Some(value) => super::rt_cons((field.key, value), answers),
-                                None => answers,
-                            };
-                            go(index + 1, answers, super::rt_cons(marker, done_), rest)
-                        }
-                        _ => (answers, done_),
+    let mut answers = form.cf_answers.clone();
+    let mut done_ = form.cf_done.clone();
+    let mut index = 0;
+    while (index as usize) < form.cf_fields.len() {
+        let field = form.cf_fields[index as usize].clone();
+        let marker = super::connect_form_marker(form.cf_fields.clone(), index, field.clone());
+        if done_.contains(&marker) {
+            index += 1;
+        } else {
+            match crate::connect::form_plan(vec![field], answers.clone()).as_slice() {
+                [] => { done_ = super::rt_cons(marker, done_); index += 1; }
+                [crate::connect::FormPlanItem::Default(field)] => {
+                    if let Some(value) = field.default.clone() {
+                        answers = super::rt_cons((field.key.clone(), value), answers);
                     }
+                    done_ = super::rt_cons(marker, done_);
+                    index += 1;
                 }
+                _ => { break; }
             }
-        };
-    let (answers, done_) = go(0, form.cf_answers, form.cf_done, form.cf_fields);
+        }
+    }
     super::ConnectForm { cf_answers: answers, cf_done: done_, ..form }
 }
 
-pub fn connect_form_current_index(form: super::ConnectForm) -> i64 {
-    // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
-    let go = |index| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-            [] => None,
-            [field, rest @ ..] => {
-                let marker = super::connect_form_marker(form.cf_fields, index, field);
-                if form.cf_done.contains(&marker) {
-                    go(index + 1, rest)
-                } else {
-                    // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match crate::connect::form_plan(vec![field], form.cf_answers).as_slice() {
-                        [crate::permission::Action::Ask(field)] => Some((index, field)),
-                        _ => go(index + 1, rest),
-                    }
-                }
+pub fn connect_form_current_index(form: super::ConnectForm) -> Option<(i64, crate::auth_login::FormField)> {
+    let mut index = 0;
+    while (index as usize) < form.cf_fields.len() {
+        let field = form.cf_fields[index as usize].clone();
+        let marker = super::connect_form_marker(form.cf_fields.clone(), index, field.clone());
+        if !form.cf_done.contains(&marker) {
+            match crate::connect::form_plan(vec![field], form.cf_answers.clone()).as_slice() {
+                [crate::connect::FormPlanItem::Ask(field)] => return Some((index, (*field).clone())),
+                _ => {}
             }
-        };
-    go(0, form.cf_fields)
+        }
+        index += 1;
+    }
+    None
 }
 
 pub fn connect_form_current_of(form: super::ConnectForm) -> Option<crate::auth_login::FormField> {
-    super::connect_form_current_index(form).map(|__rt_a0| (__rt_a0).1)
+    super::connect_form_current_index(form).map(|__rt_a0| __rt_a0.1)
 }
 
 // The answer object: insertion order, a repeated key keeping its
@@ -686,7 +678,7 @@ pub fn connect_form_answers(form: super::ConnectForm) -> Vec<(String, crate::jso
     let chronological = form.cf_answers.clone().into_iter().rev().collect::<Vec<_>>();
     let keys =
         chronological.clone().into_iter().fold(vec![], |keys, (key, _)| if keys.contains(&key) { keys } else { super::rt_append(keys, vec![key]) });
-    keys.clone().into_iter().map(|key| (key, form.cf_answers.iter()
+    keys.clone().into_iter().map(|key| (key.clone(), form.cf_answers.iter()
         .find(|(__k, _)| *__k == key).map(|(_, __v)| __v.clone()).unwrap())).collect::<Vec<_>>()
 }
 
@@ -694,24 +686,24 @@ pub fn connect_form_answers(form: super::ConnectForm) -> Vec<(String, crate::jso
 //   formSelected / multiselect default / text initial).
 pub fn connect_form_init(form: super::ConnectForm) -> super::ConnectForm {
     let form = super::connect_form_advance(form);
-    let current = super::connect_form_current_of(form);
+    let current = super::connect_form_current_of(form.clone());
     match current {
         None => form,
         Some(field) => {
             let text = if field.field_type == "string" && field.has_options && field.custom {
-                crate::connect::form_custom_initial(field)
+                crate::connect::form_custom_initial(field.clone())
             } else {
-                crate::connect::form_text_initial(field)
+                crate::connect::form_text_initial(field.clone())
             };
             super::ConnectForm {
-                cf_selected: crate::connect::form_selected_initial(field),
+                cf_selected: crate::connect::form_selected_initial(field.clone()),
                 cf_editing: false,
-                cf_text: text,
+                cf_text: text.clone(),
                 cf_cursor: (text.len() as i64),
                 cf_error: None,
                 cf_opened: false,
                 cf_opening: false,
-                cf_multi: crate::connect::form_multi_initial(field),
+                cf_multi: crate::connect::form_multi_initial(field.clone()),
                 cf_filter: "".to_string(),
                 cf_scroll: None,
                 ..form
@@ -726,32 +718,32 @@ pub fn connect_form_init(form: super::ConnectForm) -> super::ConnectForm {
 //   executor re-finds this exact method (dialogs/integration
 //   select_method carries the choice itself).
 pub fn connect_method_action_id(state: super::State, choice: crate::connect::Choice) -> String {
-    let choices = crate::connect::choices(crate::connect::members(choice.integration, state.integrations));
-    crate::connect::method_action_id(choices, choice)
+    let choices = crate::connect::choices(crate::connect::members(choice.integration.clone(), state.integrations.clone()));
+    crate::connect::method_action_id(choices, choice.clone())
 }
 
 pub fn open_connect_method(state: super::State, choice: crate::connect::Choice) -> (super::State, super::Action) {
-    let integration = choice.integration;
+    let integration = choice.integration.clone();
     // dialogs/integration open_method captures the choice's
     //     integration: the connected toast's baseline stands from
     //     here, through the form and the key prompt, however the
     //     catalog moves meanwhile
-    let state = super::State { connect_snapshot: Some(crate::connect::snapshot_of(integration)), ..state };
-    let method_ = choice.method_;
-    let form = match method_ {
-        crate::auth_login::Key_method { form, .. } | crate::auth_login::OAuth_method { form, .. } | crate::auth_login::External_method { form, .. } => form,
+    let state = super::State { connect_snapshot: Some(crate::connect::snapshot_of(integration.clone())), ..state };
+    let method_ = choice.method_.clone();
+    let form = match method_.clone() {
+        crate::auth_login::Method::Key_method { form, .. } | crate::auth_login::Method::OAuth_method { form, .. } | crate::auth_login::Method::External_method { form, .. } => form,
         _ => None,
     };
     match form {
         Some(fields) => {
-            let title = match method_ {
-                crate::auth_login::Key_method(_) => crate::connect::key_title(integration, method_),
-                _ => crate::connect::method_title(method_),
+            let title = match method_.clone() {
+                crate::auth_login::Method::Key_method { .. } => crate::connect::key_title(integration.clone(), method_.clone()),
+                _ => crate::connect::method_title(method_.clone()),
             };
             let form = super::connect_form_init(
                 super::ConnectForm {
-                cf_integration: integration.id,
-                cf_method: super::connect_method_action_id(state, choice),
+                cf_integration: integration.id.clone(),
+                cf_method: super::connect_method_action_id(state.clone(), choice.clone()),
                 cf_title: title,
                 cf_fields: fields,
                 cf_answers: vec![],
@@ -768,7 +760,7 @@ pub fn open_connect_method(state: super::State, choice: crate::connect::Choice) 
                 cf_scroll: None,
             },
             );
-            if super::connect_form_current_of(form) != None {
+            if super::connect_form_current_of(form.clone()) != None {
                 (super::set_connect_view(state, Some(super::ConnectView::Connect_form(form))), super::Action::Continue)
             } else {
                 // Hidden-only form (the OpenCode account server field), and
@@ -780,10 +772,10 @@ pub fn open_connect_method(state: super::State, choice: crate::connect::Choice) 
                 //           sequential Run::next walk above, so a hidden field can
                 //           activate a later field's `when` (and an earlier field
                 //           naming a later answer stays skipped).
-                let (state, _action) = super::open_connect_method_direct(state, choice);
+                let (state, _action) = super::open_connect_method_direct(state, choice.clone());
                 (
                     state,
-                    super::Action::Connect_form_answer(integration.id, form.cf_method, super::connect_form_answers(form)),
+                    super::Action::Connect_form_answer(integration.id.clone(), form.cf_method.clone(), super::connect_form_answers(form.clone())),
                 )
             }
         }
@@ -792,54 +784,54 @@ pub fn open_connect_method(state: super::State, choice: crate::connect::Choice) 
 }
 
 pub fn open_connect_method_direct(state: super::State, choice: crate::connect::Choice) -> (super::State, super::Action) {
-    let integration = choice.integration;
-    let title = crate::connect::method_title(choice.method_);
-    let (view, message) = match choice.method_ {
-        crate::auth_login::Key_method(_) =>
+    let integration = choice.integration.clone();
+    let title = crate::connect::method_title(choice.method_.clone());
+    let (view, message) = match choice.method_.clone() {
+        crate::auth_login::Method::Key_method { .. } =>
             (
-                super::ConnectView::Connect_key {
-                    cp_integration: integration.id,
-                    cp_title: crate::connect::key_title(integration, choice.method_),
+                super::ConnectView::Connect_key(super::ConnectPrompt {
+                    cp_integration: integration.id.clone(),
+                    cp_title: crate::connect::key_title(integration.clone(), choice.method_.clone()),
                     cp_error: None,
                     cp_text: "".to_string(),
                     cp_cursor: 0,
-                },
+                }),
                 None,
             ),
-        crate::auth_login::Command_method(_) =>
+        crate::auth_login::Method::Command_method { .. } =>
             (
                 super::ConnectView::Connect_command {
-                    integration_id: integration.id,
-                    title: title,
+                    integration_id: integration.id.clone(),
+                    title: title.clone(),
                     output: "".to_string(),
-                    message: crate::connect::starting_command,
+                    message: crate::connect::starting_command.to_string(),
                 },
-                Some(super::connect_method_action_id(state, choice)),
+                Some(super::connect_method_action_id(state.clone(), choice.clone())),
             ),
-        crate::auth_login::External_method(_) =>
+        crate::auth_login::Method::External_method { .. } =>
             (
                 super::ConnectView::Connect_oauth {
-                    integration_id: integration.id,
-                    title: title,
+                    integration_id: integration.id.clone(),
+                    title: title.clone(),
                     attempt: None,
-                    message: crate::connect::connecting_external,
+                    message: crate::connect::connecting_external.to_string(),
                 },
-                Some(super::connect_method_action_id(state, choice)),
+                Some(super::connect_method_action_id(state.clone(), choice.clone())),
             ),
         _ =>
             (
                 super::ConnectView::Connect_oauth {
-                    integration_id: integration.id,
-                    title: title,
+                    integration_id: integration.id.clone(),
+                    title: title.clone(),
                     attempt: None,
-                    message: crate::connect::starting_authorization,
+                    message: crate::connect::starting_authorization.to_string(),
                 },
-                Some(super::connect_method_action_id(state, choice)),
+                Some(super::connect_method_action_id(state.clone(), choice.clone())),
             ),
     };
     let state = super::set_connect_view(state, Some(view));
     match message {
-        Some(method_value) => (state, super::Action::Connect_method_selected(integration.id, method_value)),
+        Some(method_value) => (state, super::Action::Connect_method_selected(integration.id.clone(), method_value)),
         None => (state, super::Action::Continue),
     }
 }

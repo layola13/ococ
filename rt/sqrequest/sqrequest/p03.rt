@@ -819,7 +819,9 @@ pub fn decoded_source(
 pub struct Callbacks {
     pub on_head:
         Box<dyn FnMut(i64, String, Vec<(String, String)>) + Send + Drop>,
-    pub on_chunk: Box<dyn FnMut(String) + Send + Drop>,
+    // Response body chunks are raw bytes (binary bodies must
+    // not round-trip through UTF-8).
+    pub on_chunk: Box<dyn FnMut(Vec<u8>) + Send + Drop>,
     pub is_cancelled: Box<dyn FnMut() -> bool + Send + Drop>,
     pub register_close:
         Box<dyn FnMut(Box<dyn FnMut() + Send + Drop>) + Send + Drop>,
@@ -849,9 +851,7 @@ pub fn stream_source(cb: &mut Callbacks, src: &mut Source) {
         let cap = buf.len() as i64;
         let n = src.read(&mut buf, 0, cap);
         if n > 0 {
-            (cb.on_chunk)(
-                String::from_utf8_lossy(&buf[..n as usize]).into_owned(),
-            );
+            (cb.on_chunk)(buf[..n as usize].to_vec());
         } else {
             break;
         }

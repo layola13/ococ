@@ -60,7 +60,7 @@ pub fn perform(
     meth: &str,
     url_s: &str,
     headers: Vec<(String, String)>,
-    body: &str,
+    body: &[u8],
     redirects: i64,
     cb: &mut Callbacks,
 ) {
@@ -103,7 +103,7 @@ pub fn perform(
     }));
     let result = std::panic::catch_unwind(
         std::panic::AssertUnwindSafe(|| {
-            ch.write_all(build_request(
+            ch.write_all(&build_request(
                 &meth, &url, &target, &headers, body,
             ));
             let mut r = make_reader(ch.clone());
@@ -137,9 +137,9 @@ pub fn perform(
                 let next_url_s = resolve_location(&url, &loc);
                 let (meth_next, body_next) =
                     if [307, 308].contains(&status) || meth == "HEAD" {
-                        (meth.clone(), body.to_string())
+                        (meth.clone(), body.to_vec())
                     } else {
-                        ("GET".to_string(), String::new())
+                        ("GET".to_string(), Vec::new())
                     };
                 // Fetch redirect rules: credential headers are
                 // deleted when the hop crosses origin; same-origin
@@ -195,9 +195,13 @@ pub fn perform(
 // ---------- stdout ----------
 
 pub fn write_stdout(s: &str) {
+    write_stdout_bytes(s.as_bytes())
+}
+
+pub fn write_stdout_bytes(bytes: &[u8]) {
     use std::io::Write;
     let mut out = std::io::stdout().lock();
-    if let Err(e) = out.write_all(s.as_bytes()) {
+    if let Err(e) = out.write_all(bytes) {
         panic!("{}", e);
     }
     if let Err(e) = out.flush() {
@@ -282,11 +286,11 @@ pub fn run_one_shot() {
             head.push_str("\r\n");
             write_stdout(&head);
         }),
-        on_chunk: Box::new(|chunk| write_stdout(&chunk)),
+        on_chunk: Box::new(|chunk| write_stdout_bytes(&chunk)),
         is_cancelled: Box::new(|| false),
         register_close: Box::new(|_| {}),
     };
-    perform(&meth, &url_s, headers, &body, redirects, &mut cb);
+    perform(&meth, &url_s, headers, body.as_bytes(), redirects, &mut cb);
 }
 
 // ---------- resident host mode ----------
@@ -362,11 +366,11 @@ pub fn run_host() {
     ));
     let send_frame = {
         let stdout_mutex = stdout_mutex.clone();
-        move |line: String, payload: Option<String>| {
+        move |line: String, payload: Option<Vec<u8>>| {
             let _guard = stdout_mutex.lock();
             write_stdout(&line);
             if let Some(p) = payload {
-                write_stdout(&p);
+                write_stdout_bytes(&p);
             }
         }
     };
@@ -409,7 +413,7 @@ pub fn run_host() {
             body_bytes.extend_from_slice(&chunk[..got as usize]);
             remaining -= got;
         }
-        let body = String::from_utf8_lossy(&body_bytes).into_owned();
+        let body = body_bytes;
         let entry = std::sync::Arc::new(HostEntry {
             cancelled: std::sync::atomic::AtomicBool::new(false),
             close_fn: std::sync::Mutex::new(None),
@@ -477,7 +481,7 @@ pub fn run_host() {
                                 );
                             },
                         ),
-                        on_chunk: Box::new(move |chunk: String| {
+                        on_chunk: Box::new(move |chunk: Vec<u8>| {
                             (chunk_frame.lock())(
                                 format!(
                                     "{{\"id\":{},\"type\":\"chunk\",\"len\":{}}}\n",
@@ -584,7 +588,7 @@ pub fn run_host() {
 // handshake. wss goes through Sq_tls, ws is plain.
 
 pub fn ws_base64(s: &[u8]) -> String {
-    base64_encode(&String::from_utf8_lossy(s))
+    base64_encode(s)
 }
 
 pub fn ws_random_bytes(n: i64) -> Vec<u8> {
@@ -603,7 +607,7 @@ pub fn ws_random_bytes(n: i64) -> Vec<u8> {
     buf
 }
 
-pub fn ws_send_frame(ch: &Channel, opcode: i64, payload: &str) {
+pub fn ws_send_frame(ch: &Channel, opcode: i64, payload: &[u8]) {
     let mask = ws_random_bytes(4);
     let len = payload.len();
     let mut buf: Vec<u8> = vec![(0x80 | opcode) as u8];
@@ -622,14 +626,14 @@ pub fn ws_send_frame(ch: &Channel, opcode: i64, payload: &str) {
     buf.extend_from_slice(&mask);
     buf.extend(
         payload
-            .bytes()
+            .iter()
             .enumerate()
             .map(|(i, c)| c ^ mask[i % 4]),
     );
-    ch.write_all(String::from_utf8_lossy(&buf).into_owned());
+    ch.write_all(&buf);
 }
 
-pub fn ws_read_exact(reader: &mut Reader, n: i64) -> String {
+pub fn ws_read_exact(reader: &mut Reader, n: i64) -> Vec<u8> {
     let mut buf = vec![0u8; n as usize];
     let mut off = 0i64;
     while off < n {
@@ -639,7 +643,7 @@ pub fn ws_read_exact(reader: &mut Reader, n: i64) -> String {
         }
         off += got;
     }
-    String::from_utf8_lossy(&buf).into_owned()
+    buf
 }
 
 pub fn run_ws() {
@@ -697,7 +701,7 @@ pub fn run_ws() {
         }
     }
     request.push_str("\r\n");
-    ch.write_all(request);
+    ch.write_str(&request);
     let mut reader = make_reader(ch.clone());
     let head = read_head(&mut reader);
     let (status, _text, _resp_headers) = parse_head(&head);
@@ -710,7 +714,7 @@ pub fn run_ws() {
     let send_frame = {
         let send_mutex = send_mutex.clone();
         let ch = ch.clone();
-        move |opcode: i64, payload: &str| {
+        move |opcode: i64, payload: &[u8]| {
             let _guard = send_mutex.lock();
             let _ = std::panic::catch_unwind(
                 std::panic::AssertUnwindSafe(|| {
@@ -735,32 +739,34 @@ pub fn run_ws() {
                         (guard.eof, guard.len)
                     };
                     if line.is_empty() && eof && len == 0 {
-                        (send_frame.lock())(8, "\u{3}\u{e8}");
+                        (send_frame.lock())(8, &[3u8, 232]);
                         ch.close();
                         break;
                     }
                     let msg = parse_json(&line);
                     if json_bool_field(&msg, "close") {
-                        (send_frame.lock())(8, "\u{3}\u{e8}");
+                        (send_frame.lock())(8, &[3u8, 232]);
                         ch.close();
                         std::process::exit(0);
                     }
                     if let Some(text) =
                         json_string_field(&msg, "message")
                     {
-                        (send_frame.lock())(1, &text);
+                        (send_frame.lock())(1, text.as_bytes());
                     }
                 }),
             );
         });
     }
     // socket -> stdout, reassembling fragmented messages
-    let mut fragment = String::new();
+    // Reassemble as bytes: a fragment boundary may split a
+    // UTF-8 sequence, and ping payloads echo byte-exact.
+    let mut fragment: Vec<u8> = Vec::new();
     let result = std::panic::catch_unwind(
         std::panic::AssertUnwindSafe(|| loop {
             let header = ws_read_exact(&mut reader, 2);
-            let b0 = header.as_bytes()[0] as i64;
-            let b1 = header.as_bytes()[1] as i64;
+            let b0 = header[0] as i64;
+            let b1 = header[1] as i64;
             let fin = b0 & 0x80 != 0;
             let opcode = b0 & 0x0f;
             let masked = b1 & 0x80 != 0;
@@ -769,12 +775,11 @@ pub fn run_ws() {
                 short_len
             } else if short_len == 126 {
                 let ext = ws_read_exact(&mut reader, 2);
-                ((ext.as_bytes()[0] as i64) << 8)
-                    | ext.as_bytes()[1] as i64
+                ((ext[0] as i64) << 8) | ext[1] as i64
             } else {
                 let ext = ws_read_exact(&mut reader, 8);
-                ext.bytes()
-                    .fold(0i64, |value, c| (value << 8) | c as i64)
+                ext.iter()
+                    .fold(0i64, |value, c| (value << 8) | *c as i64)
             };
             if payload_len < 0 || payload_len > 64 * 1024 * 1024 {
                 panic!("sqrequest ws: frame too large");
@@ -782,26 +787,22 @@ pub fn run_ws() {
             let mask = if masked {
                 ws_read_exact(&mut reader, 4)
             } else {
-                String::new()
+                Vec::new()
             };
             let payload = ws_read_exact(&mut reader, payload_len);
-            let payload = if masked {
-                String::from_utf8_lossy(
-                    &payload
-                        .bytes()
-                        .enumerate()
-                        .map(|(i, c)| c ^ mask.as_bytes()[i % 4])
-                        .collect::<Vec<u8>>(),
-                )
-                .into_owned()
+            let payload: Vec<u8> = if masked {
+                payload
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| c ^ mask[i % 4])
+                    .collect()
             } else {
                 payload
             };
             match opcode {
                 8 => {
                     let code = if payload_len >= 2 {
-                        ((payload.as_bytes()[0] as i64) << 8)
-                            | payload.as_bytes()[1] as i64
+                        ((payload[0] as i64) << 8) | payload[1] as i64
                     } else {
                         1006
                     };
@@ -812,9 +813,12 @@ pub fn run_ws() {
                 9 => (send_frame.lock())(10, &payload),
                 10 => {}
                 0 | 1 | 2 => {
-                    fragment.push_str(&payload);
+                    fragment.extend_from_slice(&payload);
                     if fin {
-                        let text = fragment.clone();
+                        // Text frame emitted as a JSON string:
+                        // lossy only at this text boundary.
+                        let text =
+                            String::from_utf8_lossy(&fragment).into_owned();
                         fragment.clear();
                         (emit.lock())(&format!(
                             "{{\"frame\":\"{}\"}}",

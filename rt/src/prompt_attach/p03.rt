@@ -3,35 +3,53 @@
 
 use std::io::Read;
 
-// RT-STUB: rattle std::process has no Command/Stdio (exit/id/ExitCode
-// only); subprocess spawn is not yet implemented. Loud panic, never
-// fake success. Shapes mirror the Rust API the port was written to.
-#[derive(Drop)]
-pub struct RtStubStdio;
+// Subprocess through crate::cshim (rt/C-SHIM.md): rattle std has no
+// process::Command/Stdio; pipe ends are File over the shim's fds,
+// errors are loud io::Error carrying the shim's errno message.
+#[derive(Clone, Copy, Drop)]
+pub enum RtStubStdio { Piped, Null, Inherit }
 impl RtStubStdio {
-    pub fn piped() -> RtStubStdio { RtStubStdio }
-    pub fn null() -> RtStubStdio { RtStubStdio }
-    pub fn inherit() -> RtStubStdio { RtStubStdio }
+    pub fn piped() -> RtStubStdio { RtStubStdio::Piped }
+    pub fn null() -> RtStubStdio { RtStubStdio::Null }
+    pub fn inherit() -> RtStubStdio { RtStubStdio::Inherit }
+    fn to_cshim(self) -> crate::cshim::Stdio {
+        match self {
+            RtStubStdio::Piped => crate::cshim::Stdio::Pipe,
+            RtStubStdio::Null => crate::cshim::Stdio::Null,
+            RtStubStdio::Inherit => crate::cshim::Stdio::Inherit,
+        }
+    }
 }
 #[derive(Drop)]
-pub struct RtStubPipe;
+pub struct RtStubPipe { pub file: std::fs::File }
+impl RtStubPipe {
+    fn from_fd(fd: i32) -> RtStubPipe {
+        use std::os::unix::io::FromRawFd as _;
+        RtStubPipe { file: unsafe { std::fs::File::from_raw_fd(fd) } }
+    }
+}
 impl std::io::Read for RtStubPipe {
-    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
-        panic!("RT-STUB: subprocess pipe read not yet implemented")
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.file.read(buf)
     }
 }
 impl std::io::Write for RtStubPipe {
-    fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
-        panic!("RT-STUB: subprocess pipe write not yet implemented")
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.file.write(buf)
     }
-    fn flush(&mut self) -> std::io::Result<()> {
-        panic!("RT-STUB: subprocess pipe flush not yet implemented")
-    }
+    fn flush(&mut self) -> std::io::Result<()> { self.file.flush() }
 }
-#[derive(Drop)]
-pub struct RtStubStatus;
+#[derive(Clone, Copy, Drop)]
+pub struct RtStubStatus { pub code: Option<i32> }
 impl RtStubStatus {
-    pub fn success(&self) -> bool { false }
+    pub fn success(&self) -> bool { self.code == Some(0) }
+    fn of_cshim(status: crate::cshim::ExitStatus) -> RtStubStatus {
+        match status {
+            crate::cshim::ExitStatus::Exited(code) =>
+                RtStubStatus { code: Some(code) },
+            _ => RtStubStatus { code: None },
+        }
+    }
 }
 #[derive(Drop)]
 pub struct RtStubOutput { pub stdout: Vec<u8>, pub status: RtStubStatus }
@@ -40,35 +58,91 @@ pub struct RtStubChild {
     pub stdin: Option<RtStubPipe>,
     pub stdout: Option<RtStubPipe>,
     pub stderr: Option<RtStubPipe>,
+    pub pid: i32,
+}
+fn rt_cshim_io_error(error: crate::cshim::Error) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::Other, error.message())
 }
 impl RtStubChild {
     pub fn kill(&mut self) -> std::io::Result<()> {
-        panic!("RT-STUB: subprocess kill not yet implemented")
+        // Platform.Process.kill pid Kill is SIGKILL.
+        crate::cshim::kill_pid(self.pid, 9).map_err(rt_cshim_io_error)
     }
     pub fn wait(&mut self) -> std::io::Result<RtStubStatus> {
-        panic!("RT-STUB: subprocess wait not yet implemented")
+        match crate::cshim::wait_pid(self.pid, 0) {
+            Ok(Some(status)) => Ok(RtStubStatus::of_cshim(status)),
+            Ok(None) => Err(std::io::Error::new(
+                std::io::ErrorKind::Other, "blocking wait returned no status")),
+            Err(error) => Err(rt_cshim_io_error(error)),
+        }
     }
     pub fn try_wait(&mut self) -> std::io::Result<Option<RtStubStatus>> {
-        panic!("RT-STUB: subprocess try_wait not yet implemented")
+        match crate::cshim::wait_pid(self.pid, 1) {
+            Ok(status) => Ok(status.map(RtStubStatus::of_cshim)),
+            Err(error) => Err(rt_cshim_io_error(error)),
+        }
     }
 }
 #[derive(Drop)]
-pub struct RtStubCommand;
+pub struct RtStubCommand {
+    pub argv: Vec<String>,
+    pub stdin_cfg: Option<RtStubStdio>,
+    pub stdout_cfg: Option<RtStubStdio>,
+    pub stderr_cfg: Option<RtStubStdio>,
+}
 impl RtStubCommand {
-    pub fn new<S: AsRef<std::ffi::OsStr> + Drop>(_program: S) -> RtStubCommand {
-        panic!("RT-STUB: std::process::Command not in rattle std; subprocess spawn not yet implemented")
+    pub fn new<S: AsRef<std::ffi::OsStr> + Drop>(program: S) -> RtStubCommand {
+        RtStubCommand {
+            argv: vec![program.as_ref().to_string_lossy().into_owned()],
+            stdin_cfg: None, stdout_cfg: None, stderr_cfg: None,
+        }
     }
-    pub fn arg<S: AsRef<std::ffi::OsStr> + Drop>(&mut self, _arg: S) -> &mut RtStubCommand { self }
-    pub fn args<I, S>(&mut self, _args: I) -> &mut RtStubCommand
-    where I: IntoIterator<Item = S> + Drop, S: AsRef<std::ffi::OsStr> + Drop { self }
-    pub fn stdin(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
-    pub fn stdout(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
-    pub fn stderr(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
+    pub fn arg<S: AsRef<std::ffi::OsStr> + Drop>(&mut self, arg: S)
+            -> &mut RtStubCommand {
+        self.argv.push(arg.as_ref().to_string_lossy().into_owned());
+        self
+    }
+    pub fn args<S: AsRef<std::ffi::OsStr>>(&mut self, args: &[S])
+            -> &mut RtStubCommand {
+        for arg in args {
+            self.argv.push(arg.as_ref().to_string_lossy().into_owned());
+        }
+        self
+    }
+    pub fn stdin(&mut self, cfg: RtStubStdio) -> &mut RtStubCommand {
+        self.stdin_cfg = Some(cfg); self
+    }
+    pub fn stdout(&mut self, cfg: RtStubStdio) -> &mut RtStubCommand {
+        self.stdout_cfg = Some(cfg); self
+    }
+    pub fn stderr(&mut self, cfg: RtStubStdio) -> &mut RtStubCommand {
+        self.stderr_cfg = Some(cfg); self
+    }
     pub fn spawn(&mut self) -> std::io::Result<RtStubChild> {
-        panic!("RT-STUB: subprocess spawn not yet implemented")
+        let child = crate::cshim::spawn(&crate::cshim::SpawnOptions {
+            argv: self.argv.clone(), env: None, cwd: None,
+            stdin: self.stdin_cfg.unwrap_or(RtStubStdio::Inherit).to_cshim(),
+            stdout: self.stdout_cfg.unwrap_or(RtStubStdio::Inherit).to_cshim(),
+            stderr: self.stderr_cfg.unwrap_or(RtStubStdio::Inherit).to_cshim(),
+        }).map_err(rt_cshim_io_error)?;
+        Ok(RtStubChild {
+            stdin: child.stdin.map(RtStubPipe::from_fd),
+            stdout: child.stdout.map(RtStubPipe::from_fd),
+            stderr: child.stderr.map(RtStubPipe::from_fd),
+            pid: child.pid,
+        })
     }
     pub fn output(&mut self) -> std::io::Result<RtStubOutput> {
-        panic!("RT-STUB: subprocess output not yet implemented")
+        use std::io::Read as _;
+        if self.stdout_cfg.is_none() { self.stdout_cfg = Some(RtStubStdio::Piped); }
+        if self.stderr_cfg.is_none() { self.stderr_cfg = Some(RtStubStdio::Piped); }
+        let mut child = self.spawn()?;
+        let mut stdout: Vec<u8> = Vec::new();
+        if let Some(mut pipe) = child.stdout.take() {
+            pipe.read_to_end(&mut stdout)?;
+        }
+        let status = child.wait()?;
+        Ok(RtStubOutput { stdout, status })
     }
 }
 
@@ -490,13 +564,13 @@ pub fn kept_extension(mime_: &str) -> String {
         let mut units = 0i64;
         while i < mime_.len() && units < 6 {
             let width = if i + 4 <= mime_.len()
-                && tui_input::cp_at(&mime_, i) >= 0x10000
+                && tui_input::cp_at(&mime_, i as i64) >= 0x10000
             {
                 2
             } else {
                 1
             };
-            i = tui_input::next_cp(&mime_, i) as usize;
+            i = tui_input::next_cp(&mime_, i as i64) as usize;
             units += width;
         }
         mime_[i..].to_string()
@@ -526,7 +600,7 @@ pub fn write_kept_media(directory: &str, mime_: &str, data: &str) -> Option<Stri
         directory,
         &format!(
             "{}{}",
-            provider_bedrock::sha256_hex(&bytes_),
+            provider_bedrock::sha256_hex(&String::from_utf8_lossy(&bytes_)),
             kept_extension(mime_)
         ),
     );
@@ -544,7 +618,7 @@ pub fn write_kept_media(directory: &str, mime_: &str, data: &str) -> Option<Stri
     let attempt = (|| -> std::io::Result<()> {
         // try Unix.mkdir directory 0o755 with Unix_error _ -> ()
         let _ = std::fs::create_dir(directory);
-        std::fs::write(&temporary, bytes_.as_bytes())?;
+        std::fs::write(&temporary, &bytes_)?;
         std::fs::rename(&temporary, &file)?;
         Ok(())
     })();

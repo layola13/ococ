@@ -129,7 +129,7 @@ pub mod notty_image {
     // Display width of one grapheme cluster, matching the widths
     // the TUI text helpers use (wide CJK/emoji = 2, combining = 0).
     fn grapheme_width(text: &str) -> i64 {
-        let width: i64 = crate::tui::text_width(text.to_string());
+        let width: i64 = crate::tui::text_width(text);
         width
     }
 

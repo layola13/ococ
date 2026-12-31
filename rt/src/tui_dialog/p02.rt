@@ -1,14 +1,14 @@
 // Ported from lib/tui_dialog.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 use super::*;
 pub fn empty_message(state: State) -> String {
-if state.render_filter && state.filter != "" {
-    option_value( state.no_match_view,  "No results found")
-  } else { option_value( state.empty_view,  "No items available")
-
+    if state.render_filter && state.filter != "" {
+        state.no_match_view.clone().unwrap_or_else(|| "No results found".to_string())
+    } else {
+        state.empty_view.clone().unwrap_or_else(|| "No items available".to_string())
+    }
+}
 /* --- constructors mirroring each dialog --- */
-}}
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Default, Drop)]
 pub struct Command {
     pub id: String,
     pub title: String,
@@ -17,203 +17,164 @@ pub struct Command {
     pub shortcut: String,
     pub suggested: bool,
     pub palette: bool,
-    /* RT-TODO: field / * plugin keymap layer fields; builtins are base/priority 0 */
-  pub enabled: bool,
+    pub enabled: bool,
     pub bind_disabled: bool,
     pub layer_mode: String,
     pub layer_priority: i64,
     pub layer_enabled: bool,
     pub layer_target_active: bool,
     pub key_only: bool,
-    /* RT-TODO: field / * layer bindings entry: keys, no palette row */
 }
-pub fn make_command<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop, T6: Clone + Drop, T7: Clone + Drop, T8: Clone + Drop, T9: Clone + Drop, T10: Clone + Drop, T11: Clone + Drop, T12: Clone + Drop, T13: Clone + Drop, T14: Clone + Drop, T15: Clone + Drop>(description: T0, shortcut: T1, suggested: T2, false_arg3: T3, palette: T4, true_arg5: T5, enabled: T6, bind_disabled: T7, layer_mode: T8, layer_priority: T9, layer_enabled: T10, layer_target_active: T11, key_only: T12, id: T13, title: T14, group: T15) /* RT-TODO: labelled/optional params */ {
-{
-    id;
-    title;
-    group;
-    description;
-    shortcut;
-    suggested;
-    palette;
-    enabled;
-    bind_disabled;
-    layer_mode;
-    layer_priority;
-    layer_enabled;
-    layer_target_active;
-    key_only;
+#[derive(Default, Drop)]
+pub struct MakeCommand {
+    pub description: Option<String>,
+    pub shortcut: String,
+    pub suggested: bool,
+    pub palette: Option<bool>,
+    pub enabled: Option<bool>,
+    pub bind_disabled: bool,
+    pub layer_mode: Option<String>,
+    pub layer_priority: i64,
+    pub layer_enabled: Option<bool>,
+    pub layer_target_active: Option<bool>,
+    pub key_only: bool,
+    pub id: String,
+    pub title: String,
+    pub group: String,
 }
-
+pub fn make_command(args: MakeCommand) -> Command {
+    Command {
+        id: args.id,
+        title: args.title,
+        group: args.group,
+        description: args.description,
+        shortcut: args.shortcut,
+        suggested: args.suggested,
+        palette: args.palette.unwrap_or(true),
+        enabled: args.enabled.unwrap_or(true),
+        bind_disabled: args.bind_disabled,
+        layer_mode: args.layer_mode.unwrap_or_else(|| "base".to_string()),
+        layer_priority: args.layer_priority,
+        layer_enabled: args.layer_enabled.unwrap_or(true),
+        layer_target_active: args.layer_target_active.unwrap_or(true),
+        key_only: args.key_only,
+    }
+}
 /* app.tsx appCommands palette-visible entries and keybind.ts shortcuts.
    command.palette.show itself is excluded from the palette. */
-}
-pub fn default_commands() {
-let cmd description ?( shortcut ==  "") ?( suggested == false)
-      ?( palette == true) id title group =
-    make_command( description,  shortcut,  suggested,  palette,  id,  title, 
-      group ());
-  vec![
-    /* order observed in the original palette (home): category
-       first-seen order VCS, System, Help, Session, Prompt, Agent,
-       Integration; Suggested duplicates model/connect/settings */
-    cmd( "diff.open",  (crate::i18n::tr( "Open diff viewer")),  "VCS"),
-    cmd( "stats.open",  (crate::i18n::tr( "Usage statistics")),  (crate::i18n::tr( "System"))),
-    cmd( "plugins.list",  (crate::i18n::tr( "Plugins")),  (crate::i18n::tr( "System"))),
-    cmd( "opencode.highlights",  "Show release highlights",  (crate::i18n::tr( "System"))),
-    cmd true "opencode.settings" (crate::i18n::tr( "Open settings")) (crate::i18n::tr( "System")),
-    cmd( "ctrl+x s",  "opencode.status",  (crate::i18n::tr( "View status")),  (crate::i18n::tr( "System"))),
-    cmd( "opencode.update",  (crate::i18n::tr( "Update OpenCode")),  (crate::i18n::tr( "System"))),
-    cmd( "server.pair",  "Pair device",  (crate::i18n::tr( "System"))),
-    cmd( "service.restart",  (crate::i18n::tr( "Restart service")),  (crate::i18n::tr( "System"))),
-    cmd( "location.reload",  (crate::i18n::tr( "Reload configuration")),  (crate::i18n::tr( "System"))),
-    cmd( "opencode.debug",  (crate::i18n::tr( "View debug info")),  (crate::i18n::tr( "System"))),
-    /* cli-rs app.rs: automations.list, palette + /automations */
-    cmd( "automations.list",  (crate::i18n::tr( "Automations")),  (crate::i18n::tr( "System"))),
-    cmd( "theme.switch",  (crate::i18n::tr( "Switch theme")),  (crate::i18n::tr( "System"))),
-    cmd( "docs.open",  (crate::i18n::tr( "Open docs")),  (crate::i18n::tr( "System"))),
-    cmd( "ctrl+c,ctrl+d,ctrl+x q",  "app.exit",  (crate::i18n::tr( "Exit the app")), 
-      (crate::i18n::tr( "System"))),
-    cmd( "app.console",  (crate::i18n::tr( "Toggle console")),  (crate::i18n::tr( "System"))),
-    cmd(
-      
-        "One-shot answer from the session's context without adding to the conversation", 
-      "session.aside",  (crate::i18n::tr( "Ask a side question")),  (crate::i18n::tr( "Session"))),
-    cmd( "ctrl+x e",  "prompt.editor",  "Open editor",  (crate::i18n::tr( "Session"))),
-    /* cli-rs dialogs/working_directory.rs: palette-only, opens
-       the working-directory path menu */
-    cmd( "workspace.directory",  "Working directory",  (crate::i18n::tr( "Session"))),
-    cmd( "session.move",  (crate::i18n::tr( "Manage workspaces")),  (crate::i18n::tr( "Session"))),
-    cmd( "ctrl+x l",  "session.list",  "Switch session",  (crate::i18n::tr( "Session"))),
-    cmd( "ctrl+x n",  "session.new",  (crate::i18n::tr( "New session")),  (crate::i18n::tr( "Session"))),
-    cmd( "session.clear",  (crate::i18n::tr( "Clear session")),  (crate::i18n::tr( "Session"))),
-    cmd( "ctrl+o",  "open.menu",  "Open session or project",  (crate::i18n::tr( "Session"))),
-    cmd( "ctrl+x w",  "session.tab.close",  (crate::i18n::tr( "Close tab")),  (crate::i18n::tr( "Session"))),
-    cmd( "ctrl+shift+t",  "session.tab.reopen",  "Reopen closed tab", 
-      (crate::i18n::tr( "Session"))),
-    cmd( "ctrl+x enter",  "prompt.queue",  "Queue prompt",  "Prompt"),
-    /* prompt/index.tsx: enabled only while editor context is
-       attached (gated in command_palette) */
-    cmd( "prompt.editor_context.clear",  "Remove editor context",  "Prompt"),
-    /* prompt/index.tsx: enabled only with image/media attachments;
-       title follows the rich-media experiment */
-    cmd( "ctrl+x i",  "prompt.images.view",  "View image attachments", 
-      "Prompt"),
-    cmd( "prompt.skills",  (crate::i18n::tr( "Skills")),  "Prompt"),
-    cmd( "prompt.stash",  "Stash prompt",  "Prompt"),
-    cmd( "prompt.stash.pop",  "Stash pop",  "Prompt"),
-    cmd( "prompt.stash.list",  "Stash list",  "Prompt"),
-    cmd( "ctrl+x m") true "model.list" (crate::i18n::tr( "Switch model"))
-      "Agent",
-    cmd( "ctrl+x a",  "agent.list",  (crate::i18n::tr( "Switch agent")),  "Agent"),
-    cmd( "usage.show",  (crate::i18n::tr( "View usage")),  "Agent"),
-    cmd( "mcp.list",  (crate::i18n::tr( "MCP servers")),  "Agent"),
-    cmd( "ctrl+t",  "variant.cycle",  "Variant cycle",  "Agent"),
-    cmd true "provider.connect" (crate::i18n::tr( "Connect an integration"))
-      "Integration",
-    cmd( "help.show",  (crate::i18n::tr( "Help")),  (crate::i18n::tr( "System"))),
-    cmd( "variant.list",  "Switch model variant",  "Agent"),
-    /* routes/session palette commands (session route only,
-       filtered out of the home palette) */
-    cmd( "session.rename",  (crate::i18n::tr( "Rename session")),  (crate::i18n::tr( "Session"))),
-    cmd( "ctrl+x g",  "session.timeline",  (crate::i18n::tr( "Jump to message")), 
-      (crate::i18n::tr( "Session"))),
-    cmd( "session.fork",  (crate::i18n::tr( "Fork session")),  (crate::i18n::tr( "Session"))),
-    cmd( "session.compact",  (crate::i18n::tr( "Compact session")),  (crate::i18n::tr( "Session"))),
-    cmd( "session.undo",  (crate::i18n::tr( "Undo previous message")),  (crate::i18n::tr( "Session"))),
-    cmd( "session.redo",  (crate::i18n::tr( "Redo")),  (crate::i18n::tr( "Session"))),
-    cmd( "ctrl+x y",  "messages.copy", 
-      (crate::i18n::tr( "Copy last assistant message")),  (crate::i18n::tr( "Session"))),
-    cmd( "session.copy.id",  (crate::i18n::tr( "Copy session ID")),  (crate::i18n::tr( "Session"))),
-    cmd( "session.copy",  "Copy session transcript",  (crate::i18n::tr( "Session"))),
-    cmd( "session.export",  (crate::i18n::tr( "Export session transcript")),  (crate::i18n::tr( "Session"))),
-    cmd( "session.child.first",  "Toggle subagent picker",  (crate::i18n::tr( "Session"))),
-    /* routes/session baseCommands palette: undefined */
-    cmd false "session.background" "Background blocking tools"
-      (crate::i18n::tr( "Session")),
-    cmd false "session.parent" "Go to parent session"
-      (crate::i18n::tr( "Session")),
-    cmd( "session.media.view",  "View media",  (crate::i18n::tr( "Session"))),
-    cmd( "session.queued_prompts",  "View queued prompts",  "Prompt"),
-    cmd( "session.find",  (crate::i18n::tr( "Find in session")),  (crate::i18n::tr( "Session"))),
-    /* component/session-frame.tsx palette commands; sidebar and
-       terminal titles follow the open pane, terminal rows only
-       register while session terminals are available, and
-       terminal.close only while the terminal pane is open */
-    cmd( "ctrl+x b",  "session.sidebar.toggle",  "Show sidebar", 
-      (crate::i18n::tr( "Session"))),
-    /* frame/mod.rs install_rail_command: titled for where the
-       rail is, listed only while it can toggle */
-    cmd( "ctrl+x v",  "session.tabs.toggle",  "Hide tabs", 
-      (crate::i18n::tr( "Session"))),
-    cmd( "ctrl+x t",  "terminal.toggle",  "Show terminal pane", 
-      (crate::i18n::tr( "Session"))),
-    cmd( "ctrl+x down",  "terminal.select",  "Select terminal", 
-      (crate::i18n::tr( "Session"))),
-    cmd( "ctrl+x up",  "terminal.close",  "Close terminal pane", 
-      (crate::i18n::tr( "Session"))),
-    cmd( "session.terminal",  "New terminal",  (crate::i18n::tr( "Session"))),
-    /* routes/session globalCommands: session route only, filtered
-       out of the home palette by command_palette ~home */
-    cmd false "pageup" "session.page.up" (crate::i18n::tr( "Page up")) (crate::i18n::tr( "Session")),
-    cmd false "pagedown" "session.page.down" (crate::i18n::tr( "Page down")) (crate::i18n::tr( "Session")),
-    cmd false "ctrl+alt+y" "session.line.up" "Line up" (crate::i18n::tr( "Session")),
-    cmd false "ctrl+alt+e" "session.line.down" "Line down" (crate::i18n::tr( "Session")),
-    cmd false "ctrl+alt+u" "session.half.page.up" "Half page up"
-      (crate::i18n::tr( "Session")),
-    cmd false "ctrl+alt+d" "session.half.page.down" "Half page down"
-      (crate::i18n::tr( "Session")),
-    cmd false "ctrl+g" "session.first" "First message" (crate::i18n::tr( "Session")),
-    cmd false "ctrl+alt+g" "session.last" "Last message" (crate::i18n::tr( "Session")),
-    cmd false "session.toggle.scrollbar" "Toggle session scrollbar" (crate::i18n::tr( "Session")),
-    cmd false "session.toggle.thinking" "Toggle thinking" (crate::i18n::tr( "Session")),
-    /* palette: undefined in the original: keybind-only */
-    cmd false "session.toggle.exploration_grouping"
-      "Show tool calls individually" (crate::i18n::tr( "Session")),
-    cmd( "session.verbosity.cycle",  "Verbosity: Low",  (crate::i18n::tr( "Session"))),
-    cmd( "session.compaction.toggle",  "Toggle compaction summary",  (crate::i18n::tr( "Session"))),
-    /* scroll.rs session.group.collapse (sticky group header):
-       palette only, listed while the first line shows an open
-       group's header */
-    cmd( "session.group.collapse",  "Collapse group",  (crate::i18n::tr( "Session"))),
-    /* media/pip.rs commands(): registered only while the
-       picture-in-picture is open, gated in command_palette
-       by ~has_pip */
-    cmd( "media.pip.toggle",  "Picture-in-picture: play or pause",  "Media"),
-    cmd( "media.pip.expand",  "Picture-in-picture: open in viewer",  "Media"),
-    cmd( "media.pip.close",  "Picture-in-picture: close",  "Media"),
-  ]
+pub fn default_commands() -> Vec<Command> {
+    vec![
+        make_command(MakeCommand { id: "diff.open".to_string(), title: crate::i18n::tr("Open diff viewer"), group: "VCS".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "stats.open".to_string(), title: crate::i18n::tr("Usage statistics"), group: crate::i18n::tr("System"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "plugins.list".to_string(), title: crate::i18n::tr("Plugins"), group: crate::i18n::tr("System"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "opencode.highlights".to_string(), title: "Show release highlights".to_string(), group: crate::i18n::tr("System"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "opencode.settings".to_string(), title: crate::i18n::tr("Open settings"), group: crate::i18n::tr("System"), suggested: true, ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "opencode.status".to_string(), title: crate::i18n::tr("View status"), group: crate::i18n::tr("System"), shortcut: "ctrl+x s".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "opencode.update".to_string(), title: crate::i18n::tr("Update OpenCode"), group: crate::i18n::tr("System"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "server.pair".to_string(), title: "Pair device".to_string(), group: crate::i18n::tr("System"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "service.restart".to_string(), title: crate::i18n::tr("Restart service"), group: crate::i18n::tr("System"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "location.reload".to_string(), title: crate::i18n::tr("Reload configuration"), group: crate::i18n::tr("System"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "opencode.debug".to_string(), title: crate::i18n::tr("View debug info"), group: crate::i18n::tr("System"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "automations.list".to_string(), title: crate::i18n::tr("Automations"), group: crate::i18n::tr("System"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "theme.switch".to_string(), title: crate::i18n::tr("Switch theme"), group: crate::i18n::tr("System"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "docs.open".to_string(), title: crate::i18n::tr("Open docs"), group: crate::i18n::tr("System"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "app.exit".to_string(), title: crate::i18n::tr("Exit the app"), group: crate::i18n::tr("System"), shortcut: "ctrl+c,ctrl+d,ctrl+x q".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "app.console".to_string(), title: crate::i18n::tr("Toggle console"), group: crate::i18n::tr("System"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.aside".to_string(), title: crate::i18n::tr("Ask a side question"), group: crate::i18n::tr("Session"), description: Some("One-shot answer from the session's context without adding to  the conversation".to_string()), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "prompt.editor".to_string(), title: "Open editor".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+x e".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "workspace.directory".to_string(), title: "Working directory".to_string(), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.move".to_string(), title: crate::i18n::tr("Manage workspaces"), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.list".to_string(), title: "Switch session".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+x l".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.new".to_string(), title: crate::i18n::tr("New session"), group: crate::i18n::tr("Session"), shortcut: "ctrl+x n".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.clear".to_string(), title: crate::i18n::tr("Clear session"), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "open.menu".to_string(), title: "Open session or project".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+o".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.tab.close".to_string(), title: crate::i18n::tr("Close tab"), group: crate::i18n::tr("Session"), shortcut: "ctrl+x w".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.tab.reopen".to_string(), title: "Reopen closed tab".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+shift+t".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "prompt.queue".to_string(), title: "Queue prompt".to_string(), group: "Prompt".to_string(), shortcut: "ctrl+x enter".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "prompt.editor_context.clear".to_string(), title: "Remove editor context".to_string(), group: "Prompt".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "prompt.images.view".to_string(), title: "View image attachments".to_string(), group: "Prompt".to_string(), shortcut: "ctrl+x i".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "prompt.skills".to_string(), title: crate::i18n::tr("Skills"), group: "Prompt".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "prompt.stash".to_string(), title: "Stash prompt".to_string(), group: "Prompt".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "prompt.stash.pop".to_string(), title: "Stash pop".to_string(), group: "Prompt".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "prompt.stash.list".to_string(), title: "Stash list".to_string(), group: "Prompt".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "model.list".to_string(), title: crate::i18n::tr("Switch model"), group: "Agent".to_string(), shortcut: "ctrl+x m".to_string(), suggested: true, ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "agent.list".to_string(), title: crate::i18n::tr("Switch agent"), group: "Agent".to_string(), shortcut: "ctrl+x a".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "usage.show".to_string(), title: crate::i18n::tr("View usage"), group: "Agent".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "mcp.list".to_string(), title: crate::i18n::tr("MCP servers"), group: "Agent".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "variant.cycle".to_string(), title: "Variant cycle".to_string(), group: "Agent".to_string(), shortcut: "ctrl+t".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "provider.connect".to_string(), title: crate::i18n::tr("Connect an integration"), group: "Integration".to_string(), suggested: true, ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "help.show".to_string(), title: crate::i18n::tr("Help"), group: crate::i18n::tr("System"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "variant.list".to_string(), title: "Switch model variant".to_string(), group: "Agent".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.rename".to_string(), title: crate::i18n::tr("Rename session"), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.timeline".to_string(), title: crate::i18n::tr("Jump to message"), group: crate::i18n::tr("Session"), shortcut: "ctrl+x g".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.fork".to_string(), title: crate::i18n::tr("Fork session"), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.compact".to_string(), title: crate::i18n::tr("Compact session"), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.undo".to_string(), title: crate::i18n::tr("Undo previous message"), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.redo".to_string(), title: crate::i18n::tr("Redo"), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "messages.copy".to_string(), title: crate::i18n::tr("Copy last assistant message"), group: crate::i18n::tr("Session"), shortcut: "ctrl+x y".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.copy.id".to_string(), title: crate::i18n::tr("Copy session ID"), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.copy".to_string(), title: "Copy session transcript".to_string(), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.export".to_string(), title: crate::i18n::tr("Export session transcript"), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.child.first".to_string(), title: "Toggle subagent picker".to_string(), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.background".to_string(), title: "Background blocking tools".to_string(), group: crate::i18n::tr("Session"), palette: Some(false), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.parent".to_string(), title: "Go to parent session".to_string(), group: crate::i18n::tr("Session"), palette: Some(false), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.media.view".to_string(), title: "View media".to_string(), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.queued_prompts".to_string(), title: "View queued prompts".to_string(), group: "Prompt".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.find".to_string(), title: crate::i18n::tr("Find in session"), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.sidebar.toggle".to_string(), title: "Show sidebar".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+x b".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.tabs.toggle".to_string(), title: "Hide tabs".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+x v".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "terminal.toggle".to_string(), title: "Show terminal pane".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+x t".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "terminal.select".to_string(), title: "Select terminal".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+x down".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "terminal.close".to_string(), title: "Close terminal pane".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+x up".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.terminal".to_string(), title: "New terminal".to_string(), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.page.up".to_string(), title: crate::i18n::tr("Page up"), group: crate::i18n::tr("Session"), shortcut: "pageup".to_string(), palette: Some(false), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.page.down".to_string(), title: crate::i18n::tr("Page down"), group: crate::i18n::tr("Session"), shortcut: "pagedown".to_string(), palette: Some(false), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.line.up".to_string(), title: "Line up".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+alt+y".to_string(), palette: Some(false), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.line.down".to_string(), title: "Line down".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+alt+e".to_string(), palette: Some(false), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.half.page.up".to_string(), title: "Half page up".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+alt+u".to_string(), palette: Some(false), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.half.page.down".to_string(), title: "Half page down".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+alt+d".to_string(), palette: Some(false), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.first".to_string(), title: "First message".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+g".to_string(), palette: Some(false), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.last".to_string(), title: "Last message".to_string(), group: crate::i18n::tr("Session"), shortcut: "ctrl+alt+g".to_string(), palette: Some(false), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.toggle.scrollbar".to_string(), title: "Toggle session scrollbar".to_string(), group: crate::i18n::tr("Session"), palette: Some(false), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.toggle.thinking".to_string(), title: "Toggle thinking".to_string(), group: crate::i18n::tr("Session"), palette: Some(false), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.toggle.exploration_grouping".to_string(), title: "Show tool calls individually".to_string(), group: crate::i18n::tr("Session"), palette: Some(false), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.verbosity.cycle".to_string(), title: "Verbosity: Low".to_string(), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.compaction.toggle".to_string(), title: "Toggle compaction summary".to_string(), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "session.group.collapse".to_string(), title: "Collapse group".to_string(), group: crate::i18n::tr("Session"), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "media.pip.toggle".to_string(), title: "Picture-in-picture: play or pause".to_string(), group: "Media".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "media.pip.expand".to_string(), title: "Picture-in-picture: open in viewer".to_string(), group: "Media".to_string(), ..MakeCommand::default() }),
+        make_command(MakeCommand { id: "media.pip.close".to_string(), title: "Picture-in-picture: close".to_string(), group: "Media".to_string(), ..MakeCommand::default() }),
+    ]
 }
 pub fn session_only_commands() -> Vec<String> {
-vec![
-    "session.rename", "session.timeline", "session.fork",
-    "session.compact", "session.undo", "session.redo",
-    "messages.copy", "session.copy", "session.copy.id",
-    "session.export", "session.child.first", "session.background",
-    "session.parent", "session.media.view",
-    "session.queued_prompts", "session.find",
-    "session.sidebar.toggle", "terminal.toggle", "terminal.select",
-    "terminal.close", "session.terminal",
-    "session.page.up", "session.page.down", "session.line.up",
-    "session.line.down", "session.half.page.up", "session.half.page.down",
-    "session.first", "session.last", "session.toggle.scrollbar",
-    "session.toggle.thinking",
-    "session.toggle.exploration_grouping", "session.verbosity.cycle",
-    "session.compaction.toggle", "session.group.collapse",
-  ]
-
+    vec![
+        "session.rename".to_string(), "session.timeline".to_string(), "session.fork".to_string(),
+        "session.compact".to_string(), "session.undo".to_string(), "session.redo".to_string(),
+        "messages.copy".to_string(), "session.copy".to_string(), "session.copy.id".to_string(),
+        "session.export".to_string(), "session.child.first".to_string(), "session.background".to_string(),
+        "session.parent".to_string(), "session.media.view".to_string(),
+        "session.queued_prompts".to_string(), "session.find".to_string(),
+        "session.sidebar.toggle".to_string(), "terminal.toggle".to_string(), "terminal.select".to_string(),
+        "terminal.close".to_string(), "session.terminal".to_string(),
+        "session.page.up".to_string(), "session.page.down".to_string(), "session.line.up".to_string(),
+        "session.line.down".to_string(), "session.half.page.up".to_string(), "session.half.page.down".to_string(),
+        "session.first".to_string(), "session.last".to_string(), "session.toggle.scrollbar".to_string(),
+        "session.toggle.thinking".to_string(),
+        "session.toggle.exploration_grouping".to_string(), "session.verbosity.cycle".to_string(),
+        "session.compaction.toggle".to_string(), "session.group.collapse".to_string(),
+    ]
+}
 /* command-palette.tsx settingOptions: every DialogConfig setting
    joins the palette search (value setting:<path>), shown only
    while filtering; selecting opens DialogConfig at that setting. */
-}
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Default, Drop)]
 pub struct PaletteSetting {
     pub setting_id: String,
     pub setting_title: String,
     pub setting_category: String,
     pub setting_keywords: Vec<String>,
 }
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Debug, PartialEq, Default, Drop)]
 pub struct SessionEntry {
     pub id: String,
     pub title: String,
@@ -227,339 +188,480 @@ pub struct SessionEntry {
     pub footer: Option<String>,
     pub gutter: Option<String>,
     pub cost: f64,
-    /* RT-TODO: field / * session info cost (family-cost data layer) */
-  /* session-tabs.tsx status.unread inputs (time.idle/viewed +
-     outcome): the tab badge reads the root session only */
-  pub idle_ms: Option<i64>,
+    pub idle_ms: Option<i64>,
     pub viewed_ms: Option<i64>,
     pub outcome: Option<String>,
-    /* RT-TODO: field / * SessionInfo.agent: subagents-tab row label */
-  pub agent: Option<String>,
+    pub agent: Option<String>,
 }
-pub fn make_session_entry<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop, T6: Clone + Drop, T7: Clone + Drop, T8: Clone + Drop, T9: Clone + Drop, T10: Clone + Drop, T11: Clone + Drop, T12: Clone + Drop, T13: Clone + Drop, T15: Clone + Drop, T16: Clone + Drop>(directory: T0, project_id: T1, subpath: T2, parent_id: T3, archived: T4, false_arg5: T5, created_ms: T6, updated_ms: T7, footer: T8, gutter: T9, cost: T10, idle_ms: T11, viewed_ms: T12, outcome: T13, agent: crate::config::Agent, id: T15, title: T16)                                         {
-SessionEntry SessionEntry SessionEntry SessionEntry SessionEntry SessionEntry { id: id, title: title, directory: directory, project_id: project_id, subpath: subpath, parent_id: parent_id, archived: archived, created_ms: created_ms, updated_ms: updated_ms, footer: footer, gutter: gutter, cost: cost, idle_ms: idle_ms, viewed_ms: viewed_ms, outcome: outcome, agent: agent }
-
+#[derive(Default, Drop)]
+pub struct MakeSessionEntry {
+    pub directory: String,
+    pub project_id: String,
+    pub subpath: Option<String>,
+    pub parent_id: Option<String>,
+    pub archived: bool,
+    pub created_ms: i64,
+    pub updated_ms: i64,
+    pub footer: Option<String>,
+    pub gutter: Option<String>,
+    pub cost: f64,
+    pub idle_ms: Option<i64>,
+    pub viewed_ms: Option<i64>,
+    pub outcome: Option<String>,
+    pub agent: Option<String>,
+    pub id: String,
+    pub title: String,
+}
+pub fn make_session_entry(args: MakeSessionEntry) -> SessionEntry {
+    SessionEntry {
+        id: args.id,
+        title: args.title,
+        directory: args.directory,
+        project_id: args.project_id,
+        subpath: args.subpath,
+        parent_id: args.parent_id,
+        archived: args.archived,
+        created_ms: args.created_ms,
+        updated_ms: args.updated_ms,
+        footer: args.footer,
+        gutter: args.gutter,
+        cost: args.cost,
+        idle_ms: args.idle_ms,
+        viewed_ms: args.viewed_ms,
+        outcome: args.outcome,
+        agent: args.agent,
+    }
+}
 /* features/session_links.rs parse_id: a complete
    @session:ses_<26 alnum> mention, or a raw ses_ id longer
    than 20 chars without whitespace. */
+pub fn parse_session_id(text: String) -> Option<String> {
+    let trimmed = crate::fuzzy::trim_rust(text);
+    let utf16_length = list_fold_left(
+        |acc: i64, cp: i64| acc + if cp >= 0x10000 { 2 } else { 1 },
+        0,
+        crate::fuzzy::codepoints(trimmed.clone()),
+    );
+    let mention_prefix = "@session:".to_string();
+    let is_alnum = |c: u8| {
+        (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9')
+    };
+    if string_length(trimmed.clone()) == string_length(mention_prefix.clone()) + 30
+        && string_sub(trimmed.clone(), 0, string_length(mention_prefix.clone())) == mention_prefix
+        && string_sub(trimmed.clone(), string_length(mention_prefix.clone()), 4) == "ses_"
+        && string_for_all(
+            is_alnum,
+            string_sub(trimmed.clone(), string_length(mention_prefix.clone()) + 4, 26),
+        )
+    {
+        Some(string_sub(
+            trimmed.clone(),
+            string_length(mention_prefix.clone()),
+            string_length(trimmed.clone()) - string_length(mention_prefix),
+        ))
+    } else if utf16_length > 20
+        && string_length(trimmed.clone()) >= 4
+        && string_sub(trimmed.clone(), 0, 4) == "ses_"
+        && !list_exists(
+            crate::fuzzy::is_rust_whitespace,
+            crate::fuzzy::codepoints(trimmed.clone()),
+        )
+    {
+        Some(trimmed)
+    } else {
+        None
+    }
 }
-pub fn parse_session_id<T0: Clone + Drop>(text: T0) {
-/* text.trim() / char::is_whitespace are Rust whitespace
-     (U+0085 yes, U+FEFF no), and the length counts UTF-16
-     units, not bytes */
-  let trimmed = crate::fuzzy::trim_rust( text);
-  let utf16_length =
-    list_fold_left
-      (|acc, cp| acc + if cp >= 0x10000 { 2 } else { 1 }
-      0 (crate::fuzzy::codepoints( trimmed));
-  let mention_prefix = "@session:";
-  let is_alnum = |c|
-    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-    || (c >= '0' && c <= '9');
-  if
-    string_length( trimmed) == string_length( mention_prefix) + 30
-    && string_sub( trimmed,  0,  (string_length( mention_prefix))) == mention_prefix
-    && string_sub( trimmed (string_length( mention_prefix)),  4) ==  "ses_"
-    && string_for_all( is_alnum
-         (string_sub( trimmed (string_length( mention_prefix) + 4),  26)), 
-  {
-    Some
-      (string_sub( trimmed( (string_length( mention_prefix)), 
-         (string_length( trimmed,  - string_length,  mention_prefix)))))
-  }) else { if
-    utf16_length > 20
-    && string_length( trimmed) >= 4
-    && string_sub( trimmed,  0,  4) ==  "ses_"
-    && (list_exists( crate::fuzzy::is_rust_whitespace (crate::fuzzy::codepoints( trimmed))))
-  { Some(trimmed) }
-  else { None
-
 /* dialogs/palette.rs session_id, for the caller's remote
    lookup decision: parse_id, else an exact local id. */
-}}
-)}
-pub fn palette_session_id<T0: Clone + Drop, T1: Clone + Drop>(sessions: T0, filter: T1) /* RT-TODO: labelled/optional params */ {
-match parse_session_id( filter,  { /* RT-TODO: match arms/close */
-  Some( _) as id => id,
-  None =>       let trimmed = crate::fuzzy::trim_rust( filter);
-      if
-        trimmed != ""
-        && list_exists(
-             (|session: Session_entry| session.id = trimmed), 
-             sessions, 
-      { Some(trimmed) })
-      else { None
-
+pub fn palette_session_id(sessions: Vec<SessionEntry>, filter: String) -> Option<String> {
+    match parse_session_id(filter.clone()) {
+        Some(id) => Some(id),
+        None => {
+            let trimmed = crate::fuzzy::trim_rust(filter);
+            if trimmed != ""
+                && list_exists(
+                    |session: SessionEntry| session.id == trimmed.clone(),
+                    sessions,
+                )
+            {
+                Some(trimmed)
+            } else {
+                None
+            }
+        }
+    }
+}
 /* ui/select.rs truncate: character (code point) count, not
-   display width -- a 20-char CJK label fits the palette's 30
-   limit untruncated, and an astral character counts once. */
-}})
-}
-pub fn truncate_chars<T0: Clone + Drop>(limit: T0, text: String) {
-/* scan only limit+1 code points: shown_title runs over every
-     row of a several-thousand-option list */
-  fn go<T0: Clone + Drop, T2: Clone + Drop>(index: T0, count: i64, cut: T2) -> i64 {
-    if count > limit { Some(cut)
-    } else { if index >= string_length( text,  { None
-    }) else {
-      let decode = string_get_utf_8_uchar( text,  index);
-      let step = max( 1,  (uchar::utf_decode_length( decode)));
-      go( (index + step),  (count + 1), 
-        (if count == limit( - 2) { index + step } else { cut});
-  match go( 0,  0,  0,  { /* RT-TODO: match arms/close */
-  None => text,
-  Some(cut) => string_sub( text,  0,  cut) + "\u{2026}"
-
-/* ui/select.rs truncate_left, counting characters: the tail
-   stays, an ellipsis marks the cut head. */
-}))}} }}
-pub fn truncate_left_chars<T0: Clone + Drop>(limit: T0, text: String) {
-let cps = array_of_list (crate::fuzzy::codepoints( text));
-  let count = array_length( cps);
-  if count <= limit { text
-  } else {
-    let keep = max( 0,  (limit( - 1)));
-    let buf = buffer_create (string_length( text));
-    buffer_add_string( buf,  "\u{2026}");
-    for i in count( - keep)..=count( - 1,  {
-      crate::fuzzy::encode_cp( buf, cps[I])
-    });
-    buffer_contents( buf)
-
-/* ui/select.rs truncate_middle, counting characters: details
-   under a row are cut in the middle to the content width. */
-}}
-pub fn truncate_middle_chars(max: i64, text: String) -> String {
-if max <= 0 { ""
-  } else {
-    let cps = array_of_list (crate::fuzzy::codepoints( text));
-    let count = array_length( cps);
-    if count <= max { text
+   display width. */
+pub fn truncate_chars(limit: i64, text: String) -> String {
+    let cps = crate::fuzzy::codepoints(text.clone());
+    if cps.len() as i64 <= limit {
+        text
     } else {
-      let keep_start = (max( - 1) + 1) / 2;
-      let keep_end = (max( - 1)) / 2;
-      let buf = buffer_create (string_length( text));
-      for i in 0..=keep_start( - 1) {
-        crate::fuzzy::encode_cp( buf, cps[I])
-      };
-      buffer_add_string( buf,  "\u{2026}");
-      for i in count( - keep_end)..=count( - 1,  {
-        crate::fuzzy::encode_cp( buf, cps[I])
-      });
-      buffer_contents( buf)
-
-/* dialog-select.tsx detailsWidth / ui/select.rs content_width:
-   min(dialogWidth, terminal width) - 12. The panel itself caps
-   at width - 2, but the details cut does not, so on a terminal
-   narrower than the dialog the details keep two more cells. */
-}}}
-pub fn details_width<T0: Clone + Drop>(width: T0, state: State)                                         {
-max( 1,  (min( (dialog_width( state.size)),  width,  - 12)))
+        let mut buf = String::new();
+        for cp in cps.iter().take(max(0, limit - 1) as usize) {
+            crate::fuzzy::encode_cp(&mut buf, *cp);
+        }
+        buf + "\u{2026}"
+    }
 }
-pub fn command_palette<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop, T6: Clone + Drop, T7: Clone + Drop, T8: Clone + Drop, T9: Clone + Drop, T10: Clone + Drop, T11: Clone + Drop, T12: Clone + Drop, T13: Clone + Drop, T14: Clone + Drop, T15: Clone + Drop, T16: Clone + Drop, T17: Clone + Drop, T18: Clone + Drop, T19: Clone + Drop, T20: Clone + Drop, T21: Clone + Drop, T22: Clone + Drop, T23: Clone + Drop, T24: Clone + Drop, T25: Clone + Drop, T26: Clone + Drop, T27: Clone + Drop, T28: Clone + Drop, T29: Clone + Drop, T30: Clone + Drop, T31: Clone + Drop, T32: Clone + Drop, T33: Clone + Drop, T34: Clone + Drop, T35: Clone + Drop>(theme: T0, color_enabled: T1, commands: T2, default_commands: T3, home: T4, false_arg5: T5, has_sessions: T6, connected: T7, has_variants: T8, has_compaction_fold: T9, has_stuck_group: T10, has_session_find: T11, sidebar_open: T12, terminal_open: T13, terminal_available: T14, true_arg15: T15, has_image_attachments: T16, has_editor_context: T17, rich_media: T18, has_session_media: T19, has_pip: T20, prompt_shown: T21, has_prompt_text: T22, has_stash: T23, has_revert: T24, has_highlights: T25, has_queued_prompts: T26, tabs_enabled: T27, tabs_toggle_available: T28, tabs_hidden: T29, settings: T30, sessions: T31, projects: T32, filter: T33, remote_session: T34, searching: T35) /* RT-TODO: labelled/optional params */ {
-let command_options =
-    commands(
-    list_filter (|item|            /* command-palette.tsx: no id, no row; the reachable
-              command list already drops disabled commands and
-              disabled/unfocused layers (keymap useCommands) */
-           item.palette && item.id != ""
-           && item.enabled && item.layer_enabled
-           && item.layer_target_active
-           && item.id != "command.palette.show"
-           /* app.tsx variant.list: palette only when the current
-              model has variants */
-           && (item.id != "variant.list" || has_variants)
-           /* app.tsx: highlights registers only with release
-              highlights */
-           && (item.id != "opencode.highlights" || has_highlights)
-           /* routes/session: enabled only with a foldable
-              compaction shown (fold experiment on) */
-           && (item.id != "session.compaction.toggle"
-               || has_compaction_fold)
-           /* scroll.rs: session.group.collapse enabled only
-              while a sticky group header shows */
-           && (item.id != "session.group.collapse" || has_stuck_group)
-           /* routes/session: session.find enabled only with the
-              session-find experiment */
-           && (item.id != "session.find" || has_session_find)
-           /* prompt/index.tsx: enabled only with attachments */
-           && (item.id != "prompt.images.view" || has_image_attachments)
-           /* prompt/index.tsx: enabled only with editor context */
-           && (item.id != "prompt.editor_context.clear"
-               || has_editor_context)
-           /* prompt/editor.rs + stash.rs: editor/skills and the
-              stash commands are enabled only while the prompt
-              is shown (a permission/form or a read-only child
-              hides it); stash also needs prompt text, pop/list
-              a non-empty stash. Disabled commands are not
-              reachable, so no palette row */
-           && ((list_mem( item.id
-                    [
-                      "prompt.editor", "prompt.skills", "prompt.stash",
-                      "prompt.stash.pop", "prompt.stash.list",
-                    ]))
-               || prompt_shown)
-           && (item.id != "prompt.stash" || has_prompt_text)
-           && ((list_mem( item.id
-                    [ "prompt.stash.pop", "prompt.stash.list" ]))
-               || has_stash)
-           /* routes/session: redo enabled only with a staged
-              revert, queued prompts only while some are queued;
-              session.media.view enabled only while the session
-              gallery is non-empty (media::has_media, which the
-              rich-media flag alone does not imply) */
-           && (item.id != "session.redo" || has_revert)
-           && (item.id != "session.queued_prompts" || has_queued_prompts)
-           && (item.id != "session.media.view"
-               || option_value( has_session_media,  rich_media))
-           /* media/pip.rs: the pip commands register only while
-              the picture-in-picture is open */
-           && ((list_mem( item.id
-                    [
-                      "media.pip.toggle", "media.pip.expand",
-                      "media.pip.close",
-                    ]))
-               || has_pip)
-           /* app.tsx: tab close/reopen enabled only with session
-              tabs on */
-           && ((list_mem( item.id
-                    [ "session.tab.close", "session.tab.reopen" ]))
-               || tabs_enabled)
-           /* frame/mod.rs install_rail_command palette_when */
-           && (item.id != "session.tabs.toggle" || tabs_toggle_available)
-           /* session-frame.tsx: terminal rows register only while
-              session terminals are available; close only while
-              the terminal pane is open */
-           && ((list_mem( item.id
-                    [ "terminal.toggle", "terminal.select",
-                      "terminal.close", "session.terminal" ]))
-               || terminal_available)
-           && (item.id != "terminal.close" || terminal_open)
-           && !(home && list_mem( item.id,  session_only_commands()))), 
-    list_map (|item: Command|{             let title =
-             match item.id { /* RT-TODO: match arms/close */
-             "session.sidebar.toggle" =>                  if sidebar_open { "Hide sidebar" } else { "Show sidebar",
-             "session.tabs.toggle" =>                  if tabs_hidden { "Show tabs" } else { "Hide tabs",
-             "terminal.toggle" =>                  if terminal_open { "Hide terminal pane"
-                 } else { "Show terminal pane"
-             "prompt.images.view" =>                  if rich_media { "View media attachments"
-                 } else { "View image attachments"
-             _ => item.title;
-           make_item( item.id,  title, 
-             item.description,  item.group
-             
-               (item.id
-               + option_fold( "", 
-                   (|d| if d ==  "" { "" } else { " " + d }
-                   item.description), 
-            
-              (string_concat( " \u{00b7} ", 
-                 (list_filter( (|part| part != ""), 
-                    vec![ item.group, item.shortcut ])))), 
-             
-               (if item.shortcut ==  "" { None } else { item.shortcut }
-             
-               (match item.id { /* RT-TODO: match arms/close */
+pub fn truncate_left_chars(limit: i64, text: String) -> String {
+    let cps = crate::fuzzy::codepoints(text.clone());
+    let count = cps.len() as i64;
+    if count <= limit {
+        text
+    } else {
+        let keep = max(0, limit - 1);
+        let mut buf = "\u{2026}".to_string();
+        for i in (count - keep)..count {
+            crate::fuzzy::encode_cp(&mut buf, cps[i as usize]);
+        }
+        buf
+    }
+}
+pub fn truncate_middle_chars(max_chars: i64, text: String) -> String {
+    if max_chars <= 0 {
+        "".to_string()
+    } else {
+        let cps = crate::fuzzy::codepoints(text.clone());
+        let count = cps.len() as i64;
+        if count <= max_chars {
+            text
+        } else {
+            let keep_start = (max_chars - 1 + 1) / 2;
+            let keep_end = (max_chars - 1) / 2;
+            let mut buf = String::new();
+            for i in 0..keep_start {
+                crate::fuzzy::encode_cp(&mut buf, cps[i as usize]);
+            }
+            buf.push_str("\u{2026}");
+            for i in (count - keep_end)..count {
+                crate::fuzzy::encode_cp(&mut buf, cps[i as usize]);
+            }
+            buf
+        }
+    }
+}
+/* dialog-select.tsx detailsWidth / ui/select.rs content_width:
+   min(dialogWidth, terminal width) - 12. */
+pub fn details_width(width: i64, state: State) -> i64 {
+    max(1, min(dialog_width(state.size.clone()), width) - 12)
+}
+#[derive(Default, Drop)]
+pub struct CommandPalette {
+    pub theme: Option<crate::tui_theme::T>,
+    pub color_enabled: Option<bool>,
+    pub commands: Option<Vec<Command>>,
+    pub home: bool,
+    pub has_sessions: bool,
+    pub connected: bool,
+    pub has_variants: bool,
+    pub has_compaction_fold: bool,
+    pub has_stuck_group: bool,
+    pub has_session_find: bool,
+    pub sidebar_open: bool,
+    pub terminal_open: bool,
+    pub terminal_available: Option<bool>,
+    pub has_image_attachments: bool,
+    pub has_editor_context: bool,
+    pub rich_media: bool,
+    pub has_session_media: Option<bool>,
+    pub has_pip: bool,
+    pub prompt_shown: Option<bool>,
+    pub has_prompt_text: Option<bool>,
+    pub has_stash: Option<bool>,
+    pub has_revert: Option<bool>,
+    pub has_highlights: Option<bool>,
+    pub has_queued_prompts: Option<bool>,
+    pub tabs_enabled: Option<bool>,
+    pub tabs_toggle_available: bool,
+    pub tabs_hidden: bool,
+    pub settings: Vec<PaletteSetting>,
+    pub sessions: Vec<SessionEntry>,
+    pub projects: Vec<(String, Option<String>, Option<String>)>,
+    pub filter: String,
+    pub remote_session: Option<SessionEntry>,
+    pub searching: bool,
+}
+pub fn command_palette(args: CommandPalette) -> State {
+    let home = args.home;
+    let has_sessions = args.has_sessions;
+    let connected = args.connected;
+    let has_variants = args.has_variants;
+    let has_compaction_fold = args.has_compaction_fold;
+    let has_stuck_group = args.has_stuck_group;
+    let has_session_find = args.has_session_find;
+    let sidebar_open = args.sidebar_open;
+    let terminal_open = args.terminal_open;
+    let terminal_available = args.terminal_available.unwrap_or(true);
+    let has_image_attachments = args.has_image_attachments;
+    let has_editor_context = args.has_editor_context;
+    let rich_media = args.rich_media;
+    let has_session_media = args.has_session_media;
+    let has_pip = args.has_pip;
+    let prompt_shown = args.prompt_shown.unwrap_or(true);
+    let has_prompt_text = args.has_prompt_text.unwrap_or(true);
+    let has_stash = args.has_stash.unwrap_or(true);
+    let has_revert = args.has_revert.unwrap_or(true);
+    let has_highlights = args.has_highlights.unwrap_or(true);
+    let has_queued_prompts = args.has_queued_prompts.unwrap_or(true);
+    let tabs_enabled = args.tabs_enabled.unwrap_or(true);
+    let tabs_toggle_available = args.tabs_toggle_available;
+    let tabs_hidden = args.tabs_hidden;
+    let commands = args.commands.unwrap_or_else(default_commands);
+    let session_only = session_only_commands();
+    let command_options = list_map(
+        |item: Command| {
+            let title = match item.id.as_str() {
+                "session.sidebar.toggle" => {
+                    if sidebar_open { "Hide sidebar".to_string() } else { "Show sidebar".to_string() }
+                }
+                "session.tabs.toggle" => {
+                    if tabs_hidden { "Show tabs".to_string() } else { "Hide tabs".to_string() }
+                }
+                "terminal.toggle" => {
+                    if terminal_open {
+                        "Hide terminal pane".to_string()
+                    } else {
+                        "Show terminal pane".to_string()
+                    }
+                }
+                "prompt.images.view" => {
+                    if rich_media {
+                        "View media attachments".to_string()
+                    } else {
+                        "View image attachments".to_string()
+                    }
+                }
+                _ => item.title.clone(),
+            };
+            let suggested = match item.id.as_str() {
                 "session.list" => has_sessions,
                 "session.new" => !home,
-                "provider.connect" => !connected, _ => item.suggested})
-             ());
-  let setting_options =
-    list_map(
-      (|setting|         make_item(
-          ("setting:" + setting.setting_id), 
-          setting.setting_title,  setting.setting_category
-          (string_concat( " ",  setting.setting_keywords))
-          ("Settings \u{00b7} " + setting.setting_category)
-          ())), 
-      settings);
-  /* command-palette.tsx: an exact session id in the filter
-     prepends that session. sessionID = parseSessionID(trimmed)
-     ?? (data.session.get(trimmed) ? trimmed); a local miss runs
-     the remote session.get resource, and Searching session…
-     shows only while that lookup is loading. */
-  /* dialogs/palette.rs filter.trim() is Rust whitespace */
-  let trimmed = crate::fuzzy::trim_rust( filter);
-  let session_id =
-    match parse_session_id( filter,  { /* RT-TODO: match arms/close */
-    Some( _) as id => id,
-    None =>         if
-          trimmed != ""
-          && list_exists(
-               (|session: Session_entry| session.id = trimmed), 
-               sessions, 
-        { Some(trimmed) })
-        else { None;
-  let matched =
-    match session_id { /* RT-TODO: match arms/close */
-    Some(id) => (
-        match
-          list_find_opt(
-            (|session: Session_entry| session.id = id), 
-            sessions)
-        with
-        Some( _) as local => local,
-        None => (
-            match remote_session { /* RT-TODO: match arms/close */
-            Some (session : session_entry) if session.id == id =>                 Some(session), _ => None})),
-    None => None;
-  let session_options =
-    match matched { /* RT-TODO: match arms/close */
-    None => Vec::new(),
-    Some(session) =>         let raw_name, canonical == match
-            list_find_opt(
-              (|(id, _, _)| id = session.project_id), 
-              projects)
-          with
-          Some (_, name, canonical) => (name, canonical),
-          None => (None, None);
-        /* dialogs/session_list.rs project_name/session_label:
-           canonical "/" has no name; a missing/empty name falls
-           back to the canonical basename (basename("") and
-           basename("/") are ""); an empty name labels the row
-           with the directory basename alone. */
-        let path_basename =
-          basename_of_path( crate::platform::is_windows);
-        let project_name =
-          match canonical { /* RT-TODO: match arms/close */
-          Some("/") => None, _ => (
-              match raw_name { /* RT-TODO: match arms/close */
-              Some(name) if name != "" => Some(name), _ =>                   Some
-                    (path_basename
-                       (option_value( canonical,  "")))});
-        let basename = path_basename session.directory;
-        let name = option_value project_name "";
-        let label =
-          if
-            name != ""
-            && session.directory != canonical
-            && crate::fuzzy::lowercase_string name
-               != crate::fuzzy::lowercase_string basename
-          { name + " \u{00b7} " + basename }
-          else { if name ==  "" { basename
-          } else { name;
-        let search_footer =
-          (if session.archived { "Archived session" } else { (crate::i18n::tr( "Session")) }
-          + if label ==  "" { ""
-            } else { " \u{00b7} " + truncate_chars( 30,  label);
-        vec![
-          make_item( ("session:" + session.id),  session.title
-            (crate::i18n::tr( "Session")),  trimmed, 
-            search_footer ()),
-        ];
-  let dialog =
-    create( theme,  color_enabled,  Commands( (crate::i18n::tr( "Commands")), 
-      (crate::i18n::tr( "Search commands")))) true
-      0.7 true
-      
-        (if session_id.is_some() && searching {
-           Some("Searching session\u{2026}")
-         } else { None }
-      (session_options + command_options + setting_options);
-  { dialog with filter }
-)})}}}}}}}))))}}}}}}))}
-
-#[derive(Clone, Debug, PartialEq, Drop)]
+                "provider.connect" => !connected,
+                _ => item.suggested,
+            };
+            make_item(MakeItem {
+                value: item.id.clone(),
+                title: title,
+                description: item.description.clone(),
+                category: Some(item.group.clone()),
+                search_text: Some(
+                    item.id.clone()
+                        + &match item.description.clone() {
+                            None => "".to_string(),
+                            Some(d) => {
+                                if d == "" { "".to_string() } else { " ".to_string() + &d }
+                            }
+                        },
+                ),
+                search_footer: Some(string_concat(
+                    " \u{00b7} ".to_string(),
+                    list_filter(
+                        |part: String| part != "",
+                        vec![item.group.clone(), item.shortcut.clone()],
+                    ),
+                )),
+                footer: if item.shortcut == "" {
+                    None
+                } else {
+                    Some(item.shortcut.clone())
+                },
+                suggested: suggested,
+                ..MakeItem::default()
+            })
+        },
+        list_filter(
+            |item: Command| {
+                item.palette
+                    && item.id != ""
+                    && item.enabled
+                    && item.layer_enabled
+                    && item.layer_target_active
+                    && item.id != "command.palette.show"
+                    && (item.id != "variant.list" || has_variants)
+                    && (item.id != "opencode.highlights" || has_highlights)
+                    && (item.id != "session.compaction.toggle" || has_compaction_fold)
+                    && (item.id != "session.group.collapse" || has_stuck_group)
+                    && (item.id != "session.find" || has_session_find)
+                    && (item.id != "prompt.images.view" || has_image_attachments)
+                    && (item.id != "prompt.editor_context.clear" || has_editor_context)
+                    && (!list_mem(
+                        item.id.clone(),
+                        vec![
+                            "prompt.editor".to_string(),
+                            "prompt.skills".to_string(),
+                            "prompt.stash".to_string(),
+                            "prompt.stash.pop".to_string(),
+                            "prompt.stash.list".to_string(),
+                        ],
+                    ) || prompt_shown)
+                    && (item.id != "prompt.stash" || has_prompt_text)
+                    && (!list_mem(
+                        item.id.clone(),
+                        vec!["prompt.stash.pop".to_string(), "prompt.stash.list".to_string()],
+                    ) || has_stash)
+                    && (item.id != "session.redo" || has_revert)
+                    && (item.id != "session.queued_prompts" || has_queued_prompts)
+                    && (item.id != "session.media.view"
+                        || has_session_media.unwrap_or(rich_media))
+                    && (!list_mem(
+                        item.id.clone(),
+                        vec![
+                            "media.pip.toggle".to_string(),
+                            "media.pip.expand".to_string(),
+                            "media.pip.close".to_string(),
+                        ],
+                    ) || has_pip)
+                    && (!list_mem(
+                        item.id.clone(),
+                        vec![
+                            "session.tab.close".to_string(),
+                            "session.tab.reopen".to_string(),
+                        ],
+                    ) || tabs_enabled)
+                    && (item.id != "session.tabs.toggle" || tabs_toggle_available)
+                    && (!list_mem(
+                        item.id.clone(),
+                        vec![
+                            "terminal.toggle".to_string(),
+                            "terminal.select".to_string(),
+                            "terminal.close".to_string(),
+                            "session.terminal".to_string(),
+                        ],
+                    ) || terminal_available)
+                    && (item.id != "terminal.close" || terminal_open)
+                    && !(home && list_mem(item.id.clone(), session_only.clone()))
+            },
+            commands,
+        ),
+    );
+    let setting_options = list_map(
+        |setting: PaletteSetting| {
+            make_item(MakeItem {
+                value: "setting:".to_string() + &setting.setting_id,
+                title: setting.setting_title.clone(),
+                category: Some(setting.setting_category.clone()),
+                search_text: Some(string_concat(
+                    " ".to_string(),
+                    setting.setting_keywords.clone(),
+                )),
+                search_footer: Some(
+                    "Settings \u{00b7} ".to_string() + &setting.setting_category,
+                ),
+                ..MakeItem::default()
+            })
+        },
+        args.settings.clone(),
+    );
+    let trimmed = crate::fuzzy::trim_rust(args.filter.clone());
+    let session_id = match parse_session_id(args.filter.clone()) {
+        Some(id) => Some(id),
+        None => {
+            if trimmed != ""
+                && list_exists(
+                    |session: SessionEntry| session.id == trimmed.clone(),
+                    args.sessions.clone(),
+                )
+            {
+                Some(trimmed.clone())
+            } else {
+                None
+            }
+        }
+    };
+    let matched = match session_id.clone() {
+        Some(id) => match list_find_opt(
+            |session: SessionEntry| session.id == id.clone(),
+            args.sessions.clone(),
+        ) {
+            Some(local) => Some(local),
+            None => match args.remote_session.clone() {
+                Some(session) if session.id == id => Some(session),
+                _ => None,
+            },
+        },
+        None => None,
+    };
+    let session_options = match matched {
+        None => Vec::new(),
+        Some(session) => {
+            let (raw_name, canonical) = match list_find_opt(
+                |project: (String, Option<String>, Option<String>)| {
+                    project.0 == session.project_id.clone()
+                },
+                args.projects.clone(),
+            ) {
+                Some(project) => (project.1, project.2),
+                None => (None, None),
+            };
+            let windows = crate::platform::is_windows();
+            let project_name = match canonical.clone() {
+                Some(c) if c == "/" => None,
+                _ => match raw_name.clone() {
+                    Some(name) if name != "" => Some(name),
+                    _ => Some(basename_of_path(
+                        windows,
+                        canonical.clone().unwrap_or_default(),
+                    )),
+                },
+            };
+            let basename = basename_of_path(windows, session.directory.clone());
+            let name = project_name.unwrap_or_default();
+            let label = if name != ""
+                && Some(session.directory.clone()) != canonical
+                && crate::fuzzy::lowercase_string(name.clone())
+                    != crate::fuzzy::lowercase_string(basename.clone())
+            {
+                name.clone() + " \u{00b7} " + &basename
+            } else if name == "" {
+                basename
+            } else {
+                name
+            };
+            let search_footer = (if session.archived {
+                "Archived session".to_string()
+            } else {
+                crate::i18n::tr("Session")
+            }) + &if label == "" {
+                "".to_string()
+            } else {
+                " \u{00b7} ".to_string() + &truncate_chars(30, label)
+            };
+            vec![make_item(MakeItem {
+                value: "session:".to_string() + &session.id,
+                title: session.title.clone(),
+                category: Some(crate::i18n::tr("Session")),
+                search_text: Some(trimmed.clone()),
+                search_footer: Some(search_footer),
+                ..MakeItem::default()
+            })]
+        }
+    };
+    let mut options = session_options;
+    options.extend(command_options);
+    options.extend(setting_options);
+    let dialog = create(CreateDialog {
+        theme: args.theme.clone(),
+        color_enabled: args.color_enabled,
+        kind: Some(Kind::Commands),
+        title: crate::i18n::tr("Commands"),
+        title_placeholder: Some(crate::i18n::tr("Search commands")),
+        flat: true,
+        filter_threshold: Some(0.7),
+        search_in_title: true,
+        no_match_view: if session_id.is_some() && args.searching {
+            Some("Searching session\u{2026}".to_string())
+        } else {
+            None
+        },
+        options: options,
+        ..CreateDialog::default()
+    });
+    State { filter: args.filter.clone(), ..dialog }
+}
+#[derive(Clone, Debug, PartialEq, Default, Drop)]
 pub struct ModelEntry {
     pub provider_id: String,
     pub provider_name: String,
@@ -571,88 +673,99 @@ pub struct ModelEntry {
     pub recent_rank: Option<i64>,
     pub favorite_rank: Option<i64>,
     pub family: Option<String>,
-    /* RT-TODO: record field dialogs/model.rs Row.version: models.dev family; with the
-         */ pub variants: Vec<String>,
+    pub variants: Vec<String>,
     pub facts_text: String,
-    /* RT-TODO: record field dialogs/model.rs facts: context, price or Free, release
-         */ pub deprecated: bool,
-    /* RT-TODO: record field dialogs/model.rs: deprecated models leave the catalog and
-         the free list, but a deprecated favorite/recent keeps its
-         Favorites/Recent row */
-}/* dialogs/model.rs unversioned: the title without its version
-   numbers, so GPT-6.2 Sol and GPT-6.1 Sol read the same while
-   gpt-oss-20b and gpt-oss-120b do not: a number goes unless a
-   letter or digit follows it. Words are the alphanumeric runs. */
-pub fn model_unversioned(title: String) {
-let chars = array_of_list (crate::fuzzy::codepoints (crate::fuzzy::lowercase_string( title)));
-  let is_digit = |cp| cp >= 0x30 && cp <= 0x39;
-  let is_alnum = is_unicode_alphanumeric;
-  let kept = buffer_create (string_length( title));
-  let mut at = 0;
-  while at < array_length( chars,  {
-    if (is_digit( chars[at])) { {
-      crate::fuzzy::encode_cp( kept,  chars[at]);
-      at += 1
+    pub deprecated: bool,
 }
-    else { {
-      let start = at;
-      while
-        at < array_length( chars)
-        && (is_digit( chars[at])
-           || (chars[at] == 0x2E
-              && at + 1 < array_length( chars)
-              && is_digit( chars[at + 1])))
-      {
-        at += 1
-      };
-      if at < array_length( chars) && is_alnum( chars[at],  {
-        for i in start..=at( - 1,  {
-          crate::fuzzy::encode_cp( kept, chars[I])
-})})
-  };
-  pub crate: :fuzzy::codepoints,
-  list_fold_left
-       (|(words, word) cp|          if is_alnum(cp) { (words, list_append(vec![cp], word))
-          } else { if word.is_empty() { (words, Vec::new())
-         } else { (list_append(vec![list_rev( word)], words), Vec::new()) }
-       (Vec::new(), Vec::new())
-  (|(words, word)|        list_rev (if word.is_empty() { words } else { list_append(vec![list_rev( word)], words)}) )}
-  list_map( (|word|{           let buf = buffer_create( 16);
-         list_iter( (crate::fuzzy::encode_cp( buf)),  word);
-         buffer_contents( buf) }), 
-  string_concat,  " ")
-
-/* dialog-model.tsx: title Select model, placeholder Search models,
-   category provider name (Free group last for opencode free models),
-   favorite marker * in the trailing slot, footer actions
-   connect integration ctrl+a / favorite ctrl+f. */
-/* dialogs/model.rs + dialogs/free_models.rs favorite action
-   title: It Reads The Selected Row (FavoriteNow), Not The
-   current model. On open the select focuses the current row
-   when it is listed, else its first row. */
-)}}}
-)}
-pub fn model_favorite_title<T1: Clone + Drop, T2: Clone + Drop>(options: crate::mini::Options, current: T1, current_identity: T2) {
-let visible =
-    group_order
-      (model_collapsed_visible( Vec::new((), 
-         (list_filter( (|item: Item| !item.disabled),  options)))));
-  let selected ={ 
-    let found =
-      match current_identity { /* RT-TODO: match arms/close */
-      Some(identity) =>           list_find_opt(
-            (|item: Item| item.model_identity = Some(identity)), 
-            visible, 
-      None) => (
-          match current { /* RT-TODO: match arms/close */
-          Some(value) =>               list_find_opt( (|item: Item| item.value = value), 
-                visible, 
-          None) => None});
-    match found { /* RT-TODO: match arms/close */
-    Some( _) as found => found,
-    None => list_nth_opt( visible,  0);
-  match selected { /* RT-TODO: match arms/close */
-  Some(item) if item.footer == Some("*") => "unfavorite", _ => "favorite"
+/* dialogs/model.rs unversioned: the title without its version
+   numbers. Words are the alphanumeric runs. */
+pub fn model_unversioned(title: String) -> String {
+    let chars = crate::fuzzy::codepoints(crate::fuzzy::lowercase_string(title.clone()));
+    let is_digit = |cp: i64| cp >= 0x30 && cp <= 0x39;
+    let mut kept = String::new();
+    let mut at = 0i64;
+    while at < chars.len() as i64 {
+        if !is_digit(chars[at as usize]) {
+            crate::fuzzy::encode_cp(&mut kept, chars[at as usize]);
+            at += 1;
+        } else {
+            let start = at;
+            while at < chars.len() as i64
+                && (is_digit(chars[at as usize])
+                    || (chars[at as usize] == 0x2E
+                        && at + 1 < chars.len() as i64
+                        && is_digit(chars[(at + 1) as usize])))
+            {
+                at += 1;
+            }
+            if at < chars.len() as i64 && is_unicode_alphanumeric(chars[at as usize]) {
+                for i in start..at {
+                    crate::fuzzy::encode_cp(&mut kept, chars[i as usize]);
+                }
+            }
+        }
+    }
+    let (words, word) = list_fold_left(
+        |acc: (Vec<Vec<i64>>, Vec<i64>), cp: i64| {
+            let (words, word) = acc;
+            if is_unicode_alphanumeric(cp) {
+                (words, list_append(vec![cp], word))
+            } else if word.is_empty() {
+                (words, Vec::new())
+            } else {
+                (list_append(vec![list_rev(word)], words), Vec::new())
+            }
+        },
+        (Vec::new(), Vec::new()),
+        crate::fuzzy::codepoints(kept),
+    );
+    let words = list_rev(if word.is_empty() {
+        words
+    } else {
+        list_append(vec![list_rev(word)], words)
+    });
+    string_concat(
+        " ".to_string(),
+        list_map(
+            |word: Vec<i64>| {
+                let mut buf = String::new();
+                for cp in word {
+                    crate::fuzzy::encode_cp(&mut buf, cp);
+                }
+                buf
+            },
+            words,
+        ),
+    )
 }
-
-}}}}  
+pub fn model_favorite_title(
+    options: Vec<Item>,
+    current: Option<String>,
+    current_identity: Option<(String, String)>,
+) -> String {
+    let visible = group_order(model_collapsed_visible(
+        Vec::new(),
+        list_filter(|item: Item| !item.disabled, options),
+    ));
+    let found = match current_identity {
+        Some(identity) => list_find_opt(
+            |item: Item| item.model_identity == Some(identity.clone()),
+            visible.clone(),
+        ),
+        None => match current {
+            Some(value) => list_find_opt(
+                |item: Item| item.value == value.clone(),
+                visible.clone(),
+            ),
+            None => None,
+        },
+    };
+    let selected = match found {
+        Some(found) => Some(found),
+        None => list_nth_opt(visible, 0),
+    };
+    match selected {
+        Some(item) if item.footer == Some("*".to_string()) => "unfavorite".to_string(),
+        _ => "favorite".to_string(),
+    }
+}

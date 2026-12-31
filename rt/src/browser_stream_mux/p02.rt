@@ -1,60 +1,765 @@
 // Ported from lib/browser_stream_mux.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn feed_binary<T0: Drop, T1: Drop>(mux: T0, raw: T1) {
-let closed = with_mux mux (|()| mux.closed);
-  if !closed { {
-    heard mux;
-    pub crate: :browser_stream_wire::Wire_protocol_error message => Err(message)),
-    with
-    Err(message) => protocol_fail mux message,
-    Ok(frame) => (
-        match frame { /* RT-TODO: match arms/close */
-        crate::browser_stream_wire::Open { stream_id; host; port; initial_window }
-          =>             handle_open mux stream_id host port initial_window,
-        crate::browser_stream_wire::Data { stream_id; data } =>             handle_data mux stream_id data,
-        crate::browser_stream_wire::Window_update { stream_id; delta } =>             handle_window_update mux stream_id delta,
-        crate::browser_stream_wire::Fin { stream_id } => handle_fin mux stream_id,
-        crate::browser_stream_wire::Reset { stream_id; _ } =>             handle_reset mux stream_id,
-        crate::browser_stream_wire::Ping { token } =>             with_mux mux (|()|                 enqueue_control_locked mux
-                  (crate::browser_stream_wire::Pong { token }))
-        crate::browser_stream_wire::Pong(_) => (),
-        crate::browser_stream_wire::Goaway { reason; _ } =>             shutdown mux 1000
-              (if reason = "" { "peer goaway" } else { reason }
-              false
-        crate::browser_stream_wire::Opened(_) =>             protocol_fail mux "Client may not send OPENED frames.")
-}}}}
-pub fn feed_text<T0: Drop>(mux: T0) {
-let closed = with_mux mux (|()| mux.closed);
-  if !closed { {
-    heard mux;
-    protocol_fail mux
-      "Text WebSocket frames are not permitted on browser stream tunnel."
-}}}
-pub fn socket_closed<T0: Drop, T1: Drop, T2: Drop>(mux: T0, code: T1, reason: T2) /* RT-TODO: labelled/optional params */ {
-shutdown mux code reason false
-}
-pub fn socket_error<T0: Drop, T1: Drop>(mux: T0, message: T1) {
-shutdown mux 1006 message true
-}
-pub fn pong<T0: Drop>(mux: T0) {
-heard mux
+// Part p02: target socket threads, frame handlers, public surface.
+use std::collections::{HashMap, VecDeque};
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::sync::Arc;
 
-/** ServerMux.close: best-effort GOAWAY, then shutdown with the
-    attachment close code. */
-}
-pub fn close<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(code: T0, close_attachment_closed: T1, reason: T2, mux: T3) /* RT-TODO: labelled/optional params */ {
-let closed = with_mux mux (|()| mux.closed);
-  if !closed { {
-    if mux.socket.ready_state () == ws_open {
-      (/* RT-TODO: try/exception => Result match */ { let _ =
-           (mux.socket.send
-              (crate::browser_stream_wire::encode_frame((crate::browser_stream_wire::Goaway
-                    {
-                      code =
-                        crate::browser_stream_wire::Reset_code.attachment_closed;
-                      reason;
-                    })))) with _ => () };
-    shutdown mux code reason false
-}}
+use super::*;
+use crate::browser_stream_wire as wire;
 
-}}
+fn bytes_of(text: &str) -> Vec<u8> {
+    text.chars().map(|c| c as u32 as u8).collect()
+}
+fn string_of(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| *b as char).collect()
+}
+
+/* --- target socket threads --- */
+
+pub fn stream_writer_thread(
+    mux: Mux,
+    stream_id: i64,
+    shared: Arc<StreamShared>,
+    fd: Arc<TcpStream>,
+) {
+    loop {
+        let item = {
+            let mut inner = shared.inner.lock();
+            loop {
+                if inner.closed {
+                    break None;
+                }
+                if let Some(item) = inner.write_queue.pop_front() {
+                    break Some(item);
+                }
+                inner = shared.write_condition.wait(inner);
+            }
+        };
+        match item {
+            None => return,
+            Some(WriteItem::Write_fin) => {
+                let _ = fd.shutdown(std::net::Shutdown::Write);
+            }
+            Some(WriteItem::Write_data(data)) => {
+                let outcome = (&*fd)
+                    .write_all(&bytes_of(&data))
+                    .map_err(|error| error.to_string());
+                let length = byte_len(&data);
+                let mut state = mux.inner.state.lock();
+                let present = state.streams.contains_key(&stream_id);
+                if present {
+                    let stream = state.streams.get_mut(&stream_id).unwrap();
+                    if stream.inbound_pending_bytes >= length {
+                        stream.inbound_pending_bytes -= length;
+                        release_bytes_locked(&mux, &mut state, length);
+                    }
+                }
+                let active = !state.closed
+                    && matches!(
+                        state.streams.get(&stream_id),
+                        Some(stream)
+                            if stream.status == StreamStatus::Open
+                    );
+                if active {
+                    match outcome {
+                        Err(message) => {
+                            cleanup_stream_locked(
+                                &mux,
+                                &mut state,
+                                stream_id,
+                                Some((
+                                    wire::reset_code::internal_error,
+                                    slice_reason(&message),
+                                )),
+                            );
+                        }
+                        Ok(()) => {
+                            let stream =
+                                state.streams.get_mut(&stream_id).unwrap();
+                            stream.consumed_since_credit += length;
+                            if !stream.inbound_fin_received
+                                && stream.consumed_since_credit
+                                    >= mux.inner.cfg.credit_batch_bytes
+                            {
+                                let delta = stream.consumed_since_credit;
+                                stream.consumed_since_credit = 0;
+                                stream.recv_window += delta;
+                                enqueue_control_locked(
+                                    &mux,
+                                    &mut state,
+                                    &wire::Frame::Window_update {
+                                        stream_id,
+                                        delta,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn stream_reader_thread(mux: Mux, stream_id: i64, fd: Arc<TcpStream>) {
+    /* The OCaml reader selects with a 0.1s timeout then reads; a
+       read timeout is the same readiness shape here. */
+    let _ = fd.set_read_timeout(Some(std::time::Duration::from_millis(100)));
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        let (closed, status, paused) = {
+            let state = mux.inner.state.lock();
+            match state.streams.get(&stream_id) {
+                Some(stream) => (state.closed, stream.status, stream.paused),
+                None => (state.closed, StreamStatus::Closed, false),
+            }
+        };
+        if closed || status == StreamStatus::Closed {
+            return;
+        }
+        if paused {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            continue;
+        }
+        match (&*fd).read(&mut buffer) {
+            Ok(0) => {
+                let mut state = mux.inner.state.lock();
+                let active = !state.closed
+                    && matches!(
+                        state.streams.get(&stream_id),
+                        Some(stream)
+                            if stream.status == StreamStatus::Open
+                    );
+                if active {
+                    state
+                        .streams
+                        .get_mut(&stream_id)
+                        .unwrap()
+                        .outbound_fin_pending = true;
+                    mark_writable_locked(&mux, &mut state, stream_id);
+                }
+                return;
+            }
+            Ok(count) => {
+                let chunk = string_of(&buffer[..count]);
+                let keep_going = {
+                    let mut state = mux.inner.state.lock();
+                    let active = !state.closed
+                        && matches!(
+                            state.streams.get(&stream_id),
+                            Some(stream)
+                                if stream.status == StreamStatus::Open
+                        );
+                    if !active {
+                        false
+                    } else if !reserve_bytes_locked(
+                        &mux,
+                        &mut state,
+                        count as i64,
+                    ) {
+                        cleanup_stream_locked(
+                            &mux,
+                            &mut state,
+                            stream_id,
+                            Some((
+                                wire::reset_code::limit_exceeded,
+                                "Attachment buffer limit exceeded."
+                                    .to_string(),
+                            )),
+                        );
+                        false
+                    } else {
+                        let stream =
+                            state.streams.get_mut(&stream_id).unwrap();
+                        stream.outbound_chunks.push_back(chunk);
+                        stream.outbound_bytes += count as i64;
+                        if stream.outbound_bytes
+                            >= mux
+                                .inner
+                                .cfg
+                                .stream_outbound_high_water_bytes
+                            || stream.send_window == 0
+                        {
+                            stream.paused = true;
+                        }
+                        mark_writable_locked(&mux, &mut state, stream_id);
+                        true
+                    }
+                };
+                if !keep_going {
+                    return;
+                }
+            }
+            Err(error)
+                if error.kind() == std::io::ErrorKind::WouldBlock
+                    || error.kind() == std::io::ErrorKind::TimedOut
+                    || error.kind() == std::io::ErrorKind::Interrupted =>
+            {
+                continue;
+            }
+            Err(error) => {
+                let mut state = mux.inner.state.lock();
+                let active = !state.closed
+                    && matches!(
+                        state.streams.get(&stream_id),
+                        Some(stream)
+                            if stream.status == StreamStatus::Open
+                    );
+                if active {
+                    cleanup_stream_locked(
+                        &mux,
+                        &mut state,
+                        stream_id,
+                        Some((
+                            wire::reset_code::internal_error,
+                            slice_reason(&error.to_string()),
+                        )),
+                    );
+                }
+                return;
+            }
+        }
+    }
+}
+
+/* --- frame handlers --- */
+
+enum OpenAction {
+    Done,
+    Protocol_fail(String),
+    Connect(Arc<StreamShared>),
+}
+
+pub fn handle_open(
+    mux: &Mux,
+    stream_id: i64,
+    host: String,
+    port: i64,
+    initial_window: i64,
+) {
+    let action = {
+        let mut state = mux.inner.state.lock();
+        if state.streams.contains_key(&stream_id) {
+            OpenAction::Protocol_fail(format!(
+                "Duplicate streamID {}.",
+                stream_id
+            ))
+        } else if state.streams.len() as i64 >= mux.inner.cfg.max_streams
+            || state.pending_connects >= mux.inner.cfg.max_pending_connects
+        {
+            enqueue_control_locked(
+                mux,
+                &mut state,
+                &wire::Frame::Reset {
+                    stream_id,
+                    code: wire::reset_code::limit_exceeded,
+                    reason: "Browser attachment stream limit exceeded."
+                        .to_string(),
+                },
+            );
+            OpenAction::Done
+        } else if !try_acquire_stream(&mux.inner.cfg.global_limits) {
+            enqueue_control_locked(
+                mux,
+                &mut state,
+                &wire::Frame::Reset {
+                    stream_id,
+                    code: wire::reset_code::limit_exceeded,
+                    reason: "Server browser stream capacity reached."
+                        .to_string(),
+                },
+            );
+            OpenAction::Done
+        } else if !try_acquire_pending_connect(&mux.inner.cfg.global_limits)
+        {
+            release_stream(&mux.inner.cfg.global_limits);
+            enqueue_control_locked(
+                mux,
+                &mut state,
+                &wire::Frame::Reset {
+                    stream_id,
+                    code: wire::reset_code::limit_exceeded,
+                    reason: "Server pending connect capacity reached."
+                        .to_string(),
+                },
+            );
+            OpenAction::Done
+        } else {
+            state.pending_connects += 1;
+            let shared = StreamShared::new();
+            state.streams.insert(
+                stream_id,
+                StreamState {
+                    id: stream_id,
+                    status: StreamStatus::Connecting,
+                    target: None,
+                    send_window: initial_window,
+                    recv_window: mux.inner.cfg.stream_window_bytes,
+                    consumed_since_credit: 0,
+                    inbound_pending_bytes: 0,
+                    outbound_chunks: VecDeque::new(),
+                    outbound_offset: 0,
+                    outbound_bytes: 0,
+                    outbound_fin_pending: false,
+                    outbound_fin_sent: false,
+                    inbound_fin_received: false,
+                    paused: false,
+                    in_round_robin: false,
+                    shared: shared.clone(),
+                },
+            );
+            OpenAction::Connect(shared)
+        }
+    };
+    match action {
+        OpenAction::Done => {}
+        OpenAction::Protocol_fail(reason) => protocol_fail(mux, &reason),
+        OpenAction::Connect(shared) => {
+            let mux = mux.clone();
+            std::thread::spawn(move || {
+                let cancelled_mux = mux.clone();
+                let cancelled: Arc<dyn Fn() -> bool + Send + Sync + Drop> =
+                    Arc::new(move || {
+                        let state = cancelled_mux.inner.state.lock();
+                        state.closed
+                            || !matches!(
+                                state.streams.get(&stream_id),
+                                Some(stream)
+                                    if stream.status
+                                        == StreamStatus::Connecting
+                            )
+                    });
+                match (mux.inner.connect)(host, port, cancelled) {
+                    Ok(fd) => {
+                        let fd = Arc::new(fd);
+                        let accepted = {
+                            let mut state = mux.inner.state.lock();
+                            let connecting = !state.closed
+                                && matches!(
+                                    state.streams.get(&stream_id),
+                                    Some(stream)
+                                        if stream.status
+                                            == StreamStatus::Connecting
+                                );
+                            if !connecting {
+                                false
+                            } else {
+                                state.pending_connects =
+                                    (state.pending_connects - 1).max(0);
+                                release_pending_connect(
+                                    &mux.inner.cfg.global_limits,
+                                );
+                                let stream =
+                                    state.streams.get_mut(&stream_id).unwrap();
+                                stream.status = StreamStatus::Open;
+                                stream.target = Some(fd.clone());
+                                let initial_window = stream.recv_window;
+                                enqueue_control_locked(
+                                    &mux,
+                                    &mut state,
+                                    &wire::Frame::Opened {
+                                        stream_id,
+                                        initial_window,
+                                    },
+                                );
+                                true
+                            }
+                        };
+                        if accepted {
+                            let writer_mux = mux.clone();
+                            let writer_fd = fd.clone();
+                            std::thread::spawn(move || {
+                                stream_writer_thread(
+                                    writer_mux,
+                                    stream_id,
+                                    shared,
+                                    writer_fd,
+                                )
+                            });
+                            std::thread::spawn(move || {
+                                stream_reader_thread(mux, stream_id, fd)
+                            });
+                        } else {
+                            let _ = fd.shutdown(std::net::Shutdown::Both);
+                        }
+                    }
+                    Err(error) => {
+                        let mut state = mux.inner.state.lock();
+                        let connecting = !state.closed
+                            && matches!(
+                                state.streams.get(&stream_id),
+                                Some(stream)
+                                    if stream.status
+                                        == StreamStatus::Connecting
+                            );
+                        if connecting {
+                            cleanup_stream_locked(
+                                &mux,
+                                &mut state,
+                                stream_id,
+                                Some((
+                                    if error.denied {
+                                        wire::reset_code::policy_denied
+                                    } else {
+                                        wire::reset_code::connect_failed
+                                    },
+                                    slice_reason(&error.message),
+                                )),
+                            );
+                        }
+                    }
+                }
+            });
+        }
+    }
+}
+
+pub fn handle_data(mux: &Mux, stream_id: i64, data: String) {
+    let mut state = mux.inner.state.lock();
+    let Some(stream) = state.streams.get(&stream_id) else {
+        return;
+    };
+    if stream.status != StreamStatus::Open
+        || stream.target.is_none()
+        || stream.inbound_fin_received
+    {
+        cleanup_stream_locked(
+            mux,
+            &mut state,
+            stream_id,
+            Some((
+                wire::reset_code::protocol_error,
+                "DATA on non-writable stream.".to_string(),
+            )),
+        );
+        return;
+    }
+    let length = byte_len(&data);
+    if length > stream.recv_window {
+        cleanup_stream_locked(
+            mux,
+            &mut state,
+            stream_id,
+            Some((
+                wire::reset_code::protocol_error,
+                "Stream receive window exceeded.".to_string(),
+            )),
+        );
+    } else if !reserve_bytes_locked(mux, &mut state, length) {
+        cleanup_stream_locked(
+            mux,
+            &mut state,
+            stream_id,
+            Some((
+                wire::reset_code::limit_exceeded,
+                "Attachment inbound buffer limit exceeded.".to_string(),
+            )),
+        );
+    } else {
+        let stream = state.streams.get_mut(&stream_id).unwrap();
+        stream.recv_window -= length;
+        stream.inbound_pending_bytes += length;
+        stream.shared.push(WriteItem::Write_data(data));
+    }
+}
+
+pub fn handle_window_update(mux: &Mux, stream_id: i64, delta: i64) {
+    let mut state = mux.inner.state.lock();
+    let Some(stream) = state.streams.get(&stream_id) else {
+        return;
+    };
+    if stream.status == StreamStatus::Closed {
+        return;
+    }
+    if stream.send_window + delta > wire::max_stream_window_bytes {
+        cleanup_stream_locked(
+            mux,
+            &mut state,
+            stream_id,
+            Some((
+                wire::reset_code::protocol_error,
+                "Send window overflow.".to_string(),
+            )),
+        );
+        return;
+    }
+    let stream = state.streams.get_mut(&stream_id).unwrap();
+    stream.send_window += delta;
+    if stream.status == StreamStatus::Open {
+        mark_writable_locked(mux, &mut state, stream_id);
+        if let Some(stream) = state.streams.get_mut(&stream_id) {
+            if stream.paused
+                && stream.outbound_bytes
+                    <= mux.inner.cfg.stream_outbound_low_water_bytes
+                && stream.send_window > 0
+            {
+                stream.paused = false;
+            }
+        }
+    }
+}
+
+pub fn handle_fin(mux: &Mux, stream_id: i64) {
+    let mut state = mux.inner.state.lock();
+    let active = matches!(
+        state.streams.get(&stream_id),
+        Some(stream)
+            if stream.status == StreamStatus::Open
+                && stream.target.is_some()
+                && !stream.inbound_fin_received
+    );
+    if active {
+        let stream = state.streams.get_mut(&stream_id).unwrap();
+        stream.inbound_fin_received = true;
+        stream.shared.push(WriteItem::Write_fin);
+        maybe_finish_stream_locked(mux, &mut state, stream_id);
+    }
+}
+
+pub fn handle_reset(mux: &Mux, stream_id: i64) {
+    let mut state = mux.inner.state.lock();
+    if state.streams.contains_key(&stream_id) {
+        cleanup_stream_locked(mux, &mut state, stream_id, None);
+    }
+}
+
+/* --- public surface --- */
+
+pub fn random_token() -> String {
+    let bytes = std::panic::catch_unwind(|| {
+        crate::platform::process::random_bytes(8)
+    });
+    match bytes {
+        Ok(bytes) if bytes.len() >= 8 => string_of(&bytes[..8]),
+        _ => {
+            let seed = (now_seconds() * 1_000_000.0) as i64;
+            let bytes: Vec<u8> = (0..8)
+                .map(|i| ((seed >> (i * 8)) & 0xff) as u8)
+                .collect();
+            string_of(&bytes)
+        }
+    }
+}
+
+pub fn heartbeat_thread(mux: &Mux) {
+    if mux.inner.cfg.heartbeat_interval_ms <= 0 {
+        return;
+    }
+    let mux = mux.clone();
+    std::thread::spawn(move || {
+        let interval = std::time::Duration::from_millis(
+            mux.inner.cfg.heartbeat_interval_ms.max(0) as u64,
+        );
+        let timeout =
+            mux.inner.cfg.heartbeat_timeout_ms as f64 / 1000.0;
+        loop {
+            std::thread::sleep(interval);
+            enum Action {
+                Stop,
+                Timeout,
+                Beat,
+            }
+            let action = {
+                let state = mux.inner.state.lock();
+                if state.heartbeat_stopped || state.closed {
+                    Action::Stop
+                } else if now_seconds() - state.last_heard > timeout {
+                    Action::Timeout
+                } else {
+                    Action::Beat
+                }
+            };
+            match action {
+                Action::Stop => return,
+                Action::Timeout => {
+                    shutdown(&mux, 1001, "heartbeat timeout", true);
+                    return;
+                }
+                Action::Beat => {
+                    if (mux.inner.socket.ready_state)() == ws_open {
+                        (mux.inner.socket.ping)();
+                        let mut state = mux.inner.state.lock();
+                        enqueue_control_locked(
+                            &mux,
+                            &mut state,
+                            &wire::Frame::Ping { token: random_token() },
+                        );
+                    }
+                }
+            }
+        }
+    });
+}
+
+/* Server-side multiplexed stream owner bound to one live desktop
+   browser attachment. [on_closed] runs once when the mux shuts
+   down, whatever closed it.
+   OCaml: create_server_mux ~socket ~policy ?connect
+   ?(connect_timeout_ms = 10_000) ?stream_window_bytes ...
+   ~on_closed (). The config optionals ride in [options]. */
+pub fn create_server_mux(
+    socket: Socket,
+    policy: Arc<crate::browser_egress::Policy>,
+    connect: Option<ConnectFn>,
+    connect_timeout_ms: i64,
+    options: ConfigOptions,
+    on_closed: Arc<dyn Fn(CloseInfo) + Send + Sync + Drop>,
+) -> Mux {
+    let cfg = resolve_config(options);
+    let connect: ConnectFn = match connect {
+        Some(connect) => connect,
+        None => {
+            let policy = policy.clone();
+            Arc::new(move |host: String, port: i64, cancelled| {
+                crate::browser_egress::resolve_and_connect(
+                    &policy,
+                    &host,
+                    port,
+                    &|| cancelled(),
+                    connect_timeout_ms,
+                )
+            })
+        }
+    };
+    let mux = Mux {
+        inner: Arc::new(MuxInner {
+            socket,
+            cfg,
+            policy,
+            connect,
+            on_closed,
+            state: std::sync::Mutex::new(MuxState {
+                closed: false,
+                attachment_bytes: 0,
+                pending_connects: 0,
+                streams: HashMap::new(),
+                control_queue: VecDeque::new(),
+                round_robin: VecDeque::new(),
+                writer_closed: false,
+                pumping: false,
+                drain_scheduled: false,
+                last_heard: now_seconds(),
+                heartbeat_stopped: false,
+            }),
+        }),
+    };
+    heartbeat_thread(&mux);
+    mux
+}
+
+pub fn create_server_mux_default(
+    socket: Socket,
+    policy: Arc<crate::browser_egress::Policy>,
+    on_closed: Arc<dyn Fn(CloseInfo) + Send + Sync + Drop>,
+) -> Mux {
+    create_server_mux(
+        socket,
+        policy,
+        None,
+        10_000,
+        config_options(),
+        on_closed,
+    )
+}
+
+pub fn is_closed(mux: &Mux) -> bool {
+    mux.inner.state.lock().closed
+}
+pub fn active_streams(mux: &Mux) -> i64 {
+    mux.inner.state.lock().streams.len() as i64
+}
+pub fn buffered_bytes(mux: &Mux) -> i64 {
+    mux.inner.state.lock().attachment_bytes
+}
+
+pub fn heard(mux: &Mux) {
+    mux.inner.state.lock().last_heard = now_seconds();
+}
+
+pub fn feed_binary(mux: &Mux, raw: &str) {
+    if is_closed(mux) {
+        return;
+    }
+    heard(mux);
+    match wire::decode_frame(raw) {
+        Err(wire::Wire_protocol_error(message)) => {
+            protocol_fail(mux, &message)
+        }
+        Ok(frame) => match frame {
+            wire::Frame::Open { stream_id, host, port, initial_window } => {
+                handle_open(mux, stream_id, host, port, initial_window)
+            }
+            wire::Frame::Data { stream_id, data } => {
+                handle_data(mux, stream_id, data)
+            }
+            wire::Frame::Window_update { stream_id, delta } => {
+                handle_window_update(mux, stream_id, delta)
+            }
+            wire::Frame::Fin { stream_id } => handle_fin(mux, stream_id),
+            wire::Frame::Reset { stream_id, .. } => {
+                handle_reset(mux, stream_id)
+            }
+            wire::Frame::Ping { token } => {
+                let mut state = mux.inner.state.lock();
+                enqueue_control_locked(
+                    mux,
+                    &mut state,
+                    &wire::Frame::Pong { token },
+                );
+            }
+            wire::Frame::Pong { .. } => {}
+            wire::Frame::Goaway { reason, .. } => shutdown(
+                mux,
+                1000,
+                if reason.is_empty() { "peer goaway" } else { &reason },
+                false,
+            ),
+            wire::Frame::Opened { .. } => {
+                protocol_fail(mux, "Client may not send OPENED frames.")
+            }
+        },
+    }
+}
+
+pub fn feed_text(mux: &Mux) {
+    if !is_closed(mux) {
+        heard(mux);
+        protocol_fail(
+            mux,
+            "Text WebSocket frames are not permitted on browser stream tunnel.",
+        );
+    }
+}
+
+pub fn socket_closed(mux: &Mux, code: i64, reason: &str) {
+    shutdown(mux, code, reason, false);
+}
+
+pub fn socket_error(mux: &Mux, message: &str) {
+    shutdown(mux, 1006, message, true);
+}
+
+pub fn pong(mux: &Mux) {
+    heard(mux);
+}
+
+/* ServerMux.close: best-effort GOAWAY, then shutdown with the
+   attachment close code.
+   OCaml: close ?(code = close_attachment_closed)
+   ?(reason = "attachment closed") mux. */
+pub fn close(mux: &Mux, code: i64, reason: &str) {
+    if !is_closed(mux) {
+        if (mux.inner.socket.ready_state)() == ws_open {
+            let _ = (mux.inner.socket.send)(encode(&wire::Frame::Goaway {
+                code: wire::reset_code::attachment_closed,
+                reason: reason.to_string(),
+            }));
+        }
+        shutdown(mux, code, reason, false);
+    }
+}
+
+pub fn close_default(mux: &Mux) {
+    close(mux, close_attachment_closed, "attachment closed");
+}

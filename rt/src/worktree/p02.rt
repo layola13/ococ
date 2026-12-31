@@ -76,13 +76,58 @@ pub fn default_directory(data_dir: &str, project_id: &str) -> String {
 
 // ---------- git strategy (worktree/git.ts + git.ts worktree ops) ----------
 
-/* Subprocess capture (pipe/spawn/waitpid) is a loud RT-STUB per
-   rt/C-SHIM.md until the C shim lands; never std::process::Command.
-   The OCaml original: pipes for stdout/stderr, stdin from devnull,
-   GIT_TERMINAL_PROMPT=0 / GCM_INTERACTIVE=never, stderr drained
-   concurrently, ECHILD treated as exit 0, spawn ENOENT as 127. */
-pub fn run_capture(_cwd: &str, _argv: &[String]) -> (i64, String, String) {
-    panic!("RT-STUB: worktree run_capture subprocess pipe/spawn/waitpid (C shim)")
+/* Subprocess capture via crate::cshim (rt/C-SHIM.md): pipes for
+   stdout/stderr, stdin from devnull, GIT_TERMINAL_PROMPT=0 /
+   GCM_INTERACTIVE=never, stderr drained concurrently, ECHILD
+   treated as exit 0, spawn failure as 127 (OCaml run_capture
+   folds Unix_error to (127, "", "")). cwd is not applied here;
+   git_run passes it through git -C, as the original. */
+pub fn run_capture(_cwd: &str, argv: &[String]) -> (i64, String, String) {
+    use std::io::Read;
+    use std::os::unix::io::FromRawFd;
+    let mut env: Vec<String> = std::env::vars()
+        .map(|(k, v)| format!("{}={}", k, v))
+        .filter(|entry| {
+            !entry.starts_with("GIT_TERMINAL_PROMPT=")
+                && !entry.starts_with("GCM_INTERACTIVE=")
+        })
+        .collect();
+    env.push("GIT_TERMINAL_PROMPT=0".to_string());
+    env.push("GCM_INTERACTIVE=never".to_string());
+    let child = match crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv: argv.to_vec(),
+        env: Some(env),
+        cwd: None,
+        stdin: crate::cshim::Stdio::Null,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Pipe,
+    }) {
+        Ok(child) => child,
+        Err(_) => return (127, String::new(), String::new()),
+    };
+    let read_all = |fd: Option<i32>| -> String {
+        match fd {
+            None => String::new(),
+            Some(fd) => {
+                let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+                let mut buf = Vec::new();
+                let _ = file.read_to_end(&mut buf);
+                String::from_utf8_lossy(&buf).into_owned()
+            }
+        }
+    };
+    let stderr_fd = child.stderr;
+    let err_thread = std::thread::spawn(move || read_all(stderr_fd));
+    let stdout = read_all(child.stdout);
+    let stderr = err_thread.join().unwrap_or_default();
+    let exit_code = match child.wait() {
+        Ok(crate::cshim::ExitStatus::Exited(code)) => code as i64,
+        Ok(_) => 1,
+        // ECHILD (10): already reaped; output complete at pipe EOF.
+        Err(e) if e.errno == 10 => 0,
+        Err(_) => 127,
+    };
+    (exit_code, stdout, stderr)
 }
 
 pub fn git_run(cwd: &str, args: &[&str]) -> (i64, String, String) {
@@ -383,14 +428,97 @@ pub fn get_strategy(settings: &Settings, id: &str) -> Result<Strategy, Error> {
    exit code: "Command failed: bash -lc <command>: Unknown:
    ChildProcess.exitCode (bash -lc <command>)".
 
-   Subprocess spawn/waitpid is a loud RT-STUB per rt/C-SHIM.md. */
+   Spawn/waitpid via crate::cshim (rt/C-SHIM.md); chdir failure
+   is not optional in the shim, so a bad cwd surfaces as the
+   spawn-error exit-127 report instead of being swallowed. */
 pub fn run_start_command_in(
-    _command: &str,
-    _cwd: &str,
-    _source_directory: &str,
-    _directory: &str,
+    command: &str,
+    cwd: &str,
+    source_directory: &str,
+    directory: &str,
 ) -> Result<(), Error> {
-    panic!("RT-STUB: worktree run_start_command_in subprocess spawn/waitpid (C shim)")
+    use std::os::unix::io::AsRawFd;
+    let err_file = std::env::temp_dir().join(format!(
+        "opencode-worktree-start{}-{}.err",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let err_handle = std::fs::File::create(&err_file).ok();
+    let stderr_stdio = match &err_handle {
+        Some(file) => crate::cshim::Stdio::Fd(file.as_raw_fd()),
+        None => crate::cshim::Stdio::Inherit,
+    };
+    let mut env: Vec<String> = std::env::vars()
+        .map(|(k, v)| format!("{}={}", k, v))
+        .filter(|entry| {
+            !entry.starts_with("OPENCODE_WORKTREE_BASE=")
+                && !entry.starts_with("OPENCODE_WORKTREE_PATH=")
+        })
+        .collect();
+    env.push(format!("OPENCODE_WORKTREE_BASE={}", source_directory));
+    env.push(format!("OPENCODE_WORKTREE_PATH={}", directory));
+    let (status, spawn_error) = match crate::cshim::spawn(
+        &crate::cshim::SpawnOptions {
+            argv: vec![
+                "bash".to_string(),
+                "-lc".to_string(),
+                command.to_string(),
+            ],
+            env: Some(env),
+            cwd: Some(cwd.to_string()),
+            stdin: crate::cshim::Stdio::Inherit,
+            stdout: crate::cshim::Stdio::Null,
+            stderr: stderr_stdio,
+        },
+    ) {
+        Ok(child) => (
+            child
+                .wait()
+                .unwrap_or(crate::cshim::ExitStatus::Exited(127)),
+            None,
+        ),
+        Err(e) => (
+            crate::cshim::ExitStatus::Exited(127),
+            Some(e.message()),
+        ),
+    };
+    drop(err_handle);
+    let stderr = match spawn_error {
+        Some(message) => message,
+        None => std::fs::read(&err_file)
+            .map(|bytes| {
+                let capped = &bytes[..bytes.len().min(4 * 1024 * 1024)];
+                trim(&String::from_utf8_lossy(capped))
+            })
+            .unwrap_or_default(),
+    };
+    let _ = std::fs::remove_file(&err_file);
+    match status {
+        crate::cshim::ExitStatus::Exited(0) => Ok(()),
+        crate::cshim::ExitStatus::Exited(code) => Err(Error::Operation {
+            message: format!(
+                "Command failed (exit {}): bash -lc {}{}",
+                code,
+                command,
+                if stderr.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", stderr)
+                }
+            ),
+            force_required: None,
+        }),
+        _ => Err(Error::Operation {
+            message: format!(
+                "Command failed: bash -lc {}: Unknown: ChildProcess.exitCode (bash -lc {})",
+                command, command
+            ),
+            force_required: None,
+        }),
+    }
 }
 
 pub fn create(

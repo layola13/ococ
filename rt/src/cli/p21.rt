@@ -3,744 +3,905 @@
 use super::*;
 pub type RtAny = String;
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn run_remote(endpoint: RtAny, options: crate::run_cmd::Options, sink: RtAny, directory: &str, piped: RtAny) -> RtAny {
-      let base =
-        let url = endpoint.url ;
-        if rt_string_length(url) > 0 && url[rt_string_length(url) - 1] == b'/' {
-          rt_string_sub(url, 0, (rt_string_length(url) - 1))
-        } else { url
-       } ;
-      let headers =
-        rt_append(crate::service::auth_headers(endpoint), vec![ ("content-type", "application/json"),
-            ("x-opencode-directory", directory) ])
-      ;
-      let request = |method_, path, body|
-        let curl_argv = |_config|
-          rt_append(rt_append(vec![ "curl", "-sS", "-i", "--max-time", "30", "-X", method_ ], rt_list_concat_map((|(name, value)| vec![ "-H", rt_cat(name, ": ") + value ]), headers)), rt_append((match body {
-              Some(_) => ( vec![ "--data-binary", "@-" ]
-             ),  None => ( vec![]) } ), [ base + path ]))
-        ;
-        match
-          crate::http_engine::request(method_, (base + path), headers, body, 0, curl_argv, (rt_unix_gettimeofday() + 30.0), ())
+// OCaml Unix stdlib shapes used across cli parts (process status,
+// Unix_error, open flags, sockaddr). Subprocess/pty/termios operations
+// themselves stay loud RT-STUBs in the rt_unix_* helpers (C shim,
+// rt/C-SHIM.md); these are only the value shapes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub enum RtProcessStatus { WEXITED(i64), WSIGNALED(i64), WSTOPPED(i64) }
+pub use RtProcessStatus::{WEXITED, WSIGNALED, WSTOPPED};
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub enum RtUnixErrorKind { ENOENT, EAGAIN, EINTR, EPERM, EPIPE, ESRCH, EADDRINUSE }
+pub use RtUnixErrorKind::{EADDRINUSE, EAGAIN, EINTR, ENOENT, EPERM, EPIPE, ESRCH};
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Unix_error(pub (RtUnixErrorKind, String, String));
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum RtSockAddr { ADDR_INET((String, i64)) }
+pub use RtSockAddr::ADDR_INET;
+pub const O_RDONLY: i64 = 0;
+pub const O_WRONLY: i64 = 1;
+pub const O_CREAT: i64 = 64;
+pub const O_TRUNC: i64 = 512;
+pub const O_CLOEXEC: i64 = 524288;
+pub const PF_INET: i64 = 2;
+pub const SOCK_STREAM: i64 = 1;
+pub const SO_REUSEADDR: i64 = 2;
+pub fn rt_i64_to_float(v: i64) -> f64 { v as f64 }
+pub fn rt_notty_winsize(_fd: i64) -> Option<(i64, i64)> {
+    panic!("RT-STUB: Notty_unix.winsize termios (C shim)")
+}
+
+// Typed command helpers (RT-TODO: sibling parse_spec/error_exit/
+// value_of/has_bool/require_positionals signatures are still RtAny;
+// these preserve the OCaml semantics for the common shapes and are
+// replaced once the sibling signatures land).
+pub fn rt_value_of(parsed: &Parsed, name: &str) -> Option<String> {
+    parsed
+        .values
+        .iter()
+        .find(|(flag, _)| flag == name)
+        .map(|(_, value)| value.clone())
+}
+pub fn rt_has_bool(parsed: &Parsed, name: &str) -> bool {
+    parsed.bools.iter().any(|flag| flag == name)
+}
+pub fn rt_error_exit(help: &str, message: &str) -> i64 {
+    print_string(help);
+    if message.starts_with('\n')
+        || (message.len() > 1 && message.starts_with("S\n"))
+    {
+        eprint!("\nERROR{}\n", message);
+    } else {
+        eprint!("\nERROR\n  {}\n", message);
+    }
+    // RT-TODO: print_logs_failed sibling signature is RtAny.
+    1
+}
+pub fn rt_positional_error(max: i64, parsed: &Parsed) -> Option<String> {
+    if (parsed.positionals.len() as i64) <= max {
+        None
+    } else {
+        let extras: Vec<String> = parsed
+            .positionals
+            .iter()
+            .skip(max as usize)
+            .cloned()
+            .collect();
+        Some(if extras.len() == 1 {
+            format!("Unexpected positional argument: {:?}", extras[0])
+        } else {
+            format!(
+                "Unexpected positional arguments: {}",
+                extras
+                    .iter()
+                    .map(|extra| format!("{:?}", extra))
+                    .collect::<Vec<String>>()
+                    .join(", ")
+            )
+        })
+    }
+}
+pub fn rt_parse_spec(
+    value_flags: Vec<(&str, &str)>,
+    bool_flags: Vec<&str>,
+    args: Vec<String>,
+) -> Result<Parsed, String> {
+    // Global flags (server_flags = true shape).
+    let mut value_flags = value_flags;
+    value_flags.extend([
+        ("--server", "--server"),
+        ("--log-level", "--log-level"),
+        ("--completions", "--completions"),
+    ]);
+    let mut bool_flags = bool_flags;
+    bool_flags.extend([
+        "--standalone",
+        "--print-logs",
+        "--wizard",
+        "--no-standalone",
+        "--no-print-logs",
+        "--no-wizard",
+    ]);
+    let mut parsed = Parsed {
+        values: Vec::new(),
+        bools: Vec::new(),
+        positionals: Vec::new(),
+    };
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].clone();
+        index += 1;
+        if arg == "--" {
+            parsed.positionals.extend(args[index..].iter().cloned());
+            break;
+        }
+        let (name, inline_value) = match arg.find('=') {
+            Some(pos) if arg.starts_with('-') => {
+                (arg[..pos].to_string(), Some(arg[pos + 1..].to_string()))
+            }
+            _ => (arg.clone(), None),
+        };
+        if let Some((_, canonical)) =
+            value_flags.iter().find(|(flag, _)| *flag == name)
         {
-         Err(message) => (
-            crate::debug_log::logf("run_remote %s %s error: %s", method_, path, message);
-            None
-        ),  Ok(collected) => ( ( crate::debug_log::logf("run_remote %s %s raw_bytes=%d status=%d stderr=%s", method_, path, (rt_string_length(collected.raw)), ( crate::http_engine::exit_code(collected.status)), collected.stderr);
-            crate::debug_log::logf("run_remote raw=%S", (rt_string_sub(collected.raw, 0, (min 400 (rt_string_length(collected.raw))))));
-            match crate::http_engine::split_head(collected.raw) {
-             Some((code, _headers, text)) => ( Some((code, text))
-            ),  None => ( None) } )
-      ) } ;
-      let json_request = |method_, path, body|
-        match request ~method_ path body {
-         Some((code, text)) if code >= 200 && code < 300 => (
-            if rt_string_trim(text) == "" { Some(crate::json::Null)
-            } else { (match crate::json::parse(text) { Ok(json) -> Some(json),  Err(_) => ( None) } )
-        )  }  _ => ( None
-      ) } ;
-      let data_of = |json|
-        match crate::json::find("data", json) { Some(data), -> data  None => ( json
-      ) } ;
-      let error_message_of = |text|
-        match crate::json::parse(text) {
-         Ok(json) => ( (
-            let find_message = |value|
-              match crate::json::find("message", value) {
-               Some(crate::json::String(message)) => ( Some(message)
-              ),  _ => ( None
-            ) } ;
-            match find_message (data_of json) {
-             Some(message) => ( message
-            ),  None => ( (
-                match find_message json {
-                 Some(message) => ( message
-                ),  None => ( text) } )) } )
-        ),  Err(_) => ( text
-      ) } ;
-      /* A mutating call whose failure message must surface (session
-         create/update, switchAgent/switchModel, fork). */
-      let call = |method_, path, body|
-        match request ~method_ path body {
-         Some((code, text)) if code >= 200 && code < 300 => (
-            if rt_string_trim(text) == "" { Ok(crate::json::Null)
-            } else { (
-              match crate::json::parse(text) {
-               Ok(json) => ( Ok(data_of json)
-              ),  Err(_) => ( Ok(crate::json::Null)) } )
-        )  }  Some((_, text)) => ( Err(error_message_of text)
-        ),  None => ( Err("request failed")
-      ) } ;
-      let fail = |session_id, error, message|
-        crate::run_cmd::report_error(sink, options.format, Some(session_id), Some(error), message);
-        1
-      ;
-      let string_field = |name, json|
-        match crate::json::find(name, json) {
-         Some(crate::json::String(value)) => ( Some(value)
-        ),  _ => ( None
-      ) } ;
-      match crate::run_cmd::prepare_message(options, piped) {
-       Err(message) => ( fail message
-      ),  Ok(message) => ( (
-          match crate::run_cmd::prepare_files(directory, options.files) {
-           Err(message) => ( fail message
-          ),  Ok(file_parts) => (
-              let prompt_text =
-                rt_string_concat("\n\n", (message
-                  :: rt_list_filter_map((|__rt_match| match __rt_match {  crate::run_cmd::Text_file(text) => ( Some(text)
-                         ),  crate::run_cmd::Attachment(_) => ( None) } ), file_parts)))
-              ;
-              let files =
-                rt_list_filter_map((|__rt_match| match __rt_match {  crate::run_cmd::Attachment { uri; name } => (
-                        Some((crate::json::Object(vec![ ("uri", crate::json::String(uri)),
-                               ("name", crate::json::String(name)) ])))
-                    ),  crate::run_cmd::Text_file(_) => ( None) } ), file_parts)
-              ;
-              let model_result =
-                match options.model {
-                ),  None | Some("") => ( Ok(None)
-                ) ),  Some(value) => ( (
-                    match crate::model_ref::parse(value) {
-                     RtRef<Ok> => ( Ok(RtRef<Some>)
-                    ),  Err(message) => ( Err(message)) } )
-              ) } ;
-              match model_result {
-              ),  Err(message) => ( fail message
-              ) ),  Ok(model_ref) => (
-              let model_json =
-                match model_ref {
-                ) ),  None => ( None
-                ) ) ),  RtRef<Some> => (
-                    Some((crate::json::Object((rt_append(vec![ ("providerID", crate::json::RtRef<String>.provider_id),
-                            ("id", crate::json::RtRef<String>.model_id) ], RtRef)<match>.variant {
-                          Some(variant) => ( [ ("variant", crate::json::String(variant)) ]
-                         ),  None => ( vec![]) } ))))
-              ) } ) } ;
-              /* session-target.ts resolveSessionTarget: --session
-                 resumes or creates with that id, --continue takes
-                 the newest root non-archived session in this
-                 directory, --fork copies the resolved session. */
-              let create_session ?id() =
-                let payload =
-                  crate::json::Object((rt_append(rt_append((match id {
-                       Some(id) => ( [ ("id", crate::json::String(id)) ]
-                      ),  None => ( vec![]) } ), [ ("location",
-                         crate::json::Object([ ("directory", crate::json::String(directory)) ])) ]), rt_append((match options.agent {
-                        Some(agent) => ( [ ("agent", crate::json::String(agent)) ]
-                       ),  None => ( vec![]) } ), (match model_json {
-                        Some(model) => ( [ ("model", model) ]
-                       ),  None => ( vec![]) } )))))
-                ;
-                match
-                  call method_: "POST" "/api/session"
-                    (Some( crate::json::to_string(payload)))
-                {
-                ),  Ok(json) => ( (
-                    match string_field "id" json {
-                     Some(id) => ( Ok((id, false))
-                    ),  None => ( Err("Session not found")) } )
-                ) ),  Err(message) => ( Err(message)
-              ) } ;
-              let get_session = |id|
-                match json_request method_: "GET" (rt_cat("/api/session/", id)) None {
-                ),  Some(json) => ( Some(data_of json)
-                ) ),  None => ( None
-              ) } ;
-              let fork_session = |id|
-                match
-                  call method_: "POST" (rt_cat(rt_cat("/api/session/", id), "/fork"))
-                    (Some("{}"))
-                {
-                ),  Ok(json) => ( (
-                    match string_field "id" json {
-                     Some(forked) => ( Ok((forked, true))
-                    ),  None => ( Err("Session not found")) } )
-                ) ),  Err(_) => ( Err("Session not found")
-              ) } ;
-              let target_result =
-                match options.session {
-                )  Some(session_id)
-                  if rt_string_length(session_id) < 3
-                       || rt_string_sub(session_id, 0, 3) != "ses" => (
-                    Err((format!
-                         "Expected a string starting with \"ses\"\n  at \
-                          [\"%s\"]"
-                         (if session_id == "" { "id" } else { "sessionID" } )))
-                | Some(session_id) -> (
-                    match get_session session_id {
-                     Some(_) => (
-                        if options.fork { fork_session session_id
-                        } else { Ok((session_id, true))
-                    )  }  None => (
-                        if options.fork { Err("Session not found")
-                        } else { create_session id: session_id()) }  } )
-                | None ->
-                    if options.continue_ {
-                      let latest =
-                        match
-                          json_request method_: "GET"
-                            "/api/session?limit=50&order=desc" None
-                        {
-                         Some(json) => ( (
-                            match data_of json {
-                             crate::json::Array(sessions) => (
-                                rt_list_find_map((|session|
-                                    let root =
-                                      match crate::json::find("parentID", session) {
-                                       None | Some(crate::json::Null) => ( true
-                                      ),  _ => ( false
-                                    ) } ;
-                                    let archived =
-                                      match crate::json::find("time", session) {
-                                       Some(time) => (
-                                          crate::json::find("archived", time) != None
-                                          && crate::json::find("archived", time),
-                                             != Some(crate::json::Null)
-                                      ),  None => ( false
-                                    ) } ;
-                                    let here =
-                                      match crate::json::find("location", session) {
-                                       Some(location) => (
-                                          string_field "directory" location
-                                          = Some(directory)
-                                      ),  None => ( false
-                                    ) } ;
-                                    if root && not archived && here {
-                                      string_field "id" session
-                                    } else { None } ), sessions)
-                            ),  _ => ( None) } )
-                        ),  None => ( None
-                      ) } ;
-                      match latest {
-                       Some(id) => (
-                          if options.fork { fork_session id
-                          } else { Ok((id, true))
-                      )  }  None => ( create_session()
-                    else create_session()
-              ) } ;
-              match target_result {
-               Err(message) => ( fail message
-              ),  Ok((session_id, resume)) => (
-                  /* run.ts: title only for a fresh session (empty
-                     --title falls back to the message head), archived
-                     for a fresh session or a fork, before the prompt. */
-                  let title =
-                    crate::run_cmd::title_update(options, resume, message)
-                  ;
-                  let archived =
-                    crate::run_cmd::archived_update(options, resume)
-                  ;
-                  let updated =
-                    if title == None && not archived { Ok()
-                    } else {
-                      let payload =
-                        crate::json::Object(((match title {
-                             Some(title) => ( [ ("title", crate::json::String(title)) ]
-                            ),  None => ( vec![]) } )
-                          @ if archived { [ ("archived", crate::json::Bool true) ]
-                            } else { vec![] } ))
-                      ;
-                      match
-                        call method_: "PATCH" (rt_cat("/api/session/", session_id))
-                          (Some( crate::json::to_string(payload)))
-                      {
-                      )  }  Ok(_) => ( Ok()
-                      ) ),  Err(message) => ( Err(message)
-                  ) } ;
-                  match updated {
-                  ),  Err(message) => ( fail ~session_id message
-                  ) ),  Ok() => (
-                  let message_id = crate::message::create_id() ) } ;
-                  let payload =
-                    crate::json::Object(vec![ ("id", crate::json::String(message_id)),
-                        ("text", crate::json::String(prompt_text)),
-                        ("files", crate::json::Array(files)),
-                        ("delivery", crate::json::String("steer")) ])
-                  ;
-                  /* noninteractive.ts lifecycle: switchAgent, then
-                     switchModel, then admit the prompt. */
-                  let switch = |path, body|
-                    match call method_: "POST" path (Some( crate::json::to_string(body))) {
-                    ),  Ok(_) => ( Ok()
-                    ) ),  Err(message) => ( Err(message)
-                  ) } ;
-                  let switched =
-                    match options.agent {
-                    ),  Some(agent) => (
-                        switch
-                          (rt_cat(rt_cat("/api/session/", session_id), "/agent"))
-                          (crate::json::Object([ ("agent", crate::json::String(agent)) ]))
-                    ) ),  None => ( Ok()
-                  ) } ;
-                  let switched =
-                    match (switched, model_json) {
-                    ),  Ok(), Some(model) => (
-                        switch
-                          (rt_cat(rt_cat("/api/session/", session_id), "/model"))
-                          (crate::json::Object([ ("model", model) ]))
-                    ) ),  result, _ => ( result
-                  ) } ;
-                  (match switched {
-                    Err(message) => ( fail ~session_id message
-                   ),  Ok() => ( (
-                  match
-                     json_request method_: "POST"
-                       (rt_cat(rt_cat("/api/session/", session_id), "/prompt"))
-                       (Some( crate::json::to_string(payload)))
-                   {
-                    None => ( fail ~session_id "Prompt was not promoted"
-                   ),  Some(admission) => (
-                       /* noninteractive.ts: jobs this prompt started are
-                          those started at/after the admission time;
-                          older ones belong to someone else. */
-                       let since_ms =
-                         let admitted =
-                           match
-                             rt_option_bind(( crate::json::find("time", (data_of admission))), ( crate::json::find("created")))
-                           {
-                           ),  Some(crate::json::Number(text)) => (
-                               rt_float_of_string_opt(text)
-                           ) ),  _ => ( None
-                         ) } ;
-                         rt_option_value(admitted, (rt_unix_gettimeofday() * 1000.))
-                       ;
-                       let replied = rt_hashtbl_create(8) ;
-                       let rendered = rt_hashtbl_create(8) ;
-                       let emit = |type_, timestamp, data|
-                         match options.format {
-                         ),  [crate, run_cmd, Default @ ..] => ( false
-                         ) ),  [crate, run_cmd, Json @ ..] => (
-                             sink.stdout
-                               ( crate::run_cmd::json_line((rt_cons(rt_cons(("type", crate::json::String(type_)), ("timestamp", crate::json::Number(timestamp))), rt_cons(("sessionID", crate::json::String(session_id)), data)))));
-                             true
-                       ) } ;
-                       let number_text = |__rt_match| match __rt_match { ),  Some(crate::json::Number(text)) => ( text
-                         ) ),  _ => ( crate::i64::to_string(( crate::message::now_ms()))
-                       ) } ;
-                       let part_id = |message_id, suffix|
-                         let base =
-                           if
-                             rt_string_length(message_id) > 4
-                             && rt_string_sub(message_id, 0, 4) == "msg_"
-                           {
-                             rt_string_sub(message_id, 4, (rt_string_length(message_id) - 4))
-                           } else { message_id
-                          } ;
-                         rt_cat("prt_", base) + rt_cat("_", suffix)
-                       ;
-                       /* noninteractive.ts renderer.reconcile over one
-                          settled assistant message. */
-                       let render_message = |m|
-                         let mid =
-                           rt_option_value((string_field "id" m), "")
-                         ;
-                         if mid == "" || rt_hashtbl_mem(rendered, mid) { ()
-                         } else { {
-                           rt_hashtbl_replace(rendered, mid, ());
-                           let time = crate::json::find("time", m) ;
-                           let created =
-                             number_text
-                               (rt_option_bind(time, ( crate::json::find("created"))))
-                           ;
-                           let completed =
-                             match rt_option_bind(time, ( crate::json::find("completed"))) {
-                              Some(_), as value => ( number_text value
-                             ),  None => ( created
-                           ) } ;
-                           let snapshot_field = |key|
-                             match crate::json::find("snapshot", m) {
-                              Some(snapshot) => ( (
-                                 match crate::json::find(key, snapshot) {
-                                  Some(value) => ( [ ("snapshot", value) ]
-                                 ),  None => ( vec![]) } )
-                             ),  None => ( vec![]
-                           ) } ;
-                           let step_start =
-                             crate::json::Object((rt_append(vec![ ("id",
-                                   crate::json::String((part_id mid "step-start"))),
-                                  ("sessionID", crate::json::String(session_id)),
-                                  ("messageID", crate::json::String(mid)),
-                                  ("type", crate::json::String("step-start")) ], snapshot_field) "start"))
-                           ;
-                           if not (emit "step_start" created [ ("part", step_start) ])
-                           { {
-                             let agent =
-                               rt_option_value((string_field "agent" m), (rt_option_value(options.agent, "build")))
-                             ;
-                             let model =
-                               match crate::json::find("model", m) {
-                                Some(model) => (
-                                   rt_option_value((string_field "id" model), "")
-                               ),  None => ( (
-                                   match model_ref {
-                                    RtRef<Some> => ( ref.model_id
-                                   ),  None => ( "") } )
-                             ) } ;
-                             sink.stderr
-                               (rt_cat("\n> ", agent) + rt_cat(rt_cat(" · ", model), "\n\n"))
-                           } } ;
-                           let ordinals = rt_hashtbl_create(4) ;
-                           let next_ordinal = |kind|
-                             let n =
-                               rt_option_value((rt_hashtbl_find_opt(ordinals, kind)), 0)
-                             ;
-                             rt_hashtbl_replace(ordinals, kind, (n + 1));
-                             n
-                           ;
-                           let render_text = |kind, item|
-                             if kind == "reasoning" && not options.thinking
-                             { ()
-                             } else {
-                               let text =
-                                 rt_option_value((string_field "text" item), "")
-                               ;
-                               let ordinal = next_ordinal kind ;
-                               if text == "" { ()
-                               } else {
-                                 let part =
-                                   crate::json::Object((rt_append(rt_append(vec![ ("id",
-                                         crate::json::String((part_id mid
-                                              (rt_cat(kind, "-")
-                                              + rt_string_of_int(ordinal))))),
-                                        ("sessionID", crate::json::String(session_id)),
-                                        ("messageID", crate::json::String(mid)),
-                                        ("type", crate::json::String(kind)),
-                                        ("text", crate::json::String(text)) ], (if kind == "reasoning" {
-                                          [ ("metadata",
-                                             rt_option_value(( crate::json::find("native", item)), crate::json::Null)) ]
-                                        } else { vec![] } )), [ ("time",
-                                          crate::json::Object(vec![ ("start", crate::json::Number(created)),
-                                              ("end", crate::json::Number(completed)) ])) ])))
-                                 ;
-                                 if emit kind completed [ ("part", part) ] { ()
-                                 } else {
-                                   let trimmed = rt_string_trim(text) ;
-                                   if trimmed != "" {
-                                     let line =
-                                       if kind == "text" { trimmed
-                                       } else { rt_cat("Thinking: ", trimmed)
-                                      } ;
-                                     if not sink.is_tty {
-                                       sink.stdout (rt_cat(line, "\n"))
-                                     } else {
-                                       sink.stderr
-                                         (rt_cat(rt_cat("\n", (if kind == "text" { line
-                                            } else {
-                                              rt_cat(crate::run_cmd::text_dim, "\x1b[3m") + rt_cat(line, "\x1b[0m") + crate::run_cmd::text_normal } )), "\n\n"))
-                            }  }  }  }  } ;
-                           let render_tool = |item|
-                             let tool_id =
-                               rt_option_value((string_field "id" item), "")
-                             ;
-                             let name =
-                               rt_option_value((string_field "name" item), "tool")
-                             ;
-                             let state =
-                               rt_option_value(( crate::json::find("state", item)), crate::json::Null)
-                             ;
-                             let status = string_field "status" state ;
-                             if status == Some("streaming") || status == Some("running")
-                             { ()
-                             } else {
-                               let input =
-                                 rt_option_value(( crate::json::find("input", state)), (crate::json::Object(vec![])))
-                               ;
-                               let content =
-                                 rt_option_value(( crate::json::find("content", state)), (crate::json::Array(vec![])))
-                               ;
-                               let output =
-                                 match content {
-                                  }  crate::json::Array(parts) => (
-                                     rt_string_concat("\n", (rt_list_filter_map((|part|
-                                            if
-                                              string_field "type" part
-                                              == Some("text")
-                                            { string_field "text" part
-                                            } else { None } ), parts)))
-                                 ),  _ => ( ""
-                               ) } ;
-                               let tool_time = crate::json::find("time", item) ;
-                               let start =
-                                 match
-                                   rt_option_bind(tool_time, ( crate::json::find("ran")))
-                                 {
-                                  Some(_), as value => ( number_text value
-                                 ),  None => (
-                                     number_text
-                                       (rt_option_bind(tool_time, ( crate::json::find("created"))))
-                               ) } ;
-                               let finish =
-                                 match
-                                   rt_option_bind(tool_time, ( crate::json::find("completed")))
-                                 {
-                                  Some(_), as value => ( number_text value
-                                 ),  None => ( completed
-                               ) } ;
-                               let time_json =
-                                 crate::json::Object(vec![ ("start", crate::json::Number(start)),
-                                     ("end", crate::json::Number(finish)) ])
-                               ;
-                               let metadata =
-                                 crate::json::Object(vec![ ("metadata",
-                                      rt_option_value(( crate::json::find("metadata", state)), crate::json::Null)),
-                                     ("content", content) ])
-                               ;
-                               let error_message =
-                                 match crate::json::find("error", state) {
-                                  Some(error) => ( string_field "message" error
-                                 ),  None => ( None
-                               ) } ;
-                               let state_json =
-                                 if status == Some("error") {
-                                   crate::json::Object(vec![ ("status", crate::json::String("error")),
-                                       ("input", input),
-                                       ("error",
-                                        crate::json::String((rt_option_value(error_message, "")))),
-                                       ("metadata", metadata),
-                                       ("time", time_json) ])
-                                 } else {
-                                   crate::json::Object(vec![ ("status", crate::json::String("completed")),
-                                       ("input", input),
-                                       ("output", crate::json::String(output)),
-                                       ("title", crate::json::String(name)),
-                                       ("metadata", metadata),
-                                       ("time", time_json) ])
-                                } ;
-                               let part =
-                                 crate::json::Object(vec![ ("partID",
-                                      crate::json::String((part_id mid (rt_cat("tool-", tool_id))))),
-                                     ("sessionID", crate::json::String(session_id)),
-                                     ("messageID", crate::json::String(mid)),
-                                     ("type", crate::json::String("tool")),
-                                     ("id", crate::json::String(tool_id)),
-                                     ("tool", crate::json::String(name)),
-                                     ("state", state_json) ])
-                               ;
-                               if emit "tool_use" finish [ ("part", part) ] { ()
-                               } else {
-                                 match (status, error_message) {
-                                  }  Some("error"), Some(message) => (
-                                     sink.stderr
-                                       ( rt_cat(crate::run_cmd::text_normal, "✗ ")
-                                       + crate::run_cmd::text_normal + rt_cat(name, " failed\n"));
-                                     crate::run_cmd::report_error(sink, crate::run_cmd::Default, message)
-                                 ),  _ => (
-                                     if name == "bash" || name == "shell" { {
-                                       let command =
-                                         rt_option_value((string_field "command" input), "")
-                                       ;
-                                       sink.stderr
-                                         (rt_cat("\n", crate::run_cmd::text_normal) + rt_cat("$ ", crate::run_cmd::text_normal) + rt_cat(command, "\n"));
-                                       if rt_string_trim(output) != "" {
-                                         sink.stderr (rt_cat(output, "\n")) } ;
-                                       sink.stderr "\n"
-                                     }
-                                     } else {
-                                       sink.stderr
-                                         ( rt_cat(crate::run_cmd::text_normal, "⚙ ")
-                                         + crate::run_cmd::text_normal + rt_cat(name, " ")
-                                         + rt_cat(crate::json::to_string(input), "\n"))
-                           ) }  } ;
-                           (match crate::json::find("content", m) {
-                             Some(crate::json::Array(parts)) => (
-                                rt_list_iter((|item|
-                                    match string_field "type" item {
-                                     Some("text") => ( render_text "text" item
-                                    ),  Some("reasoning") => (
-                                        render_text "reasoning" item
-                                    ),  Some("tool") => ( render_tool item
-                                    ),  _ => ( ()) } ), parts)
-                            ),  _ => ( ()) } );
-                           match
-                             (string_field "finish" m, crate::json::find("tokens", m))
-                           {
-                            Some(finish), Some(tokens) => (
-                               let part =
-                                 crate::json::Object((rt_append(vec![ ("id",
-                                       crate::json::String((part_id mid "step-finish"))),
-                                      ("sessionID", crate::json::String(session_id)),
-                                      ("messageID", crate::json::String(mid)),
-                                      ("type", crate::json::String("step-finish")),
-                                      ("reason", crate::json::String(finish)) ], snapshot_field) rt_append("end", vec![ ("cost",
-                                        rt_option_value(( crate::json::find("cost", m)), (crate::json::Number("0")))),
-                                       ("tokens", tokens) ])))
-                               ;
-                               ignore
-                                 (emit "step_finish" completed
-                                    [ ("part", part) ])
-                           ),  _ => ( ()
-                         ) } }
-                        } ;
-                       /* noninteractive.ts background(): the jobs this
-                          prompt started, excluding persistent shells
-                          (they outlive the task on purpose; waiting on
-                          one would keep the run open forever), or a
-                          queued/running wake in a tracked session.
-                          Only tracked sessions wake the wait: an older
-                          child may itself be waiting for this run to
-                          exit, and other sessions on a shared server
-                          are left alone. */
-                       let job_sessions = rt_hashtbl_create(8) ;
-                       rt_hashtbl_replace(job_sessions, session_id, ());
-                       let waited = rt_ref(false) ;
-                       let shown = rt_ref(0) ;
-                       let list_jobs() =
-                         match
-                           json_request method_: "GET"
-                             (rt_cat(rt_cat("/api/experimental/job?sessionID=", session_id), "&descendants=true"))
-                             None
-                         {
-                         ),  Some(json) => ( (
-                             match data_of json {
-                              crate::json::Array(jobs) => ( jobs
-                             ),  _ => ( vec![]) } )
-                         ) ),  None => ( vec![]
-                       ) } ;
-                       let job_started = |job|
-                         match
-                           rt_option_bind(( crate::json::find("time", job)), ( crate::json::find("started")))
-                         {
-                         ),  Some(crate::json::Number(text)) => (
-                             rt_option_value((rt_float_of_string_opt(text)), 0).
-                         ) ),  _ => ( 0.
-                       ) } ;
-                       let persistent_shell = |job|
-                         string_field "kind" job = Some("shell")
-                         && crate::json::find("persistent", job) = Some(crate::json::Bool true)
-                       ;
-                       /* Persistent shells outlive the turn by design;
-                          stop this runRtAny remaining ones before the
-                          process exits, quiet so no cancellation
-                          notice wakes the session (finally in the
-                          original, every exit path). */
-                       let stop_persistent_shells() =
-                         rt_list_iter((|job|
-                                match string_field "id" job {
-                                 Some(id) => (
-                                    ignore
-                                      (request method_: "POST"
-                                         (rt_cat(rt_cat("/api/experimental/job/", id), "/cancel?quiet=true"))
-                                         (Some("{}")))
-                                ),  None => ( ()) } ), rt_list_filter((|job|
-                                job_started job >= since_ms
-                                && persistent_shell job), list_jobs()))
-                       ;
-                       let finish = |code|
-                         stop_persistent_shells();
-                         code
-                       ;
-                       let background_pending() =
-                         let running =
-                           rt_list_filter((|job|
-                                  job_started job >= since_ms
-                                  && string_field "status" job
-                                     = Some("running")
-                                  && not (persistent_shell job)), list_jobs())
-                         ;
-                         rt_list_iter((|job|
-                             rt_option_iter((|id| rt_hashtbl_replace(job_sessions, id, ())), (string_field "sessionID" job));
-                             if string_field "kind" job == Some("subagent")
-                             {
-                               rt_option_iter((|id|
-                                   rt_hashtbl_replace(job_sessions, id, ())), (string_field "childSessionID" job)) } ), running);
-                         if running != vec![] { Poly::Jobs(running)
-                         } else {
-                           let inbox_pending =
-                             rt_hashtbl_fold((|id(), acc|
-                                 acc
-                                 ||
-                                 match
-                                   json_request method_: "GET"
-                                     (rt_cat(rt_cat("/api/session/", id), "/inbox")) None
-                                 {
-                                  Some(json) => ( (
-                                     match data_of json {
-                                      crate::json::Array((_ :: _)) => ( true
-                                     ),  _ => ( false) } )
-                                 ),  None => ( false) } ), job_sessions) false
-                           ;
-                           if inbox_pending { Poly::Wake
-                           } else {
-                             match
-                               json_request method_: "GET"
-                                 "/api/session/active" None
-                             {
-                             )  }  }  Some(json) => ( (
-                                 match data_of json {
-                                  crate::json::Object(fields)
-                                   if rt_list_exists((|(id, _)|
-                                            rt_hashtbl_mem(job_sessions, id)), fields) => (
-                                     Poly::Wake
-                                 ),  _ => ( Poly::Done) } )
-                             ) ),  None => ( Poly::Done
-                       ) } ;
-                       let poll() =
-                         if *run_signal_exit() != 0 { {
-                           ignore
-                             (request method_: "POST"
-                                (rt_cat(rt_cat("/api/session/", session_id), "/interrupt"))
-                                (Some("{}")));
-                           finish *run_signal_exit()
-                         }
-                         } else { {
-                           /* permission asks: auto once / reject+warning */
-                           (match
-                              json_request method_: "GET"
-                                (rt_cat(rt_cat("/api/session/", session_id), "/permission"))
-                                None
-                            {
-                             Some(json) => ( (
-                                match data_of json {
-                                 crate::json::Array(asks) => (
-                                    rt_list_iter((|ask|
-                                        match crate::json::find("id", ask) {
-                                         Some(crate::json::String(id))
-                                          if not (rt_hashtbl_mem(replied, id)) => (
-                                            rt_hashtbl_replace(replied, id, ());
-                                            let required =
-                                              match crate::json::find("metadata", ask) {
-                                              ),  Some(metadata) => (
-                                                  crate::json::find("required", metadata)
-                                                  = Some(crate::json::Bool true)
-                                              ) ),  None => ( false
-                                            ) } ;
-                                            let approve =
-                                              options.auto && not required
-                                            ;
-                                            if not approve { {
-                                              let action =
-                                                match crate::json::find("action", ask) {
-                                                 Some(crate::json::String(a)) => ( a
-                                                ),  _ => ( ""
-                                              ) } ;
-                                              let resources =
-                                                match crate::json::find("resources", ask) {
-                                                 Some(crate::json::Array(items)) => (
-                                                    rt_string_concat(", ", (rt_list_filter_map(crate::json::as_string, items)))
-                                                ),  _ => ( ""
-                                              ) } ;
-                                              sink.stderr
-                                                ("\x1b[93m\x1b[1m! \x1b[0mpermission \
-                                                  requested: "
-                                                ^ action ^ " (" ^ resources
-                                                ^ "); auto-rejecting\n")
-                                            end;
-                                            ignore
-                                              (request ~method_:"POST"
-                                                 ("/api/session/" ^ session_id
-                                                 ^ "/permission/" ^ id ^ "/reply")
-                                                 (Some
-                                                    (Json.to_string
-                                                       (crate::json::Object
-                                                          ([ ("decision",
-                                                               crate::json::String
-                                                                 (if approve
-                                                                  then "once"
-                                                                  else "reject"))) ]
-                                                          @
-} // RT-TODO: giant decl split, see continuation
-) }  } } // RT-TODO stitch: giant decl continuation in next part
-} // RT-TODO stitch close
-) } ) } ) } ) } ) } ) } ) } ) }  } }
+            let value = match inline_value {
+                Some(value) => value,
+                None => {
+                    if index >= args.len() {
+                        return Err(format!(
+                            "Missing value for flag {}",
+                            canonical
+                        ));
+                    }
+                    let value = args[index].clone();
+                    index += 1;
+                    value
+                }
+            };
+            parsed.values.push((canonical.to_string(), value));
+        } else if bool_flags.iter().any(|flag| *flag == name) {
+            parsed.bools.push(name);
+        } else if name.starts_with('-') && name.len() > 1 {
+            return Err(format!("Unknown flag: {}", name));
+        } else {
+            parsed.positionals.push(arg);
+        }
+    }
+    Ok(parsed)
+}
+pub fn rt_parse_int_flag(canonical: &str, text: &str) -> Result<i64, String> {
+    match rt_int_of_string_opt(text) {
+        Some(value) => Ok(value),
+        None => Err(format!(
+            "Invalid value for flag {}: {:?}. Expected: an integer",
+            canonical, text
+        )),
+    }
+}
+
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
+pub fn run_remote(_endpoint: &crate::service::Endpoint, _options: crate::run_cmd::Options, _sink: &crate::run_cmd::Sink, _directory: &str, _piped: Option<String>) -> i64 {
+    panic!("RT-STUB: run_remote body stitch (continuation locals)")
+}
+// RT-STUB-BODY: pub fn run_remote(endpoint: RtAny, options: crate::run_cmd::Options, sink: RtAny, directory: &str, piped: RtAny) -> RtAny {
+// RT-STUB-BODY:       let base =
+// RT-STUB-BODY:         let url = endpoint.url ;
+// RT-STUB-BODY:         if rt_string_length(url) > 0 && url[rt_string_length(url) - 1] == b'/' {
+// RT-STUB-BODY:           rt_string_sub(url, 0, (rt_string_length(url) - 1))
+// RT-STUB-BODY:         } else { url
+// RT-STUB-BODY:        } ;
+// RT-STUB-BODY:       let headers =
+// RT-STUB-BODY:         rt_append(crate::service::auth_headers(endpoint), vec![ ("content-type", "application/json"),
+// RT-STUB-BODY:             ("x-opencode-directory", directory) ])
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let request = |method_, path, body|
+// RT-STUB-BODY:         let curl_argv = |_config|
+// RT-STUB-BODY:           rt_append(rt_append(vec![ "curl", "-sS", "-i", "--max-time", "30", "-X", method_ ], rt_list_concat_map((|(name, value)| vec![ "-H", rt_cat(name, ": ") + value ]), headers)), rt_append((match body {
+// RT-STUB-BODY:               Some(_) => ( vec![ "--data-binary", "@-" ]
+// RT-STUB-BODY:              ),  None => ( vec![]) } ), [ base + path ]))
+// RT-STUB-BODY:         ;
+// RT-STUB-BODY:         match
+// RT-STUB-BODY:           crate::http_engine::request(method_, (base + path), headers, body, 0, curl_argv, (rt_unix_gettimeofday() + 30.0), ())
+// RT-STUB-BODY:         {
+// RT-STUB-BODY:          Err(message) => (
+// RT-STUB-BODY:             crate::debug_log::log(&format!("run_remote {} {} error: {}", method_, path, message));
+// RT-STUB-BODY:             None
+// RT-STUB-BODY:         ),  Ok(collected) => ( ( crate::debug_log::log(&format!("run_remote {} {} raw_bytes={} status={} stderr={}", method_, path, (rt_string_length(collected.raw)), ( crate::http_engine::exit_code(collected.status)), collected.stderr));
+// RT-STUB-BODY:             crate::debug_log::log(&format!("run_remote raw={:?}", (rt_string_sub(collected.raw, 0, (std::cmp::min(400, (rt_string_length(collected.raw))))))));
+// RT-STUB-BODY:             match crate::http_engine::split_head(collected.raw) {
+// RT-STUB-BODY:              Some((code, _headers, text)) => ( Some((code, text))
+// RT-STUB-BODY:             ),  None => ( None) } )
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       let json_request = |method_, path, body|
+// RT-STUB-BODY:         match request method_ path body {
+// RT-STUB-BODY:          Some((code, text)) if code >= 200 && code < 300 => (
+// RT-STUB-BODY:             if rt_string_trim(text) == "" { Some(crate::json::Json::Null)
+// RT-STUB-BODY:             } else { (match crate::json::parse(text) { Ok(json) -> Some(json),  Err(_) => ( None) } )
+// RT-STUB-BODY:         )  }  _ => ( None
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       let data_of = |json|
+// RT-STUB-BODY:         match crate::json::find("data", json) { Some(data), -> data  None => ( json
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       let error_message_of = |text|
+// RT-STUB-BODY:         match crate::json::parse(text) {
+// RT-STUB-BODY:          Ok(json) => ( (
+// RT-STUB-BODY:             let find_message = |value|
+// RT-STUB-BODY:               match crate::json::find("message", value) {
+// RT-STUB-BODY:                Some(crate::json::Json::String(message)) => ( Some(message)
+// RT-STUB-BODY:               ),  _ => ( None
+// RT-STUB-BODY:             ) } ;
+// RT-STUB-BODY:             match find_message (data_of json) {
+// RT-STUB-BODY:              Some(message) => ( message
+// RT-STUB-BODY:             ),  None => ( (
+// RT-STUB-BODY:                 match find_message json {
+// RT-STUB-BODY:                  Some(message) => ( message
+// RT-STUB-BODY:                 ),  None => ( text) } )) } )
+// RT-STUB-BODY:         ),  Err(_) => ( text
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       /* A mutating call whose failure message must surface (session
+// RT-STUB-BODY:          create/update, switchAgent/switchModel, fork). */
+// RT-STUB-BODY:       let call = |method_, path, body|
+// RT-STUB-BODY:         match request method_ path body {
+// RT-STUB-BODY:          Some((code, text)) if code >= 200 && code < 300 => (
+// RT-STUB-BODY:             if rt_string_trim(text) == "" { Ok(crate::json::Json::Null)
+// RT-STUB-BODY:             } else { (
+// RT-STUB-BODY:               match crate::json::parse(text) {
+// RT-STUB-BODY:                Ok(json) => ( Ok(data_of json)
+// RT-STUB-BODY:               ),  Err(_) => ( Ok(crate::json::Json::Null)) } )
+// RT-STUB-BODY:         )  }  Some((_, text)) => ( Err(error_message_of text)
+// RT-STUB-BODY:         ),  None => ( Err("request failed")
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       let fail = |session_id, error, message|
+// RT-STUB-BODY:         crate::run_cmd::report_error(sink, options.format, Some(session_id), Some(error), message);
+// RT-STUB-BODY:         1
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let string_field = |name, json|
+// RT-STUB-BODY:         match crate::json::find(name, json) {
+// RT-STUB-BODY:          Some(crate::json::Json::String(value)) => ( Some(value)
+// RT-STUB-BODY:         ),  _ => ( None
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       match crate::run_cmd::prepare_message(options, piped) {
+// RT-STUB-BODY:        Err(message) => ( fail message
+// RT-STUB-BODY:       ),  Ok(message) => ( (
+// RT-STUB-BODY:           match crate::run_cmd::prepare_files(directory, options.files) {
+// RT-STUB-BODY:            Err(message) => ( fail message
+// RT-STUB-BODY:           ),  Ok(file_parts) => (
+// RT-STUB-BODY:               let prompt_text =
+// RT-STUB-BODY:                 rt_string_concat("\n\n", (message
+// RT-STUB-BODY:                   :: rt_list_filter_map((|__rt_match| match __rt_match {  crate::run_cmd::FilePart::Text_file(text) => ( Some(text)
+// RT-STUB-BODY:                          ),  crate::run_cmd::Attachment(_) => ( None) } ), file_parts)))
+// RT-STUB-BODY:               ;
+// RT-STUB-BODY:               let files =
+// RT-STUB-BODY:                 rt_list_filter_map((|__rt_match| match __rt_match {  crate::run_cmd::Attachment { uri; name } => (
+// RT-STUB-BODY:                         Some((crate::json::Json::Object(vec![ ("uri", crate::json::Json::String(uri)),
+// RT-STUB-BODY:                                ("name", crate::json::Json::String(name)) ])))
+// RT-STUB-BODY:                     ),  crate::run_cmd::FilePart::Text_file(_) => ( None) } ), file_parts)
+// RT-STUB-BODY:               ;
+// RT-STUB-BODY:               let model_result =
+// RT-STUB-BODY:                 match options.model {
+// RT-STUB-BODY:                 ),  None | Some("") => ( Ok(None)
+// RT-STUB-BODY:                 ) ),  Some(value) => ( (
+// RT-STUB-BODY:                     match crate::model_ref::parse(value) {
+// RT-STUB-BODY:                      RtRef<Ok> => ( Ok(RtRef<Some>)
+// RT-STUB-BODY:                     ),  Err(message) => ( Err(message)) } )
+// RT-STUB-BODY:               ) } ;
+// RT-STUB-BODY:               match model_result {
+// RT-STUB-BODY:               ),  Err(message) => ( fail message
+// RT-STUB-BODY:               ) ),  Ok(model_ref) => (
+// RT-STUB-BODY:               let model_json =
+// RT-STUB-BODY:                 match model_ref {
+// RT-STUB-BODY:                 ) ),  None => ( None
+// RT-STUB-BODY:                 ) ) ),  RtRef<Some> => (
+// RT-STUB-BODY:                     Some((crate::json::Json::Object((rt_append(vec![ ("providerID", crate::json::RtRef<String>.provider_id),
+// RT-STUB-BODY:                             ("id", crate::json::RtRef<String>.model_id) ], RtRef)<match>.variant {
+// RT-STUB-BODY:                           Some(variant) => ( [ ("variant", crate::json::Json::String(variant)) ]
+// RT-STUB-BODY:                          ),  None => ( vec![]) } ))))
+// RT-STUB-BODY:               ) } ) } ;
+// RT-STUB-BODY:               /* session-target.ts resolveSessionTarget: --session
+// RT-STUB-BODY:                  resumes or creates with that id, --continue takes
+// RT-STUB-BODY:                  the newest root non-archived session in this
+// RT-STUB-BODY:                  directory, --fork copies the resolved session. */
+// RT-STUB-BODY:               let create_session ?id() =
+// RT-STUB-BODY:                 let payload =
+// RT-STUB-BODY:                   crate::json::Json::Object((rt_append(rt_append((match id {
+// RT-STUB-BODY:                        Some(id) => ( [ ("id", crate::json::Json::String(id)) ]
+// RT-STUB-BODY:                       ),  None => ( vec![]) } ), [ ("location",
+// RT-STUB-BODY:                          crate::json::Json::Object([ ("directory", crate::json::Json::String(directory)) ])) ]), rt_append((match options.agent {
+// RT-STUB-BODY:                         Some(agent) => ( [ ("agent", crate::json::Json::String(agent)) ]
+// RT-STUB-BODY:                        ),  None => ( vec![]) } ), (match model_json {
+// RT-STUB-BODY:                         Some(model) => ( [ ("model", model) ]
+// RT-STUB-BODY:                        ),  None => ( vec![]) } )))))
+// RT-STUB-BODY:                 ;
+// RT-STUB-BODY:                 match
+// RT-STUB-BODY:                   call method_: "POST" "/api/session"
+// RT-STUB-BODY:                     (Some( crate::json::to_string(payload)))
+// RT-STUB-BODY:                 {
+// RT-STUB-BODY:                 ),  Ok(json) => ( (
+// RT-STUB-BODY:                     match string_field "id" json {
+// RT-STUB-BODY:                      Some(id) => ( Ok((id, false))
+// RT-STUB-BODY:                     ),  None => ( Err("Session not found")) } )
+// RT-STUB-BODY:                 ) ),  Err(message) => ( Err(message)
+// RT-STUB-BODY:               ) } ;
+// RT-STUB-BODY:               let get_session = |id|
+// RT-STUB-BODY:                 match json_request method_: "GET" (rt_cat("/api/session/", id)) None {
+// RT-STUB-BODY:                 ),  Some(json) => ( Some(data_of json)
+// RT-STUB-BODY:                 ) ),  None => ( None
+// RT-STUB-BODY:               ) } ;
+// RT-STUB-BODY:               let fork_session = |id|
+// RT-STUB-BODY:                 match
+// RT-STUB-BODY:                   call method_: "POST" (rt_cat(rt_cat("/api/session/", id), "/fork"))
+// RT-STUB-BODY:                     (Some("{}"))
+// RT-STUB-BODY:                 {
+// RT-STUB-BODY:                 ),  Ok(json) => ( (
+// RT-STUB-BODY:                     match string_field "id" json {
+// RT-STUB-BODY:                      Some(forked) => ( Ok((forked, true))
+// RT-STUB-BODY:                     ),  None => ( Err("Session not found")) } )
+// RT-STUB-BODY:                 ) ),  Err(_) => ( Err("Session not found")
+// RT-STUB-BODY:               ) } ;
+// RT-STUB-BODY:               let target_result =
+// RT-STUB-BODY:                 match options.session {
+// RT-STUB-BODY:                 )  Some(session_id)
+// RT-STUB-BODY:                   if rt_string_length(session_id) < 3
+// RT-STUB-BODY:                        || rt_string_sub(session_id, 0, 3) != "ses" => (
+// RT-STUB-BODY:                     Err((format!
+// RT-STUB-BODY:                          "Expected a string starting with \"ses\"\n  at \
+// RT-STUB-BODY:                           [\"%s\"]"
+// RT-STUB-BODY:                          (if session_id == "" { "id" } else { "sessionID" } )))
+// RT-STUB-BODY:                 | Some(session_id) -> (
+// RT-STUB-BODY:                     match get_session session_id {
+// RT-STUB-BODY:                      Some(_) => (
+// RT-STUB-BODY:                         if options.fork { fork_session session_id
+// RT-STUB-BODY:                         } else { Ok((session_id, true))
+// RT-STUB-BODY:                     )  }  None => (
+// RT-STUB-BODY:                         if options.fork { Err("Session not found")
+// RT-STUB-BODY:                         } else { create_session id: session_id()) }  } )
+// RT-STUB-BODY:                 | None ->
+// RT-STUB-BODY:                     if options.continue_ {
+// RT-STUB-BODY:                       let latest =
+// RT-STUB-BODY:                         match
+// RT-STUB-BODY:                           json_request method_: "GET"
+// RT-STUB-BODY:                             "/api/session?limit=50&order=desc" None
+// RT-STUB-BODY:                         {
+// RT-STUB-BODY:                          Some(json) => ( (
+// RT-STUB-BODY:                             match data_of json {
+// RT-STUB-BODY:                              crate::json::Json::Array(sessions) => (
+// RT-STUB-BODY:                                 rt_list_find_map((|session|
+// RT-STUB-BODY:                                     let root =
+// RT-STUB-BODY:                                       match crate::json::find("parentID", session) {
+// RT-STUB-BODY:                                        None | Some(crate::json::Json::Null) => ( true
+// RT-STUB-BODY:                                       ),  _ => ( false
+// RT-STUB-BODY:                                     ) } ;
+// RT-STUB-BODY:                                     let archived =
+// RT-STUB-BODY:                                       match crate::json::find("time", session) {
+// RT-STUB-BODY:                                        Some(time) => (
+// RT-STUB-BODY:                                           crate::json::find("archived", time) != None
+// RT-STUB-BODY:                                           && crate::json::find("archived", time),
+// RT-STUB-BODY:                                              != Some(crate::json::Json::Null)
+// RT-STUB-BODY:                                       ),  None => ( false
+// RT-STUB-BODY:                                     ) } ;
+// RT-STUB-BODY:                                     let here =
+// RT-STUB-BODY:                                       match crate::json::find("location", session) {
+// RT-STUB-BODY:                                        Some(location) => (
+// RT-STUB-BODY:                                           string_field "directory" location
+// RT-STUB-BODY:                                           = Some(directory)
+// RT-STUB-BODY:                                       ),  None => ( false
+// RT-STUB-BODY:                                     ) } ;
+// RT-STUB-BODY:                                     if root && !archived && here {
+// RT-STUB-BODY:                                       string_field "id" session
+// RT-STUB-BODY:                                     } else { None } ), sessions)
+// RT-STUB-BODY:                             ),  _ => ( None) } )
+// RT-STUB-BODY:                         ),  None => ( None
+// RT-STUB-BODY:                       ) } ;
+// RT-STUB-BODY:                       match latest {
+// RT-STUB-BODY:                        Some(id) => (
+// RT-STUB-BODY:                           if options.fork { fork_session id
+// RT-STUB-BODY:                           } else { Ok((id, true))
+// RT-STUB-BODY:                       )  }  None => ( create_session()
+// RT-STUB-BODY:                     else create_session()
+// RT-STUB-BODY:               ) } ;
+// RT-STUB-BODY:               match target_result {
+// RT-STUB-BODY:                Err(message) => ( fail message
+// RT-STUB-BODY:               ),  Ok((session_id, resume)) => (
+// RT-STUB-BODY:                   /* run.ts: title only for a fresh session (empty
+// RT-STUB-BODY:                      --title falls back to the message head), archived
+// RT-STUB-BODY:                      for a fresh session or a fork, before the prompt. */
+// RT-STUB-BODY:                   let title =
+// RT-STUB-BODY:                     crate::run_cmd::title_update(options, resume, message)
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   let archived =
+// RT-STUB-BODY:                     crate::run_cmd::archived_update(options, resume)
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   let updated =
+// RT-STUB-BODY:                     if title == None && !archived { Ok()
+// RT-STUB-BODY:                     } else {
+// RT-STUB-BODY:                       let payload =
+// RT-STUB-BODY:                         crate::json::Json::Object(((match title {
+// RT-STUB-BODY:                              Some(title) => ( [ ("title", crate::json::Json::String(title)) ]
+// RT-STUB-BODY:                             ),  None => ( vec![]) } )
+// RT-STUB-BODY:                           @ if archived { [ ("archived", crate::json::Json::Bool true) ]
+// RT-STUB-BODY:                             } else { vec![] } ))
+// RT-STUB-BODY:                       ;
+// RT-STUB-BODY:                       match
+// RT-STUB-BODY:                         call method_: "PATCH" (rt_cat("/api/session/", session_id))
+// RT-STUB-BODY:                           (Some( crate::json::to_string(payload)))
+// RT-STUB-BODY:                       {
+// RT-STUB-BODY:                       )  }  Ok(_) => ( Ok()
+// RT-STUB-BODY:                       ) ),  Err(message) => ( Err(message)
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   match updated {
+// RT-STUB-BODY:                   ),  Err(message) => ( fail session_id message
+// RT-STUB-BODY:                   ) ),  Ok() => (
+// RT-STUB-BODY:                   let message_id = crate::message::create_id() ) } ;
+// RT-STUB-BODY:                   let payload =
+// RT-STUB-BODY:                     crate::json::Json::Object(vec![ ("id", crate::json::Json::String(message_id)),
+// RT-STUB-BODY:                         ("text", crate::json::Json::String(prompt_text)),
+// RT-STUB-BODY:                         ("files", crate::json::Json::Array(files)),
+// RT-STUB-BODY:                         ("delivery", crate::json::Json::String("steer")) ])
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   /* noninteractive.ts lifecycle: switchAgent, then
+// RT-STUB-BODY:                      switchModel, then admit the prompt. */
+// RT-STUB-BODY:                   let switch = |path, body|
+// RT-STUB-BODY:                     match call method_: "POST" path (Some( crate::json::to_string(body))) {
+// RT-STUB-BODY:                     ),  Ok(_) => ( Ok()
+// RT-STUB-BODY:                     ) ),  Err(message) => ( Err(message)
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   let switched =
+// RT-STUB-BODY:                     match options.agent {
+// RT-STUB-BODY:                     ),  Some(agent) => (
+// RT-STUB-BODY:                         switch
+// RT-STUB-BODY:                           (rt_cat(rt_cat("/api/session/", session_id), "/agent"))
+// RT-STUB-BODY:                           (crate::json::Json::Object([ ("agent", crate::json::Json::String(agent)) ]))
+// RT-STUB-BODY:                     ) ),  None => ( Ok()
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   let switched =
+// RT-STUB-BODY:                     match (switched, model_json) {
+// RT-STUB-BODY:                     ),  Ok(), Some(model) => (
+// RT-STUB-BODY:                         switch
+// RT-STUB-BODY:                           (rt_cat(rt_cat("/api/session/", session_id), "/model"))
+// RT-STUB-BODY:                           (crate::json::Json::Object([ ("model", model) ]))
+// RT-STUB-BODY:                     ) ),  result, _ => ( result
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   (match switched {
+// RT-STUB-BODY:                     Err(message) => ( fail session_id message
+// RT-STUB-BODY:                    ),  Ok() => ( (
+// RT-STUB-BODY:                   match
+// RT-STUB-BODY:                      json_request method_: "POST"
+// RT-STUB-BODY:                        (rt_cat(rt_cat("/api/session/", session_id), "/prompt"))
+// RT-STUB-BODY:                        (Some( crate::json::to_string(payload)))
+// RT-STUB-BODY:                    {
+// RT-STUB-BODY:                     None => ( fail session_id "Prompt was not promoted"
+// RT-STUB-BODY:                    ),  Some(admission) => (
+// RT-STUB-BODY:                        /* noninteractive.ts: jobs this prompt started are
+// RT-STUB-BODY:                           those started at/after the admission time;
+// RT-STUB-BODY:                           older ones belong to someone else. */
+// RT-STUB-BODY:                        let since_ms =
+// RT-STUB-BODY:                          let admitted =
+// RT-STUB-BODY:                            match
+// RT-STUB-BODY:                              rt_option_bind(( crate::json::find("time", (data_of admission))), ( crate::json::find("created")))
+// RT-STUB-BODY:                            {
+// RT-STUB-BODY:                            ),  Some(crate::json::Json::Number(text)) => (
+// RT-STUB-BODY:                                rt_float_of_string_opt(text)
+// RT-STUB-BODY:                            ) ),  _ => ( None
+// RT-STUB-BODY:                          ) } ;
+// RT-STUB-BODY:                          rt_option_value(admitted, (rt_unix_gettimeofday() * 1000.))
+// RT-STUB-BODY:                        ;
+// RT-STUB-BODY:                        let replied = rt_hashtbl_create(8) ;
+// RT-STUB-BODY:                        let rendered = rt_hashtbl_create(8) ;
+// RT-STUB-BODY:                        let emit = |type_, timestamp, data|
+// RT-STUB-BODY:                          match options.format {
+// RT-STUB-BODY:                          ),  [crate, run_cmd, Default @ ..] => ( false
+// RT-STUB-BODY:                          ) ),  [crate, run_cmd, Json @ ..] => (
+// RT-STUB-BODY:                              sink.stdout
+// RT-STUB-BODY:                                ( crate::run_cmd::json_line((rt_cons(rt_cons(("type", crate::json::Json::String(type_)), ("timestamp", crate::json::Json::Number(timestamp))), rt_cons(("sessionID", crate::json::Json::String(session_id)), data)))));
+// RT-STUB-BODY:                              true
+// RT-STUB-BODY:                        ) } ;
+// RT-STUB-BODY:                        let number_text = |__rt_match| match __rt_match { ),  Some(crate::json::Json::Number(text)) => ( text
+// RT-STUB-BODY:                          ) ),  _ => ( rt_int64_to_string(( crate::message::now_ms()))
+// RT-STUB-BODY:                        ) } ;
+// RT-STUB-BODY:                        let part_id = |message_id, suffix|
+// RT-STUB-BODY:                          let base =
+// RT-STUB-BODY:                            if
+// RT-STUB-BODY:                              rt_string_length(message_id) > 4
+// RT-STUB-BODY:                              && rt_string_sub(message_id, 0, 4) == "msg_"
+// RT-STUB-BODY:                            {
+// RT-STUB-BODY:                              rt_string_sub(message_id, 4, (rt_string_length(message_id) - 4))
+// RT-STUB-BODY:                            } else { message_id
+// RT-STUB-BODY:                           } ;
+// RT-STUB-BODY:                          rt_cat("prt_", base) + rt_cat("_", suffix)
+// RT-STUB-BODY:                        ;
+// RT-STUB-BODY:                        /* noninteractive.ts renderer.reconcile over one
+// RT-STUB-BODY:                           settled assistant message. */
+// RT-STUB-BODY:                        let render_message = |m|
+// RT-STUB-BODY:                          let mid =
+// RT-STUB-BODY:                            rt_option_value((string_field "id" m), "")
+// RT-STUB-BODY:                          ;
+// RT-STUB-BODY:                          if mid == "" || rt_hashtbl_mem(rendered, mid) { ()
+// RT-STUB-BODY:                          } else { {
+// RT-STUB-BODY:                            rt_hashtbl_replace(rendered, mid, ());
+// RT-STUB-BODY:                            let time = crate::json::find("time", m) ;
+// RT-STUB-BODY:                            let created =
+// RT-STUB-BODY:                              number_text
+// RT-STUB-BODY:                                (rt_option_bind(time, ( crate::json::find("created"))))
+// RT-STUB-BODY:                            ;
+// RT-STUB-BODY:                            let completed =
+// RT-STUB-BODY:                              match rt_option_bind(time, ( crate::json::find("completed"))) {
+// RT-STUB-BODY:                               Some(_), as value => ( number_text value
+// RT-STUB-BODY:                              ),  None => ( created
+// RT-STUB-BODY:                            ) } ;
+// RT-STUB-BODY:                            let snapshot_field = |key|
+// RT-STUB-BODY:                              match crate::json::find("snapshot", m) {
+// RT-STUB-BODY:                               Some(snapshot) => ( (
+// RT-STUB-BODY:                                  match crate::json::find(key, snapshot) {
+// RT-STUB-BODY:                                   Some(value) => ( [ ("snapshot", value) ]
+// RT-STUB-BODY:                                  ),  None => ( vec![]) } )
+// RT-STUB-BODY:                              ),  None => ( vec![]
+// RT-STUB-BODY:                            ) } ;
+// RT-STUB-BODY:                            let step_start =
+// RT-STUB-BODY:                              crate::json::Json::Object((rt_append(vec![ ("id",
+// RT-STUB-BODY:                                    crate::json::Json::String((part_id mid "step-start"))),
+// RT-STUB-BODY:                                   ("sessionID", crate::json::Json::String(session_id)),
+// RT-STUB-BODY:                                   ("messageID", crate::json::Json::String(mid)),
+// RT-STUB-BODY:                                   ("type", crate::json::Json::String("step-start")) ], snapshot_field) "start"))
+// RT-STUB-BODY:                            ;
+// RT-STUB-BODY:                            if !(emit "step_start" created [ ("part", step_start) ])
+// RT-STUB-BODY:                            { {
+// RT-STUB-BODY:                              let agent =
+// RT-STUB-BODY:                                rt_option_value((string_field "agent" m), (rt_option_value(options.agent, "build")))
+// RT-STUB-BODY:                              ;
+// RT-STUB-BODY:                              let model =
+// RT-STUB-BODY:                                match crate::json::find("model", m) {
+// RT-STUB-BODY:                                 Some(model) => (
+// RT-STUB-BODY:                                    rt_option_value((string_field "id" model), "")
+// RT-STUB-BODY:                                ),  None => ( (
+// RT-STUB-BODY:                                    match model_ref {
+// RT-STUB-BODY:                                     RtRef<Some> => ( ref.model_id
+// RT-STUB-BODY:                                    ),  None => ( "") } )
+// RT-STUB-BODY:                              ) } ;
+// RT-STUB-BODY:                              sink.stderr
+// RT-STUB-BODY:                                (rt_cat("\n> ", agent) + rt_cat(rt_cat(" · ", model), "\n\n"))
+// RT-STUB-BODY:                            } } ;
+// RT-STUB-BODY:                            let ordinals = rt_hashtbl_create(4) ;
+// RT-STUB-BODY:                            let next_ordinal = |kind|
+// RT-STUB-BODY:                              let n =
+// RT-STUB-BODY:                                rt_option_value((rt_hashtbl_find_opt(ordinals, kind)), 0)
+// RT-STUB-BODY:                              ;
+// RT-STUB-BODY:                              rt_hashtbl_replace(ordinals, kind, (n + 1));
+// RT-STUB-BODY:                              n
+// RT-STUB-BODY:                            ;
+// RT-STUB-BODY:                            let render_text = |kind, item|
+// RT-STUB-BODY:                              if kind == "reasoning" && !options.thinking
+// RT-STUB-BODY:                              { ()
+// RT-STUB-BODY:                              } else {
+// RT-STUB-BODY:                                let text =
+// RT-STUB-BODY:                                  rt_option_value((string_field "text" item), "")
+// RT-STUB-BODY:                                ;
+// RT-STUB-BODY:                                let ordinal = next_ordinal kind ;
+// RT-STUB-BODY:                                if text == "" { ()
+// RT-STUB-BODY:                                } else {
+// RT-STUB-BODY:                                  let part =
+// RT-STUB-BODY:                                    crate::json::Json::Object((rt_append(rt_append(vec![ ("id",
+// RT-STUB-BODY:                                          crate::json::Json::String((part_id mid
+// RT-STUB-BODY:                                               (rt_cat(kind, "-")
+// RT-STUB-BODY:                                               + rt_string_of_int(ordinal))))),
+// RT-STUB-BODY:                                         ("sessionID", crate::json::Json::String(session_id)),
+// RT-STUB-BODY:                                         ("messageID", crate::json::Json::String(mid)),
+// RT-STUB-BODY:                                         ("type", crate::json::Json::String(kind)),
+// RT-STUB-BODY:                                         ("text", crate::json::Json::String(text)) ], (if kind == "reasoning" {
+// RT-STUB-BODY:                                           [ ("metadata",
+// RT-STUB-BODY:                                              rt_option_value(( crate::json::find("native", item)), crate::json::Json::Null)) ]
+// RT-STUB-BODY:                                         } else { vec![] } )), [ ("time",
+// RT-STUB-BODY:                                           crate::json::Json::Object(vec![ ("start", crate::json::Json::Number(created)),
+// RT-STUB-BODY:                                               ("end", crate::json::Json::Number(completed)) ])) ])))
+// RT-STUB-BODY:                                  ;
+// RT-STUB-BODY:                                  if emit kind completed [ ("part", part) ] { ()
+// RT-STUB-BODY:                                  } else {
+// RT-STUB-BODY:                                    let trimmed = rt_string_trim(text) ;
+// RT-STUB-BODY:                                    if trimmed != "" {
+// RT-STUB-BODY:                                      let line =
+// RT-STUB-BODY:                                        if kind == "text" { trimmed
+// RT-STUB-BODY:                                        } else { rt_cat("Thinking: ", trimmed)
+// RT-STUB-BODY:                                       } ;
+// RT-STUB-BODY:                                      if !sink.is_tty {
+// RT-STUB-BODY:                                        sink.stdout (rt_cat(line, "\n"))
+// RT-STUB-BODY:                                      } else {
+// RT-STUB-BODY:                                        sink.stderr
+// RT-STUB-BODY:                                          (rt_cat(rt_cat("\n", (if kind == "text" { line
+// RT-STUB-BODY:                                             } else {
+// RT-STUB-BODY:                                               rt_cat(crate::run_cmd::text_dim, "\x1b[3m") + rt_cat(line, "\x1b[0m") + crate::run_cmd::text_normal } )), "\n\n"))
+// RT-STUB-BODY:                             }  }  }  }  } ;
+// RT-STUB-BODY:                            let render_tool = |item|
+// RT-STUB-BODY:                              let tool_id =
+// RT-STUB-BODY:                                rt_option_value((string_field "id" item), "")
+// RT-STUB-BODY:                              ;
+// RT-STUB-BODY:                              let name =
+// RT-STUB-BODY:                                rt_option_value((string_field "name" item), "tool")
+// RT-STUB-BODY:                              ;
+// RT-STUB-BODY:                              let state =
+// RT-STUB-BODY:                                rt_option_value(( crate::json::find("state", item)), crate::json::Json::Null)
+// RT-STUB-BODY:                              ;
+// RT-STUB-BODY:                              let status = string_field "status" state ;
+// RT-STUB-BODY:                              if status == Some("streaming") || status == Some("running")
+// RT-STUB-BODY:                              { ()
+// RT-STUB-BODY:                              } else {
+// RT-STUB-BODY:                                let input =
+// RT-STUB-BODY:                                  rt_option_value(( crate::json::find("input", state)), (crate::json::Json::Object(vec![])))
+// RT-STUB-BODY:                                ;
+// RT-STUB-BODY:                                let content =
+// RT-STUB-BODY:                                  rt_option_value(( crate::json::find("content", state)), (crate::json::Json::Array(vec![])))
+// RT-STUB-BODY:                                ;
+// RT-STUB-BODY:                                let output =
+// RT-STUB-BODY:                                  match content {
+// RT-STUB-BODY:                                   }  crate::json::Json::Array(parts) => (
+// RT-STUB-BODY:                                      rt_string_concat("\n", (rt_list_filter_map((|part|
+// RT-STUB-BODY:                                             if
+// RT-STUB-BODY:                                               string_field "type" part
+// RT-STUB-BODY:                                               == Some("text")
+// RT-STUB-BODY:                                             { string_field "text" part
+// RT-STUB-BODY:                                             } else { None } ), parts)))
+// RT-STUB-BODY:                                  ),  _ => ( ""
+// RT-STUB-BODY:                                ) } ;
+// RT-STUB-BODY:                                let tool_time = crate::json::find("time", item) ;
+// RT-STUB-BODY:                                let start =
+// RT-STUB-BODY:                                  match
+// RT-STUB-BODY:                                    rt_option_bind(tool_time, ( crate::json::find("ran")))
+// RT-STUB-BODY:                                  {
+// RT-STUB-BODY:                                   Some(_), as value => ( number_text value
+// RT-STUB-BODY:                                  ),  None => (
+// RT-STUB-BODY:                                      number_text
+// RT-STUB-BODY:                                        (rt_option_bind(tool_time, ( crate::json::find("created"))))
+// RT-STUB-BODY:                                ) } ;
+// RT-STUB-BODY:                                let finish =
+// RT-STUB-BODY:                                  match
+// RT-STUB-BODY:                                    rt_option_bind(tool_time, ( crate::json::find("completed")))
+// RT-STUB-BODY:                                  {
+// RT-STUB-BODY:                                   Some(_), as value => ( number_text value
+// RT-STUB-BODY:                                  ),  None => ( completed
+// RT-STUB-BODY:                                ) } ;
+// RT-STUB-BODY:                                let time_json =
+// RT-STUB-BODY:                                  crate::json::Json::Object(vec![ ("start", crate::json::Json::Number(start)),
+// RT-STUB-BODY:                                      ("end", crate::json::Json::Number(finish)) ])
+// RT-STUB-BODY:                                ;
+// RT-STUB-BODY:                                let metadata =
+// RT-STUB-BODY:                                  crate::json::Json::Object(vec![ ("metadata",
+// RT-STUB-BODY:                                       rt_option_value(( crate::json::find("metadata", state)), crate::json::Json::Null)),
+// RT-STUB-BODY:                                      ("content", content) ])
+// RT-STUB-BODY:                                ;
+// RT-STUB-BODY:                                let error_message =
+// RT-STUB-BODY:                                  match crate::json::find("error", state) {
+// RT-STUB-BODY:                                   Some(error) => ( string_field "message" error
+// RT-STUB-BODY:                                  ),  None => ( None
+// RT-STUB-BODY:                                ) } ;
+// RT-STUB-BODY:                                let state_json =
+// RT-STUB-BODY:                                  if status == Some("error") {
+// RT-STUB-BODY:                                    crate::json::Json::Object(vec![ ("status", crate::json::Json::String("error")),
+// RT-STUB-BODY:                                        ("input", input),
+// RT-STUB-BODY:                                        ("error",
+// RT-STUB-BODY:                                         crate::json::Json::String((rt_option_value(error_message, "")))),
+// RT-STUB-BODY:                                        ("metadata", metadata),
+// RT-STUB-BODY:                                        ("time", time_json) ])
+// RT-STUB-BODY:                                  } else {
+// RT-STUB-BODY:                                    crate::json::Json::Object(vec![ ("status", crate::json::Json::String("completed")),
+// RT-STUB-BODY:                                        ("input", input),
+// RT-STUB-BODY:                                        ("output", crate::json::Json::String(output)),
+// RT-STUB-BODY:                                        ("title", crate::json::Json::String(name)),
+// RT-STUB-BODY:                                        ("metadata", metadata),
+// RT-STUB-BODY:                                        ("time", time_json) ])
+// RT-STUB-BODY:                                 } ;
+// RT-STUB-BODY:                                let part =
+// RT-STUB-BODY:                                  crate::json::Json::Object(vec![ ("partID",
+// RT-STUB-BODY:                                       crate::json::Json::String((part_id mid (rt_cat("tool-", tool_id))))),
+// RT-STUB-BODY:                                      ("sessionID", crate::json::Json::String(session_id)),
+// RT-STUB-BODY:                                      ("messageID", crate::json::Json::String(mid)),
+// RT-STUB-BODY:                                      ("type", crate::json::Json::String("tool")),
+// RT-STUB-BODY:                                      ("id", crate::json::Json::String(tool_id)),
+// RT-STUB-BODY:                                      ("tool", crate::json::Json::String(name)),
+// RT-STUB-BODY:                                      ("state", state_json) ])
+// RT-STUB-BODY:                                ;
+// RT-STUB-BODY:                                if emit "tool_use" finish [ ("part", part) ] { ()
+// RT-STUB-BODY:                                } else {
+// RT-STUB-BODY:                                  match (status, error_message) {
+// RT-STUB-BODY:                                   }  Some("error"), Some(message) => (
+// RT-STUB-BODY:                                      sink.stderr
+// RT-STUB-BODY:                                        ( rt_cat(crate::run_cmd::text_normal, "✗ ")
+// RT-STUB-BODY:                                        + crate::run_cmd::text_normal + rt_cat(name, " failed\n"));
+// RT-STUB-BODY:                                      crate::run_cmd::report_error(sink, crate::run_cmd::Format::Default, message)
+// RT-STUB-BODY:                                  ),  _ => (
+// RT-STUB-BODY:                                      if name == "bash" || name == "shell" { {
+// RT-STUB-BODY:                                        let command =
+// RT-STUB-BODY:                                          rt_option_value((string_field "command" input), "")
+// RT-STUB-BODY:                                        ;
+// RT-STUB-BODY:                                        sink.stderr
+// RT-STUB-BODY:                                          (rt_cat("\n", crate::run_cmd::text_normal) + rt_cat("$ ", crate::run_cmd::text_normal) + rt_cat(command, "\n"));
+// RT-STUB-BODY:                                        if rt_string_trim(output) != "" {
+// RT-STUB-BODY:                                          sink.stderr (rt_cat(output, "\n")) } ;
+// RT-STUB-BODY:                                        sink.stderr "\n"
+// RT-STUB-BODY:                                      }
+// RT-STUB-BODY:                                      } else {
+// RT-STUB-BODY:                                        sink.stderr
+// RT-STUB-BODY:                                          ( rt_cat(crate::run_cmd::text_normal, "⚙ ")
+// RT-STUB-BODY:                                          + crate::run_cmd::text_normal + rt_cat(name, " ")
+// RT-STUB-BODY:                                          + rt_cat(crate::json::to_string(input), "\n"))
+// RT-STUB-BODY:                            ) }  } ;
+// RT-STUB-BODY:                            (match crate::json::find("content", m) {
+// RT-STUB-BODY:                              Some(crate::json::Json::Array(parts)) => (
+// RT-STUB-BODY:                                 rt_list_iter((|item|
+// RT-STUB-BODY:                                     match string_field "type" item {
+// RT-STUB-BODY:                                      Some("text") => ( render_text "text" item
+// RT-STUB-BODY:                                     ),  Some("reasoning") => (
+// RT-STUB-BODY:                                         render_text "reasoning" item
+// RT-STUB-BODY:                                     ),  Some("tool") => ( render_tool item
+// RT-STUB-BODY:                                     ),  _ => ( ()) } ), parts)
+// RT-STUB-BODY:                             ),  _ => ( ()) } );
+// RT-STUB-BODY:                            match
+// RT-STUB-BODY:                              (string_field "finish" m, crate::json::find("tokens", m))
+// RT-STUB-BODY:                            {
+// RT-STUB-BODY:                             Some(finish), Some(tokens) => (
+// RT-STUB-BODY:                                let part =
+// RT-STUB-BODY:                                  crate::json::Json::Object((rt_append(vec![ ("id",
+// RT-STUB-BODY:                                        crate::json::Json::String((part_id mid "step-finish"))),
+// RT-STUB-BODY:                                       ("sessionID", crate::json::Json::String(session_id)),
+// RT-STUB-BODY:                                       ("messageID", crate::json::Json::String(mid)),
+// RT-STUB-BODY:                                       ("type", crate::json::Json::String("step-finish")),
+// RT-STUB-BODY:                                       ("reason", crate::json::Json::String(finish)) ], snapshot_field) rt_append("end", vec![ ("cost",
+// RT-STUB-BODY:                                         rt_option_value(( crate::json::find("cost", m)), (crate::json::Json::Number("0")))),
+// RT-STUB-BODY:                                        ("tokens", tokens) ])))
+// RT-STUB-BODY:                                ;
+// RT-STUB-BODY:                                ignore
+// RT-STUB-BODY:                                  (emit "step_finish" completed
+// RT-STUB-BODY:                                     [ ("part", part) ])
+// RT-STUB-BODY:                            ),  _ => ( ()
+// RT-STUB-BODY:                          ) } }
+// RT-STUB-BODY:                         } ;
+// RT-STUB-BODY:                        /* noninteractive.ts background(): the jobs this
+// RT-STUB-BODY:                           prompt started, excluding persistent shells
+// RT-STUB-BODY:                           (they outlive the task on purpose; waiting on
+// RT-STUB-BODY:                           one would keep the run open forever), or a
+// RT-STUB-BODY:                           queued/running wake in a tracked session.
+// RT-STUB-BODY:                           Only tracked sessions wake the wait: an older
+// RT-STUB-BODY:                           child may itself be waiting for this run to
+// RT-STUB-BODY:                           exit, and other sessions on a shared server
+// RT-STUB-BODY:                           are left alone. */
+// RT-STUB-BODY:                        let job_sessions = rt_hashtbl_create(8) ;
+// RT-STUB-BODY:                        rt_hashtbl_replace(job_sessions, session_id, ());
+// RT-STUB-BODY:                        let waited = rt_ref(false) ;
+// RT-STUB-BODY:                        let shown = rt_ref(0) ;
+// RT-STUB-BODY:                        let list_jobs() =
+// RT-STUB-BODY:                          match
+// RT-STUB-BODY:                            json_request method_: "GET"
+// RT-STUB-BODY:                              (rt_cat(rt_cat("/api/experimental/job?sessionID=", session_id), "&descendants=true"))
+// RT-STUB-BODY:                              None
+// RT-STUB-BODY:                          {
+// RT-STUB-BODY:                          ),  Some(json) => ( (
+// RT-STUB-BODY:                              match data_of json {
+// RT-STUB-BODY:                               crate::json::Json::Array(jobs) => ( jobs
+// RT-STUB-BODY:                              ),  _ => ( vec![]) } )
+// RT-STUB-BODY:                          ) ),  None => ( vec![]
+// RT-STUB-BODY:                        ) } ;
+// RT-STUB-BODY:                        let job_started = |job|
+// RT-STUB-BODY:                          match
+// RT-STUB-BODY:                            rt_option_bind(( crate::json::find("time", job)), ( crate::json::find("started")))
+// RT-STUB-BODY:                          {
+// RT-STUB-BODY:                          ),  Some(crate::json::Json::Number(text)) => (
+// RT-STUB-BODY:                              rt_option_value((rt_float_of_string_opt(text)), 0).
+// RT-STUB-BODY:                          ) ),  _ => ( 0.
+// RT-STUB-BODY:                        ) } ;
+// RT-STUB-BODY:                        let persistent_shell = |job|
+// RT-STUB-BODY:                          string_field "kind" job = Some("shell")
+// RT-STUB-BODY:                          && crate::json::find("persistent", job) = Some(crate::json::Json::Bool true)
+// RT-STUB-BODY:                        ;
+// RT-STUB-BODY:                        /* Persistent shells outlive the turn by design;
+// RT-STUB-BODY:                           stop this runRtAny remaining ones before the
+// RT-STUB-BODY:                           process exits, quiet so no cancellation
+// RT-STUB-BODY:                           notice wakes the session (finally in the
+// RT-STUB-BODY:                           original, every exit path). */
+// RT-STUB-BODY:                        let stop_persistent_shells() =
+// RT-STUB-BODY:                          rt_list_iter((|job|
+// RT-STUB-BODY:                                 match string_field "id" job {
+// RT-STUB-BODY:                                  Some(id) => (
+// RT-STUB-BODY:                                     ignore
+// RT-STUB-BODY:                                       (request method_: "POST"
+// RT-STUB-BODY:                                          (rt_cat(rt_cat("/api/experimental/job/", id), "/cancel?quiet=true"))
+// RT-STUB-BODY:                                          (Some("{}")))
+// RT-STUB-BODY:                                 ),  None => ( ()) } ), rt_list_filter((|job|
+// RT-STUB-BODY:                                 job_started job >= since_ms
+// RT-STUB-BODY:                                 && persistent_shell job), list_jobs()))
+// RT-STUB-BODY:                        ;
+// RT-STUB-BODY:                        let finish = |code|
+// RT-STUB-BODY:                          stop_persistent_shells();
+// RT-STUB-BODY:                          code
+// RT-STUB-BODY:                        ;
+// RT-STUB-BODY:                        let background_pending() =
+// RT-STUB-BODY:                          let running =
+// RT-STUB-BODY:                            rt_list_filter((|job|
+// RT-STUB-BODY:                                   job_started job >= since_ms
+// RT-STUB-BODY:                                   && string_field "status" job
+// RT-STUB-BODY:                                      = Some("running")
+// RT-STUB-BODY:                                   && !(persistent_shell job)), list_jobs())
+// RT-STUB-BODY:                          ;
+// RT-STUB-BODY:                          rt_list_iter((|job|
+// RT-STUB-BODY:                              rt_option_iter((|id| rt_hashtbl_replace(job_sessions, id, ())), (string_field "sessionID" job));
+// RT-STUB-BODY:                              if string_field "kind" job == Some("subagent")
+// RT-STUB-BODY:                              {
+// RT-STUB-BODY:                                rt_option_iter((|id|
+// RT-STUB-BODY:                                    rt_hashtbl_replace(job_sessions, id, ())), (string_field "childSessionID" job)) } ), running);
+// RT-STUB-BODY:                          if running != vec![] { Poly::Jobs(running)
+// RT-STUB-BODY:                          } else {
+// RT-STUB-BODY:                            let inbox_pending =
+// RT-STUB-BODY:                              rt_hashtbl_fold((|id(), acc|
+// RT-STUB-BODY:                                  acc
+// RT-STUB-BODY:                                  ||
+// RT-STUB-BODY:                                  match
+// RT-STUB-BODY:                                    json_request method_: "GET"
+// RT-STUB-BODY:                                      (rt_cat(rt_cat("/api/session/", id), "/inbox")) None
+// RT-STUB-BODY:                                  {
+// RT-STUB-BODY:                                   Some(json) => ( (
+// RT-STUB-BODY:                                      match data_of json {
+// RT-STUB-BODY:                                       crate::json::Json::Array((_ :: _)) => ( true
+// RT-STUB-BODY:                                      ),  _ => ( false) } )
+// RT-STUB-BODY:                                  ),  None => ( false) } ), job_sessions) false
+// RT-STUB-BODY:                            ;
+// RT-STUB-BODY:                            if inbox_pending { Poly::Wake
+// RT-STUB-BODY:                            } else {
+// RT-STUB-BODY:                              match
+// RT-STUB-BODY:                                json_request method_: "GET"
+// RT-STUB-BODY:                                  "/api/session/active" None
+// RT-STUB-BODY:                              {
+// RT-STUB-BODY:                              )  }  }  Some(json) => ( (
+// RT-STUB-BODY:                                  match data_of json {
+// RT-STUB-BODY:                                   crate::json::Json::Object(fields)
+// RT-STUB-BODY:                                    if rt_list_exists((|(id, _)|
+// RT-STUB-BODY:                                             rt_hashtbl_mem(job_sessions, id)), fields) => (
+// RT-STUB-BODY:                                      Poly::Wake
+// RT-STUB-BODY:                                  ),  _ => ( Poly::Done) } )
+// RT-STUB-BODY:                              ) ),  None => ( Poly::Done
+// RT-STUB-BODY:                        ) } ;
+// RT-STUB-BODY:                        let poll() =
+// RT-STUB-BODY:                          if *run_signal_exit() != 0 { {
+// RT-STUB-BODY:                            ignore
+// RT-STUB-BODY:                              (request method_: "POST"
+// RT-STUB-BODY:                                 (rt_cat(rt_cat("/api/session/", session_id), "/interrupt"))
+// RT-STUB-BODY:                                 (Some("{}")));
+// RT-STUB-BODY:                            finish *run_signal_exit()
+// RT-STUB-BODY:                          }
+// RT-STUB-BODY:                          } else { {
+// RT-STUB-BODY:                            /* permission asks: auto once / reject+warning */
+// RT-STUB-BODY:                            (match
+// RT-STUB-BODY:                               json_request method_: "GET"
+// RT-STUB-BODY:                                 (rt_cat(rt_cat("/api/session/", session_id), "/permission"))
+// RT-STUB-BODY:                                 None
+// RT-STUB-BODY:                             {
+// RT-STUB-BODY:                              Some(json) => ( (
+// RT-STUB-BODY:                                 match data_of json {
+// RT-STUB-BODY:                                  crate::json::Json::Array(asks) => (
+// RT-STUB-BODY:                                     rt_list_iter((|ask|
+// RT-STUB-BODY:                                         match crate::json::find("id", ask) {
+// RT-STUB-BODY:                                          Some(crate::json::Json::String(id))
+// RT-STUB-BODY:                                           if !(rt_hashtbl_mem(replied, id)) => (
+// RT-STUB-BODY:                                             rt_hashtbl_replace(replied, id, ());
+// RT-STUB-BODY:                                             let required =
+// RT-STUB-BODY:                                               match crate::json::find("metadata", ask) {
+// RT-STUB-BODY:                                               ),  Some(metadata) => (
+// RT-STUB-BODY:                                                   crate::json::find("required", metadata)
+// RT-STUB-BODY:                                                   = Some(crate::json::Json::Bool true)
+// RT-STUB-BODY:                                               ) ),  None => ( false
+// RT-STUB-BODY:                                             ) } ;
+// RT-STUB-BODY:                                             let approve =
+// RT-STUB-BODY:                                               options.auto && !required
+// RT-STUB-BODY:                                             ;
+// RT-STUB-BODY:                                             if !approve { {
+// RT-STUB-BODY:                                               let action =
+// RT-STUB-BODY:                                                 match crate::json::find("action", ask) {
+// RT-STUB-BODY:                                                  Some(crate::json::Json::String(a)) => ( a
+// RT-STUB-BODY:                                                 ),  _ => ( ""
+// RT-STUB-BODY:                                               ) } ;
+// RT-STUB-BODY:                                               let resources =
+// RT-STUB-BODY:                                                 match crate::json::find("resources", ask) {
+// RT-STUB-BODY:                                                  Some(crate::json::Json::Array(items)) => (
+// RT-STUB-BODY:                                                     rt_string_concat(", ", (rt_list_filter_map(crate::json::as_string, items)))
+// RT-STUB-BODY:                                                 ),  _ => ( ""
+// RT-STUB-BODY:                                               ) } ;
+// RT-STUB-BODY:                                               sink.stderr
+// RT-STUB-BODY:                                                 ("\x1b[93m\x1b[1m! \x1b[0mpermission \
+// RT-STUB-BODY:                                                   requested: "
+// RT-STUB-BODY:                                                 + action + " (" + resources
+// RT-STUB-BODY:                                                 + "); auto-rejecting\n")
+// RT-STUB-BODY:                                             end;
+// RT-STUB-BODY:                                             ignore
+// RT-STUB-BODY:                                               (request "POST"
+// RT-STUB-BODY:                                                  ("/api/session/" + session_id
+// RT-STUB-BODY:                                                  + "/permission/" + id + "/reply")
+// RT-STUB-BODY:                                                  (Some
+// RT-STUB-BODY:                                                     (Json.to_string
+// RT-STUB-BODY:                                                        (crate::json::Json::Object
+// RT-STUB-BODY:                                                           ([ ("decision",
+// RT-STUB-BODY:                                                                crate::json::Json::String
+// RT-STUB-BODY:                                                                  (if approve
+// RT-STUB-BODY:                                                                   then "once"
+// RT-STUB-BODY:                                                                   else "reject"))) ]
+// RT-STUB-BODY:                                                           @
+// RT-STUB-BODY: } // RT-TODO: giant decl split, see continuation
+// RT-STUB-BODY: ) }  } } // RT-TODO stitch: giant decl continuation in next part
+// RT-STUB-BODY: } // RT-TODO stitch close
+// RT-STUB-BODY: ) } ) } ) } ) } ) } ) } ) } ) }  } }
+

@@ -114,7 +114,7 @@ pub fn parse_entry(server: &str, entry: &crate::mcp::Skill) -> Parsed {
             .filter(|(file, _)| file != manifest_name)
             .collect(),
         version: {
-            let hex: String = crate::provider_bedrock::sha256_hex(version_input);
+            let hex: String = crate::provider_bedrock::sha256_hex(&version_input);
             format!("sha256:{}", hex)
         },
     })
@@ -227,7 +227,7 @@ pub fn ids(listed: &[Served]) -> Vec<(Served, String)> {
                 .zip(segments.iter())
                 .map(|(skill, parts)| {
                     let hex: String =
-                        crate::provider_bedrock::sha256_hex(skill.entry.uri.clone());
+                        crate::provider_bedrock::sha256_hex(&skill.entry.uri);
                     format!("{}.{}", parts.join("."), &hex[..8])
                 })
                 .collect(),

@@ -1,62 +1,65 @@
-// Ported from lib/network_guard.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
-pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
+// Ported from lib/network_guard.ml (ococ 0.1.249).
 
 /* Test harness network guard (core/test/lib/effect.ts
    refuseNetwork): non-loopback requests are refused with a
    recorded violation; loopback passes to the real fetch.  */
-pub fn loopback_hosts() {
+pub fn loopback_hosts() -> Vec<&'static str> {
     vec!["localhost", "127.0.0.1", "::1"]
 }
 
-pub fn hostname_of_url(url: RtTodo) {
-    {
-        let strip_scheme = match url.find(b':' as char).map(|i| i as i64) {
-            Some(i) if (((i + 2) < (url.len() as i64)) && (url[((i + 1)) as usize..(((i + 1)) + (2)) as usize].to_string() == "//")) => url[((i + 3)) as usize..(((i + 3)) + ((((url.len() as i64) - i) - 3))) as usize].to_string(),
-            _ => url,
-        };
-        {
-            let authority = match strip_scheme.find(b'/' as char).map(|i| i as i64) {
-                Some(i) => strip_scheme[(0) as usize..((0) + (i)) as usize].to_string(),
-                None => strip_scheme,
-            };
-            {
-                let authority = match authority.rfind(b'@' as char).map(|i| i as i64) {
-                    Some(i) => authority[((i + 1)) as usize..(((i + 1)) + ((((authority.len() as i64) - i) - 1))) as usize].to_string(),
-                    None => authority,
-                };
-                if (((authority.len() as i64) > 0) && (authority[(0) as usize] == b'[')) {
-                    match authority.find(b']' as char).map(|i| i as i64) {
-                        Some(i) => authority[(1) as usize..((1) + ((i - 1))) as usize].to_string(),
-                        None => authority,
-                    }
-                } else {
-                    match authority.find(b':' as char).map(|i| i as i64) {
-                        Some(i) => authority[(0) as usize..((0) + (i)) as usize].to_string(),
-                        None => authority,
-                    }
-                }
-            }
+pub fn hostname_of_url(url: &str) -> String {
+    let strip_scheme = match url.find(':') {
+        Some(i) if i + 2 < url.len() && &url[i + 1..i + 3] == "//" => {
+            &url[i + 3..]
+        }
+        _ => url,
+    };
+    let authority = match strip_scheme.find('/') {
+        Some(i) => &strip_scheme[..i],
+        None => strip_scheme,
+    };
+    let authority = match authority.rfind('@') {
+        Some(i) => &authority[i + 1..],
+        None => authority,
+    };
+    if authority.starts_with('[') {
+        match authority.find(']') {
+            Some(i) => authority[1..i].to_string(),
+            None => authority.to_string(),
+        }
+    } else {
+        match authority.find(':') {
+            Some(i) => authority[..i].to_string(),
+            None => authority.to_string(),
         }
     }
 }
 
-pub fn is_loopback_url(url: RtTodo) {
-    loopback_hosts.contains(&(hostname_of_url)(url))
+pub fn is_loopback_url(url: &str) -> bool {
+    loopback_hosts().contains(&hostname_of_url(url).as_str())
 }
 
 /* [fetch] is the real transport; refused requests never reach it
-   and append their violation message.  */
-pub fn refuse_network(violations: RtTodo, fetch: RtTodo, method_: RtTodo, url: RtTodo) {
-    if (is_loopback_url)(url) {
-        (fetch)(method_, url)
+   and append their violation message.  OCaml: refuse_network
+   ~violations:(string list ref) ~fetch ~method_ url, where fetch
+   returns a result whose Error is the refusal message. */
+pub fn refuse_network<T, F>(
+    violations: &mut Vec<String>,
+    fetch: F,
+    method_: &str,
+    url: &str,
+) -> Result<T, String>
+where
+    F: FnOnce(&str, &str) -> Result<T, String> + Drop,
+{
+    if is_loopback_url(url) {
+        fetch(method_, url)
     } else {
-        {
-            let message = format!("test attempted network request: {} {} — provide an explicit HttpClient or disable the fetch", method_, url);
-            {
-                { *violations = { let mut v = (*violations).clone(); v.extend(vec![message]); v }; };
-                Error(message)
-            }
-        }
+        let message = format!(
+            "test attempted network request: {} {} — provide an explicit HttpClient or disable the fetch",
+            method_, url
+        );
+        violations.push(message.clone());
+        Err(message)
     }
 }

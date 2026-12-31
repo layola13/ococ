@@ -7,20 +7,20 @@ use super::*;
 pub struct Resumable {
     pub res_machine: String,
     pub res_hello: Hello,
-    // The worker key the handshake proved, base64url. Absent in a state
-    // saved before it was carried.
-    pub res_key: Option<String>,
+    // The worker key the handshake proved (raw bytes; base64url
+    // in JSON). Absent in a state saved before it was carried.
+    pub res_key: Option<Vec<u8>>,
     pub res_transport: noise::Snapshot,
     // Present on protocol 4 (mux-v1) links so a hibernating socket
     // restores channel 1 credits and IDs.
     pub mux_state: Option<mux::ResumableState>,
 }
 
-pub fn cipher_state_json(key: String, nonce: i64) -> crate::json::Json {
+pub fn cipher_state_json(key: Vec<u8>, nonce: i64) -> crate::json::Json {
     crate::json::Json::Object(vec![
         (
             "key".to_string(),
-            crate::json::Json::String(base64url_encode(key)),
+            crate::json::Json::String(base64url_encode(&key)),
         ),
         (
             "nonce".to_string(),
@@ -38,7 +38,10 @@ pub fn resumable_json(state: Resumable) -> crate::json::Json {
         ("hello".to_string(), state.res_hello.raw),
     ];
     if let Some(key) = state.res_key {
-        fields.push(("key".to_string(), crate::json::Json::String(key)));
+        fields.push((
+            "key".to_string(),
+            crate::json::Json::String(base64url_encode(&key)),
+        ));
     }
     fields.push((
         "transport".to_string(),
@@ -104,8 +107,8 @@ pub fn int_in_range(
     low: i64,
     high: i64,
 ) -> Option<i64> {
-    match crate::json::find(name, json) {
-        Some(value) => match crate::json::as_int(value) {
+    match crate::json::find(&name, &json) {
+        Some(value) => match crate::json::as_int(&value) {
             Some(n) if n >= low && n <= high => Some(n),
             _ => None,
         },
@@ -113,10 +116,10 @@ pub fn int_in_range(
     }
 }
 
-pub fn parse_cipher_state(json: crate::json::Json) -> Option<(String, i64)> {
+pub fn parse_cipher_state(json: crate::json::Json) -> Option<(Vec<u8>, i64)> {
     let key = string_field(json.clone(), "key".to_string())?;
     let nonce = string_field(json, "nonce".to_string())?;
-    let key = base64url_decode(key)?;
+    let key = base64url_decode(&key)?;
     let nonce = nonce.parse::<i64>().ok()?;
     if key.len() == 32 && nonce >= 0 {
         Some((key, nonce))
@@ -127,14 +130,14 @@ pub fn parse_cipher_state(json: crate::json::Json) -> Option<(String, i64)> {
 
 pub fn parse_resumable(json: crate::json::Json) -> Option<Resumable> {
     let machine = string_field(json.clone(), "machine".to_string())?;
-    let hello_json = crate::json::find("hello".to_string(), json.clone())?;
-    let transport = crate::json::find("transport".to_string(), json.clone())?;
-    let hello = parse_hello(crate::json::to_string(hello_json)).ok()?;
-    let send = crate::json::find("send".to_string(), transport.clone())?;
-    let receive = crate::json::find("receive".to_string(), transport)?;
+    let hello_json = crate::json::find("hello", &json)?;
+    let transport = crate::json::find("transport", &json)?;
+    let hello = parse_hello(crate::json::to_string(&hello_json).as_bytes()).ok()?;
+    let send = crate::json::find("send", &transport)?;
+    let receive = crate::json::find("receive", &transport)?;
     let (send_key, send_nonce) = parse_cipher_state(send)?;
     let (receive_key, receive_nonce) = parse_cipher_state(receive)?;
-    let mux_state = match crate::json::find("mux".to_string(), json.clone()) {
+    let mux_state = match crate::json::find("mux", &json) {
         None => Some(None),
         Some(mux_json) => {
             let cs = int_in_range(mux_json.clone(), "cs".to_string(), 0, mux::max_window);
@@ -154,7 +157,7 @@ pub fn parse_resumable(json: crate::json::Json) -> Option<Resumable> {
                 1024,
                 mux::max_payload,
             );
-            let ps = match crate::json::find("ps".to_string(), mux_json) {
+            let ps = match crate::json::find("ps", &mux_json) {
                 Some(crate::json::Json::Bool(ps)) => Some(ps),
                 _ => None,
             };
@@ -185,7 +188,8 @@ pub fn parse_resumable(json: crate::json::Json) -> Option<Resumable> {
     Some(Resumable {
         res_machine: machine,
         res_hello: hello,
-        res_key: string_field(json, "key".to_string()),
+        res_key: string_field(json, "key".to_string())
+            .and_then(|encoded| base64url_decode(&encoded)),
         res_transport: noise::Snapshot {
             send_key,
             send_nonce,
@@ -216,8 +220,8 @@ pub fn attachment_json(state: Resumable) -> crate::json::Json {
 }
 
 pub fn parse_attachment(json: crate::json::Json) -> Option<Resumable> {
-    let version_ok = match crate::json::find("v".to_string(), json.clone()) {
-        Some(value) => crate::json::as_int(value) == Some(1),
+    let version_ok = match crate::json::find("v", &json) {
+        Some(value) => crate::json::as_int(&value) == Some(1),
         None => false,
     };
     if version_ok {
@@ -275,7 +279,7 @@ pub fn open_connection(
     registry: Registry,
     carrier: Carrier,
     machine: String,
-    key: Option<String>,
+    key: Option<Vec<u8>>,
     hello: Hello,
     ciphers: Ciphers,
     mux_state: Option<mux::ResumableState>,
@@ -289,7 +293,7 @@ pub fn open_connection(
     let cleared = std::sync::Arc::new(std::sync::Mutex::new(false));
     let mut links = std::collections::HashMap::new();
     if let Some(crate::json::Json::Array(items)) =
-        crate::json::find("links".to_string(), hello.raw.clone())
+        crate::json::find("links", &hello.raw)
     {
         for item in items {
             if let crate::json::Json::String(link) = item {
@@ -393,11 +397,11 @@ pub fn open_connection(
             let sending = sending.clone();
             let save = save.clone();
             let clear = clear.clone();
-            std::sync::Arc::new(move |plaintext: String| {
+            std::sync::Arc::new(move |plaintext: Vec<u8>| {
                 *sending.lock() = if is_mux {
-                    mux::continues(plaintext)
+                    mux::continues(&plaintext)
                 } else {
-                    frame_continues(plaintext)
+                    frame_continues(&plaintext)
                 };
                 // On mux links, clear immediately so a mid-turn state
                 // never persists an un-applied frame; the mux session
@@ -413,11 +417,11 @@ pub fn open_connection(
             let receiving = receiving.clone();
             let save = save.clone();
             let clear = clear.clone();
-            std::sync::Arc::new(move |plaintext: String| {
+            std::sync::Arc::new(move |plaintext: Vec<u8>| {
                 *receiving.lock() = if is_mux {
-                    mux::continues(plaintext)
+                    mux::continues(&plaintext)
                 } else {
-                    frame_continues(plaintext)
+                    frame_continues(&plaintext)
                 };
                 if is_mux {
                     clear(());
@@ -441,8 +445,9 @@ pub fn open_connection(
             send_settings,
             None,
             mux_state,
-            std::sync::Arc::new(move |bytes: String| {
-                match crate::json::parse(bytes) {
+            std::sync::Arc::new(move |bytes: Vec<u8>| {
+                // Control messages are JSON text.
+                match crate::json::parse(&String::from_utf8_lossy(&bytes)) {
                     Ok(json) => {
                         if string_field(json.clone(), "type".to_string())
                             .as_deref()
@@ -515,7 +520,7 @@ pub fn serve(
         carrier.clone(),
         identity,
         std::sync::Arc::new(
-            move |key: String, has_secret: bool, secret: String| {
+            move |key: Vec<u8>, has_secret: bool, secret: Vec<u8>| {
                 authenticate(
                     authenticate_registry.clone(),
                     key,
@@ -529,7 +534,7 @@ pub fn serve(
         None,
     );
     let first = read_frames(carrier.clone(), ciphers.clone());
-    match parse_hello(first) {
+    match parse_hello(&first) {
         Err(refusal) => {
             {
                 let inner = registry.inner.lock();
@@ -567,7 +572,8 @@ pub fn serve(
                 write_frames(
                     carrier,
                     ciphers,
-                    crate::json::to_string(crate::json::Json::Object(fields)),
+                    crate::json::to_string(&crate::json::Json::Object(fields))
+                        .into_bytes(),
                 );
                 if let Some(hook) = hello_refused {
                     hook(());

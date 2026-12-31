@@ -7,36 +7,38 @@
 // RT-TODO: recursive-closure x7 at source lines 24704,24777,24892,24952,25019,25047,25132
 
 pub fn overlay_status_chips(color: Option<bool>, width: i64, height: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
-    let theme = super::tui(state).theme;
-    let spinner = if super::animations_enabled(state) {
+    let theme = super::tui(state.clone()).theme;
+    let spinner = if super::animations_enabled(state.clone()) {
         crate::tui_sidebar::tab_spinner_frames()[(((state.live.frame / 2 % 10) + 10) % 10) as usize].to_string()
     } else {
         "⋯".to_string()
     };
-    let splice = |row, col, fg, bg, text, lines| if row < 0 || row >= height {
+    let splice = |row: i64, col: i64, fg: crate::tui_theme::Color, bg: crate::tui_theme::Color, text: String, lines: Vec<String>| if row < 0 || row >= height {
             lines
         } else {
             lines.clone()
         .into_iter().enumerate().map(|(i, line)| { let i = i as i64; if i != row {
                     line
                 } else {
-                    let text = crate::tui::truncate((0i64).max(width - col), text);
-                    let plain = crate::tui::truncate(col, line);
+                    let text = crate::tui::truncate((0i64).max(width - col), text.as_str());
+                    let plain = crate::tui::truncate(col, line.as_str());
                     let plain =
-                        format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0i64).max(col - crate::tui::text_width(plain)) as usize).collect::<String>());
-                    format!("{}{}{}", plain, super::styled(rt_color(color), state, fg, bg, text), super::styled(
+                        format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0i64).max(col - crate::tui::text_width(plain.as_str())) as usize).collect::<String>());
+                    format!("{}{}{}", plain, super::styled(rt_color(color), state.clone(), fg.clone(), bg.clone(), text.clone()), super::styled(
                         rt_color(color),
-                        state,
-                        std::iter::repeat(b' ' as char).take((0i64).max(width - col - crate::tui::text_width(text)) as usize).collect::<String>(),
+                        state.clone(),
+                        fg.clone(),
+                        bg.clone(),
+                        std::iter::repeat(b' ' as char).take((0i64).max(width - col - crate::tui::text_width(text.as_str())) as usize).collect::<String>(),
                     ))
                 } })
             .collect::<Vec<_>>()
         };
-    let lines = match state.migration_progress {
+    let lines = match state.migration_progress.clone() {
         None => lines,
         Some(progress) => {
             let text = format!("{}{}{}{}{}", "┃  ", spinner, " ", crate::tui_screens::migration_line(progress), "  ");
-            let col = (0i64).max(width - 2 - crate::tui::text_width(text));
+            let col = (0i64).max(width - 2 - crate::tui::text_width(text.as_str()));
             splice(1, col, theme.text_feedback_info.base, theme.background_raised_high, text, lines)
         }
     };
@@ -44,11 +46,11 @@ pub fn overlay_status_chips(color: Option<bool>, width: i64, height: i64, state:
         lines
     } else {
         let text =
-            format!("{}{}{}{}{}", " ", spinner, " ", crate::tui_screens::startup_loading_text(state.startup_ready, Some(state.startup_label)), " ");
-        let col = (0i64).max((width - crate::tui::text_width(text)) / 2);
+            format!("{}{}{}{}{}", " ", spinner, " ", crate::tui_screens::startup_loading_text(state.startup_ready.clone(), Some(state.startup_label.clone())), " ");
+        let col = (0i64).max((width - crate::tui::text_width(text.as_str())) / 2);
         splice(height - 2, col, theme.text_muted, theme.background_raised_base, text, lines)
     };
-    match state.reconnecting {
+    match state.reconnecting.clone() {
         None => lines,
         Some(managed) => {
             let box_width = crate::tui_screens::reconnecting_box_width(width);
@@ -63,12 +65,12 @@ match crate::tui_screens::reconnecting_lines(managed).as_slice() {
                         format!("{}{}", "  ", detail),
                         "".to_string(),
                     ],
-                rows => rows,
+                rows => rows.to_vec(),
             };
             rows.clone()
         .into_iter().enumerate().map(|(i, text)| { let i = i as i64; (i, text) })
             .collect::<Vec<_>>().into_iter().fold(lines, |lines, (index, text)| {
-                let text = crate::tui::pad(box_width, crate::tui::truncate(box_width, text));
+                let text = crate::tui::pad(box_width, crate::tui::truncate(box_width, text.as_str()).as_str());
                 splice(
                     top + index,
                     col,
@@ -86,7 +88,7 @@ match crate::tui_screens::reconnecting_lines(managed).as_slice() {
 //   click point, one row below it; hovered fills
 //   background.action.primary.hovered, else raised.high
 pub fn diff_menu_hovered(width: i64, height: i64, state: super::State) -> bool {
-    match (state.diff_menu, state.live.app.mouse) {
+    match (state.diff_menu.clone(), state.live.app.mouse.clone()) {
         (Some((_, x, y)), Some((mx, my))) => {
             let menu_width = crate::tui_feature::diff_menu_width(width);
             let left = (0i64).max((x).min((0i64).max(width - menu_width)));
@@ -98,7 +100,7 @@ pub fn diff_menu_hovered(width: i64, height: i64, state: super::State) -> bool {
 }
 
 pub fn overlay_diff_menu(color: Option<bool>, width: i64, height: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
-    match state.diff_menu {
+    match state.diff_menu.clone() {
         None => lines,
         Some((file_index, x, y)) =>
             match state.screens.diff_files.get(file_index as usize).cloned() {
@@ -107,23 +109,23 @@ pub fn overlay_diff_menu(color: Option<bool>, width: i64, height: i64, state: su
                     let menu_width = crate::tui_feature::diff_menu_width(width);
                     let left = (0i64).max((x).min((0i64).max(width - menu_width)));
                     let top = (0i64).max((y).min((0i64).max(height - 1)));
-                    let theme = super::tui(state).theme;
+                    let theme = super::tui(state.clone()).theme;
                     let label = crate::tui_feature::diff_menu_label(state.diff_reviewed.contains(&file.file));
                     lines.clone()
         .into_iter().enumerate().map(|(i, line)| { let i = i as i64; if i != top {
                             line
                         } else {
-                            let hovered = super::diff_menu_hovered(width, height, state);
+                            let hovered = super::diff_menu_hovered(width, height, state.clone());
                             let menu_line = super::styled(
                                 rt_color(color),
-                                state,
+                                state.clone(),
                                 theme.text_base,
                                 if hovered { theme.background_action_primary.hovered } else { theme.background_raised_high },
                                 super::pad_line(menu_width, format!("{}{}", " ", label)),
                             );
                             let plain = crate::tui::truncate(left, line);
                             let plain =
-                                format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0i64).max(left - crate::tui::text_width(plain)) as usize).collect::<String>());
+                                format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0i64).max(left - crate::tui::text_width(plain.as_str())) as usize).collect::<String>());
                             format!("{}{}{}", plain, menu_line, std::iter::repeat(b' ' as char).take((0i64).max(width - left - menu_width) as usize).collect::<String>())
                         } })
             .collect::<Vec<_>>()
@@ -133,15 +135,15 @@ pub fn overlay_diff_menu(color: Option<bool>, width: i64, height: i64, state: su
 }
 
 pub fn render_lines(color: Option<bool>, width: i64, height: i64, state: super::State) -> Vec<String> {
-    let base = match state.split {
-        Some(pane) if !pane.maximized && state.dialog.is_none() && state.panel.is_none() && state.connect_view.is_none() => super::render_split(rt_color(color), width, height, state, pane),
-        _ => super::render_lines_base(rt_color(color), width, height, state),
+    let base = match state.split.clone() {
+        Some(pane) if !pane.maximized && state.dialog.is_none() && state.panel.is_none() && state.connect_view.is_none() => super::render_split(rt_color(color), width, height, state.clone(), pane),
+        _ => super::render_lines_base(rt_color(color), width, height, state.clone()),
     };
-    let lines = super::overlay_tab_tooltip(rt_color(color), width, height, state, base);
-    let lines = super::overlay_tab_menu(rt_color(color), width, height, state, lines);
-    let lines = super::overlay_reply_menu(rt_color(color), width, height, state, lines);
-    let lines = super::overlay_diff_menu(color, width, height, state, lines);
-    let lines = super::overlay_status_chips(color, width, height, state, lines);
+    let lines = super::overlay_tab_tooltip(rt_color(color), width, height, state.clone(), base);
+    let lines = super::overlay_tab_menu(rt_color(color), width, height, state.clone(), lines);
+    let lines = super::overlay_reply_menu(rt_color(color), width, height, state.clone(), lines);
+    let lines = super::overlay_diff_menu(color, width, height, state.clone(), lines);
+    let lines = super::overlay_status_chips(color, width, height, state.clone(), lines);
     // split: fps chip once on the full frame's top-right;
     //     pane renders suppress it so it never squeezes a tab
     //     strip (screenshot 2026-12-25)
@@ -158,8 +160,8 @@ match lines.clone().as_slice() {
                 if width <= label_w {
                     lines
                 } else {
-                    let theme = super::tui(state).theme;
-                    super::rt_cons(format!("{}{}", crate::tui::pad(width - label_w, first), super::styled(rt_color(color), state, theme.text_feedback_warning.base, theme.background_raised_base, label)), rest.to_vec())
+                    let theme = super::tui(state.clone()).theme;
+                    super::rt_cons(format!("{}{}", crate::tui::pad(width - label_w, first.as_str()), super::styled(rt_color(color), state.clone(), theme.text_feedback_warning.base, theme.background_raised_base, label)), rest.to_vec())
                 }
             }
         }
@@ -167,12 +169,12 @@ match lines.clone().as_slice() {
     if color == Some(false) {
         lines
     } else {
-        let layout = super::layout_of(width, state);
-        let (clip_lo, clip_hi) = match state.sel_clip {
+        let layout = super::layout_of(width, state.clone());
+        let (clip_lo, clip_hi) = match state.sel_clip.clone() {
             Some(clip) => clip,
             None => (layout.tabs_width, layout.tabs_width + layout.content_width),
         };
-        super::apply_selection_highlight(clip_lo, clip_hi, state, lines)
+        super::apply_selection_highlight(Some(clip_lo), Some(clip_hi), state.clone(), lines)
     }
 }
 
@@ -188,16 +190,16 @@ match lines.clone().as_slice() {
 //   in the order the pastes sit in the composer.
 pub fn expand_pasted_labels(state: super::State, text: String) -> String {
     let pasted =
-        { let mut __rt_v = state.input.pasted.clone(); __rt_v.sort_by(|__a, __b| match (|a: crate::tui_input::Pasted, b| (a.start - b.start))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v };
+        { let mut __rt_v = state.input.pasted.clone(); __rt_v.sort_by(|__a, __b| match (|a: crate::tui_input::Pasted, b: crate::tui_input::Pasted| (a.start - b.start))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v };
     // expandPastedTextPlaceholders toSorted by source start is
     //       stable: chips sharing a start expand in composer order
-    let find_from = |cursor, label| {
+    let find_from = |cursor: i64, label: String| {
         let n = (text.len() as i64);
         let m = (label.len() as i64);
         // prompt/part.ts expandPastedTextPlaceholders: indexOf("",
         //       cursor) is the cursor, so an empty-label pasted part (a
         //       restored source text of "") still inserts its text there
-        if m == 0 { Some((cursor).min(n)) } else { rt_find_from(&text, &label, cursor) }
+        if m == 0 { Some((cursor).min(n)) } else { rt_find_from(text.as_str(), label.as_str(), cursor) }
     };
     let mut buf = String::with_capacity(text.len());
     let cursor = super::rt_ref(0);
@@ -225,30 +227,30 @@ pub fn expand_pasted_labels(state: super::State, text: String) -> String {
 //   any other copy falls back to the placeholder search.
 pub fn clipboard_text(state: super::State, text: String) -> String {
     if state.dialog.is_some() || state.panel.is_some() || state.connect_view.is_some() || state.find_open
-        || super::visible_form(state).is_some()
-        || super::awaiting_visible_permission(state)
-        || super::location_unavailable(state).is_some()
-        || super::composer_visible(state)
-        || super::right_pane_focused(state) {
+        || super::visible_form(state.clone()).is_some()
+        || super::awaiting_visible_permission(state.clone())
+        || super::location_unavailable(state.clone()).is_some()
+        || super::composer_visible(state.clone())
+        || super::right_pane_focused(state.clone()) {
         text
-    } else if crate::tui_input::selection_range(state.input).is_some() && text == crate::tui_input::selected_text(state.input) {
-        crate::tui_input::selected_text_expanded(state.input)
+    } else if crate::tui_input::selection_range(state.input.clone()).is_some() && text == crate::tui_input::selected_text(state.input.clone()) {
+        crate::tui_input::selected_text_expanded(state.input.clone())
     } else {
-        super::expand_pasted_labels(state, text)
+        super::expand_pasted_labels(state.clone(), text)
     }
 }
 
 pub fn selection_copy_text(state: super::State, selection: ((i64, i64), (i64, i64))) -> String {
-    let w = super::width(state);
-    let h = super::height(state);
-    let layout = super::layout_of(w, state);
+    let w = super::width(state.clone());
+    let h = super::height(state.clone());
+    let layout = super::layout_of(w, state.clone());
     let (clip_lo, clip_hi) =
-        match state.sel_clip { Some(clip) => clip, None => (layout.tabs_width, layout.tabs_width + layout.content_width) };
+        match state.sel_clip.clone() { Some(clip) => clip, None => (layout.tabs_width, layout.tabs_width + layout.content_width) };
     let ((x1, y1), (x2, y2)) = super::selection_bounds(selection);
     let raw = if state.dialog.is_some() || state.panel.is_some() || y1 >= 0 && y2 < h {
-        super::selection_text(Some(clip_lo), Some(clip_hi), super::render_lines(Some(false), w, h, state), selection)
+        super::selection_text(Some(clip_lo), Some(clip_hi), super::render_lines(Some(false), w, h, state.clone()), selection)
     } else {
-        let (total, view, _, offset) = super::transcript_metrics(state);
+        let (total, view, _, offset) = super::transcript_metrics(state.clone());
         let strip = if layout.tabs_horizontal { 1 } else { 0 };
         let row_of = |y| (0i64).max((total - 1).min(offset + y - strip));
         let r1 = row_of(y1);
@@ -256,13 +258,13 @@ pub fn selection_copy_text(state: super::State, selection: ((i64, i64), (i64, i6
         let mut rows = vec!["".to_string(); (r2 - r1 + 1).max(0) as usize];
         let mut chunk = r1;
         while chunk <= r2 {
-                let shifted = super::set_transcript_offset(state, chunk);
-                let (_, _, _, actual) = super::transcript_metrics(shifted);
-                let lines = super::render_lines(Some(false), w, h, shifted);
+                let shifted = super::set_transcript_offset(state.clone(), chunk);
+                let (_, _, _, actual) = super::transcript_metrics(shifted.clone());
+                let lines = super::render_lines(Some(false), w, h, shifted.clone());
                 for i in 0..=view - 1 {
                     let row = actual + i;
                     if row >= r1 && row <= r2 {
-                        match lines.get(strip + i as usize).cloned() {
+                        match lines.get((strip + i) as usize).cloned() {
                             Some(line) => rows[(row - r1) as usize] = line,
                             None => (),
                         }
@@ -272,7 +274,7 @@ pub fn selection_copy_text(state: super::State, selection: ((i64, i64), (i64, i6
         }
         super::selection_text(Some(clip_lo), Some(clip_hi), rows, ((x1, 0), (x2, r2 - r1)))
     };
-    super::clipboard_text(state, raw)
+    super::clipboard_text(state.clone(), raw)
 }
 
 // Cell-exact notty image: every panel and select dialog renders
@@ -282,114 +284,54 @@ pub fn selection_copy_text(state: super::State, selection: ((i64, i64), (i64, i6
 //   line-rendered base.
 // Connect subview image (dialog-integration.tsx).
 pub fn feature_panel_lines(state: super::State, kind: super::PanelKind) -> Vec<String> {
-    let width = super::width(state);
-    let height = super::height(state);
-    let theme = super::tui(state).theme;
-    let nd = super::new_designs(state);
+    let width = super::width(state.clone());
+    let height = super::height(state.clone());
+    let theme = super::tui(state.clone()).theme;
+    let nd = super::new_designs(state.clone());
     let image = match kind {
         super::PanelKind::Go_upsell =>
-            crate::tui_pixel::go_upsell_image(
-                theme,
-                width,
-                height,
-                state.go_selected,
-                Some(state.go_reset),
-                (state.live.frame as f64) * 40.0,
-                match state.settings_stored(
+            crate::tui_pixel::go_upsell_image(/*base=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*selected=*/ Some(state.go_selected.clone()), /*reset=*/ state.go_reset.clone(), /*elapsed_ms=*/ Some((state.live.frame as f64) * 40.0), /*animate=*/ match (state.settings_stored.clone())(
                 crate::tui_dialogs::settings()
-        .into_iter().find(|setting: crate::tui_dialogs::Setting| setting.path == vec!["animations".to_string()]).unwrap(),
+        .into_iter().find(|setting: &crate::tui_dialogs::Setting| setting.path == vec!["animations".to_string()]).unwrap(),
             ) {
                 Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
                 _ => true,
-            },
-                (),
-            ),
+            }),
         super::PanelKind::Go_upsell_connect =>
-            crate::tui_pixel::go_upsell_connect_image(
-                nd,
-                theme,
-                width,
-                height,
-                Some(state.go_attempt),
-                state.go_connect_title,
-                (),
-            ),
+            crate::tui_pixel::go_upsell_connect_image(/*base=*/ None, /*new_designs=*/ Some(nd), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*attempt=*/ state.go_attempt.clone(), /*title=*/ Some(state.go_connect_title.clone())),
         super::PanelKind::Btw =>
-            crate::tui_pixel::btw_image(
-                nd,
-                theme,
-                width,
-                height,
-                state.screen_scroll,
-                super::session_link_label_of(state),
-                state.btw_copied,
-                state.btw_question,
-                state.btw_answer,
-                (),
-            ),
+            crate::tui_pixel::btw_image(/*base=*/ None, /*new_designs=*/ Some(nd), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*session_label=*/ Some(super::session_link_label_of(state.clone())), /*copied=*/ state.btw_copied.clone(), /*question=*/ state.btw_question.clone(), /*answer=*/ state.btw_answer.clone()),
         super::PanelKind::Goal_panel =>
-            match state.goal_view {
-                Some(goal) => crate::tui_pixel::goal_image(nd, theme, width, height, state.screen_scroll, goal),
+            match state.goal_view.clone() {
+                Some(goal) => crate::tui_pixel::goal_image(/*base=*/ None, /*new_designs=*/ Some(nd), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*goal=*/ goal),
                 None => crate::tui_app::notty::i::empty,
             },
         super::PanelKind::Execute_panel =>
-            match super::execute_view_of(state) {
+            match super::execute_view_of(state.clone()) {
                 Some(view) =>
-                    crate::tui_pixel::execute_image(
-                        nd,
-                        theme,
-                        width,
-                        height,
-                        state.screen_scroll,
-                        Some(state.execute_given.clone()
-            .map(|__rt_a0| __rt_a0.0.clone())),
-                        state.execute_given.clone()
-                .map(|__rt_a0| __rt_a0.1.clone()).unwrap_or("Code".to_string()),
-                        state.execute_copied,
-                        view,
-                    ),
+                    crate::tui_pixel::execute_image(/*base=*/ None, /*new_designs=*/ Some(nd), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*title=*/ Some(state.execute_given.clone()
+            .map(|__rt_a0| __rt_a0.0.clone())), /*label=*/ Some(state.execute_given.clone()
+                .map(|__rt_a0| __rt_a0.1.clone()).unwrap_or("Code".to_string())), /*copied=*/ state.execute_copied.clone(), /*view=*/ view),
                 None => crate::tui_app::notty::i::empty,
             },
-        super::PanelKind::Alert => crate::tui_pixel::alert_image(nd, theme, width, height, state.alert_title, state.alert_message, ()),
+        super::PanelKind::Alert => crate::tui_pixel::alert_image(/*base=*/ None, /*new_designs=*/ Some(nd), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ state.alert_title.clone(), /*message=*/ state.alert_message.clone()),
         super::PanelKind::Export_options =>
             if nd {
-                crate::tui_pixel::select_image(
-                    true,
-                    theme,
-                    width,
-                    height,
-                    crate::tui_screens::export_dialog(
-                    theme,
-                    super::tui(state).color_enabled,
-                    state.export_row,
-                    state.export_options,
-                ),
-                )
+                crate::tui_pixel::select_image(/*base=*/ None, /*new_designs=*/ Some(true), /*frame=*/ None, /*animations=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*footer_hovered=*/ None, /*state=*/ crate::tui_screens::export_dialog(theme, super::tui(state.clone()).color_enabled, state.export_row.clone(), state.export_options.clone()))
             } else {
-                crate::tui_pixel::export_options_image(false, theme, width, height, state.export_options)
+                crate::tui_pixel::export_options_image(/*base=*/ None, /*new_designs=*/ Some(false), /*selected_row=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*options=*/ state.export_options.clone())
             },
-        super::PanelKind::Export_result => crate::tui_pixel::export_result_image(nd, theme, width, height, state.export_copied, state.export_path, ()),
+        super::PanelKind::Export_result => crate::tui_pixel::export_result_image(/*base=*/ None, /*new_designs=*/ Some(nd), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*copied=*/ state.export_copied.clone(), /*path=*/ state.export_path.clone()),
         super::PanelKind::Workspace_changes =>
-            crate::tui_pixel::workspace_file_changes_image(
-                nd,
-                theme,
-                width,
-                height,
-                Some(state.workspace_changes_title),
-                Some(state.workspace_changes_message),
-                state.workspace_changes_confirm,
-                state.workspace_changes_active,
-                state.screen_scroll,
-                state.workspace_changes,
-            ),
+            crate::tui_pixel::workspace_file_changes_image(/*base=*/ None, /*new_designs=*/ Some(nd), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ state.workspace_changes_title.clone(), /*message=*/ state.workspace_changes_message.clone(), /*confirm=*/ Some(state.workspace_changes_confirm.clone()), /*active=*/ Some(state.workspace_changes_active.clone()), /*offset=*/ Some(state.screen_scroll.clone()), /*files=*/ state.workspace_changes.clone()),
         super::PanelKind::File_preview | super::PanelKind::File_list =>
-            match state.panel {
-                Some((panel_kind, panel)) if matches!(panel_kind, super::PanelKind::File_preview | super::PanelKind::File_list) => crate::tui_pixel::panel_image(theme, width, height, panel),
+            match state.panel.clone() {
+                Some((panel_kind, panel)) if matches!(panel_kind, super::PanelKind::File_preview | super::PanelKind::File_list) => crate::tui_pixel::panel_image(/*base=*/ None, /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*panel=*/ panel),
                 _ => crate::tui_app::notty::i::empty,
             },
         _ => crate::tui_app::notty::i::empty,
     };
-    crate::tui_notty::render_to_string(width, height, image).split(b'\n' as char).map(|__p| __p.to_string()).collect::<Vec<_>>()
+    crate::tui_notty::render_to_string(width, height, image, None).split(b'\n' as char).map(|__p| __p.to_string()).collect::<Vec<_>>()
 }
 
 // first occurrence of [label] covering cell (x, y)
@@ -446,22 +388,22 @@ match e.command.trim().to_string().split(b' ' as char)
     }
 }
 
-pub fn indicator_at(state: super::State, x: i64, y: i64) -> Option<super::RtUnknown> {
-    let h = super::height(state);
+pub fn indicator_at(state: super::State, x: i64, y: i64) -> Option<(crate::tui_indicator::Entry, String)> {
+    let h = super::height(state.clone());
     if state.dialog.is_some() || state.panel.is_some() {
         None
     } else {
         let entries = crate::tui_indicator::all_entries(
-            *super::memory_indicator_enabled().lock(), state.screens.plugin_slot_texts,
+            *super::memory_indicator_enabled().lock(), state.screens.plugin_slot_texts.clone(),
         );
-        let lines = super::render_lines(Some(false), super::width(state), h, state);
+        let lines = super::render_lines(Some(false), super::width(state.clone()), h, state.clone());
         // only the info-bar row (carries commands/agents hints),
         //       not a transcript row quoting an icon; home puts it
         //       under the composer, session at the bottom
         let on_info_bar = match lines.get(y as usize).cloned() {
             None => false,
             Some(line) => {
-                let contains = |sub: String| rt_contains_from(&line, &sub, 0);
+                let contains = |sub: String| rt_contains_from(line.as_str(), sub.as_str(), 0);
                 contains("commands".to_string()) || contains("agents".to_string())
             }
         };
@@ -469,14 +411,14 @@ pub fn indicator_at(state: super::State, x: i64, y: i64) -> Option<super::RtUnkn
             None
         } else {
             entries.clone()
-        .into_iter().find_map(|e: crate::tui_indicator::Entry| match super::indicator_click_command(e) {
+        .into_iter().find_map(|e: crate::tui_indicator::Entry| match super::indicator_click_command(e.clone()) {
                     None => None,
                     Some(command) => {
                         let labels =
                             if e.name == "memory" { vec!["🧠 memory".to_string(), "🧠".to_string()] } else { vec![e.icon] };
                         if labels.clone()
-            .into_iter().any(|__rt_x| { let label = __rt_x.clone(); label != "" && super::label_at(lines, label, x, y) }) {
-                            Some((e, command))
+            .into_iter().any(|__rt_x| { let label = __rt_x.clone(); label != "" && super::label_at(lines.clone(), label, x, y) }) {
+                            Some((e.clone(), command))
                         } else {
                             None
                         }
@@ -505,20 +447,20 @@ pub fn jump_latest_at(lines: Vec<String>, x: i64, y: i64) -> bool {
 //   sits above the dock and must not trigger.
 pub fn queued_dock_at(state: super::State, x: i64, y: i64) -> bool {
     // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match super::queued_for_current(state).as_slice() {
+match super::queued_for_current(state.clone()).as_slice() {
         [] => false,
         queued =>
-            if super::is_home(state) {
+            if super::is_home(state.clone()) {
                 false
             } else {
-                let w = super::width(state);
-                let h = super::height(state);
-                let layout = super::layout_of(w, state);
+                let w = super::width(state.clone());
+                let h = super::height(state.clone());
+                let layout = super::layout_of(w, state.clone());
                 if x < layout.tabs_width || x >= layout.tabs_width + layout.content_width {
                     false
                 } else {
                     let needle = format!("┃  {} queued", (queued.len() as i64));
-                    let lines = super::render_lines(Some(false), w, h, state);
+                    let lines = super::render_lines(Some(false), w, h, state.clone());
                     let row = lines.clone()
         .into_iter().enumerate().map(|(i, line)| { let i = i as i64; (i, line) })
             .collect::<Vec<_>>().into_iter().fold(None, |acc, (i, line)| {
@@ -536,7 +478,28 @@ match super::queued_for_current(state).as_slice() {
 //   flips the glyph to a check for a few seconds. Drags keep
 //   selection semantics: this only runs on plain_click.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum PressKind { Left, Right, Middle, Scroll(i64) }
+pub enum PressKind { Left, Right, Middle, Scroll(crate::tui_app::notty::Direction) }
+
+// RT-TODO: connect mouse layer still speaks the Poly encoding of
+// mouse kinds; convert at the boundary until it adopts TermMouseKind.
+pub fn poly_of_term_mouse_kind(kind: super::TermMouseKind) -> super::Poly {
+    match kind {
+        super::TermMouseKind::Drag => super::Poly::Drag,
+        super::TermMouseKind::Release => super::Poly::Release,
+        super::TermMouseKind::Press(super::PressKind::Scroll(direction)) =>
+            super::Poly::Press(super::PolyPress::Scroll(scroll_direction_name(direction))),
+        super::TermMouseKind::Press(_) =>
+            super::Poly::Press(super::PolyPress::Direction(crate::tui_app::notty::Direction::Left)),
+    }
+}
+pub fn scroll_direction_name(direction: crate::tui_app::notty::Direction) -> String {
+    match direction {
+        crate::tui_app::notty::Direction::Up => "Up".to_string(),
+        crate::tui_app::notty::Direction::Down => "Down".to_string(),
+        crate::tui_app::notty::Direction::Left => "Left".to_string(),
+        crate::tui_app::notty::Direction::Right => "Right".to_string(),
+    }
+}
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum TermMouseKind { Press(PressKind), Drag, Release }
 #[derive(Clone, PartialEq, Debug)]
@@ -548,6 +511,27 @@ pub enum TermEvent {
     End,
     ColorScheme(String),
     Hover((i64, i64)),
+}
+
+// Canonical app event from the raw local notty event: Key/Paste/Resize
+// pass through; Mouse Press loses its button (notty MouseKind::Press
+// carries only a Direction), so it maps to a left press.
+// RT-TODO: button loss on Mouse Press until notty carries the button.
+pub fn term_event_of_notty(event: crate::tui_app::notty::Event) -> TermEvent {
+    match event {
+        crate::tui_app::notty::Event::Key(key) => TermEvent::Key(key),
+        crate::tui_app::notty::Event::Mouse((kind, pos, mods)) => TermEvent::Mouse((
+            match kind {
+                crate::tui_app::notty::MouseKind::Press(_) => TermMouseKind::Press(PressKind::Left),
+                crate::tui_app::notty::MouseKind::Drag => TermMouseKind::Drag,
+                crate::tui_app::notty::MouseKind::Release => TermMouseKind::Release,
+            },
+            pos,
+            mods,
+        )),
+        crate::tui_app::notty::Event::Paste(text) => TermEvent::Paste(text),
+        crate::tui_app::notty::Event::Resize(size) => TermEvent::Resize(size),
+    }
 }
 
 // p25/p30 take color as Option<bool>; identity at the boundary.
@@ -567,23 +551,23 @@ pub fn rt_contains_from(hay: &str, needle: &str, from: i64) -> bool {
     rt_find_from(hay, needle, from).is_some()
 }
 
-pub fn option_map<T, U, F: FnOnce(T) -> U>(f: F, opt: Option<T>) -> Option<U> { opt.map(f) }
+pub fn option_map<T, U, F: FnOnce(T) -> U + Drop>(f: F, opt: Option<T>) -> Option<U> { opt.map(f) }
 pub fn str_starts_with(prefix: String, s: String) -> bool { s.starts_with(&prefix) }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum CopyIconAction { Reply, Copy }
 
 pub fn copy_icon_hit(state: super::State, x: i64, y: i64) -> Option<(crate::message::Message, CopyIconAction)> {
-    if super::is_home(state) {
+    if super::is_home(state.clone()) {
         None
     } else {
-        let w = super::width(state);
-        let h = super::height(state);
-        let lines = super::render_lines(Some(false), w, h, state);
+        let w = super::width(state.clone());
+        let h = super::height(state.clone());
+        let lines = super::render_lines(Some(false), w, h, state.clone());
         match lines.get(y as usize).cloned() {
             None => None,
             Some(line) => {
-                let glyph_at = |glyph| {
+                let glyph_at = |glyph: String| {
                     let n = (line.len() as i64);
                     let m = (glyph.len() as i64);
                     let mut i = 0i64;
@@ -603,57 +587,60 @@ pub fn copy_icon_hit(state: super::State, x: i64, y: i64) -> Option<(crate::mess
                 match glyph_action {
                     None => None,
                     Some(glyph_action) => {
-                        let layout = super::layout_of(w, state);
+                        let layout = super::layout_of(w, state.clone());
                         let strip = if layout.tabs_horizontal { 1 } else { 0 };
-                        let (_, _, _, offset) = super::transcript_metrics(state);
+                        let (_, _, _, offset) = super::transcript_metrics(state.clone());
                         // body row 0 is the leading pad; history chunk rows
                         //             start at 1
                         let history_row = offset + y - strip - 1;
-                        let tui = super::tui(state);
+                        let tui = super::tui(state.clone());
+                        let mut session = tui.session.clone();
+                        let history: Vec<crate::message::Message> = crate::session::history(&mut session);
                         let rows = crate::tui_message::assistant_footer_rows(
-                            false,
-                            tui.theme,
-                            tui.agent_colors,
-                            tui.session.agent.clone().unwrap_or("build".to_string()),
-                            tui.new_designs,
-                            Some(if tui.model_label != "" { Some(tui.model_label) } else { None }),
-                            if tui.thinking_show { crate::tui_message::ThinkingMode::Show } else { crate::tui_message::ThinkingMode::Hide },
-                            tui.tps_show,
-                            crate::tui_message::turn_tokens_of_string(tui.debug_turn_tokens),
-                            crate::tui_message::verbosity_of_string(tui.session_verbosity),
-                            if tui.session_grouping_auto {
-                            crate::tui_message::GroupingMode::Grouping_auto
-                        } else {
-                            crate::tui_message::GroupingMode::Grouping_none
-                        },
-                            if tui.session_markdown_source {
-                            crate::tui_message::MarkdownMode::Source
-                        } else {
-                            crate::tui_message::MarkdownMode::Rendered
-                        },
-                            state.live.expanded_reasoning_groups,
-                            tui.compaction_fold,
-                            Some(super::find_view_of(state)),
-                            super::subagent_costs_of(state),
-                            super::model_names_of(state),
-                            super::subagent_running_of(state),
-                            crate::tui_live::pending_permission_tools(state.live),
-                            tui.directory,
-                            Some(state.transcript_hovered),
-                            Some(state.copy_icon_copied.clone()
-        .map(|__rt_a0| __rt_a0.0.clone())),
-                            state.live.frame / 2,
-                            super::diff_view_of_setting(state),
-                            super::diff_wrap_of_setting(state),
-                            super::width(state),
-                            super::session_link_label_of(state),
-                            super::transcript_inner_width(state),
-                            crate::session::history(tui.session),
+                            crate::tui_message::CtxParams {
+                                color: false,
+                                theme: Some(tui.theme.clone()),
+                                thinking: if tui.thinking_show { crate::tui_message::ThinkingMode::Show } else { crate::tui_message::ThinkingMode::Hide },
+                                tps: tui.tps_show,
+                                turn_tokens: crate::tui_message::turn_tokens_of_string(tui.debug_turn_tokens.as_str()),
+                                expanded_reasoning: false,
+                                expanded_groups: state.live.expanded_reasoning_groups.clone(),
+                                markdown: if tui.session_markdown_source { crate::tui_message::MarkdownMode::Source } else { crate::tui_message::MarkdownMode::Rendered },
+                                animations: None,
+                                frame: state.live.frame / 2,
+                                agent_colors: tui.agent_colors.clone(),
+                                session_agent: tui.session.agent.clone().unwrap_or("build".to_string()),
+                                new_designs: tui.new_designs,
+                                model_name: if tui.model_label != "" { Some(tui.model_label.clone()) } else { None },
+                                duration: None,
+                                copy_icons: true,
+                                copied_id: state.copy_icon_copied.clone().map(|__rt_a0| __rt_a0.0.clone()),
+                                diff_view: Some(super::diff_view_of_setting(state.clone())),
+                                diff_wrap: Some(super::diff_wrap_of_setting(state.clone())),
+                                pending: false,
+                                verbosity: crate::tui_message::verbosity_of_string(tui.session_verbosity.as_str()),
+                                grouping: if tui.session_grouping_auto { crate::tui_message::GroupingMode::Grouping_auto } else { crate::tui_message::GroupingMode::Grouping_none },
+                                compaction_fold: tui.compaction_fold,
+                                hovered_key: state.transcript_hovered.clone(),
+                                find: super::find_view_of(state.clone()),
+                                subagent_costs: super::subagent_costs_of(state.clone()),
+                                model_names: super::model_names_of(state.clone()),
+                                subagent_running: super::subagent_running_of(state.clone()),
+                                pending_tools: crate::tui_live::pending_permission_tools(&state.live),
+                                directory: Some(tui.directory.clone()),
+                                terminal_width: Some(super::width(state.clone())),
+                                session_label: Some(super::session_link_label_of(state.clone())),
+                                session_link_targets: false,
+                                file_link: None,
+                                file_link_targets: false,
+                                width: super::transcript_inner_width(state.clone()),
+                            },
+                            &history,
                         );
                         match rows.clone()
-            .into_iter().find(|(_, row)| row == history_row) {
+            .into_iter().find(|item| item.1 == history_row) {
                             None => None,
-                            Some((message_id, _)) => super::message_by_id(state, message_id)
+                            Some((message_id, _)) => super::message_by_id(state.clone(), message_id)
                 .map(|message| (message, glyph_action)),
                         }
                     }
@@ -669,9 +656,9 @@ pub fn reply_card_close_hit(state: super::State, x: i64, y: i64) -> bool {
     if state.reply_target.is_none() {
         false
     } else {
-        let w = super::width(state);
-        let h = super::height(state);
-        let lines = super::render_lines(Some(false), w, h, state);
+        let w = super::width(state.clone());
+        let h = super::height(state.clone());
+        let lines = super::render_lines(Some(false), w, h, state.clone());
         match lines.get(y as usize).cloned() {
             None => false,
             Some(line) => {
@@ -689,21 +676,21 @@ pub fn reply_card_close_hit(state: super::State, x: i64, y: i64) -> bool {
 //   Plain click = release near the press anchor.
 pub fn media_mouse_click(state: super::State, kind: TermMouseKind, x: i64, y: i64) -> Option<(super::State, super::Action)> {
     let plain = kind == TermMouseKind::Release
-        && (match state.mouse_press { Some((px, py)) => (x - px).abs() <= 2 && (y - py).abs() <= 1, None => false });
+        && (match state.mouse_press.clone() { Some((px, py)) => (x - px).abs() <= 2 && (y - py).abs() <= 1, None => false });
     if !plain {
         None
     } else {
-        let w = super::width(state);
-        let h = super::height(state);
-        let state = super::State { mouse_press: None, ..state };
-        match state.panel {
+        let w = super::width(state.clone());
+        let h = super::height(state.clone());
+        let state = super::State { mouse_press: None, ..state.clone() };
+        match state.panel.clone() {
             Some((super::PanelKind::Image_preview, _)) if state.media_viewer => {
                 let margin = if crate::tui_screens::media_roomy(h) { 1 } else { 0 };
                 let count = (state.media_items.len() as i64);
                 if y == margin && x >= w - 5 {
-                    Some((super::State { media_viewer: false, ..super::close_dialog(state) }, super::Action::Continue))
+                    Some((super::State { media_viewer: false, ..super::close_dialog(state.clone()) }, super::Action::Continue))
                 } else if crate::tui_screens::media_filmstrip(h, count) && y >= h - margin - 5 && y < h - margin {
-                    let (card_w, first, shown) = crate::tui_screens::media_strip(w, count, state.image_index);
+                    let (card_w, first, shown) = crate::tui_screens::media_strip(w, count, state.image_index.clone());
                     let total_w = shown * card_w + (shown - 1) * 2;
                     let left = (0i64).max((w - total_w) / 2);
                     let offset = (x - left) / (card_w + 2);
@@ -717,7 +704,7 @@ pub fn media_mouse_click(state: super::State, kind: TermMouseKind, x: i64, y: i6
                                 media_position: 0.0,
                                 media_playing: true,
                                 media_zoom: 1.0,
-                                ..state
+                                ..state.clone()
                             },
                                 super::PanelKind::Image_preview,
                             ),
@@ -725,7 +712,7 @@ pub fn media_mouse_click(state: super::State, kind: TermMouseKind, x: i64, y: i6
                         ),
                         )
                     } else {
-                        Some((state, super::Action::Continue))
+                        Some((state.clone(), super::Action::Continue))
                     }
                 } else {
                     match state.media_items.get(state.image_index as usize).cloned() {
@@ -733,30 +720,30 @@ pub fn media_mouse_click(state: super::State, kind: TermMouseKind, x: i64, y: i6
                             Some(
                                 (
                                 super::open_panel(
-                                    super::State { media_playing: !state.media_playing, ..state },
+                                    super::State { media_playing: !state.media_playing, ..state.clone() },
                                     super::PanelKind::Image_preview,
                                 ),
                                 super::Action::Continue,
                             ),
                             ),
-                        _ => Some((state, super::Action::Continue)),
+                        _ => Some((state.clone(), super::Action::Continue)),
                     }
                 }
             }
             None if state.dialog.is_none() && state.pip_item.is_some() => {
                 let pip_w = crate::tui_screens::media_pip_width(w);
-                let video_h = crate::tui_screens::media_pip_video_height(pip_w, h, ());
-                let (left, top) = crate::tui_screens::media_pip_place(w, h, pip_w, video_h, Some(state.pip_moved), ());
+                let video_h = crate::tui_screens::media_pip_video_height(/*width=*/ pip_w, /*height=*/ h, /*aspect=*/ None);
+                let (left, top) = crate::tui_screens::media_pip_place(w, h, pip_w, video_h, state.pip_moved.clone());
                 if x < left || x >= left + pip_w || y < top || y >= top + video_h + 2 {
                     None
                 } else if y == top && x == left + pip_w - 2 {
-                    Some((super::State { pip_item: None, ..state }, super::Action::Continue))
+                    Some((super::State { pip_item: None, ..state.clone() }, super::Action::Continue))
                 } else if y == top && x == left + pip_w - 4 {
-                    Some(super::pip_expand(state))
+                    Some(super::pip_expand(state.clone()))
                 } else if y > top && y <= top + video_h {
-                    Some((super::State { pip_playing: !state.pip_playing, ..state }, super::Action::Continue))
+                    Some((super::State { pip_playing: !state.pip_playing, ..state.clone() }, super::Action::Continue))
                 } else {
-                    Some((state, super::Action::Continue))
+                    Some((state.clone(), super::Action::Continue))
                 }
             }
             _ => None,

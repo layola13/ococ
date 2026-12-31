@@ -48,7 +48,7 @@ pub fn select_image(mut base: Option<notty_image::Image>, mut new_designs: Optio
         let fg = if state.filter == "".to_string() { theme.text_muted.clone() } else { theme.text_formfield.base.clone() };
         let input_bg = theme.background_formfield.focused.clone();
         let input_w = std::cmp::max(0, inner - 3 - 2);
-        let shown = crate::tui::truncate(input_w, shown_text);
+        let shown = crate::tui::truncate(input_w, &shown_text);
         notty_image::hcat(vec![
             exact(Some(input_bg.clone()), input_w, 1, text(Some(fg), Some(input_bg.clone()), None, input_w, shown)),
             fill(2, 1, bg.clone()),
@@ -167,7 +167,7 @@ pub fn select_image(mut base: Option<notty_image::Image>, mut new_designs: Optio
            its cell as wide as its widest line */
         let footer_opt: Option<String> = crate::tui_dialog::option_footer(state.clone(), item.clone());
         let footer_lines: Vec<String> = footer_opt.unwrap_or("".to_string()).split('\n').map(|s| s.to_string()).collect::<Vec<_>>();
-        let footer_width = footer_lines.iter().fold(0, |acc, line| std::cmp::max(acc, crate::tui::text_width(line.clone())));
+        let footer_width = footer_lines.iter().fold(0, |acc, line| std::cmp::max(acc, crate::tui::text_width(&line)));
         let budget = bw - list_inset - list_inset + item.footer_overhang
             - (if footer_width == 0 { 0 } else { footer_width + 1 });
         let shown_title: String = crate::tui_dialog::shown_title(item.clone());
@@ -260,32 +260,32 @@ pub fn select_image(mut base: Option<notty_image::Image>, mut new_designs: Optio
             let ellipsize = |budget: i64, text: String| {
                 if budget <= 0 {
                     "".to_string()
-                } else if crate::tui::text_width(text.clone()) <= budget {
+                } else if crate::tui::text_width(&text) <= budget {
                     text
                 } else if budget == 1 {
                     "\u{2026}".to_string()
                 } else {
-                    format!("{}\u{2026}", crate::tui::truncate(budget - 1, text))
+                    format!("{}\u{2026}", crate::tui::truncate(budget - 1, &text))
                 }
             };
             let title_shown = ellipsize(std::cmp::max(0, budget), title_line);
-            let description_shown = ellipsize(budget - crate::tui::text_width(title_shown.clone()), description_line);
+            let description_shown = ellipsize(budget - crate::tui::text_width(&title_shown), description_line);
             /* ui/select.rs description spans (automations columns):
                each span keeps its color; the active row takes the
                row's secondary color for uncolored spans */
             let description_img = if i == 0 && item.description_spans.is_some() {
                 let spans = item.description_spans.clone().unwrap();
-                let mut rest = std::cmp::max(0, budget - crate::tui::text_width(title_shown.clone()) - 1);
+                let mut rest = std::cmp::max(0, budget - crate::tui::text_width(&title_shown) - 1);
                 let mut parts = vec![text(Some(secondary_fg.clone()), Some(row_bg.clone()), None, 1, " ".to_string())];
                 for (cell, color) in spans {
-                    let shown = crate::tui::truncate(rest, cell);
+                    let shown = crate::tui::truncate(rest, &cell);
                     let fg = color.unwrap_or(secondary_fg.clone());
-                    rest = std::cmp::max(0, rest - crate::tui::text_width(shown.clone()));
-                    parts.push(text(Some(fg), Some(row_bg.clone()), None, crate::tui::text_width(shown.clone()), shown));
+                    rest = std::cmp::max(0, rest - crate::tui::text_width(&shown));
+                    parts.push(text(Some(fg), Some(row_bg.clone()), None, crate::tui::text_width(&shown), shown));
                 }
                 notty_image::hcat(parts)
             } else {
-                text(Some(secondary_fg.clone()), Some(row_bg.clone()), None, crate::tui::text_width(description_shown.clone()), description_shown)
+                text(Some(secondary_fg.clone()), Some(row_bg.clone()), None, crate::tui::text_width(&description_shown), description_shown)
             };
             /* ui/select.rs option_row: title spans keep their own
                colors, clipped to the row budget like the plain title */
@@ -295,14 +295,14 @@ pub fn select_image(mut base: Option<notty_image::Image>, mut new_designs: Optio
                     let mut rest = std::cmp::max(0, budget);
                     let mut parts: Vec<notty_image::Image> = vec![];
                     for (part, span_color) in segments {
-                        let shown = crate::tui::truncate(rest, part);
+                        let shown = crate::tui::truncate(rest, &part);
                         let fg = span_color.unwrap_or(title_fg.clone());
-                        rest = std::cmp::max(0, rest - crate::tui::text_width(shown.clone()));
-                        parts.push(text(Some(fg), Some(row_bg.clone()), Some(active && !new_designs), crate::tui::text_width(shown.clone()), shown));
+                        rest = std::cmp::max(0, rest - crate::tui::text_width(&shown));
+                        parts.push(text(Some(fg), Some(row_bg.clone()), Some(active && !new_designs), crate::tui::text_width(&shown), shown));
                     }
                     notty_image::hcat(parts)
                 }
-                None => text(Some(title_fg.clone()), Some(row_bg.clone()), Some(active && !new_designs), crate::tui::text_width(title_shown.clone()), title_shown),
+                None => text(Some(title_fg.clone()), Some(row_bg.clone()), Some(active && !new_designs), crate::tui::text_width(&title_shown), title_shown),
             };
             let used = list_inset + notty_image::width(&title_img) + notty_image::width(&description_img);
             let gap = std::cmp::max(0, bw - list_inset + item.footer_overhang - footer_width - used);
@@ -315,8 +315,8 @@ pub fn select_image(mut base: Option<notty_image::Image>, mut new_designs: Optio
                 title_img,
                 description_img,
                 fill(gap, 1, row_bg.clone()),
-                text(Some(footer_fg.clone()), Some(row_bg.clone()), Some(item.footer_bold), crate::tui::text_width(footer_text.clone()), footer_text.clone()),
-                fill(std::cmp::max(0, footer_width - crate::tui::text_width(footer_text)), 1, row_bg.clone()),
+                text(Some(footer_fg.clone()), Some(row_bg.clone()), Some(item.footer_bold), crate::tui::text_width(&footer_text), footer_text.clone()),
+                fill(std::cmp::max(0, footer_width - crate::tui::text_width(&footer_text)), 1, row_bg.clone()),
             ]))
         }).collect::<Vec<_>>()
     };
@@ -420,9 +420,9 @@ pub fn select_image(mut base: Option<notty_image::Image>, mut new_designs: Optio
             let active = index as i64 == state.selected;
             let button_bg = if active { theme.background_action_primary.focused.clone() } else { bg.clone() };
             text(Some(if active { theme.text_action_primary.focused.clone() } else { theme.text_muted.clone() }),
-                Some(button_bg), None, crate::tui::text_width(label.clone()) + 2, format!(" {} ", label))
+                Some(button_bg), None, crate::tui::text_width(&label) + 2, format!(" {} ", label))
         }).collect::<Vec<_>>();
-        let total = state.buttons.iter().fold(0, |acc, label| acc + crate::tui::text_width(label.clone()) + 2);
+        let total = state.buttons.iter().fold(0, |acc, label| acc + crate::tui::text_width(&label) + 2);
         vec![
             fill(bw, 1, bg.clone()),
             exact(Some(bg.clone()), bw, 1, notty_image::hcat(vec![
@@ -468,11 +468,11 @@ pub fn select_image(mut base: Option<notty_image::Image>, mut new_designs: Optio
                 let gap = std::cmp::max(0, cx - cursor);
                 let label = notty_image::hcat(vec![
                     fill(pad, 1, cell_bg.clone()),
-                    text(Some(theme.text_base.clone()), Some(cell_bg.clone()), None, crate::tui::text_width(title.clone()), title),
+                    text(Some(theme.text_base.clone()), Some(cell_bg.clone()), None, crate::tui::text_width(&title), title),
                     if key == "".to_string() {
                         blank(0, 1)
                     } else {
-                        text(Some(theme.text_muted.clone()), Some(cell_bg.clone()), None, 1 + crate::tui::text_width(key.clone()), format!(" {}", key))
+                        text(Some(theme.text_muted.clone()), Some(cell_bg.clone()), None, 1 + crate::tui::text_width(&key), format!(" {}", key))
                     },
                     fill(pad, 1, cell_bg.clone()),
                 ]);
@@ -546,20 +546,20 @@ pub fn prompt_image(mut base: Option<notty_image::Image>, mut new_designs: Optio
     } else {
         let cursor = std::cmp::max(0, std::cmp::min(cursor, value.len() as i64)) as usize;
         let before = value[..cursor].to_string();
-        let offset = std::cmp::max(0, crate::tui::text_width(before) - std::cmp::max(0, inner - 1));
+        let offset = std::cmp::max(0, crate::tui::text_width(&before) - std::cmp::max(0, inner - 1));
         /* drop [offset] cells from the front */
         let mut s = value.clone();
         let mut cells = offset;
         while cells > 0 && s != "".to_string() {
-            let mut head = crate::tui::truncate(1, s.clone());
+            let mut head = crate::tui::truncate(1, &s);
             if head == "".to_string() {
                 head = first_codepoint(s.clone());
             }
             let head_len = head.len();
-            cells -= std::cmp::max(1, crate::tui::text_width(head));
+            cells -= std::cmp::max(1, crate::tui::text_width(&head));
             s = s[head_len..].to_string();
         }
-        let shown = crate::tui::truncate(inner, s);
+        let shown = crate::tui::truncate(inner, &s);
         row(Some(bg.clone()), inner, text(
             Some(if busy { theme.text_formfield.disabled.clone() } else { theme.text_formfield.base.clone() }),
             Some(bg.clone()), None, inner, shown))
@@ -583,7 +583,7 @@ pub fn prompt_image(mut base: Option<notty_image::Image>, mut new_designs: Optio
             notty_image::vcat(vec![build(inner), fill(inner, 1, bg.clone()), main])
         }
     };
-    let buttons = buttons_image(theme.clone(), inner, Some(hints.clone()), 0, vec![crate::i18n::tr("Submit".to_string())]);
+    let buttons = buttons_image(theme.clone(), inner, Some(hints.clone()), 0, vec![crate::i18n::tr("Submit")]);
     /* legacy: DialogFooter submit + extra actions, or
        "processing…" while busy */
     let legacy_footer = if busy {
@@ -602,7 +602,7 @@ pub fn prompt_cursor(mut width: i64, mut height: i64, mut value: String, mut cur
     let inner = std::cmp::max(0, bw - 2 * inset);
     let cursor = std::cmp::max(0, std::cmp::min(cursor, value.len() as i64)) as usize;
     let before = value[..cursor].to_string();
-    let col = std::cmp::min(crate::tui::text_width(before), std::cmp::max(0, inner - 1));
+    let col = std::cmp::min(crate::tui::text_width(&before), std::cmp::max(0, inner - 1));
     (lay.prompt_box_x + inset + col, lay.prompt_input_y)
 }
 

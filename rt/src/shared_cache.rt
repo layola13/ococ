@@ -81,7 +81,7 @@ pub const unread_ms: i64 = 24 * 60 * 60 * 1000;
 
 /* A short, one-way stand-in for a secret in a cache key. */
 pub fn fingerprint(secret: &str) -> String {
-    let hex: String = crate::provider_bedrock::sha256_hex(secret.to_string());
+    let hex: String = crate::provider_bedrock::sha256_hex(secret);
     hex[..16].to_string()
 }
 

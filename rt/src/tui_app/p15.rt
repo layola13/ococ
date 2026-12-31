@@ -7,25 +7,25 @@ pub fn open_plugin_detail(state: State, entry: crate::tui_feature::PluginEntry, 
         crate::tui_feature::Runtime::Tui => "tui".to_string(),
         crate::tui_feature::Runtime::Server => "server".to_string(),
     };
-    let source = plugin_display_target(entry);
+    let source = plugin_display_target(entry.clone());
     let details: crate::tui_screens::ErrorDetails = crate::tui_screens::ErrorDetails {
         error_title: format!("{}{}", match entry.runtime {
             crate::tui_feature::Runtime::Tui => "TUI".to_string(),
             crate::tui_feature::Runtime::Server => "Server".to_string(),
         }, " plugin error"),
-        source: Some(source),
+        source: Some(source.clone()),
         error: format!("{}{}", entry.error.clone().unwrap_or("Unknown plugin error".to_string()), if entry.local {
             // stale local installs (stopped plugin batches) fail
             //           here forever with no exit named; say how to clear
             //           one: delete the directory, or disable by id
-            format!("\n\nOld or broken local plugin? Remove {}, or add \"-{}\" to the plugins list in your config to disable it.", source, plugin_display_label(entry))
+            format!("\n\nOld or broken local plugin? Remove {}, or add \"-{}\" to the plugins list in your config to disable it.", source, plugin_display_label(entry.clone()))
         } else {
             "".to_string()
         }),
         context: Some(
-            format!("Plugin: {}\nStatus: failed\nRuntime: {}\nSource: {}", plugin_display_label(entry), runtime, source),
+            format!("Plugin: {}\nStatus: failed\nRuntime: {}\nSource: {}", plugin_display_label(entry.clone()), runtime, source.clone()),
         ),
-        diagnostic_ref: entry.error_ref,
+        diagnostic_ref: entry.error_ref.clone(),
     };
     open_panel(
         State {
@@ -33,7 +33,7 @@ pub fn open_plugin_detail(state: State, entry: crate::tui_feature::PluginEntry, 
         plugin_selected: index,
         error_copied: false,
         screen_scroll: 0,
-        screens: crate::tui_screens::Data { error_details: Some(details), ..state.screens },
+        screens: crate::tui_screens::Data { error_details: Some(details), ..state.screens.clone() },
         ..state
     },
         PanelKind::Error_details,
@@ -44,43 +44,40 @@ pub fn open_plugin_detail(state: State, entry: crate::tui_feature::PluginEntry, 
 //   focused entry (plugins.tsx focusedEntry memo); selection is
 //   preserved by entry key like DialogSelect preserveSelection.
 pub fn rebuild_plugins_dialog(state: State, dialog: crate::tui_dialog::State) -> State {
-    let entries = visible_plugin_entries(state);
-    let selected_key =
-        match crate::tui_dialog::selected_option(dialog) { Some(item) => Some(item.value), None => None };
+    let entries = visible_plugin_entries(state.clone());
+    let selected_key = match crate::tui_dialog::selected_option(dialog.clone()) {
+        Some(item) => Some(item.value),
+        None => None,
+    };
     let selected = match selected_key {
-        Some(key) => {
-            // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
-            let find = |i| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                    [] => (dialog.selected).min((0).max((entries.len() as i64) - 1)),
-                    [entry, _ @ ..] if entry.key == key => i,
-                    [_, rest @ ..] => find(i + 1, rest),
-                };
-            find(0, entries)
-        }
+        Some(key) => entries
+            .iter()
+            .position(|entry| entry.key == key)
+            .map(|i| i as i64)
+            .unwrap_or_else(|| dialog.selected.min(0.max(entries.len() as i64 - 1))),
         None => 0,
     };
+    let filter = dialog.filter.clone();
+    let filter_cursor = dialog.filter_cursor;
     State {
         plugin_selected: selected,
-        dialog: Some(
-            (
+        dialog: Some((
             DialogKind::Plugins_list,
             crate::tui_dialog::State {
-                filter_cursor: dialog.filter_cursor,
-                ..plugins_dialog(state, dialog.filter, selected, ())
+                filter_cursor: filter_cursor,
+                ..plugins_dialog(state.clone(), Some(filter), Some(selected))
             },
-        ),
-        ),
+        )),
         panel: None,
         ..state
     }
 }
 
 pub fn focused_plugin_entry(state: State, dialog: crate::tui_dialog::State) -> Option<crate::tui_feature::PluginEntry> {
-    match crate::tui_dialog::selected_option(dialog) {
+    match crate::tui_dialog::selected_option(dialog.clone()) {
         None => None,
         Some(item) => plugin_entries(state)
-        .into_iter().find(|entry: crate::tui_feature::PluginEntry| entry.key == item.value),
+        .into_iter().find(|entry: &crate::tui_feature::PluginEntry| entry.key == item.value),
     }
 }
 
@@ -98,24 +95,19 @@ pub fn set_plugin_updating(state: State, keys: Vec<String>) -> State {
 //   against a later-loaded/refreshed entry, and deciding from
 //   membership then inverts UI vs backend on every repeat.
 pub fn set_plugin_enabled(state: State, id: String, enabled: bool) -> State {
+    let without = |list: &Vec<String>| -> Vec<String> {
+        list.iter().filter(|x| *x != &id).cloned().collect()
+    };
     if enabled {
         State {
-            plugin_disabled: state.plugin_disabled.clone()
-        .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
-            .collect::<Vec<_>>(),
-            plugin_enabled: rt_cons(id, state.plugin_enabled.clone()
-                .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
-                    .collect::<Vec<_>>()),
+            plugin_disabled: without(&state.plugin_disabled),
+            plugin_enabled: rt_cons(id.clone(), without(&state.plugin_enabled)),
             ..state
         }
     } else {
         State {
-            plugin_disabled: rt_cons(id, state.plugin_disabled.clone()
-                        .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
-                            .collect::<Vec<_>>()),
-            plugin_enabled: state.plugin_enabled.clone()
-                                .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
-                                    .collect::<Vec<_>>(),
+            plugin_disabled: rt_cons(id.clone(), without(&state.plugin_disabled)),
+            plugin_enabled: without(&state.plugin_enabled),
             ..state
         }
     }
@@ -132,23 +124,32 @@ pub fn toggle_plugin_state(state: State, id: String, active: bool) -> State {
 //   flip: flipping it into the disabled list rendered it
 //   "inactive" and hid the failure until the next check reseed.
 pub fn plugin_toggle_revert(state: State, id: String) -> State {
-    let failed =
-        state.screens.plugin_entries.clone().into_iter()
-            .any(|entry: crate::tui_feature::PluginEntry| entry.runtime == crate::tui_feature::Runtime::Tui && entry.id == Some(id) && entry.status == "failed");
+    let failed = state.screens.plugin_entries.iter().any(|entry| {
+        entry.runtime == crate::tui_feature::Runtime::Tui
+            && entry.id.as_deref() == Some(id.as_str())
+            && entry.status == "failed"
+    });
     // TUI row only: a failed Server row of the same
     //           plugin must not mask the TUI toggle revert
     if failed {
         State {
-            plugin_disabled: state.plugin_disabled.clone()
-        .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
-            .collect::<Vec<_>>(),
-            plugin_enabled: state.plugin_enabled.clone()
-                .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
-                    .collect::<Vec<_>>(),
+            plugin_disabled: state
+                .plugin_disabled
+                .iter()
+                .filter(|x| *x != &id)
+                .cloned()
+                .collect(),
+            plugin_enabled: state
+                .plugin_enabled
+                .iter()
+                .filter(|x| *x != &id)
+                .cloned()
+                .collect(),
             ..state
         }
     } else {
-        set_plugin_enabled(state, id, state.plugin_disabled.contains(&id))
+        let disabled = state.plugin_disabled.contains(&id);
+        set_plugin_enabled(state, id, disabled)
     }
 }
 
@@ -162,7 +163,7 @@ pub fn plugin_toggle_revert(state: State, id: String) -> State {
 //   internal entry rendering active.
 pub fn set_plugin_entries(state: State, entries: Vec<crate::tui_feature::PluginEntry>) -> State {
     State {
-        screens: crate::tui_screens::Data { plugin_entries: entries, ..state.screens },
+        screens: crate::tui_screens::Data { plugin_entries: entries.clone(), ..state.screens.clone() },
         plugin_disabled: entries.clone()
         .into_iter().filter_map(|entry: crate::tui_feature::PluginEntry| if entry.runtime == crate::tui_feature::Runtime::Tui && entry.status == "inactive" {
                 entry.id
@@ -183,31 +184,16 @@ pub fn set_plugin_entries(state: State, entries: Vec<crate::tui_feature::PluginE
 //   this is the commit point for the TUI path; server admission
 //   commits through Session_deep.
 pub fn commit_staged_revert(mut session: crate::session::T) {
-    match session.revert {
-        None => (),
-        Some(revert) => {
-            let history = crate::session::history(session);
-            // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
-            let find = |index| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                    [] => None,
-                    [message, rest @ ..] =>
-                        if crate::message::id(message) == revert.messageID {
-                            Some(index)
-                        } else {
-                            find(index + 1, rest)
-                        },
-                };
-            match find(0, history) {
-                Some(index) => session.messages_rev = history.clone()
-        .into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i < index)(*__rt_i as i64, __rt_x.clone()))
-            .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>()
-                .into_iter().rev().collect::<Vec<_>>(),
-                None => (),
-            }
-            session.revert = None;
-            crate::session::touch(session)
+    if let Some(revert) = session.revert.clone() {
+        let history = crate::session::history(&mut session);
+        if let Some(index) = history
+            .iter()
+            .position(|message| crate::message::id(message) == revert.messageID)
+        {
+            session.messages_rev = history[..index].iter().rev().cloned().collect();
         }
+        session.revert = None;
+        crate::session::touch(&mut session);
     }
 }
 
@@ -221,24 +207,34 @@ pub fn is_goal_command_text(text: String) -> bool {
         || trimmed.as_bytes()[5 as usize] == b'\r')
 }
 
-pub fn admit_user(id: Option<String>, files: Option<Vec<crate::tui_input::FileChip>>, time_created: Option<i64>, state: State, text: String) {
-    let session = tui(state.clone()).session;
-    commit_staged_revert(session);
-    let already = match id {
-        Some(id) => crate::session::history(session)
-        .into_iter().any(|__rt_x| { let message = __rt_x.clone(); crate::message::id(message) == id }),
+pub fn admit_user(
+    id: Option<String>,
+    files: Option<Vec<crate::tui_input::FileChip>>,
+    time_created: Option<i64>,
+    state: State,
+    text: String,
+) {
+    let mut session = tui(state).session;
+    commit_staged_revert(session.clone());
+    let already = match id.clone() {
+        Some(id) => crate::session::history(&mut session)
+            .iter()
+            .any(|message| crate::message::id(message) == id),
         None => false,
     };
     if !already {
-        { let _ = crate::session::add_message(
-            session,
+        let _ = crate::session::add_message(
+            &mut session,
             crate::message::user(
-            id,
-            time_created,
-            Some(crate::prompt_attach::files_json(files.clone().unwrap_or(vec![]))),
-            text,
-        ),
-        ); }
+                id,
+                None,
+                crate::prompt_attach::files_json(&files.unwrap_or_default()),
+                None,
+                None,
+                time_created,
+                text,
+            ),
+        );
     }
 }
 
@@ -250,22 +246,28 @@ pub fn admit_user(id: Option<String>, files: Option<Vec<crate::tui_input::FileCh
 //   session route's reconnect. Shell and server-command submits
 //   never reach here, and queue delivery is rejected earlier.
 pub fn admit_editor_context(state: State) -> State {
-    match editor_pending_selection(state) {
+    match editor_pending_selection(state.clone()) {
         None => state,
         Some(selection) => {
             let home = is_home(state.clone());
-            let session = tui(state.clone()).session;
-            commit_staged_revert(session);
-            { let _ = crate::session::add_message(
-                session,
-                crate::message::synthetic(crate::editor_context::format_context(selection)),
-            ); }
+            let mut session = tui(state.clone()).session;
+            commit_staged_revert(session.clone());
+            let _ = crate::session::add_message(
+                &mut session,
+                crate::message::synthetic(
+                    None,
+                    None,
+                    crate::editor_context::format_context(&selection),
+                ),
+            );
             if home {
-                ((*editor_preserve_hook.lock()).clone())(());
-                State {
-                    editor_context: crate::editor_context::mark_selection_sent(state.editor_context),
-                    ..state
-                }
+                (*editor_preserve_hook().lock())(());
+            }
+            State {
+                editor_context: crate::editor_context::mark_selection_sent(
+                    state.editor_context.clone(),
+                ),
+                ..state
             }
         }
     }
@@ -278,34 +280,39 @@ pub fn admit_editor_context(state: State) -> State {
 //   prompt admission, so a variant/model change lands its
 //   model-switched line ahead of the user message.
 pub fn commit_model_selection(state: State) {
-    let tui = tui(state.clone());
+    let tui = tui(state);
     if tui.provider != "" && tui.model != "" {
-        { let _ = crate::session::switch_model(
-            tui.session,
-            crate::message::Message { id: tui.model, providerID: tui.provider, variant: tui.variant },
-        ); }
+        let mut session = tui.session.clone();
+        let _ = crate::session::switch_model(
+            &mut session,
+            crate::message::ModelRef {
+                id: tui.model.clone(),
+                providerID: tui.provider.clone(),
+                variant: tui.variant.clone(),
+            },
+        );
     }
 }
 
 // RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
 //   ?mentions = vec![]
 pub fn admit_pending(mentions: Vec<crate::tui_input::Mention>, state: State, delivery: Delivery, text: String, files: Vec<crate::tui_input::FileChip>) -> State {
-    commit_model_selection(state);
+    commit_model_selection(state.clone());
     let entry = PendingPrompt {
-        pending_session_id: crate::session::id(tui(state.clone()).session),
-        pending_id: crate::message::create_id(()),
+        pending_session_id: crate::session::id(&tui(state.clone()).session),
+        pending_id: crate::message::create_id(),
         pending_text: text,
         pending_files: files,
         pending_mentions: mentions,
         pending_delivery: delivery,
-        pending_admitted_at: crate::message::now_ms(()),
+        pending_admitted_at: crate::message::now_ms(),
     };
-    ((*pending_admit_hook.lock()).clone())(entry);
-    if submit_scroll_keep(state) {
-        State { queued: rt_append(state.queued, vec![entry]), ..state }
+    (*pending_admit_hook().lock())(entry.clone());
+    if submit_scroll_keep(state.clone()) {
+        State { queued: rt_append(state.queued.clone(), vec![entry]), ..state }
     } else {
         State {
-            queued: rt_append(state.queued, vec![entry]),
+            queued: rt_append(state.queued.clone(), vec![entry]),
             transcript_offset: None,
             ..clear_message_navigation(state.clone())
         }
@@ -319,22 +326,22 @@ pub fn admit_pending(mentions: Vec<crate::tui_input::Mention>, state: State, del
 //   restored file/mention chips shift by the separator, existing
 //   chips stay, and the composer returns to normal mode.
 pub fn append_pending_prompt(state: State, entry: PendingPrompt) -> State {
-    let draft = state.input.text;
+    let draft = state.input.text.clone();
     let offset = if draft == "" { 0 } else { (draft.len() as i64) + 2 };
-    let text = crate::tui_feature::append_prompt(draft, entry.pending_text);
+    let text = crate::tui_feature::append_prompt(draft, entry.pending_text.clone());
     let files =
-        rt_append(state.input.files, entry.pending_files.clone()
-            .into_iter().map(|f: crate::tui_input::FileChip| crate::tui_input::TuiInput { start: f.start + offset, stop: f.stop + offset, ..f })
+        rt_append(state.input.files.clone(), entry.pending_files.clone()
+            .into_iter().map(|f: crate::tui_input::FileChip| crate::tui_input::FileChip { start: f.start + offset, stop: f.stop + offset, ..f })
                 .collect::<Vec<_>>());
     let mentions =
-        rt_append(state.input.mentions, entry.pending_mentions.clone()
-            .into_iter().map(|m: crate::tui_input::Mention| crate::tui_input::TuiInput { start: m.start + offset, stop: m.stop + offset, ..m })
+        rt_append(state.input.mentions.clone(), entry.pending_mentions.clone()
+            .into_iter().map(|m: crate::tui_input::Mention| crate::tui_input::Mention { start: m.start + offset, stop: m.stop + offset, ..m })
                 .collect::<Vec<_>>());
     sync_input(
         State {
         input: crate::tui_input::State {
+            cursor: text.len() as i64,
             text: text,
-            cursor: (text.len() as i64),
             mode: crate::tui_input::Mode::Normal,
             files: files,
             mentions: mentions,
@@ -342,7 +349,7 @@ pub fn append_pending_prompt(state: State, entry: PendingPrompt) -> State {
             autocomplete: None,
             history_index: 0,
             draft: None,
-            ..state.input
+            ..state.input.clone()
         },
         ..state
     },
@@ -350,14 +357,16 @@ pub fn append_pending_prompt(state: State, entry: PendingPrompt) -> State {
 }
 
 pub fn undo_pending_entry(state: State, entry: PendingPrompt) -> State {
+    // RT-TODO: pending_update_hook type is a curried placeholder in
+    // p02; the semantic 3-arg call is kept until that shape lands.
     ((*pending_update_hook.lock()).clone())(
-        entry.pending_session_id,
-        entry.pending_id,
+        entry.pending_session_id.clone(),
+        entry.pending_id.clone(),
         PendingUpdate::Cancel,
     );
     let state = State {
         queued: state.queued.clone()
-        .into_iter().filter(|__rt_x| { let e = __rt_x.clone(); e.pending_id != entry.pending_id })
+        .into_iter().filter(|__rt_x| { let e = __rt_x.clone(); e.pending_id != entry.pending_id.clone() })
             .collect::<Vec<_>>(),
         ..state
     };
@@ -370,135 +379,145 @@ pub fn undo_pending_entry(state: State, entry: PendingPrompt) -> State {
 //   Whether the model already answered is judged again at settle
 //   ([apply_interrupt_revert]), as the original judges it after
 //   the wait.
-pub fn interrupt_takeback_target(state: State) -> Option<PendingPrompt> {
-    if crate::fuzzy::trim_js(state.input.text) != "" || pending_for_current(state) != vec![] {
+pub fn interrupt_takeback_target(state: State) -> Option<String> {
+    if crate::fuzzy::trim_js(state.input.text.clone()) != ""
+        || !pending_for_current(state.clone()).is_empty()
+    {
         None
     } else {
-        crate::session::history(tui(state.clone()).session)
-        .into_iter().rev().collect::<Vec<_>>().into_iter()
-            .find(|__rt_x| { let message = __rt_x.clone(); crate::message::type_name(message) == "user" })
-                .map(|__rt_a0| crate::message::id(__rt_a0))
+        let mut session = tui(state).session;
+        crate::session::history(&mut session)
+            .into_iter()
+            .rev()
+            .find(|message| crate::message::type_name(message) == "user")
+            .map(|message| crate::message::id(&message))
     }
 }
 
-// The settle half of session.undo-while-running and of the
-//   interrupt take-back: stage the revert at the armed message
-//   (and commit it at once for a take-back, dropping the prompt
-//   for good), then append the restored prompt to that session's
-//   composer -- or its stashed draft when another tab is current
-//   (appendToSessionPrompt). A take-back whose turn answered with
-//   text or a tool call (or was a shell/compaction/synthetic run)
-//   stages nothing: the plain interrupt stands.
 pub fn apply_interrupt_revert(state: State, mut session: crate::session::T) -> State {
-    match state.interrupt_revert.clone() {
-        Some((session_id, message_id, commit)) if session_id == crate::session::id(session) => {
-            let state = State { interrupt_revert: None, ..state };
-            if message_id == "" {
-                state
-            } else {
-                let history = crate::session::history(session);
-                // RT-TODO: recursive local fn split as closure; recursion needs a fn item or fixpoint in compile phase
-                let split = |index| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                        [] => None,
-                        [message, rest @ ..] =>
-                            if crate::message::id(message) == message_id {
-                                Some((message, rest))
-                            } else {
-                                split(index + 1, rest)
-                            },
-                    };
-                match split(0, history) {
-                    Some((message, after)) if crate::message::type_name(message) == "user" => {
-                        let answered = commit
-                            && after.clone()
-        .into_iter().any(|__rt_x| { let item = __rt_x.clone(); match item {
-                                crate::message::T::Shell(_) | crate::message::T::Compaction(_) | crate::message::T::Synthetic(_) => true,
-                                crate::message::T::Assistant(assistant) =>
-                                    assistant.content.clone()
-            .into_iter().any(|__rt_arg| match __rt_arg {
-                                        crate::message::AssistantContent::Tool(_) => true,
-                                        crate::message::AssistantContent::Text(part) => crate::fuzzy::trim_js(part.text) != "",
-                                        _ => false,
-                                    }),
-                                _ => false,
-                            } });
-                        if answered {
-                            state
-                        } else {
-                            session.revert = Some(
-                                crate::session::Revert { messageID: message_id, partID: None, snapshot: None, files: None },
-                            );
-                            crate::session::touch(session);
-                            if commit {
-                                commit_staged_revert(session);
-                                let entry = crate::prompt_attach::restored_prompt_entry(message);
-                                let state = warn_missing_restored_media(state, message);
-                                let text = crate::tui_feature::restored_prompt_text(message);
-                                // interrupt() appends the take-back with
-                                //                  redoable:false (its revert is committed, so a
-                                //                  later redo has nothing of it to take back);
-                                //                  session.undo's staged revert keeps the record
-                                let redoable = !commit;
-                                if crate::session::id(tui(state.clone()).session) == session_id {
-                                    revert_settled(state, Some(entry), redoable, text)
-                                } else {
-                                    // appendToSessionPrompt on an unmounted composer
-                                    //                    writes the session's stashed draft
-                                    let draft = match state.tab_drafts.iter()
-                .find(|(__k, _)| *__k == session_id)
-                    .map(|(_, __v)| __v.clone()) {
-                                        Some(draft) => draft,
-                                        None => crate::tui_input::fresh(state.input),
-                                    };
-                                    let (draft, appended) = match (entry, text) {
-                                        (Some(entry), _) => (crate::tui_input::append_entry(redoable, draft, entry), true),
-                                        (_, Some(text)) => {
-                                            let merged = crate::tui_feature::append_prompt(draft.text, text);
-                                            let draft = crate::tui_input::TuiInput {
-                                                text: merged,
-                                                cursor: (merged.len() as i64),
-                                                mode: crate::tui_input::Mode::Normal,
-                                                ..draft
-                                            };
-                                            (
-                                                if redoable {
-                                                    crate::tui_input::record_restored(
-                                                        draft,
-                                                        text,
-                                                        (merged.len() as i64) - (text.len() as i64),
-                                                    )
-                                                } else {
-                                                    draft
-                                                },
-                                                true,
-                                            )
-                                        }
-                                        _ => (draft, false),
-                                    };
-                                    // saveDraft runs for an appended prompt even
-                                    //                    when the merged text is empty: its chips stay
-                                    //                    in the stash for a later append, though the
-                                    //                    remount restore keys on non-empty text.
-                                    if !appended {
-                                        state
-                                    } else {
-                                        State {
-                                            tab_drafts: rt_cons((session_id, draft), state.tab_drafts.clone()
-                        .into_iter().filter(|(id, _)| id != session_id)
-                            .collect::<Vec<_>>()),
-                                            ..state
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    _ => state,
+    let (session_id, message_id, commit) = match state.interrupt_revert.clone() {
+        Some(triple) => triple,
+        None => return state,
+    };
+    if session_id != crate::session::id(&session) {
+        return state;
+    }
+    let state = State { interrupt_revert: None, ..state };
+    if message_id.is_empty() {
+        return state;
+    }
+    let history = crate::session::history(&mut session);
+    let index = match history
+        .iter()
+        .position(|message| crate::message::id(message) == message_id)
+    {
+        Some(index) => index,
+        None => return state,
+    };
+    let message = history[index].clone();
+    if crate::message::type_name(&message) != "user" {
+        return state;
+    }
+    let after = &history[index + 1..];
+    let answered = commit
+        && after.iter().any(|item| match item {
+            crate::message::T::Shell { .. }
+            | crate::message::T::Compaction { .. }
+            | crate::message::T::Synthetic { .. } => true,
+            crate::message::T::Assistant { content, .. } => content.iter().any(|part| match part {
+                crate::message::AssistantContent::Tool { .. } => true,
+                crate::message::AssistantContent::Text { text, .. } => {
+                    crate::fuzzy::trim_js(text.clone()) != ""
                 }
+                _ => false,
+            }),
+            _ => false,
+        });
+    if answered {
+        return state;
+    }
+    session.revert = Some(crate::session::Revert {
+        messageID: message_id.clone(),
+        partID: None,
+        snapshot: None,
+        files: None,
+    });
+    crate::session::touch(&mut session);
+    if !commit {
+        return state;
+    }
+    commit_staged_revert(session.clone());
+    let entry = crate::prompt_attach::restored_prompt_entry(None, None, &message);
+    let state = warn_missing_restored_media(state, message.clone());
+    let text = crate::tui_feature::restored_prompt_text(&message);
+    // interrupt() appends the take-back with
+    //                  redoable:false (its revert is committed, so a
+    //                  later redo has nothing of it to take back);
+    //                  session.undo's staged revert keeps the record
+    let redoable = !commit;
+    if crate::session::id(&tui(state.clone()).session) == session_id {
+        revert_settled(entry, redoable, state, text)
+    } else {
+        // appendToSessionPrompt on an unmounted composer
+        //                    writes the session's stashed draft
+        let draft = match state
+            .tab_drafts
+            .iter()
+            .find(|(k, _)| *k == session_id)
+            .map(|(_, v)| v.clone())
+        {
+            Some(draft) => draft,
+            None => crate::tui_input::fresh(&state.input),
+        };
+        let (draft, appended) = match (entry, text) {
+            (Some(entry), _) => (
+                crate::tui_input::append_entry(Some(redoable), &draft, &entry),
+                true,
+            ),
+            (_, Some(text)) => {
+                let merged = crate::tui_feature::append_prompt(draft.text.clone(), text.clone());
+                let cursor = merged.len() as i64;
+                let draft = crate::tui_input::State {
+                    text: merged,
+                    cursor: cursor,
+                    mode: crate::tui_input::Mode::Normal,
+                    ..draft
+                };
+                (
+                    if redoable {
+                        crate::tui_input::record_restored(
+                            &draft,
+                            &text,
+                            cursor - text.len() as i64,
+                        )
+                    } else {
+                        draft
+                    },
+                    true,
+                )
+            }
+            _ => (draft, false),
+        };
+        // saveDraft runs for an appended prompt even
+        //                    when the merged text is empty: its chips stay
+        //                    in the stash for a later append, though the
+        //                    remount restore keys on non-empty text.
+        if !appended {
+            state
+        } else {
+            State {
+                tab_drafts: rt_cons(
+                    (session_id.clone(), draft),
+                    state
+                        .tab_drafts
+                        .clone()
+                        .into_iter()
+                        .filter(|(id, _)| *id != session_id)
+                        .collect::<Vec<_>>(),
+                ),
+                ..state
             }
         }
-        _ => state,
     }
 }
 
@@ -510,42 +529,53 @@ match __rt_arg.clone().as_slice() {
 //   armed revert exactly as a local settle does. Returns the
 //   session to persist when a revert landed. A local drive still
 //   running keeps its own settle; the arm stays for it.
-pub fn settle_foreign_interrupt_revert(state: State) -> State {
-    match state.interrupt_revert.clone() {
-        Some((session_id, message_id, _)) if !drive_running(session_id) && !crate::session_claim::foreign_active(session_id)
-            && !(session_id == crate::session::id(tui(state.clone()).session) && is_running(state)) => {
-            let current = tui(state.clone()).session;
-            let reloaded = match rt_try(|| ((*reload_session_hook.lock()).clone())(session_id)) {
-                Ok(__rt_v) => __rt_v,
-                Err(_) => None,
-            };
-            match (reloaded, session_id == crate::session::id(current)) {
-                (None, false) => (State { interrupt_revert: None, ..state }, None),
-                // the armed session is gone from the store: disarm
-                //             rather than retry forever
-                (reloaded, _) => {
-                    let session = reloaded.clone().unwrap_or(current);
-                    let state = if session == current {
-                        state
-                    } else {
-                        // reload materialized a fresh object (the viewed
-                        //                 copy was never in the store): adopt it without
-                        //                 switch_session's draft stash/restore, the
-                        //                 composer belongs to this same session
-                        let app = state.live.app;
-                        let tui = crate::tui::Tui { session: session, ..app.tui };
-                        State {
-                            live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
-                            ..state
-                        }
-                    };
-                    let state = apply_interrupt_revert(state, session);
-                    (state, if message_id == "" { None } else { Some(session) })
-                }
-            }
-        }
-        _ => (state, None),
+pub fn settle_foreign_interrupt_revert(
+    state: State,
+) -> (State, Option<crate::session::T>) {
+    let (session_id, message_id, _commit) = match state.interrupt_revert.clone() {
+        Some(triple) => triple,
+        None => return (state, None),
+    };
+    if drive_running(session_id.clone())
+        || crate::session_claim::foreign_active(session_id.clone())
+        || (session_id == crate::session::id(&tui(state.clone()).session)
+            && is_running(state.clone()))
+    {
+        return (state, None);
     }
+    let current = tui(state.clone()).session;
+    let reloaded = match rt_try(|| (*reload_session_hook().lock())(session_id.clone())) {
+        Ok(value) => value,
+        Err(_) => None,
+    };
+    if reloaded.is_none() && session_id != crate::session::id(&current) {
+        // the armed session is gone from the store: disarm
+        //             rather than retry forever
+        return (State { interrupt_revert: None, ..state }, None);
+    }
+    let session = reloaded.unwrap_or_else(|| current.clone());
+    let state = if session == current {
+        state
+    } else {
+        // reload materialized a fresh object (the viewed
+        //                 copy was never in the store): adopt it without
+        //                 switch_session's draft stash/restore, the
+        //                 composer belongs to this same session
+        let app = state.live.app.clone();
+        let tui = crate::tui::State { session: session.clone(), ..app.tui.clone() };
+        State {
+            live: crate::tui_live::State {
+                app: crate::tui_notty::App { tui: tui, ..app },
+                ..state.live.clone()
+            },
+            ..state
+        }
+    };
+    let state = apply_interrupt_revert(state, session.clone());
+    (
+        state,
+        if message_id.is_empty() { None } else { Some(session) },
+    )
 }
 
 // Command dispatch: commands this layer can perform itself
@@ -557,8 +587,8 @@ pub fn settle_foreign_interrupt_revert(state: State) -> State {
 //   pane shows something else). A fullscreen panel closes first;
 //   a docked panel stays, unfocused.
 pub fn open_terminals_composer(state: State) -> State {
-    let docked_diff = diff_docked_at(width(state.clone()), state);
-    let state = if diff_panel_open(state) && !docked_diff {
+    let docked_diff = diff_docked_at(width(state.clone()), state.clone());
+    let state = if diff_panel_open(state.clone()) && !docked_diff {
         close_dialog(state.clone())
     } else {
         State { dialog: None, ..state }
@@ -566,16 +596,12 @@ pub fn open_terminals_composer(state: State) -> State {
     let visible =
         if state.terminal_active && !docked_diff && state.screens.plugin_panel == None { state.terminal_id } else { None };
     let selected = match visible {
-        Some(id) => {
-            // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
-            let find = |i| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                    [] => -1,
-                    [(entry_id, _), _ @ ..] if entry_id == id => i,
-                    [_, rest @ ..] => find(i + 1, rest),
-                };
-            find(0, state.terminal_entries)
-        }
+        Some(id) => state
+            .terminal_entries
+            .iter()
+            .position(|(entry_id, _)| *entry_id == id)
+            .map(|i| i as i64)
+            .unwrap_or(-1),
         None => -1,
     };
     let composer = crate::tui_sidebar::Composer {
@@ -585,16 +611,16 @@ match __rt_arg.clone().as_slice() {
         chosen: false,
         selected: selected,
         scroll: if selected >= 5 { selected - 4 } else { 0 },
-        ..state.composer
+        ..state.composer.clone()
     };
     let state = State {
-        composer: composer,
+        composer: composer.clone(),
         terminal_focused: false,
         diff_focused: false,
         plugin_panel_focused: false,
         ..state
     };
-    State { composer: composer_with_live_jobs(state.clone()), ..state }
+    State { composer: composer_with_live_jobs(state.clone()), ..state.clone() }
 }
 
 // session.child.first (routes/session/index.tsx): with a tab
@@ -603,7 +629,7 @@ match __rt_arg.clone().as_slice() {
 //   (the child's picker stays: it replaces the prompt), else it
 //   opens on openingTab. Opening unmounts the prompt, so Find
 //   closes with it.
-pub fn open_subagents_composer(tab: Option<i64>, state: State) -> (State, Action) {
+pub fn open_subagents_composer(tab: Option<crate::tui_sidebar::ComposerTabId>, state: State) -> (State, Action) {
     let session = tui(state.clone()).session;
     if tab == None && (state.composer.open_ || session_is_child(state.clone())) {
         (
@@ -626,21 +652,21 @@ pub fn open_subagents_composer(tab: Option<i64>, state: State) -> (State, Action
         let active_tab = match tab {
             Some(tab) => tab,
             None =>
-                if match session.parentID { Some(p) => p != "", None => false } {
+                if match session.parentID.clone() { Some(p) => p != "", None => false } {
                     crate::tui_sidebar::ComposerTabId::Subagents
                 } else {
                     crate::tui_sidebar::busy_tab(
                         (running_script_jobs(state.clone()).len() as i64),
                         (running_media_jobs(state.clone())
-        .into_iter().filter(|job: crate::background_jobs::Job| job.kind == crate::background_jobs::Kind::Image)
+        .into_iter().filter(|job: &crate::background_jobs::Job| job.kind == crate::background_jobs::Kind::Image)
             .collect::<Vec<_>>().len() as i64),
                         (running_media_jobs(state.clone())
-                .into_iter().filter(|job: crate::background_jobs::Job| job.kind == crate::background_jobs::Kind::Video)
+                .into_iter().filter(|job: &crate::background_jobs::Job| job.kind == crate::background_jobs::Kind::Video)
                     .collect::<Vec<_>>().len() as i64),
                         (all.clone()
-                        .into_iter().filter(|(id, _, _, active)| active && id != crate::session::id(session))
+                        .into_iter().filter(|(id, _, _, active)| *active && *id != crate::session::id(&session))
                             .collect::<Vec<_>>().len() as i64),
-                        (running_shell_jobs(state).len() as i64),
+                        (running_shell_jobs(state.clone()).len() as i64),
                     )
                 },
         };
@@ -650,16 +676,16 @@ pub fn open_subagents_composer(tab: Option<i64>, state: State) -> (State, Action
         //       scripts keep the selection their tab store held across
         //       the close (the components stay mounted), restored after
         //       the live entries refresh so the clamp reads them
-        let previous = state.composer;
+        let previous = state.composer.clone();
         let composer = crate::tui_sidebar::apply_subagent_filter(
             crate::tui_sidebar::Composer {
             open_: true,
-            active_tab: active_tab,
-            default_tab: Some(active_tab),
+            active_tab: active_tab.clone(),
+            default_tab: Some(active_tab.clone()),
             chosen: false,
             subagent_all: all,
-            current_entry_id: Some(crate::session::id(session)),
-            ..state.composer
+            current_entry_id: Some(crate::session::id(&session)),
+            ..state.composer.clone()
         },
         );
         // tabs.ts: opening (or a new defaultTab) resets
@@ -667,7 +693,7 @@ pub fn open_subagents_composer(tab: Option<i64>, state: State) -> (State, Action
         let state = State { composer: composer, ..state };
         let composer = composer_with_live_jobs(state.clone());
         let composer = match active_tab {
-            crate::tui_sidebar::ComposerTabId::Subagents => crate::tui_sidebar::composer_move(composer, composer_current_subagent_index(state, composer)),
+            crate::tui_sidebar::ComposerTabId::Subagents => crate::tui_sidebar::composer_move(composer.clone(), composer_current_subagent_index(state.clone(), composer)),
             crate::tui_sidebar::ComposerTabId::Shell | crate::tui_sidebar::ComposerTabId::Jobs => {
                 let (selected, scroll) = match composer.saved_selected.iter()
                                 .find(|(__k, _)| *__k == active_tab)
@@ -716,33 +742,46 @@ pub fn starts_with(prefix: String, text: String) -> bool {
 //   the metadata is JSON [name ?? null, description ?? null,
 //   mention.text], so a missing name/description differs from
 //   an empty one
-pub fn dedup_draft_files(files: Vec<crate::tui_input::FileChip>) -> Vec<crate::tui_input::FileChip> {
-    if (files.len() as i64) < 2 {
-        files
-    } else {
-        let seen = rt_ref(Vec::new());
-        files.clone()
-        .into_iter().filter(|f: crate::tui_input::FileChip| if starts_with("data:image/".to_string(), f.uri) && f.label != "" {
-                let key = (f.name, f.description, f.label, f.uri);
-                if (*seen.lock()).clone().contains(&key) {
+pub fn dedup_draft_files(
+    files: Vec<crate::tui_input::FileChip>,
+) -> Vec<crate::tui_input::FileChip> {
+    if files.len() < 2 {
+        return files;
+    }
+    let mut seen: Vec<(Option<String>, Option<String>, String, String)> = Vec::new();
+    files
+        .into_iter()
+        .filter(|f| {
+            if starts_with("data:image/".to_string(), f.uri.clone()) && f.label != "" {
+                let key = (
+                    f.name.clone(),
+                    f.description.clone(),
+                    f.label.clone(),
+                    f.uri.clone(),
+                );
+                if seen.contains(&key) {
                     false
                 } else {
-                    *seen.lock() = rt_cons(key, (*seen.lock()).clone());
+                    seen.push(key);
                     true
                 }
             } else {
                 true
-            })
-            .collect::<Vec<_>>()
-    }
+            }
+        })
+        .collect()
 }
 
 // prompt/index.tsx imageAttachments (legacy): draft data:image
 pub fn draft_images(state: State) -> Vec<crate::tui_screens::ImageItem> {
-    dedup_draft_files(state.input.files).into_iter()
-        .filter(|f: crate::tui_input::FileChip| starts_with("data:image/".to_string(), f.uri))
-            .collect::<Vec<_>>().into_iter().map(|f: crate::tui_input::FileChip| crate::tui_screens::ImageItem { uri: f.uri, mention: Some(f.label) })
-                .collect::<Vec<_>>()
+    dedup_draft_files(state.input.files.clone())
+        .into_iter()
+        .filter(|f| starts_with("data:image/".to_string(), f.uri.clone()))
+        .map(|f| crate::tui_screens::ImageItem {
+            uri: f.uri,
+            mention: Some(f.label),
+        })
+        .collect()
 }
 
 // prompt/index.tsx draftMedia (rich): image/video draft files
@@ -750,40 +789,53 @@ pub fn draft_images(state: State) -> Vec<crate::tui_screens::ImageItem> {
 //   is `draft:${file.mention?.text ?? index}` -- the mention text
 //   alone when present, the index alone when not
 pub fn draft_media(state: State) -> Vec<crate::tui_screens::MediaItem> {
-    dedup_draft_files(state.input.files).into_iter()
-        .enumerate().map(|(index, x)| { let index = index as i64; (index, f) })
-            .collect::<Vec<_>>().into_iter().filter_map(|(index, f)| if !draft_media_eligible(f) {
-            None
-        } else {
-            let mime = draft_media_mime(f);
-            let kind = crate::tui_screens::media_kind_of(mime, Some(f.name), ());
-            Some(
-                crate::tui_screens::media_make(
-                format!("{}{}", "draft:", if f.label != "" { f.label } else { index.to_string() }),
+    dedup_draft_files(state.input.files.clone())
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, f)| {
+            if !draft_media_eligible(f.clone()) {
+                return None;
+            }
+            let mime = draft_media_mime(f.clone());
+            let kind = crate::tui_screens::media_kind_of(mime.clone(), f.name.clone());
+            Some(crate::tui_screens::media_make(
+                f.name.clone(),
+                f.path.clone(),
+                None,
+                Some(f.label.clone()),
+                format!(
+                    "{}{}",
+                    "draft:",
+                    if f.label != "" { f.label.clone() } else { index.to_string() }
+                ),
                 kind,
                 mime,
-                Some(f.name),
-                Some(f.path),
-                f.label,
-                f.uri,
-            ),
-            )
+                f.uri.clone(),
+            ))
         })
-                .collect::<Vec<_>>()
+        .collect()
 }
 
-pub fn json_string(fields: Vec<crate::auth_login::FormField>, key: crate::tui_input::Key) -> Option<String> {
-    match fields.iter().find(|(__k, _)| *__k == key)
-        .map(|(_, __v)| __v.clone()) {
+pub fn json_string(fields: Vec<(String, crate::message::Json)>, key: String) -> Option<String> {
+    match fields
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| v.clone())
+    {
         Some(crate::message::Json::String(value)) => Some(value),
         _ => None,
     }
 }
 
-pub fn json_mention(fields: Vec<crate::auth_login::FormField>) -> Option<String> {
-    match fields.iter().find(|(__k, _)| *__k == "mention")
-        .map(|(_, __v)| __v.clone()) {
-        Some(crate::message::Json::Object(mention)) => json_string(mention, "text".to_string()),
+pub fn json_mention(fields: Vec<(String, crate::message::Json)>) -> Option<String> {
+    match fields
+        .iter()
+        .find(|(k, _)| k == "mention")
+        .map(|(_, v)| v.clone())
+    {
+        Some(crate::message::Json::Object(mention)) => {
+            json_string(mention, "text".to_string())
+        }
         Some(crate::message::Json::String(text)) => Some(text),
         _ => None,
     }
@@ -793,12 +845,15 @@ pub fn json_mention(fields: Vec<crate::auth_login::FormField>) -> Option<String>
 //   every playable video the text names, resolved against the
 //   session directory (~/ against $HOME on this machine); the
 //   caller keeps the ones that exist
-pub fn mentioned_videos(directory: String, text: String) -> Vec<crate::tui_input::FileChip> {
+pub fn mentioned_videos(directory: String, text: String) -> Vec<(String, String)> {
     // gallery.ts MentionedFiles.home is paths.home
     //     (Global.Path.home), not $HOME alone
     // an empty paths.home is falsy in mentionPath: ~/ names
     //     no file rather than a directory-relative one
-    let home = match crate::platform::paths::current(()).home { "" => None, home => Some(home) };
+    let home = match crate::platform::paths::current().home.as_str() {
+        "" => None,
+        home => Some(home.to_string()),
+    };
     crate::tui_screens::media_mentioned_videos(directory, home, text)
 }
 

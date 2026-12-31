@@ -11,102 +11,99 @@ pub fn apply_paste_text_inner(state: super::State, text: String) -> (super::Stat
     //     newline normalization run before resolvePastedAttachments
     //     (and the oversized-video check), so an ANSI-wrapped path
     //     still attaches; the plain insert uses the normalized text
-    let text = crate::tui_input::normalize_newlines(crate::tui_input::strip_ansi(text));
-    let video = state.screens.experiments_flag_enabled("rich_media".to_string());
-    match crate::prompt_attach::resolve_pasted(video, text) {
+    let text = crate::tui_input::normalize_newlines(&crate::tui_input::strip_ansi(&text));
+    let video = (state.screens.experiments_flag_enabled.clone())("rich_media".to_string());
+    match crate::prompt_attach::resolve_pasted(video, &text) {
         None => {
-            let state = if video && crate::prompt_attach::may_attach(video, text) {
-                match crate::prompt_attach::oversized_video(text) {
+            let state = if video && crate::prompt_attach::may_attach(video, &text) {
+                match crate::prompt_attach::oversized_video(&text) {
                     Some(file) =>
-                        super::show_toast(None, state,
-                            crate::tui_screens::toast_make(
-                            crate::tui_screens::ToastVariant::Toast_warning,
-                            format!("{}{}", std::path::Path::new(file).file_name()
-        .map(|__n| __n.to_string_lossy().into_owned()).unwrap_or_default(), " is over the attachment size limit, so its path was pasted as text"),
+                        super::show_toast(None, state.clone(),
+                            crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, format!("{}{}", std::path::Path::new(&file).file_name()
+        .map(|__n| __n.to_string_lossy().into_owned()).unwrap_or_default(), " is over the attachment size limit, so its path was pasted as text")),
                         ),
-                        ),
-                    None => state,
+                    None => state.clone(),
                 }
             } else {
-                state
+                state.clone()
             };
             // plain text: insert directly. Routing back through
             //         step_input (Paste) re-enters apply_paste_text_inner and loops
             //         forever (test_tui_app hang, plain bracketed paste).
             let (input, _) = crate::tui_input::step_with_candidates(
-                state.input,
-                super::candidates_for(state),
-                crate::tui_input::Key::Paste(text),
+                &state.input,
+                &super::candidates_for(state.clone()),
+                &crate::tui_input::Key::Paste(text.clone()),
             );
-            (super::sync_input(super::State { input: input, ..state }), super::Action::Continue)
+            (super::sync_input(super::State { input: input, ..state.clone() }), super::Action::Continue)
         }
         Some(attachments) => {
             let input = attachments.clone()
-            .into_iter().fold(state.input, |input, attachment| match attachment {
-                    crate::prompt_attach::Svg_text { content, filename } => crate::tui_input::insert_pasted_chip(input, content, format!("{}{}{}", "[SVG: ", filename, "]")),
-                    crate::prompt_attach::File_data { uri, filename, path } =>
-                        match crate::prompt_attach::label_for(filename, input.files, uri) {
-                            Some(label) => crate::tui_input::insert_file_chip(input, uri, Some(filename), Some(path), label),
-                            None => input,
+            .into_iter().fold(state.input.clone(), |input, attachment| match attachment.clone() {
+                    crate::prompt_attach::Attachment::SvgText { content, filename } => crate::tui_input::insert_pasted_chip(&input, content.clone(), format!("{}{}{}", "[SVG: ", filename.clone(), "]")),
+                    crate::prompt_attach::Attachment::FileData { uri, filename, path } =>
+                        match crate::prompt_attach::label_for(Some(&filename), None, &input.files, &uri) {
+                            Some(label) => crate::tui_input::insert_file_chip(None, None, &input, uri.clone(), Some(filename.clone()), Some(path.clone()), label.clone()),
+                            None => input.clone(),
                         },
                 });
             // insertText fires onContentChange: an open autocomplete
             //         rechecks (the chip label's space hides it)
-            let input = crate::tui_input::refresh_autocomplete(input, super::candidates_for(state));
-            (super::sync_input(super::State { input: input, ..state }), super::Action::Continue)
+            let input = crate::tui_input::refresh_autocomplete(&input, &super::candidates_for(state.clone()));
+            (super::sync_input(super::State { input: input, ..state.clone() }), super::Action::Continue)
         }
     }
 }
 
-pub fn apply_clipboard(state: super::State, content: String) -> (super::State, super::Action) {
-    match content {
-        crate::prompt_attach::ClipboardContent::Image((mime, data)) => {
+pub fn apply_clipboard(state: super::State, content: crate::prompt_attach::ClipboardContent) -> (super::State, super::Action) {
+    match content.clone() {
+        crate::prompt_attach::ClipboardContent::Image(mime, data) => {
             let uri = format!("{}{}{}{}", "data:", mime, ";base64,", data);
-            match crate::prompt_attach::label_for("clipboard".to_string(), state.input.files, uri) {
+            match crate::prompt_attach::label_for(Some("clipboard"), None, &state.input.files, &uri) {
                 Some(label) => {
                     let input =
-                        crate::tui_input::insert_file_chip(state.input, uri, Some("clipboard".to_string()), None, label);
-                    let input = crate::tui_input::refresh_autocomplete(input, super::candidates_for(state));
-                    (super::sync_input(super::State { input: input, ..state }), super::Action::Continue)
+                        crate::tui_input::insert_file_chip(None, None, &state.input, uri.clone(), Some("clipboard".to_string()), None, label.clone());
+                    let input = crate::tui_input::refresh_autocomplete(&input, &super::candidates_for(state.clone()));
+                    (super::sync_input(super::State { input: input, ..state.clone() }), super::Action::Continue)
                 }
-                None => (state, super::Action::Continue),
+                None => (state.clone(), super::Action::Continue),
             }
         }
-        crate::prompt_attach::ClipboardContent::Text(text) => super::apply_paste_text(state, text),
+        crate::prompt_attach::ClipboardContent::Text(text) => super::apply_paste_text(state.clone(), text.clone()),
     }
 }
 
 pub fn apply_paste_text(state: super::State, text: String) -> (super::State, super::Action) {
     let trimmed =
-        crate::tui_input::trim_unicode(crate::tui_input::normalize_newlines(crate::tui_input::strip_ansi(text)));
-    match (*super::plugin_prompt_prefix_hook().lock())(trimmed) {
-        Some(command_id) => (state, super::Action::Command(format!("{}{}{}{}", "plugin.command:", command_id, "\n", trimmed))),
-        None => super::apply_paste_text_inner(state, text),
+        crate::tui_input::trim_unicode(&crate::tui_input::normalize_newlines(&crate::tui_input::strip_ansi(&text)));
+    match (*super::plugin_prompt_prefix_hook().lock())(trimmed.clone()) {
+        Some(command_id) => (state.clone(), super::Action::Command(format!("{}{}{}{}", "plugin.command:", command_id.clone(), "\n", trimmed.clone()))),
+        None => super::apply_paste_text_inner(state.clone(), text.clone()),
     }
 }
 
 pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (super::State, super::Action) {
     let state = super::State {
-        input: crate::tui_input::TuiInput {
-            tips: crate::tui::tips_enabled(()),
-            hint_state: super::rt_append(match state.goal_view {
+        input: crate::tui_input::State {
+            tips: crate::tui::tips_enabled(),
+            hint_state: super::rt_append(match state.goal_view.clone() {
                 Some(g) =>
                     match g.goal_status {
                         crate::tui_screens::GoalStatus::Goal_paused => vec!["goal:paused".to_string()],
-                        Goal_active => vec!["goal:active".to_string()],
-                        Goal_complete => vec![],
+                        crate::tui_screens::GoalStatus::Goal_active => vec!["goal:active".to_string()],
+                        crate::tui_screens::GoalStatus::Goal_complete => vec![],
                     },
                 None => vec![],
             }, if super::memory_indicator_is_enabled() { vec!["memory:on".to_string()] } else { vec![] }),
-            ..state.input
+            ..state.input.clone()
         },
-        ..state
+        ..state.clone()
     };
-    match key {
-        crate::tui_input::Key::Paste(text) => super::apply_paste_text(state, text),
-        crate::tui_input::Enter if crate::tui_input::trim_unicode(state.input.text) == "" && state.input.autocomplete == None
-            && (super::queued_for_current(state) != vec![]
-            || !super::is_home(state) && state.input.mode == crate::tui_input::Mode::Normal) => {
+    match key.clone() {
+        crate::tui_input::Key::Paste(text) => super::apply_paste_text(state.clone(), text.clone()),
+        crate::tui_input::Key::Enter if crate::tui_input::trim_unicode(&state.input.text) == "" && state.input.autocomplete == None
+            && (super::queued_for_current(state.clone()) != vec![]
+            || !super::is_home(state.clone()) && state.input.mode == crate::tui_input::Mode::Normal) => {
             // submitInner blank path: only home, shell mode and queue
             //         delivery return through onEmptySubmit before the
             //         agent/model checks. A blank normal Enter in a session
@@ -114,60 +111,63 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
             //         queued prompt is waiting to steer, then hands off to
             //         onEmptySubmit; the whitespace draft itself stays. A
             //         blank shell Enter promotes directly.
-            let session_normal = !super::is_home(state) && state.input.mode == crate::tui_input::Mode::Normal;
-            if session_normal && super::tui(state).agent == "" {
-                (state, super::Action::Continue)
-            } else if session_normal && super::tui(state).model == "" {
-                super::prompt_model_warning(state)
-            } else if session_normal && super::model_unavailable(state) != None {
-                super::model_unavailable_toast(state)
+            let session_normal = !super::is_home(state.clone()) && state.input.mode == crate::tui_input::Mode::Normal;
+            if session_normal && super::tui(state.clone()).agent == "" {
+                (state.clone(), super::Action::Continue)
+            } else if session_normal && super::tui(state.clone()).model == "" {
+                super::prompt_model_warning(state.clone())
+            } else if session_normal && super::model_unavailable(state.clone()) != None {
+                super::model_unavailable_toast(state.clone())
             } else {
                 if session_normal {
-                    super::commit_model_selection(state);
-                    // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match super::queued_for_current(state).as_slice() {
-                        [] => (state, super::Action::Continue),
-                        [(index, entry), ..] => {
+                    super::commit_model_selection(state.clone());
+                    match super::queued_for_current(state.clone()).first().cloned() {
+                        None => (state.clone(), super::Action::Continue),
+                        Some((index, entry)) => {
                             (*super::pending_update_hook().lock())(
-                                entry.pending_session_id,
-                                entry.pending_id,
-                                super::Delivery::Steer,
+                                entry.pending_session_id.clone(),
+                            )(
+                                entry.pending_id.clone(),
+                            )(
+                                "Steer",
                             );
                             let queued = state.queued.clone()
         .into_iter().enumerate().map(|(i, e)| { let i = i as i64; if i == index {
-                                    super::PendingPrompt { pending_delivery: super::Delivery::Steer, ..e }
+                                    super::PendingPrompt { pending_delivery: super::Delivery::Steer, ..e.clone() }
                                 } else {
-                                    e
+                                    e.clone()
                                 } })
             .collect::<Vec<_>>();
-                            (super::State { queued: queued, ..state }, super::Action::Continue)
+                            (super::State { queued: queued, ..state.clone() }, super::Action::Continue)
                         }
                     }
+                } else {
+                    (state.clone(), super::Action::Continue)
                 }
             }
         }
         _ => {
-            let submitted_mentions = state.input.mentions;
-            let history_before = state.input.history;
-            let mode_before = state.input.mode;
+            let submitted_mentions = state.input.mentions.clone();
+            let history_before = state.input.history.clone();
+            let mode_before = state.input.mode.clone();
             // insertPart counts a picked file/reference mention in
             //     frecency.jsonl (tab expanding a directory picks nothing)
-            let frecency_visit = match (key, state.input.autocomplete) {
-                (crate::tui_input::Enter | crate::tui_input::Tab, Some(ac)) if ac.mode == crate::tui_input::Reference =>
+            let frecency_visit = match (key.clone(), state.input.autocomplete.clone()) {
+                (crate::tui_input::Key::Enter | crate::tui_input::Key::Tab, Some(ac)) if ac.mode == crate::tui_input::AutocompleteMode::Reference =>
                     match ac.options.get(ac.selected as usize).cloned() {
                         Some(opt) if (opt.kind == crate::tui_input::OptionKind::OFile || opt.kind == crate::tui_input::OptionKind::OReference)
-                            && !(key == crate::tui_input::Tab && opt.is_directory) => Some(crate::tui_util::strip_file_line_range(opt.value)),
+                            && !(key == crate::tui_input::Key::Tab && opt.is_directory) => Some(crate::tui_util::strip_file_line_range(&opt.value)),
                         _ => None,
                     },
                 _ => None,
             };
             let (input, action) =
-                crate::tui_input::step_with_candidates(state.input, super::candidates_for(state), key);
+                crate::tui_input::step_with_candidates(&state.input, &super::candidates_for(state.clone()), &key);
             // history previous/next is input.setText + setStore(prompt) +
             //     restoreExtmarksFromPrompt: a changed history index is the
             //     recall (the live draft coming back included)
             let input = if input.history_index != state.input.history_index {
-                crate::tui_input::TuiInput { files: super::restore_prompt_files(input.files), ..input }
+                crate::tui_input::State { files: super::restore_prompt_files(input.files.clone()), ..input.clone() }
             } else {
                 input
             };
@@ -177,49 +177,49 @@ match super::queued_for_current(state).as_slice() {
                     //           ranking never reads it back (par462), but the store
                     //           state mirrors the original provider's
                     let entry = crate::prompt_attach::record_frecency(
-                        crate::platform::paths::current(()).state,
-                        std::env::current_dir().unwrap().to_string_lossy().into_owned(),
-                        path,
+                        None,
+                        &crate::platform::paths::current().state,
+                        &std::env::current_dir().unwrap().to_string_lossy().into_owned(),
+                        &path,
                     );
                     let frecency =
-                        super::rt_cons((entry.frecency_path, entry.frequency, entry.last_open), state.candidates.frecency.clone()
-                .into_iter().filter(|(path, _, _)| path != entry.frecency_path)
+                        super::rt_cons((entry.frecency_path.clone(), entry.frequency, entry.last_open), state.candidates.frecency.clone()
+                .into_iter().filter(|(path, _, _)| path != &entry.frecency_path)
                     .collect::<Vec<_>>());
                     super::State {
-                        candidates: crate::tui_input::Candidates { frecency: frecency, ..state.candidates },
-                        ..state
+                        candidates: crate::tui_input::Candidates { frecency: frecency, ..state.candidates.clone() },
+                        ..state.clone()
                     }
                 }
-                None => state,
+                None => state.clone(),
             };
-            let state = super::sync_input(super::State { input: input, ..state });
+            let state = super::sync_input(super::State { input: input.clone(), ..state.clone() });
             // entering shell mode re-rolls the shell placeholder
             //     (setStore("placeholder", randomIndex(shell().length)))
             let state = if mode_before == crate::tui_input::Mode::Normal && input.mode == crate::tui_input::Mode::Shell {
-                let app = state.live.app;
-                let tui = crate::tui::Tui { placeholder_index: crate::tui::random_placeholder_index(()), ..app.tui };
+                let app = state.live.app.clone();
+                let tui = crate::tui::State { placeholder_index: crate::tui::random_placeholder_index(), ..app.tui.clone() };
                 super::State {
-                    live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
-                    ..state
+                    live: crate::tui_live::State { app: crate::tui_notty::App { tui: tui, ..app.clone() }, ..state.live.clone() },
+                    ..state.clone()
                 }
             } else {
-                state
+                state.clone()
             };
-            match action {
+            match action.clone() {
                 crate::tui_input::Action::Continue => {
                     // clearPrompt retains a long draft via history.append,
                     //         which writes prompt-history.jsonl, not just memory
                     if (input.history.len() as i64) > (history_before.len() as i64) {
-                        // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match input.history.clone()
-                        .into_iter().rev().collect::<Vec<_>>().as_slice() {
-                            [entry, ..] =>
+                        match input.history.clone().into_iter().rev().next() {
+                            Some(entry) =>
                                 { let _ = crate::prompt_attach::append_history(
-                                    crate::platform::paths::current(()).state,
-                                    history_before,
-                                    entry,
+                                    None,
+                                    &crate::platform::paths::current().state,
+                                    &history_before,
+                                    &entry,
                                 ); },
-                            [] => (),
+                            None => (),
                         }
                     }
                     // Enter on an empty command popup ("No matching
@@ -228,174 +228,170 @@ match input.history.clone()
                     //         not landed, wake the plugins and run it exactly like
                     //         selecting it from the popup; a genuinely unknown name
                     //         keeps the swallowed-Enter behavior.
-                    match (key, input.autocomplete) {
-                        (crate::tui_input::Enter, Some(ac)) if ac.mode == crate::tui_input::AutocompleteMode::Command && ac.options == vec![] =>
-                            match crate::tui_input::slash_head_js(crate::tui_input::normalize_cd_slash(input.text)).and_then(|(name, _)| super::plugin_slash_option(state, name)) {
+                    match (key.clone(), input.autocomplete.clone()) {
+                        (crate::tui_input::Key::Enter, Some(ac)) if ac.mode == crate::tui_input::AutocompleteMode::Command && ac.options == vec![] =>
+                            match crate::tui_input::slash_head_js(&crate::tui_input::normalize_cd_slash(&input.text)).and_then(|(name, _)| super::plugin_slash_option(state.clone(), name.clone())) {
                                 Some(option) => {
-                                    let state = super::remember_plugin_option(state, option);
+                                    let state = super::remember_plugin_option(state.clone(), option.clone());
                                     if option.takes_arguments {
                                         (
                                             super::sync_input(
                                                 super::State {
-                                                input: crate::tui_input::insert_slash(input, option.value),
-                                                ..state
+                                                input: crate::tui_input::insert_slash(&input, &option.value),
+                                                ..state.clone()
                                             },
                                             ),
                                             super::Action::Continue,
                                         )
                                     } else {
-                                        let input = crate::tui_input::TuiInput {
+                                        let input = crate::tui_input::State {
                                             autocomplete: None,
-                                            ..crate::tui_input::delete_range(input, ac.index, input.cursor)
+                                            ..crate::tui_input::delete_range(&input, ac.index, input.cursor)
                                         };
                                         (
-                                            super::sync_input(super::State { input: input, ..state }),
-                                            super::Action::Command(format!("{}{}{}", "plugin.command:", option.command_id.clone().unwrap_or(option.value), "\n")),
+                                            super::sync_input(super::State { input: input.clone(), ..state.clone() }),
+                                            super::Action::Command(format!("{}{}{}", "plugin.command:", option.command_id.clone().unwrap_or_else(|| option.value.clone()), "\n")),
                                         )
                                     }
                                 }
                                 None =>
-                                    match crate::tui_input::slash_head_js(crate::tui_input::normalize_cd_slash(input.text)) {
-                                        Some((name, _)) if crate::tui_input::known_plugin_slash(name) =>
+                                    match crate::tui_input::slash_head_js(&crate::tui_input::normalize_cd_slash(&input.text)) {
+                                        Some((name, _)) if crate::tui_input::known_plugin_slash(&name) =>
                                             (
-                                                super::show_toast(None, state,
-                                                    crate::tui_screens::toast_make(
-                                                    8000,
-                                                    crate::tui_screens::ToastVariant::Toast_warning,
-                                                    crate::tui_input::plugin_slash_install_hint(name),
-                                                ),
+                                                super::show_toast(None, state.clone(),
+                                                    crate::tui_screens::toast_make(None, Some(8000 as i64), None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, crate::tui_input::plugin_slash_install_hint(&name)),
                                                 ),
                                                 super::Action::Continue,
                                             ),
-                                        _ => (state, super::Action::Continue),
+                                        _ => (state.clone(), super::Action::Continue),
                                     },
                             },
-                        _ => (state, super::Action::Continue),
+                        _ => (state.clone(), super::Action::Continue),
                     }
                 }
-                crate::tui_input::Action::Exit => (state, super::Action::Exit),
+                crate::tui_input::Action::Exit => (state.clone(), super::Action::Exit),
                 crate::tui_input::Action::Remove_directory_recent(directory) => {
                     // the row already left the popup; drop it from the
                     //         candidates too so a refresh cannot resurrect it before
                     //         the wiring persists the removal
                     let state = super::State {
-                        candidates: crate::tui_input::TuiInput {
+                        candidates: crate::tui_input::Candidates {
                             directory_recents: state.candidates.directory_recents.clone()
                             .into_iter().filter(|__rt_x| { let recent = __rt_x.clone(); recent != directory })
                                 .collect::<Vec<_>>(),
-                            ..state.candidates
+                            ..state.candidates.clone()
                         },
-                        ..state
+                        ..state.clone()
                     };
-                    (state, super::Action::Directory_recent_remove(directory))
+                    (state.clone(), super::Action::Directory_recent_remove(directory.clone()))
                 }
-                crate::tui_input::Action::Open_editor(text) => (state, super::Action::Open_editor(text)),
-                crate::tui_input::Action::Run_command(name) => super::dispatch_slash(state, name),
+                crate::tui_input::Action::Open_editor(text) => (state.clone(), super::Action::Open_editor(text.clone())),
+                crate::tui_input::Action::Run_command(name) => super::dispatch_slash(state.clone(), name.clone()),
                 crate::tui_input::Action::Submit { text, mode, files } => {
                     // The submitted entry Tui_input.submit appended (or the
                     //         identical previous one a consecutive duplicate kept).
-                    let entry: crate::tui_input::HistoryEntry = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match state.input.history.clone()
-                                    .into_iter().rev()
-                                        .collect::<Vec<_>>().as_slice() {
-                        [entry, ..] => entry,
-                        [] =>
+                    let entry: crate::tui_input::HistoryEntry =
+                        match state.input.history.clone().into_iter().rev().next() {
+                        Some(entry) => entry.clone(),
+                        None =>
                             crate::tui_input::HistoryEntry {
-                                text: text,
-                                mode: mode,
+                                text: text.clone(),
+                                mode: mode.clone(),
                                 pasted: vec![],
-                                mentions: submitted_mentions,
-                                files: files,
+                                mentions: submitted_mentions.clone(),
+                                files: files.clone(),
                                 raw: None,
                             },
                     };
-                    let appended = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match history_before.clone()
-                                            .into_iter().rev()
-                                                .collect::<Vec<_>>().as_slice() {
-                        [last, ..] => last != entry,
-                        [] => true,
+                    let appended =
+                        match history_before.clone().into_iter().rev().next() {
+                        Some(last) => last != entry,
+                        None => true,
                     };
-                    let secret_like = match super::parse_slash_head(crate::tui_input::trim_unicode(text)) {
-                        Some(("secret", _)) => true,
+                    let secret_like = match super::parse_slash_head(crate::tui_input::trim_unicode(&text)) {
+                        Some((name, _)) if name == "secret" => true,
                         _ => false,
                     };
-                    let drop_appended = |state| super::sync_input(
+                    let history_before_c = history_before.clone();
+                    let drop_appended = move |state: super::State| super::sync_input(
                             super::State {
-                            input: crate::tui_input::TuiInput { history: history_before, ..state.input },
-                            ..state
+                            input: crate::tui_input::State { history: history_before_c.clone(), ..state.input.clone() },
+                            ..state.clone()
                         },
                         );
-                    let record_history = |_| if appended {
+                    let history_before_c2 = history_before.clone();
+                    let entry_c = entry.clone();
+                    let record_history = move || if appended {
                             // prompt-history.jsonl append (history.tsx append)
                             { let _ = crate::prompt_attach::append_history(
-                                crate::platform::paths::current(()).state,
-                                history_before,
-                                entry,
+                                None,
+                                &crate::platform::paths::current().state,
+                                &history_before_c2,
+                                &entry_c,
                             ); }
                         };
-                    if super::argument_slash(state, text) {
-                        let state = if super::clear_retains_entry(entry) {
+                    if super::argument_slash(state.clone(), text.clone()) {
+                        let state = if super::clear_retains_entry(entry.clone()) {
                             record_history();
-                            state
+                            state.clone()
                         } else {
-                            drop_appended(state)
+                            drop_appended(state.clone())
                         };
                         let state = super::sync_input(
-                            super::State { input: crate::tui_input::TuiInput { mode: entry.mode, ..state.input }, ..state },
+                            super::State { input: crate::tui_input::State { mode: entry.mode.clone(), ..state.input.clone() }, ..state.clone() },
                         );
-                        super::submit_prompt(files, submitted_mentions, state, text)
+                        super::submit_prompt(files.clone(), submitted_mentions.clone(), state.clone(), text.clone())
                     } else if secret_like {
-                        super::submit_prompt(files, submitted_mentions, drop_appended(state), text)
-                    } else if super::tui(state).agent == "" || super::tui(state).model == ""
-                        || (super::is_home(state) || entry.mode != crate::tui_input::Mode::Shell)
-                        && super::model_unavailable(state) != None {
-                        let input = crate::tui_input::TuiInput {
-                            text: entry.text,
+                        super::submit_prompt(files.clone(), submitted_mentions.clone(), drop_appended(state.clone()), text.clone())
+                    } else if super::tui(state.clone()).agent == "" || super::tui(state.clone()).model == ""
+                        || (super::is_home(state.clone()) || entry.mode != crate::tui_input::Mode::Shell)
+                        && super::model_unavailable(state.clone()) != None {
+                        let input = crate::tui_input::State {
+                            text: entry.text.clone(),
                             cursor: (entry.text.len() as i64),
                             anchor: None,
-                            mode: entry.mode,
-                            pasted: entry.pasted,
-                            mentions: entry.mentions,
-                            files: entry.files,
-                            history: history_before,
+                            mode: entry.mode.clone(),
+                            pasted: entry.pasted.clone(),
+                            mentions: entry.mentions.clone(),
+                            files: entry.files.clone(),
+                            history: history_before.clone(),
                             history_index: 0,
                             draft: None,
-                            ..state.input
+                            ..state.input.clone()
                         };
-                        let state = super::sync_input(super::State { input: input, ..state });
-                        if super::tui(state).agent == "" {
-                            (state, super::Action::Continue)
-                        } else if super::tui(state).model == "" {
-                            super::prompt_model_warning(state)
+                        let state = super::sync_input(super::State { input: input.clone(), ..state.clone() });
+                        if super::tui(state.clone()).agent == "" {
+                            (state.clone(), super::Action::Continue)
+                        } else if super::tui(state.clone()).model == "" {
+                            super::prompt_model_warning(state.clone())
                         } else {
-                            super::model_unavailable_toast(state)
+                            super::model_unavailable_toast(state.clone())
                         }
-                    } else if super::is_home(state) && state.move_destination != None {
+                    } else if super::is_home(state.clone()) && state.move_destination != None {
                         let selection = state.move_destination.clone().unwrap();
                         (
                             super::State {
-                                move_progress: Some(crate::worktree::move_progress_creating_worktree),
+                                move_progress: Some(crate::worktree::move_progress_creating_worktree.to_string()),
                                 move_progress_since: Some(super::rt_now_secs()),
-                                ..drop_appended(state)
+                                ..drop_appended(state.clone())
                             },
                             super::Action::Workspace_staged_submit(super::StagedSubmit {
-                                staged_selection: selection,
-                                staged_entry: entry,
-                                staged_history_before: history_before,
-                                staged_delivery: super::Delivery::Steer,
+                                staged_selection: selection.clone(),
+                                staged_entry: entry.clone(),
+                                staged_history_before: history_before.clone(),
+                                staged_delivery: "Steer",
                             }),
                         )
                     } else {
                         record_history();
-                        let state = super::warn_unreadable(state, files);
-                        match mode {
+                        let state = super::warn_unreadable(state.clone(), files.clone());
+                        match mode.clone() {
                             crate::tui_input::Mode::Shell =>
                                 (
-                                    if super::is_home(state) { super::reroll_placeholder(state) } else { state },
-                                    super::Action::Shell_command(text),
+                                    if super::is_home(state.clone()) { super::reroll_placeholder(state.clone()) } else { state.clone() },
+                                    super::Action::Shell_command(text.clone()),
                                 ),
-                            crate::tui_input::Mode::Normal => super::submit_prompt(files, submitted_mentions, state, text),
+                            crate::tui_input::Mode::Normal => super::submit_prompt(files.clone(), submitted_mentions.clone(), state.clone(), text.clone()),
                         }
                     }
                 }
@@ -411,17 +407,17 @@ match history_before.clone()
 //   cursor from that window. Keys that leave both alone
 //   (autocomplete navigation, escape) never scroll the draft.
 pub fn step_input(state: super::State, key: crate::tui_input::Key) -> (super::State, super::Action) {
-    let scroll = super::effective_prompt_scroll(state);
-    let state = super::State { prompt_scroll: scroll, ..state };
-    let text_before = state.input.text;
+    let scroll = super::effective_prompt_scroll(state.clone());
+    let state = super::State { prompt_scroll: scroll, ..state.clone() };
+    let text_before = state.input.text.clone();
     let cursor_before = state.input.cursor;
-    let (state, action) = super::step_input_inner(state, key);
+    let (state, action) = super::step_input_inner(state.clone(), key.clone());
     let prompt_scroll = if state.input.text == text_before && state.input.cursor == cursor_before {
         scroll
     } else {
-        super::effective_prompt_scroll(state)
+        super::effective_prompt_scroll(state.clone())
     };
-    (super::State { prompt_scroll: prompt_scroll, ..state }, action)
+    (super::State { prompt_scroll: prompt_scroll, ..state.clone() }, action.clone())
 }
 
 // routes/home.tsx + routes/session/index.tsx startup effects:
@@ -437,13 +433,13 @@ pub fn step_input(state: super::State, key: crate::tui_input::Key) -> (super::St
 //   open autocomplete, a form or permission disabling the
 //   prompt), after which the original never retries.
 pub fn startup_auto_submit(state: super::State, text: String) -> Option<(super::State, super::Action)> {
-    let tui = super::tui(state);
+    let tui = super::tui(state.clone());
     if tui.agent == "" || tui.model == "" || state.input.text != text {
         None
-    } else if state.input.autocomplete != None || super::visible_form(state) != None || super::awaiting_visible_permission(state) {
-        Some((state, super::Action::Continue))
+    } else if state.input.autocomplete != None || super::visible_form(state.clone()) != None || super::awaiting_visible_permission(state.clone()) {
+        Some((state.clone(), super::Action::Continue))
     } else {
-        Some(super::step_input(state, crate::tui_input::Enter))
+        Some(super::step_input(state.clone(), crate::tui_input::Key::Enter))
     }
 }
 
@@ -454,23 +450,23 @@ pub fn startup_auto_submit(state: super::State, text: String) -> Option<(super::
 //   the submit in the fresh session, which records history and
 //   dispatches shell/normal/queue exactly as a typed submit.
 pub fn staged_submit_restore(state: super::State, staged: super::StagedSubmit) -> super::State {
-    let entry = staged.staged_entry;
-    let input = crate::tui_input::TuiInput {
-        text: entry.text,
+    let entry = staged.staged_entry.clone();
+    let input = crate::tui_input::State {
+        text: entry.text.clone(),
         cursor: (entry.text.len() as i64),
         anchor: None,
-        mode: entry.mode,
-        pasted: entry.pasted,
-        mentions: entry.mentions,
-        files: super::restore_prompt_files(entry.files),
-        history: staged.staged_history_before,
+        mode: entry.mode.clone(),
+        pasted: entry.pasted.clone(),
+        mentions: entry.mentions.clone(),
+        files: super::restore_prompt_files(entry.files.clone()),
+        history: staged.staged_history_before.clone(),
         history_index: 0,
         draft: None,
         autocomplete: None,
-        ..state.input
+        ..state.input.clone()
     };
     super::sync_input(
-        super::State { input: input, move_destination: None, move_progress: None, move_progress_since: None, ..state },
+        super::State { input: input.clone(), move_destination: None, move_progress: None, move_progress_since: None, ..state.clone() },
     )
 }
 
@@ -484,86 +480,86 @@ pub fn staged_submit_restore(state: super::State, staged: super::StagedSubmit) -
 //   wiring paints this frame before [complete_staged_submit]
 //   replays the entry and finishSubmit clears the label.
 pub fn staged_submit_start(state: super::State, staged: super::StagedSubmit) -> super::State {
-    match state.move_progress {
-        None => state,
+    match state.move_progress.clone() {
+        None => state.clone(),
         Some(_) => {
-            let entry = staged.staged_entry;
+            let entry = staged.staged_entry.clone();
             let server_command = entry.mode != crate::tui_input::Mode::Shell
                 && ({
             let expanded = crate::tui_input::expand_tracked(
-                entry.text,
+                &entry.text,
                 entry.pasted.clone()
         .into_iter().map(|p: crate::tui_input::Pasted| (p.start, p.stop, p.text))
             .collect::<Vec<_>>(),
             );
-            match crate::tui_input::slash_head_js(expanded) {
-                Some((name, _)) => super::candidates_for(state).commands.clone()
-                .into_iter().any(|o: crate::tui_input::CompletionOption| o.queueable && o.value == name),
+            match crate::tui_input::slash_head_js(&expanded) {
+                Some((name, _)) => super::candidates_for(state.clone()).commands.clone()
+                .into_iter().any(|o: crate::tui_input::CompletionOption| o.queueable && o.value == name.clone()),
                 None => false,
             }
         });
             if server_command {
-                state
+                state.clone()
             } else {
-                super::State { move_progress: Some(crate::worktree::move_progress_submitting), ..state }
+                super::State { move_progress: Some(crate::worktree::move_progress_submitting.to_string()), ..state.clone() }
             }
         }
     }
 }
 
 pub fn complete_staged_submit(state: super::State, staged: super::StagedSubmit) -> (super::State, super::Action) {
-    let state = super::staged_submit_restore(state, staged);
+    let state = super::staged_submit_restore(state.clone(), staged.clone());
     match staged.staged_delivery {
-        super::Delivery::Steer => super::step_input(state, crate::tui_input::Enter),
-        super::Delivery::Queue => super::dispatch_command(state, "prompt.queue".to_string()),
+        "Queue" => super::dispatch_command(state.clone(), "prompt.queue".to_string()),
+        _ => super::step_input(state.clone(), crate::tui_input::Key::Enter),
     }
 }
 
 pub fn fail_staged_submit(state: super::State, staged: super::StagedSubmit, message: String) -> super::State {
     super::show_toast(None,
-        super::staged_submit_restore(state, staged),
-        crate::tui_screens::toast_make(crate::worktree::move_error_create_title, crate::tui_screens::ToastVariant::Toast_error, message),
+        super::staged_submit_restore(state.clone(), staged.clone()),
+        crate::tui_screens::toast_make(Some(crate::worktree::move_error_create_title.to_string()), None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, message.clone()),
     )
 }
 
 // --- connect subview key handling ---
 pub fn connect_prompt_edit(prompt: super::ConnectPrompt, key: crate::tui_dialog::Key) -> Option<super::ConnectPrompt> {
-    let text = prompt.cp_text;
+    let text = prompt.cp_text.clone();
     let cursor = prompt.cp_cursor;
-    let cursor = (0).max((cursor).min((text.len() as i64)));
-    match key {
+    let cursor = if cursor < 0 { 0 } else if cursor > (text.len() as i64) { text.len() as i64 } else { cursor };
+    match key.clone() {
         crate::tui_dialog::Key::Backspace => {
             let before = crate::tui_dialog::drop_last_char(text[0 as usize..(0 + cursor) as usize].to_string());
             Some(
                 super::ConnectPrompt {
                 cp_text: format!("{}{}", before, text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string()),
                 cp_cursor: (before.len() as i64),
-                ..prompt
+                ..prompt.clone()
             },
             )
         }
         crate::tui_dialog::Key::Left => {
             let before = crate::tui_dialog::drop_last_char(text[0 as usize..(0 + cursor) as usize].to_string());
-            Some(super::ConnectPrompt { cp_cursor: (before.len() as i64), ..prompt })
+            Some(super::ConnectPrompt { cp_cursor: (before.len() as i64), ..prompt.clone() })
         }
         crate::tui_dialog::Key::Right => {
             let rest = text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string();
             let step = if rest == "" {
                 0
             } else {
-                let head = crate::tui::truncate(1, rest);
+                let head = crate::tui::truncate(1, &rest);
                 if head == "" { 1 } else { (head.len() as i64) }
             };
-            Some(super::ConnectPrompt { cp_cursor: cursor + step, ..prompt })
+            Some(super::ConnectPrompt { cp_cursor: cursor + step, ..prompt.clone() })
         }
-        crate::tui_dialog::Key::Home => Some(super::ConnectPrompt { cp_cursor: 0, ..prompt }),
-        crate::tui_dialog::Key::End => Some(super::ConnectPrompt { cp_cursor: (text.len() as i64), ..prompt }),
+        crate::tui_dialog::Key::Home => Some(super::ConnectPrompt { cp_cursor: 0, ..prompt.clone() }),
+        crate::tui_dialog::Key::End => Some(super::ConnectPrompt { cp_cursor: (text.len() as i64), ..prompt.clone() }),
         crate::tui_dialog::Key::Char(chars) =>
             Some(
                 super::ConnectPrompt {
-                cp_text: format!("{}{}{}", text[0 as usize..(0 + cursor) as usize].to_string(), chars, text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string()),
+                cp_text: format!("{}{}{}", text[0 as usize..(0 + cursor) as usize].to_string(), chars.clone(), text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string()),
                 cp_cursor: cursor + (chars.len() as i64),
-                ..prompt
+                ..prompt.clone()
             },
             ),
         _ => None,
@@ -571,80 +567,76 @@ pub fn connect_prompt_edit(prompt: super::ConnectPrompt, key: crate::tui_dialog:
 }
 
 pub fn connect_form_current(form: super::ConnectForm) -> Option<crate::auth_login::FormField> {
-    super::connect_form_current_of(form)
+    super::connect_form_current_of(form.clone())
 }
 
 pub fn connect_form_finish(state: super::State, form: super::ConnectForm) -> (super::State, super::Action) {
     // Hidden defaults were inserted as their fields were passed;
     //     advancing once more only settles a form built by hand.
-    let form = super::connect_form_advance(form);
-    let answers = super::connect_form_answers(form);
-    match super::connect_integration(&state, form.cf_integration) {
-        None => (super::close_connect(state), super::Action::Continue),
+    let form = super::connect_form_advance(form.clone());
+    let answers = super::connect_form_answers(form.clone());
+    match super::connect_integration(&state, form.cf_integration.clone()) {
+        None => (super::close_connect(state.clone()), super::Action::Continue),
         Some(integration) => {
-            let members = crate::connect::members(integration, state.integrations);
-            let choices = crate::connect::choices(members);
-            match crate::connect::choice_of_method_action_id(choices, form.cf_method).1.clone() {
-                None => (super::close_connect(state), super::Action::Continue),
+            let members = crate::connect::members(integration.clone(), state.integrations.clone());
+            let choices = crate::connect::choices(members.clone());
+            match crate::connect::choice_of_method_action_id(choices.clone(), form.cf_method.clone()).1.clone() {
+                None => (super::close_connect(state.clone()), super::Action::Continue),
                 Some(choice) => {
                     // The method view opens now; the executor receives the
                     //             answers with the method and starts the attempt (key
                     //             methods stash them for the key submit).
-                    let (state, _action) = super::open_connect_method_direct(state, choice);
-                    (state, super::Action::Connect_form_answer(form.cf_integration, form.cf_method, answers))
+                    let (state, _action) = super::open_connect_method_direct(state.clone(), choice.clone());
+                    (state.clone(), super::Action::Connect_form_answer(form.cf_integration.clone(), form.cf_method.clone(), answers.clone()))
                 }
             }
         }
     }
 }
 
-pub fn connect_form_answer(state: super::State, form: super::ConnectForm, value: String) -> (super::State, super::Action) {
-    match super::connect_form_current_index(form) {
-        None => super::connect_form_finish(state, form),
+pub fn connect_form_answer(state: super::State, form: super::ConnectForm, value: Option<crate::json::Json>) -> (super::State, super::Action) {
+    match super::connect_form_current_index(form.clone()) {
+        None => super::connect_form_finish(state.clone(), form.clone()),
         Some((at, field)) => {
             // Everything up to the answered field has been passed, even
             //         in a form that never went through connect_form_init: mark
             //         it (inserting hidden defaults on the pre-answer answers)
             //         so a skipped field cannot resurrect on this answer.
             let form = {
-            // RT-TODO: recursive local fn pass as closure; recursion needs a fn item or fixpoint in compile phase
-            let pass = |index, answers, done_| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                    [] => (answers, done_),
-                    [passed, rest @ ..] =>
-                        if index > at {
-                            (answers, done_)
-                        } else {
-                            let marker = super::connect_form_marker(form.cf_fields, index, passed);
-                            if done_.contains(&marker) {
-                                pass(index + 1, answers, done_, rest)
-                            } else if index == at {
-                                pass(index + 1, answers, super::rt_cons(marker, done_), rest)
-                            } else {
-                                // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match crate::connect::form_plan(vec![passed], answers).as_slice() {
-                                    [crate::permission::Action::Default(passed)] => {
-                                        let answers = match passed.default {
-                                            Some(value) => super::rt_cons((passed.key, value), answers),
-                                            None => answers,
-                                        };
-                                        pass(index + 1, answers, super::rt_cons(marker, done_), rest)
-                                    }
-                                    _ => pass(index + 1, answers, super::rt_cons(marker, done_), rest),
+            let mut answers = form.cf_answers.clone();
+            let mut done_ = form.cf_done.clone();
+            let mut index = 0;
+            for passed in form.cf_fields.clone() {
+                if index > at {
+                    break;
+                }
+                let marker = super::connect_form_marker(form.cf_fields.clone(), index, passed.clone());
+                if !done_.contains(&marker) {
+                    if index != at {
+                        match crate::connect::form_plan(vec![passed.clone()], answers.clone()).first().cloned() {
+                            Some(crate::connect::FormPlanItem::Default(defaulted)) => {
+                                if let Some(value) = defaulted.default.clone() {
+                                    answers = super::rt_cons((defaulted.key.clone(), value.clone()), answers.clone());
                                 }
                             }
-                        },
-                };
-            let (answers, done_) = pass(0, form.cf_answers, form.cf_done, form.cf_fields);
-            super::ConnectForm { cf_answers: answers, cf_done: done_, ..form }
+                            _ => (),
+                        }
+                    }
+                    done_ = super::rt_cons(marker.clone(), done_.clone());
+                }
+                index = index + 1;
+            }
+            super::ConnectForm { cf_answers: answers.clone(), cf_done: done_.clone(), ..form.clone() }
         };
-            let answers =
-                match value { Some(value) => super::rt_cons((field.key, value), form.cf_answers), None => form.cf_answers };
-            let form = super::connect_form_init(super::ConnectForm { cf_answers: answers, ..form });
-            if super::connect_form_current(form) == None {
-                super::connect_form_finish(state, form)
+            let answers = match value.clone() {
+                Some(value) => super::rt_cons((field.key.clone(), value.clone()), form.cf_answers.clone()),
+                None => form.cf_answers.clone(),
+            };
+            let form = super::connect_form_init(super::ConnectForm { cf_answers: answers.clone(), ..form.clone() });
+            if super::connect_form_current(form.clone()) == None {
+                super::connect_form_finish(state.clone(), form.clone())
             } else {
-                (super::set_connect_view(state, Some(super::ConnectView::Connect_form(form))), super::Action::Continue)
+                (super::set_connect_view(state.clone(), Some(super::ConnectView::Connect_form(form.clone()))), super::Action::Continue)
             }
         }
     }
@@ -654,15 +646,15 @@ match crate::connect::form_plan(vec![passed], answers).as_slice() {
 //   dialogs/integration/form.rs ask then falls back to the method
 //   title when the label is empty, never to the key.
 pub fn form_field_label(field: crate::auth_login::FormField) -> String {
-    match field.title {
-        Some(title) => title,
-        None => if field.field_type == "external" { field.url.clone().unwrap_or(field.key) } else { field.key },
+    match field.title.clone() {
+        Some(title) => title.clone(),
+        None => if field.field_type == "external" { field.url.clone().unwrap_or_else(|| field.key.clone()) } else { field.key.clone() },
     }
 }
 
 pub fn form_dialog_title(form: super::ConnectForm, field: crate::auth_login::FormField) -> String {
-    let label = super::form_field_label(field);
-    if label == "" { form.cf_title } else { label }
+    let label = super::form_field_label(field.clone());
+    if label == "" { form.cf_title.clone() } else { label.clone() }
 }
 
 // DialogSelect filter for form select fields: fuzzy over row
@@ -674,11 +666,13 @@ pub fn form_filter_indices(titles: Vec<String>, filter: String) -> Vec<i64> {
             .collect::<Vec<_>>()
     } else {
         crate::fuzzy::go(
-            |title| vec![Some(title)],
-            |scores, _, _| scores.clone()
+            None,
+            None,
+            |title: String| vec![Some(title.clone())],
+            |scores: Vec<f64>, _, _| scores.clone()
                 .into_iter().fold(0.0, |__rt_op_a, __rt_op_b| __rt_op_a + __rt_op_b),
             filter.to_ascii_lowercase(),
-            titles,
+            titles.clone(),
         )
     }
 }
@@ -690,16 +684,18 @@ pub fn form_default_index(field: crate::auth_login::FormField) -> Option<i64> {
     if field.field_type != "string" || field.custom {
         None
     } else {
-        match field.default {
+        match field.default.clone() {
             Some(crate::json::Json::String(text)) => {
-                // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
-                let find = |index| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match __rt_arg.clone().as_slice() {
-                        [] => None,
-                        [(value, _), ..] if value == text => Some(index),
-                        [_, rest @ ..] => find(index + 1, rest),
-                    };
-                find(0, field.options)
+                let mut found = None;
+                let mut index = 0;
+                for (value, _) in field.options.clone() {
+                    if value == text {
+                        found = Some(index);
+                        break;
+                    }
+                    index = index + 1;
+                }
+                found
             }
             _ => None,
         }
@@ -713,20 +709,20 @@ match __rt_arg.clone().as_slice() {
 //   index stands, and clearing the filter reconciles it back
 //   (options_changed) instead of jumping to the top.
 pub fn form_filter_visible_count(form: super::ConnectForm, field: crate::auth_login::FormField, filter: String) -> i64 {
-    let titles = match field.field_type {
-        "boolean" => super::rt_append(crate::connect::boolean_options(field.default)
+    let titles = match field.field_type.as_str() {
+        "boolean" => super::rt_append(crate::connect::boolean_options(field.default.clone())
         .into_iter().map(|__rt_a0| __rt_a0.0.clone())
-            .collect::<Vec<_>>(), if field.required { vec![] } else { vec![crate::connect::skip_title] }),
+            .collect::<Vec<_>>(), if field.required { vec![] } else { vec![crate::connect::skip_title.to_string()] }),
         "string" => super::rt_append(field.options.clone()
                 .into_iter().map(|__rt_a0| __rt_a0.1.clone())
-                    .collect::<Vec<_>>(), super::rt_append(if field.has_options && field.custom { vec![crate::connect::type_your_own_title] } else { vec![] }, if field.required { vec![] } else { vec![crate::connect::skip_title] })),
+                    .collect::<Vec<_>>(), super::rt_append(if field.has_options && field.custom { vec![crate::connect::type_your_own_title.to_string()] } else { vec![] }, if field.required { vec![] } else { vec![crate::connect::skip_title.to_string()] })),
         "multiselect" => {
             let invalid = crate::connect::form_validate_value(
-                field,
+                field.clone(),
                 Some(
                 crate::json::Json::Array(
                 form.cf_multi.clone()
-                        .into_iter().map(|value| crate::json::Json::String(value))
+                        .into_iter().map(|value| crate::json::Json::String(value.clone()))
                             .collect::<Vec<_>>(),
             ),
             ),
@@ -737,37 +733,37 @@ pub fn form_filter_visible_count(form: super::ConnectForm, field: crate::auth_lo
                     form.cf_multi.contains(&value)
                         || (match field.max_items { Some(max) => (form.cf_multi.len() as i64) < max, None => true }),
                 ))
-                                    .collect::<Vec<_>>(), super::rt_append(if field.custom { vec![(crate::connect::type_your_own_title, true)] } else { vec![] }, vec![(crate::connect::continue_title, invalid == None)]));
+                                    .collect::<Vec<_>>(), super::rt_append(if field.custom { vec![(crate::connect::type_your_own_title.to_string(), true)] } else { vec![] }, vec![(crate::connect::continue_title.to_string(), invalid == None)]));
             rows.clone()
                                         .into_iter().filter_map(|(title, enabled)| if enabled { Some(title) } else { None })
                                             .collect::<Vec<_>>()
         }
-        "external" => super::rt_cons(crate::connect::open_link_title(form.cf_opened), if form.cf_opened { vec![crate::connect::i_finished_title] } else { vec![] }),
+        "external" => super::rt_cons(crate::connect::open_link_title(form.cf_opened), if form.cf_opened { vec![crate::connect::i_finished_title.to_string()] } else { vec![] }),
         _ => vec![],
     };
-    (super::form_filter_indices(titles, filter).len() as i64)
+    (super::form_filter_indices(titles.clone(), filter.clone()).len() as i64)
 }
 
 pub fn form_filter_typed(form: super::ConnectForm, field: crate::auth_login::FormField, text: String) -> super::ConnectForm {
-    let cf_filter = format!("{}{}", form.cf_filter, text);
-    let cf_selected = if super::form_filter_visible_count(form, field, cf_filter) > 0 { 0 } else { form.cf_selected };
-    super::ConnectForm { cf_filter: cf_filter, cf_selected: cf_selected, ..form }
+    let cf_filter = format!("{}{}", form.cf_filter.clone(), text.clone());
+    let cf_selected = if super::form_filter_visible_count(form.clone(), field.clone(), cf_filter.clone()) > 0 { 0 } else { form.cf_selected };
+    super::ConnectForm { cf_filter: cf_filter.clone(), cf_selected: cf_selected, ..form.clone() }
 }
 
 pub fn form_filter_backspace(form: super::ConnectForm, field: crate::auth_login::FormField) -> super::ConnectForm {
     if form.cf_filter == "" {
-        form
+        form.clone()
     } else {
-        let cf_filter = crate::tui_dialog::drop_last_char(form.cf_filter);
+        let cf_filter = crate::tui_dialog::drop_last_char(form.cf_filter.clone());
         let cf_selected = if cf_filter != "" {
-            if super::form_filter_visible_count(form, field, cf_filter) > 0 { 0 } else { form.cf_selected }
+            if super::form_filter_visible_count(form.clone(), field.clone(), cf_filter.clone()) > 0 { 0 } else { form.cf_selected }
         } else {
-            match super::form_default_index(field) {
+            match super::form_default_index(field.clone()) {
                 Some(index) => index,
-                None => (0).max((form.cf_selected).min((0).max(super::form_filter_visible_count(form, field, "".to_string()) - 1))),
+                None => { let hi = super::form_filter_visible_count(form.clone(), field.clone(), "".to_string()) - 1; let hi = if hi > 0 { hi } else { 0 }; let sel = if form.cf_selected < hi { form.cf_selected } else { hi }; if sel > 0 { sel } else { 0 } },
             }
         };
-        super::ConnectForm { cf_filter: cf_filter, cf_selected: cf_selected, ..form }
+        super::ConnectForm { cf_filter: cf_filter.clone(), cf_selected: cf_selected, ..form.clone() }
     }
 }
 

@@ -34,7 +34,7 @@ pub fn idempotent(args: Vec<crate::json::Json>) -> bool {
             _ => None,
         };
         match init {
-            Some(init @ crate::json::Json::Object(_)) => match crate::json::find("method", init) {
+            Some(init @ crate::json::Json::Object(_)) => match crate::json::find("method", &init) {
                 None => true,
                 Some(crate::json::Json::String(method_)) => {
                     let method_ = method_.to_ascii_uppercase();
@@ -82,7 +82,7 @@ pub fn display(args: Vec<crate::json::Json>) -> (String, String) {
             };
             {
                 let method_ = match init {
-                    Some(init @ crate::json::Json::Object(_)) => match crate::json::find("method", init) {
+                    Some(init @ crate::json::Json::Object(_)) => match crate::json::find("method", &init) {
                         Some(value) => (js_string)(value).to_ascii_uppercase(),
                         None => "GET".to_string(),
                     },

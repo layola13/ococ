@@ -1,0 +1,546 @@
+// Ported from lib/mcp_wiring.ml (ococ 0.1.249), part 6:
+// prompt commands, MCP Apps calls, skills, events.
+use super::*;
+
+// ---------- prompt commands (command/mcp.ts) ----------
+
+pub fn sanitize_command_part(part: &str) -> String {
+    part.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
+pub fn prompt_command_name(server: &str, prompt: &str) -> String {
+    format!(
+        "mcp:{}:{}",
+        sanitize_command_part(server),
+        sanitize_command_part(prompt)
+    )
+}
+
+// command/mcp.ts parseArguments: key=value pairs, quoted values
+// keep spaces; a bare token fills the next unfilled argument in
+// declaration order.
+pub fn parse_arguments(
+    declared: &[crate::mcp::PromptArgument],
+    text: &str,
+) -> Vec<(String, String)> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut has_token = false;
+    for c in text.chars() {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                } else {
+                    current.push(c);
+                }
+            }
+            None => {
+                if c == '"' || c == '\'' {
+                    quote = Some(c);
+                    has_token = true;
+                } else if c.is_whitespace() {
+                    if has_token || !current.is_empty() {
+                        tokens.push(std::mem::take(&mut current));
+                        has_token = false;
+                    }
+                } else {
+                    current.push(c);
+                    has_token = true;
+                }
+            }
+        }
+    }
+    if has_token || !current.is_empty() {
+        tokens.push(current);
+    }
+    let mut arguments: Vec<(String, String)> = Vec::new();
+    for token in tokens {
+        match token.split_once('=') {
+            Some((key, value)) if !key.is_empty() => {
+                arguments.push((key.to_string(), value.to_string()));
+            }
+            _ => {
+                if let Some(argument) = declared.iter().find(|argument| {
+                    !arguments
+                        .iter()
+                        .any(|(key, _)| key == &argument.name)
+                }) {
+                    arguments.push((argument.name.clone(), token));
+                }
+            }
+        }
+    }
+    arguments
+}
+
+// Execute an mcp:server:prompt command: resolve, parse, get, and
+// render the messages as prompt text.
+pub fn execute_prompt_command(
+    registry: &Registry,
+    command: &str,
+    argument_text: &str,
+) -> Result<String, String> {
+    let rest = command.strip_prefix("mcp:").unwrap_or(command);
+    let (server_name, prompt_name) = match rest.split_once(':') {
+        Some(pair) => pair,
+        None => {
+            return Err(format!("Unknown MCP prompt command: {}", command))
+        }
+    };
+    let found = prompts(registry).into_iter().find(|prompt| {
+        prompt_command_name(&prompt.server, &prompt.name) == command
+            || (prompt.server == server_name
+                && prompt.name == prompt_name)
+    });
+    let found = match found {
+        Some(prompt) => prompt,
+        None => {
+            return Err(format!("Unknown MCP prompt command: {}", command))
+        }
+    };
+    let arguments = parse_arguments(&found.arguments, argument_text);
+    let result = prompt(
+        registry,
+        &format!("{}:{}", found.server, found.name),
+        &arguments,
+    )?;
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(description) = &result.description {
+        if !description.is_empty() {
+            parts.push(description.clone());
+        }
+    }
+    for message in &result.messages {
+        let text = crate::mcp::prompt_message_text(&message.content);
+        if !text.is_empty() {
+            parts.push(text);
+        }
+    }
+    Ok(parts.join("\n\n"))
+}
+
+// ---------- MCP Apps (app.ts) ----------
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum AppAuthorizeResult {
+    Allow,
+    Declined,
+    Blocked(String),
+}
+
+pub type AppAuthorize = std::sync::Arc<
+    dyn Fn(
+            String,
+            Vec<String>,
+            Vec<String>,
+            crate::json::Json,
+        ) -> AppAuthorizeResult
+        + Send
+        + Sync
+        + Drop,
+>;
+
+// connection.ts recovering(): retry once on a fresh connection
+// when the call was interrupted by a session expiry/replacement.
+pub fn recovering<T>(
+    registry: &Registry,
+    server: &ServerState,
+    run: &dyn Fn(&Connection) -> Result<T, (String, bool)>,
+) -> Result<T, String> {
+    let connection = match server.with(|f| f.connection.clone()) {
+        Some(connection) => connection,
+        None => {
+            return Err(format!(
+                "MCP server \"{}\" is not available",
+                server.name
+            ))
+        }
+    };
+    match run(&connection) {
+        Ok(value) => Ok(value),
+        Err((message, false)) => Err(message),
+        Err((_, true)) => {
+            connect(registry, server)?;
+            match server.with(|f| f.connection.clone()) {
+                Some(replacement) => run(&replacement)
+                    .map_err(|(message, _)| message),
+                None => Err(
+                    "MCP request was interrupted when the connection was replaced"
+                        .to_string(),
+                ),
+            }
+        }
+    }
+}
+
+// An app (iframe) tool call: authorize against the app's server
+// tools, then execute with the same recovering retry.
+pub fn app_call(
+    registry: &Registry,
+    authorize: &AppAuthorize,
+    server_name: &str,
+    tool_name: &str,
+    arguments: crate::json::Json,
+) -> Result<crate::mcp::CallResult, String> {
+    let server = match find(registry, server_name) {
+        Some(server) => server,
+        None => {
+            return Err(format!(
+                "MCP server \"{}\" is not available",
+                server_name
+            ))
+        }
+    };
+    ensure_ready(registry, &server);
+    let tool = server
+        .with(|f| f.tools.clone())
+        .into_iter()
+        .find(|tool| tool.name == tool_name);
+    let tool = match tool {
+        Some(tool) => tool,
+        None => {
+            return Err(format!(
+                "Tool not found: {}",
+                effective_name(&crate::mcp::Tool {
+                    server: server_name.to_string(),
+                    name: tool_name.to_string(),
+                    title: None,
+                    description: None,
+                    input_schema: crate::json::Json::Null,
+                    output_schema: None,
+                    annotations: None,
+                    meta: None,
+                    codemode: None,
+                })
+            ))
+        }
+    };
+    match authorize(
+        effective_name(&tool),
+        vec!["*".to_string()],
+        vec!["*".to_string()],
+        arguments.clone(),
+    ) {
+        AppAuthorizeResult::Allow => {}
+        AppAuthorizeResult::Declined => {
+            return Err("The user declined this tool call".to_string())
+        }
+        AppAuthorizeResult::Blocked(message) => return Err(message),
+    }
+    let timeout = execution_timeout(registry, &server);
+    let elicitation = elicitation_handler(registry);
+    recovering(registry, &server, &|connection| {
+        match connection {
+            Connection::Local_client(client) => crate::mcp::tools_call(
+                elicitation.clone(),
+                None,
+                timeout,
+                client,
+                &tool.name,
+                Some(arguments.clone()),
+            )
+            .map_err(|message| (message, false)),
+            Connection::Remote_client(client) => {
+                match crate::mcp_remote::tools_call(
+                    elicitation.clone(),
+                    None,
+                    timeout,
+                    client,
+                    &tool.name,
+                    Some(&arguments),
+                ) {
+                    Ok(result) => Ok(result),
+                    Err(error) => Err((
+                        crate::mcp_remote::error_to_string(&error),
+                        matches!(
+                            error,
+                            crate::mcp_remote::McpRemoteError::SessionExpired { .. }
+                                | crate::mcp_remote::McpRemoteError::RequestInterrupted { .. }
+                        ),
+                    )),
+                }
+            }
+        }
+    })
+}
+
+// An app resource read (the ui:// document and its assets).
+pub fn app_resource(
+    registry: &Registry,
+    server_name: &str,
+    uri: &str,
+) -> Result<crate::mcp::ResourceContent, String> {
+    let server = match find(registry, server_name) {
+        Some(server) => server,
+        None => {
+            return Err(format!(
+                "MCP server \"{}\" is not available",
+                server_name
+            ))
+        }
+    };
+    ensure_ready(registry, &server);
+    let timeout = execution_timeout(registry, &server);
+    let elicitation = elicitation_handler(registry);
+    let mut content = recovering(registry, &server, &|connection| {
+        match connection {
+            Connection::Local_client(client) => {
+                crate::mcp::read_resource(
+                    elicitation.clone(),
+                    timeout,
+                    client,
+                    uri,
+                )
+                .map_err(|message| (message, false))
+            }
+            Connection::Remote_client(client) => {
+                match crate::mcp_remote::read_resource(
+                    elicitation.clone(),
+                    timeout,
+                    client,
+                    uri,
+                ) {
+                    Ok(content) => Ok(content),
+                    Err(error) => Err((
+                        crate::mcp_remote::error_to_string(&error),
+                        matches!(
+                            error,
+                            crate::mcp_remote::McpRemoteError::SessionExpired { .. }
+                                | crate::mcp_remote::McpRemoteError::RequestInterrupted { .. }
+                        ),
+                    )),
+                }
+            }
+        }
+    })?;
+    content.server = server_name.to_string();
+    Ok(content)
+}
+
+// ---------- skills (SEP-2640) ----------
+
+pub fn skills(registry: &Registry) -> Vec<crate::mcp::Skill> {
+    registry
+        .servers()
+        .into_iter()
+        .flat_map(|server| server.with(|f| f.skills.clone()))
+        .collect()
+}
+
+pub fn get_skill(
+    registry: &Registry,
+    server_name: &str,
+    uri: &str,
+) -> Result<crate::mcp::Skill, String> {
+    let server = match find(registry, server_name) {
+        Some(server) => server,
+        None => {
+            return Err(format!(
+                "MCP server \"{}\" is not available",
+                server_name
+            ))
+        }
+    };
+    ensure_ready(registry, &server);
+    let connection = match server.with(|f| f.connection.clone()) {
+        Some(connection) => connection,
+        None => {
+            return Err(format!(
+                "MCP server \"{}\" is not available",
+                server_name
+            ))
+        }
+    };
+    let timeout = catalog_timeout(registry, &server);
+    match &connection {
+        Connection::Local_client(client) => {
+            crate::mcp::skills_get(timeout, client, uri)
+        }
+        Connection::Remote_client(client) => {
+            crate::mcp_remote::skills_get(timeout, client, uri)
+                .map_err(|error| {
+                    crate::mcp_remote::error_to_string(&error)
+                })
+        }
+    }
+}
+
+pub fn read_skill(
+    registry: &Registry,
+    server_name: &str,
+    skill: &crate::mcp::Skill,
+    resource_uri: Option<&str>,
+) -> Result<crate::mcp::ResourceContent, String> {
+    let server = match find(registry, server_name) {
+        Some(server) => server,
+        None => {
+            return Err(format!(
+                "MCP server \"{}\" is not available",
+                server_name
+            ))
+        }
+    };
+    ensure_ready(registry, &server);
+    let connection = match server.with(|f| f.connection.clone()) {
+        Some(connection) => connection,
+        None => {
+            return Err(format!(
+                "MCP server \"{}\" is not available",
+                server_name
+            ))
+        }
+    };
+    let timeout = execution_timeout(registry, &server);
+    let mut content = match &connection {
+        Connection::Local_client(client) => {
+            match crate::mcp::skills_read(
+                timeout,
+                client,
+                skill,
+                resource_uri,
+            ) {
+                Ok(content) => content,
+                Err(crate::mcp::SkillsReadError::Failed(message)) => {
+                    return Err(message)
+                }
+                Err(crate::mcp::SkillsReadError::Mismatch(mismatch)) => {
+                    return Err(format!(
+                        "skill resource digest mismatch for {}",
+                        mismatch.uri
+                    ))
+                }
+            }
+        }
+        Connection::Remote_client(client) => {
+            match crate::mcp_remote::skills_read(
+                timeout,
+                client,
+                skill,
+                resource_uri,
+            ) {
+                Ok(content) => content,
+                Err(crate::mcp::SkillsReadError::Failed(message)) => {
+                    return Err(message)
+                }
+                Err(crate::mcp::SkillsReadError::Mismatch(mismatch)) => {
+                    return Err(format!(
+                        "skill resource digest mismatch for {}",
+                        mismatch.uri
+                    ))
+                }
+            }
+        }
+    };
+    content.server = server_name.to_string();
+    Ok(content)
+}
+
+// ---------- events (SEP-2575) ----------
+
+pub fn events_list(
+    registry: &Registry,
+    server_name: &str,
+) -> Result<Vec<crate::mcp::EventType>, String> {
+    let server = match find(registry, server_name) {
+        Some(server) => server,
+        None => {
+            return Err(format!(
+                "MCP server \"{}\" is not available",
+                server_name
+            ))
+        }
+    };
+    ensure_ready(registry, &server);
+    let connection = match server.with(|f| f.connection.clone()) {
+        Some(connection) => connection,
+        None => {
+            return Err(format!(
+                "MCP server \"{}\" is not available",
+                server_name
+            ))
+        }
+    };
+    let timeout = catalog_timeout(registry, &server);
+    match &connection {
+        Connection::Local_client(client) => {
+            crate::mcp::events_list(timeout, client)
+        }
+        Connection::Remote_client(client) => {
+            crate::mcp_remote::events_list(timeout, client)
+                .map_err(|error| {
+                    crate::mcp_remote::error_to_string(&error)
+                })
+        }
+    }
+}
+
+pub fn events_stream(
+    registry: &Registry,
+    server_name: &str,
+    name: &str,
+    params: Option<crate::json::Json>,
+    cursor: Option<Option<String>>,
+    max_age_ms: Option<i64>,
+    on_event: &dyn Fn(crate::mcp::EventMessage),
+) -> Result<(), crate::mcp::EventStreamError> {
+    let server = match find(registry, server_name) {
+        Some(server) => server,
+        None => {
+            return Err(crate::mcp::EventStreamError::Event_failed(
+                format!(
+                    "MCP server \"{}\" is not available",
+                    server_name
+                ),
+            ))
+        }
+    };
+    ensure_ready(registry, &server);
+    let connection = match server.with(|f| f.connection.clone()) {
+        Some(connection) => connection,
+        None => {
+            return Err(crate::mcp::EventStreamError::Event_failed(
+                format!(
+                    "MCP server \"{}\" is not available",
+                    server_name
+                ),
+            ))
+        }
+    };
+    let timeout = execution_timeout(registry, &server);
+    match &connection {
+        Connection::Local_client(client) => crate::mcp::events_stream(
+            timeout,
+            client,
+            name,
+            params,
+            cursor,
+            max_age_ms,
+            on_event,
+        ),
+        Connection::Remote_client(client) => {
+            crate::mcp_remote::events_stream(
+                timeout,
+                client,
+                name,
+                params.as_ref(),
+                cursor
+                    .as_ref()
+                    .map(|inner| inner.as_deref()),
+                max_age_ms,
+                &|message: &crate::mcp::EventMessage| {
+                    on_event(message.clone())
+                },
+            )
+        }
+    }
+}

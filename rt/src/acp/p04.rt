@@ -1,587 +1,839 @@
-// Ported from lib/acp.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// Ported from lib/acp.ml (ococ 0.1.249), round 4: child sessions,
+// permission params, tool updates, completed diffs.
+use crate::json::Json;
 use super::*;
-pub fn list_sessions<T1: Clone + Drop>(server: Server, params: T1) {
-let cwd_filter = string_field( "cwd",  params);
-  let cwd_ok =
-    match cwd_filter { /* RT-TODO: match arms/close */
-    Some(cwd) => (
-        match parse_cwd( cwd,  { /* RT-TODO: match arms/close */ Err(e) => Err(e) , Ok(_) => Ok ()}),
-    None => Ok ();
-  match cwd_ok { /* RT-TODO: match arms/close */
-  Err(e) => Err(e),
-  Ok () =>{        let sessions =
-        crate::session_store::list( server.store,  crate::session_store::Order::Desc, 
-          100,  (), 
-        list_filter( (|session|                match cwd_filter { /* RT-TODO: match arms/close */
-               None => true,
-               Some(cwd) => session.location.directory = cwd}), 
-        list_map (|session|{                 let attached =
-                 with_state( server (|()|                      hashtbl_find_opt( server.attached,  session.id)));
-               let cwd =
-                 match attached { /* RT-TODO: match arms/close */
-                 Some(a) => a.cwd,
-                 None => session.location.directory;
-               let additional =
-                 match attached { /* RT-TODO: match arms/close */
-                 Some(a) => a.additional_directories,
-                 None => Vec::new();
-               obj
-                 (vec![
-                    ("sessionId", str( session.id)),
-                    ("cwd", str( cwd)),
-                  ]
-                 opt_field( "additionalDirectories", 
-                      (if additional.is_empty() { None
-                       } else { Some (arr (list_map( str,  additional))) }
-                 |fields(|                  fields
-                 + vec![
-                     ( "title",
-                       str
-                         (match session.title { /* RT-TODO: match arms/close */
-                          Some(title) if title != "" => title, _ =>                               /* session-title-fallback.ts */
-                              (if session.parentID != None {
-                                 "Child session - "
-                               } else { "New session - " }
-                              + iso_of_ms( session.time_created)) }),
-                     ("updatedAt", str (iso_of_ms( session.time_updated))),
-                   )]
-                 opt_field "_meta"
-                      (match session.parentID { /* RT-TODO: match arms/close */
-                       None => None,
-                       Some(parent_id) =>                            Some
-                             (obj(
-                                vec![
-                                  ( child_meta_key(),
-                                    obj
-                                      (vec![
-                                         ("id", str( session.id)),
-                                         ("parentID", str( parent_id)),
-                                       ]
-                                      opt_field( "title", 
-                                           (option_map( str, 
-                                              session.title)))) ),
-                                ]))})));
-      Ok (obj( vec![ ("sessions", arr( sessions)) ]))
-))}}})))}})}}
-pub fn delete_session<T1: Clone + Drop>(server: Server, params: T1) {
-let session_id = option_value( (string_field( "sessionId",  params)),  "");
-  let _ = (crate::session_store::remove( server.store,  session_id));
-  with_state( server (|()| hashtbl_remove( server.attached,  session_id)));
-  Ok (obj( Vec::new()))
+
+pub fn child_update_method() -> &'static str {
+    "opencode/session/child_update"
 }
-pub fn close_session<T1: Clone + Drop>(server: Server, params: T1) {
-let session_id = option_value( (string_field( "sessionId",  params)),  "");
-  (match with_state( server (|()| hashtbl_find_opt( server.attached,  session_id)),  { /* RT-TODO: match arms/close */
-  Some(attached) =>       attached.cancelled = true;
-      (match server.cancel_handler { /* RT-TODO: match arms/close */
-       Some(handler) => handler( session_id),
-       None => ()});
-      /* service.ts discardUnprompted: closing a never-prompted empty
-         session removes it instead of keeping it. */
-      if (!attached.prompted) && crate::session::count( attached.session) == 0 {
-        let _ = (crate::session_store::remove( server.store,  session_id))
-  None => ()}});
-  with_state( server (|()| hashtbl_remove( server.attached,  session_id)));
-  Ok (obj( Vec::new()))
-)}
-pub fn set_mode<T1: Clone + Drop>(server: Server, params: T1) {
-let session_id = option_value( (string_field( "sessionId",  params)),  "");
-  match require_attached( server,  session_id,  { /* RT-TODO: match arms/close */
-  Err(e) => Err(e),
-  Ok(attached) => (
-      match string_field( "modeId",  params,  { /* RT-TODO: match arms/close */
-      None => Err (invalid_request( "modeId",  "modeId is required")),
-      Some(mode) => (
-          /* service.ts setSessionMode: select against the
-             attached location's catalog, reloading once on an
-             invalid mode (withReload). */
-          let attempt = |catalog|
-            if
-              !catalog.modes.is_empty()
-              && (list_exists(
-                      (|item: Catalog_mode| item.mode_id = mode), 
-                      catalog.modes))
-            { Err (invalid_mode( mode)) }
-            else { {
-              attached.session.agent = Some(mode);
-              server.persist attached.session;
-              Ok (obj( Vec::new()))
+pub fn child_meta_key() -> &'static str { "opencode/child-session" }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ChildSession {
+    pub child_id: String,
+    pub parent_id: String,
+    pub depth: i64,
+    pub child_title: Option<String>,
+}
+
+pub fn child_meta(child: &ChildSession) -> Json {
+    let fields = vec![
+        ("id".to_string(), str(child.child_id.clone())),
+        ("parentID".to_string(), str(child.parent_id.clone())),
+        ("depth".to_string(), int(child.depth)),
+    ];
+    obj(vec![(
+        child_meta_key().to_string(),
+        obj(opt_field(
+            "title",
+            child.child_title.clone().map(str),
+            fields,
+        )),
+    )])
+}
+
+pub fn child_tool_call_id(child: &Option<ChildSession>, id: String) -> String {
+    match child {
+        Some(child) => format!("{}:{}", child.child_id, id),
+        None => id,
+    }
+}
+
+pub fn child_prefix_title(
+    child: &Option<ChildSession>,
+    value: String,
+) -> String {
+    match child {
+        Some(ChildSession {
+            child_title: Some(title),
+            ..
+        }) => format!("{}: {}", title, value),
+        _ => value,
+    }
+}
+
+pub fn child_project(child: &ChildSession, update: Json) -> Json {
+    match update {
+        Json::Object(fields) => {
+            let meta = match fields
+                .iter()
+                .find(|(key, _)| key == "_meta")
+                .map(|(_, value)| value.clone())
+            {
+                Some(Json::Object(mut existing)) => {
+                    if let Json::Object(extra) = child_meta(child) {
+                        existing.extend(extra);
+                    }
+                    Json::Object(existing)
+                }
+                _ => child_meta(child),
             };
-          match get_catalog( server,  attached.cwd,  { /* RT-TODO: match arms/close */
-          Err(e) => Err(e),
-          Ok(catalog) => (
-              match attempt( catalog) { /* RT-TODO: match arms/close */
-              Ok( _) as ok => ok,
-              Err(_) => (
-                  match reload_catalog( server,  attached.cwd,  { /* RT-TODO: match arms/close */
-                  Err(e) => Err(e),
-                  Ok(catalog) => attempt( catalog)}))})})
-})}))})}
-
-pub fn set_config_option<T1: Clone + Drop>(server: Server, params: T1) {
-let session_id = option_value( (string_field( "sessionId",  params)),  "");
-  match require_attached( server,  session_id,  { /* RT-TODO: match arms/close */
-  Err(e) => Err(e),
-  Ok(attached) => (
-      let config_id =
-        option_value( (string_field( "configId",  params)),  "");
-      match field( "value",  params,  { /* RT-TODO: match arms/close */
-      Some (crate::json::Json::String( value)) => (
-          /* config-option.ts resolveChange against the attached
-             location's catalog; service.ts withReload retries
-             once after a catalog reload on invalid model, mode
-             or effort (not on an unknown config option). */
-          let session = attached.session;
-          let attempt = |catalog|
-            if server.catalog_for.is_none() && catalog.models.is_empty()
-              && catalog.modes.is_empty()
-            { Ok () }
-            else {
-              match config_id { /* RT-TODO: match arms/close */
-            "model" => (
-                /* config-option.ts parseModelSelection: exact
-                   provider/model, else provider/model/variant by
-                   last separator when that variant exists */
-                let find = |provider_id, model_id|
-                  list_find_opt(
-                    (|item: Catalog_model|                       item.provider_id = provider_id
-                      && item.model_id == model_id), 
-                    catalog.models);
-                let split_first = |value|
-                  match string_index_opt( value,  '/',  { /* RT-TODO: match arms/close */
-                  Some(index) =>                       ( string_sub( value,  0,  index),
-                        string_sub( value( (index + 1), 
-                          (string_length( value,  - index,  - 1)))) )
-                  None => (value, "");
-                let provider_id, model_id == split_first( value);
-                let exact = find( provider_id,  model_id);
-                let base, variant == match exact { /* RT-TODO: match arms/close */
-                  Some(item) => (Some(item), None),
-                  None => (
-                      match string_rindex_opt(( value,  '/',  { /* RT-TODO: match arms/close */
-                      Some(index) =>                           let base_value = string_sub( value,  0,  index);
-                          let variant =
-                            string_sub( value( (index + 1), 
-                              (string_length( value,  - index,  - 1))));
-                          let bp, bm == split_first( base_value);
-                          (match find( bp,  bm,  { /* RT-TODO: match arms/close */
-                           Some(item) if list_mem( variant,  item.variants) =>                                (Some(item), Some(variant)), _ => (None, None)}),
-                      None => (None, None));
-                match base { /* RT-TODO: match arms/close */
-                None =>                     Err (true, invalid_model( provider_id,  value)),
-                Some(item) =>{                      let variant =
-                      match variant { /* RT-TODO: match arms/close */
-                      Some(_) => variant,
-                      None => (
-                          match session.model { /* RT-TODO: match arms/close */
-                          Some(model)
-                            if model.providerID = item.provider_id
-                                 && model.id == item.model_id
-                                 && ( model.variant == Some("default")
-                                     || (match model.variant { /* RT-TODO: match arms/close */
-                                         Some(v) =>                                              list_mem( v,  item.variants),
-                                         None => false})) =>                               model.variant, _ => None});
-                    session.model =
-                      Some
-                        {
-                          crate::message::id = item.model_id;
-                          providerID = item.provider_id;
-                          variant;
-                        };
-                    Ok ()}}}})
-            "effort" => (
-                let current =
-                  match session.model { /* RT-TODO: match arms/close */
-                  Some(model) =>                       Some (model.providerID, model.id),
-                  None => catalog.default_model;
-                let item =
-                  option_bind current (|(provider, model)|                       list_find_opt(
-                        (|entry: Catalog_model|                           entry.provider_id = provider
-                          && entry.model_id == model), 
-                        catalog.models));
-                match (current, item) { /* RT-TODO: match arms/close */
-                Some (provider, model), Some(entry)
-                  if value ==  "default"
-                       || list_mem( value,  entry.variants) =>                     session.model =
-                      Some
-                        {
-                          crate::message::id = model;
-                          providerID = provider;
-                          variant = Some(value);
-                        };
-                    Ok( (), 
-                _) => Err (true, invalid_effort( value))}}),
-            "mode" =>                 if
-                  list_exists(
-                    (|item: Catalog_mode| item.mode_id = value), 
-                    catalog.modes, 
-                { { }
-                  session.agent = Some(value);
-                  Ok ()
-})
-                else { Err (true, invalid_mode( value) )}, _ => Err (false, unknown_config_option( config_id));
-          let reply = |catalog|
-            server.persist attached.session;
-            Ok
-              (obj(
-                 vec![
-                   ( "configOptions",
-                     arr (config_options_of( server,  attached,  catalog)) ),
-                 ]));
-          match get_catalog( server,  attached.cwd,  { /* RT-TODO: match arms/close */
-          Err(e) => Err(e),
-          Ok(catalog) => (
-              match attempt( catalog) { /* RT-TODO: match arms/close */
-              Ok () => reply( catalog),
-              Err (false, e) => Err(e),
-              Err (true, _) => (
-                  match reload_catalog( server,  attached.cwd,  { /* RT-TODO: match arms/close */
-                  Err(e) => Err(e),
-                  Ok(catalog) => (
-                      match attempt( catalog) { /* RT-TODO: match arms/close */
-                      Ok () => reply( catalog),
-                      Err (_, e) => Err(e)})}))}), _ => Err (unknown_config_option( config_id))})
-))}}))}})}))})}
-pub fn prompt<T1: Clone + Drop, T2: Clone + Drop>(server: Server, emit: T1, params: T2)                                         {
-let session_id = option_value( (string_field( "sessionId",  params)),  "");
-  match require_attached( server,  session_id,  { /* RT-TODO: match arms/close */
-  Err(e) => Err(e),
-  Ok(attached) => (
-      let blocks = option_value( (array_field( "prompt",  params)),  Vec::new());
-      /* turn.ts prompt: synchronous FiberMap claim, a second
-         concurrent prompt for the session fails; then the
-         location catalog loads before the prompt is prepared,
-         so a NotReady catalog fails the prompt. The host turn
-         admits the prepared prompt (files/synthetic/slash/skill)
-         itself; adding bare text here discarded everything but
-         the visible text. */
-      let claimed =
-        with_state( server (|()|             if hashtbl_mem( server.active_prompts,  session_id,  { false
-            }) else { {
-              hashtbl_replace( server.active_prompts,  session_id ());
-              true
-            }});
-      if !claimed {
-        Err
-          (service_failure( "session", 
-             ("Session already has an active ACP prompt: " + session_id)))
-      } else { {
-        attached.prompted = true;
-        attached.cancelled = false;
-        let result =
-          fun::protect(
-            (|()|               with_state( server (|()|                   hashtbl_remove( server.active_prompts,  session_id)))), 
-            (|()|               match get_catalog( server,  attached.cwd,  { /* RT-TODO: match arms/close */
-              Err(e) => Err(e),
-              Ok(_) => (
-                  match prepare_prompt( blocks,  { /* RT-TODO: match arms/close */
-                  Err(e) => Err(e),
-                  Ok(prepared) =>                       server.turn session_id( prepared,  emit)}));
-        server.persist attached.session;
-        match result { /* RT-TODO: match arms/close */
-        Ok(response) if attached.cancelled =>             /* settle: interrupted terminal, whatever the turn
-               folded before the interrupt landed. */
-            Ok
-              (obj
-                 (list_map
-                    (|(name, value)|                       if name ==  "stopReason" { (name, str( "cancelled"))
-                      } else { (name, value) }
-                    (match response { /* RT-TODO: match arms/close */
-                     crate::json::Json::Object( fields) => fields, _ => Vec::new()}))), result => result
-      )}})
-))}}))})}
-pub fn cancel<T1: Clone + Drop>(server: Server, params: T1) {
-let session_id = option_value( (string_field( "sessionId",  params)),  "");
-  (match with_state( server (|()| hashtbl_find_opt( server.attached,  session_id)),  { /* RT-TODO: match arms/close */
-  Some(attached) => attached.cancelled = true,
-  None => ()});
-  (match server.cancel_handler { /* RT-TODO: match arms/close */
-   Some(handler) => handler( session_id),
-   None => ()});
-  ()
-)}
-pub fn steer<T1: Clone + Drop>(server: Server, params: T1) {
-/* agent.ts parseSteering: sessionId string + prompt array */
-  match (string_field( "sessionId",  params), array_field( "prompt",  params)) { /* RT-TODO: match arms/close */
-  None, _ , _, None =>       Err(
-        (invalid_params(
-           (obj( vec![ ("details", str( "sessionId and prompt are required")) ])), 
-           "Invalid steering request")), 
-  Some(session_id)), Some(blocks) => (
-      match prepare_prompt( blocks,  { /* RT-TODO: match arms/close */
-      Err(e) => Err(e),
-      Ok(prepared) => (
-          match server.steer_handler { /* RT-TODO: match arms/close */
-          Some(handler) if handler( session_id,  prepared) =>               Ok (obj( vec![ ("outcome", str( "injected")) ])), _ =>               Ok
-                (obj(
-                   vec![
-                     ("outcome", str( "promptRequired")),
-                     ("reason", str( "noRunningTurn")),
-                   ]))})})
-
-/* --- JSON-RPC framing --- */
-)}}
-pub fn result_response<T0: Clone + Drop>(id: T0, result: crate::turn::Result) {
-obj( vec![ ("jsonrpc", str( "2.0")), ("id", id), ("result", result) ])
-}
-pub fn error_response<T0: Clone + Drop>(id: T0, error: crate::message::Error) {
-obj( vec![ ("jsonrpc", str( "2.0")), ("id", id), ("error", error_json( error)) ])
-}
-pub fn method_not_found<T0: Clone + Drop>(method_: T0) {
-{
-    code = -32601;
-    message = "\"Method not found\": " + method_;
-    data = obj( vec![ ("method", str( method_)) ]);
+            let is_tool = match fields
+                .iter()
+                .find(|(key, _)| key == "sessionUpdate")
+                .map(|(_, value)| value.clone())
+            {
+                Some(Json::String(name)) => {
+                    name == "tool_call" || name == "tool_call_update"
+                }
+                _ => false,
+            };
+            let has_meta = fields.iter().any(|(key, _)| key == "_meta");
+            let mut out: Vec<(String, Json)> = fields
+                .into_iter()
+                .map(|(key, value)| {
+                    if key == "_meta" {
+                        (key, meta.clone())
+                    } else if key == "toolCallId" && is_tool {
+                        match value {
+                            Json::String(id) => (
+                                key,
+                                str(child_tool_call_id(
+                                    &Some(child.clone()),
+                                    id,
+                                )),
+                            ),
+                            other => (key, other),
+                        }
+                    } else if key == "title" && is_tool {
+                        match value {
+                            Json::String(title) => (
+                                key,
+                                str(child_prefix_title(
+                                    &Some(child.clone()),
+                                    title,
+                                )),
+                            ),
+                            other => (key, other),
+                        }
+                    } else {
+                        (key, value)
+                    }
+                })
+                .collect();
+            if !has_meta {
+                out.push(("_meta".to_string(), meta));
+            }
+            Json::Object(out)
+        }
+        other => other,
+    }
 }
 
-/* Handle one decoded message. Returns response lines to write, in
-   order: Session/Update Notifications Emitted During A Prompt Come
-   before the prompt response, as in the original connection. */
-}
-pub fn handle<T1: Clone + Drop>(server: Server, message: T1) {
-let id = field( "id",  message);
-  let method_ = string_field( "method",  message);
-  let params = option_value( (field( "params",  message)),  (obj( Vec::new())));
-  let mut notifications = Vec::new();
-  let mut after = Vec::new();
-  /* Live connection (serve_stdio installed the writer): updates
-     stream to the wire as they happen, so a permission request
-     never overtakes the tool_call update that precedes it and
-     the client sees tokens during the turn, not after it.
-     Without a writer (unit handle_line) they buffer in order. */
-  let sink = |notification|
-    match server.background_write { /* RT-TODO: match arms/close */
-    Some(write) => write( notification),
-    None => notifications = list_append(vec![notification], notifications);
-  let emit = |update|
-    let session_id =
-      option_value (string_field( "sessionId",  params)) "";
-    sink (update_notification( session_id,  update));
-  let thread_id = thread_id (thread_self ());
-  with_state server (|()|       hashtbl_replace( server.dispatches,  thread_id (sink, after)));
-  let dispatch () == match method_ { /* RT-TODO: match arms/close */
-    Some("initialize") =>         server.capabilities =
-          parse_capabilities (field( "clientCapabilities",  params));
-        Ok( (initialize_result( server.version,  params)), 
-    Some("authenticate")) => authenticate( params),
-    Some("session/new") => new_session( server,  params),
-    Some("session/load") => load_session( server,  emit,  params),
-    Some("session/list") => list_sessions( server,  params),
-    Some("session/delete") => delete_session( server,  params),
-    Some("session/resume") => resume_session( server,  params),
-    Some("session/close") => close_session( server,  params),
-    Some("session/fork") => fork_session( server,  params),
-    Some("session/set_config_option") => set_config_option( server,  params),
-    Some("session/set_mode") => set_mode( server,  params),
-    Some("session/prompt") => prompt( server,  emit,  params),
-    Some("_session/steering") => steer( server,  params),
-    Some(other) => Err (method_not_found( other)),
-    None =>         Err
-          {
-            code = -32600;
-            message = "Invalid Request";
-            data = obj( Vec::new());
-          };
-  fun::protect(
-    (|()|       with_state( server (|()| hashtbl_remove( server.dispatches,  thread_id)))), 
-    (|()|       match (id, method_) { /* RT-TODO: match arms/close */
-      None, Some("session/cancel") =>           cancel( server,  params);
-          Vec::new()
-      None, _ => Vec::new() /* other notifications are ignored */,
-      Some(id), _ =>{            let response =
-            match dispatch () { /* RT-TODO: match arms/close */
-            Ok(result) => result_response( id,  result),
-            Err(error) => error_response( id,  error);
-          let legacy_after = server.after_response;
-          server.after_response = Vec::new();
-          list_rev notifications + vec![ response ] + after + legacy_after}}})
-)}} }
-pub fn handle_line(server: Server, line: String) {
-let trimmed = string_trim( line);
-  if trimmed == "" { Vec::new()
-  } else {
-    match crate::json::parse( trimmed,  { /* RT-TODO: match arms/close */
-    Err(_) =>         vec![
-          error_response( crate::json::Json::Null, 
-            { code: -32700, message: "Parse error", data: crate::json::Json::Null }),
-        ]
-    Ok(message) => handle( server,  message)
-
-/* ndJsonStream stdio loop: one JSON value per line each way.
-   Raw fd IO: channel input_line blocks holding the channel lock,
-   which would deadlock the elicitation reader against the main
-   loop. Server->client requests (elicitation/create) write a
-   request with a fresh id and read until its response;
-   interleaved client messages queue for the main loop. */
-})}}
-pub fn serve_stdio<T0: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop>(server: Server, input: crate::tool_patch::Input, stdin: T2, output: T3, stdout: T4)                                         {
-let in_fd = unix_descr_of_in_channel( input);
-  let out_fd = unix_descr_of_out_channel( output);
-  let buffer = buffer_create( 8192);
-  let read_line () == { 
-    fn find_newline() { { 
-      let contents = buffer_contents( buffer);
-      match string_index_opt( contents,  '\n',  { /* RT-TODO: match arms/close */
-      Some(index) =>           let line = string_sub( contents,  0,  index);
-          buffer_clear( buffer);
-          buffer_add_string( buffer
-            (string_sub( contents( (index + 1), 
-               (string_length( contents,  - index,  - 1))))));
-          Some((line), 
-      None) =>           let chunk = bytes_create( 8192);
-          let count = unix_read( in_fd,  chunk,  0,  8192);
-          if count == 0 {
-            if buffer_length( buffer) == 0 { None
+pub fn permission_params(
+    child: Option<ChildSession>,
+    cwd: String,
+    request: &crate::permission::Request,
+) -> Json {
+    fn option(option_id: &str, kind: &str, name: &str) -> Json {
+        obj(vec![
+            ("optionId".to_string(), str(option_id.to_string())),
+            ("kind".to_string(), str(kind.to_string())),
+            ("name".to_string(), str(name.to_string())),
+        ])
+    }
+    let mut options = vec![option("once", "allow_once", "Allow once")];
+    if let Some(save) = &request.save {
+        if !save.is_empty() {
+            options.push(option("always", "allow_always", "Always allow"));
+        }
+    }
+    options.push(option("reject", "reject_once", "Reject"));
+    let tool_call_id = child_tool_call_id(
+        &child,
+        match &request.source {
+            Some(source) => source.id.clone(),
+            None => request.id.clone(),
+        },
+    );
+    let tool_name = request
+        .tool_name
+        .clone()
+        .unwrap_or_else(|| request.action.clone());
+    let input = &request.tool_input;
+    let previews =
+        permission_previews(&cwd, &tool_name, input, &request.files);
+    let title = if canonical_name(&tool_name) == "shell" {
+        input_string(input, "command")
+            .or_else(|| input_string(input, "cmd"))
+            .or_else(|| Some(tool_name.clone()))
+    } else {
+        permission_title(&tool_name, input, &previews)
+            .or_else(|| Some(tool_name.clone()))
+    };
+    let raw_input = match input {
+        None => None,
+        Some(crate::message::Json::Object(fields)) => {
+            let has_cwd = fields.iter().any(|(key, _)| key == "cwd");
+            let has_workdir =
+                fields.iter().any(|(key, _)| key == "workdir");
+            if canonical_name(&tool_name) == "shell"
+                && !has_cwd
+                && !has_workdir
+            {
+                let mut fields = fields.clone();
+                fields.push((
+                    "cwd".to_string(),
+                    crate::message::Json::String(cwd.clone()),
+                ));
+                Some(json_of_message(&crate::message::Json::Object(fields)))
             } else {
-              let line = buffer_contents( buffer);
-              buffer_clear( buffer);
-              Some(line)
-          } else { {
-            buffer_add_subbytes( buffer,  chunk,  0,  count);
-            find_newline ()
-          };
-    find_newline ();
-  let write_mutex = mutex_create ();
-  let write = |message|{ 
-    let text = crate::json::to_string( message) + "\n";
-    mutex_lock( write_mutex);
-    fn go<T0: Clone + Drop>(offset: T0) -> String {
-      if offset < string_length( text,  {
-        let written =
-          unix_write( out_fd (bytes_of_string( text)),  offset
-            (string_length( text,  - offset)));
-        go (offset + written);
-    go( 0);
-    mutex_unlock( write_mutex);
-  /* Connection multiplex (connection.ts): one reader thread owns
-     stdin. Responses route to the waiting server->client request
-     (a background child's ask included); everything else queues
-     for the dispatch loop, so background threads never race the
-     main loop for input lines. */
-  let inbox_mutex = mutex_create ();
-  let inbox_ready = condition_create ();
-  /* Parse errors queue in input order too: writing them from the
-     reader thread let a later malformed line overtake responses
-     to earlier requests still being dispatched. */
-  let inbox : (crate::json::Json, ()) std::collections::VecDeque<Result> = queue_create ();
-  let waiters : (i64, (crate::json::Json, rpc_error) result( option) ref) hashtbl_t =
-    hashtbl_create( 8);
-  let mut closed = false;
-  let reader () == { 
-    fn go() { match read_line () { /* RT-TODO: match arms/close */
-      None =>           mutex_lock( inbox_mutex);
-          closed = true;
-          condition_broadcast inbox_ready;
-          mutex_unlock inbox_mutex
-      Some(line) => (
-          (match crate::json::parse (string_trim( line)) { /* RT-TODO: match arms/close */
-           Ok(message) => (
-               mutex_lock( inbox_mutex);
-               let routed =
-                 match (field( "id",  message), string_field( "method",  message)) { /* RT-TODO: match arms/close */
-                 Some (crate::json::Json::Number( text)), None => (
-                     match int_of_string_opt( text,  { /* RT-TODO: match arms/close */
-                     Some(id) => (
-                         match hashtbl_find_opt(( waiters,  id,  { /* RT-TODO: match arms/close */
-                         Some(slot) =>                              slot =
-                               Some
-                                 (match field( "result",  message,  { /* RT-TODO: match arms/close */
-                                  Some(result) => Ok(result),
-                                  None => (
-                                      match field( "error",  message,  { /* RT-TODO: match arms/close */
-                                      Some(error) =>                                           Err
-                                            {
-                                              code =
-                                                option_value(
-                                                  (option_bind(
-                                                     (field( "code",  error)), 
-                                                     crate::json::as_int)), 
-                                                  (-32603));
-                                              message =
-                                                option_value(
-                                                  (string_field( "message", 
-                                                     error)), 
-                                                  
-                                                    "elicitation failed");
-                                              data =
-                                                option_value(
-                                                  (field( "data",  error)), 
-                                                  (obj( Vec::new())));
+                Some(json_of_message(&crate::message::Json::Object(
+                    fields.clone(),
+                )))
+            }
+        }
+        Some(other) => Some(json_of_message(other)),
+    };
+    let mut tool_call_fields: Vec<(String, Json)> =
+        vec![("toolCallId".to_string(), str(tool_call_id))];
+    if let Some(name) = &request.tool_name {
+        tool_call_fields.push(("name".to_string(), str(name.clone())));
+    }
+    match title {
+        Some(title) => {
+            tool_call_fields.push((
+                "title".to_string(),
+                str(child_prefix_title(&child, title)),
+            ));
+        }
+        None => {
+            if let Some(ChildSession {
+                child_title: Some(title),
+                ..
+            }) = &child
+            {
+                tool_call_fields
+                    .push(("title".to_string(), str(title.clone())));
+            }
+        }
+    }
+    tool_call_fields.push((
+        "kind".to_string(),
+        str(permission_kind(&tool_name)),
+    ));
+    tool_call_fields
+        .push(("status".to_string(), str("pending".to_string())));
+    tool_call_fields.push((
+        "locations".to_string(),
+        arr(permission_locations(&cwd, &tool_name, input, request)),
+    ));
+    if !previews.is_empty() {
+        tool_call_fields.push((
+            "content".to_string(),
+            arr(previews.iter().map(diff_json).collect()),
+        ));
+    }
+    if let (Some(_), Some(raw)) = (&request.tool_name, raw_input) {
+        tool_call_fields.push(("rawInput".to_string(), raw));
+    }
+    if let Some(child) = &child {
+        tool_call_fields
+            .push(("_meta".to_string(), child_meta(child)));
+    }
+    obj(vec![
+        ("sessionId".to_string(), str(request.session_id.clone())),
+        ("toolCall".to_string(), obj(tool_call_fields)),
+        ("options".to_string(), arr(options)),
+    ])
 }
-                                      None =>                                           Err
-                                            (internal_error(crate::json::Json::Null, "elicitation failed".to_string()))}));
-                             true
-                         None => false}),
-                     None => false), _ => false;
-               if !routed { queue_add( (Ok(message)),  inbox);
-               condition_broadcast( inbox_ready);
-               mutex_unlock( inbox_mutex)}}), 
-           Err(_)) =>                if string_trim( line) != "" { {
-                 mutex_lock( inbox_mutex);
-                 queue_add( (Err ()),  inbox);
-                 condition_broadcast( inbox_ready);
-                 mutex_unlock( inbox_mutex)
-               }});
-          go ()});
-    go ();
-  let request = |method_, params|
-    mutex_lock( inbox_mutex);
-    let id = server.next_request_id;
-    server.next_request_id = id + 1;
-    let mut slot = None;
-    hashtbl_replace( waiters,  id,  slot);
-    mutex_unlock( inbox_mutex);
-    write
-      (obj(
-         vec![
-           ("jsonrpc", str( "2.0")),
-           ("id", int( id)),
-           ("method", str( method_)),
-           ("params", params),
-         ]));
-    mutex_lock( inbox_mutex);
-    while slot.is_none() && !closed {
-      condition_wait( inbox_ready,  inbox_mutex)
-    };
-    hashtbl_remove( waiters,  id);
-    let result = slot;
-    mutex_unlock( inbox_mutex);
-    match result { /* RT-TODO: match arms/close */
-    Some(result) => result,
-    None => Err (internal_error(crate::json::Json::Null, "ACP client closed the connection".to_string()));
-  server.request_client = Some(request);
-  server.background_write = Some(write);
-  let _ = (thread_create( reader ()));
-  /* Concurrent dispatch (agent.ts handlers run as independent
-     fibers): a prompt turn no longer blocks session/cancel,
-     _session/steering, or prompts on other sessions behind it.
-     Writes stay serialized in [write]; per-dispatch emit/after
-     state is thread-keyed in [handle]. */
-  let mut workers = Vec::new();
-  fn loop() { mutex_lock inbox_mutex; }
-    while queue_is_empty inbox && !closed {
-      condition_wait( inbox_ready,  inbox_mutex)
-    };
-    let message =
-      if queue_is_empty( inbox) { None } else { Some (queue_take( inbox));
-    mutex_unlock( inbox_mutex);
-    match message { /* RT-TODO: match arms/close */
-    None => (),
-    Some (Err ()) =>         write
-          (error_response( crate::json::Json::Null, 
-             RpcError RpcError RpcError RpcError RpcError RpcError { code: -32700, message: "Parse error".to_string(), data: crate::json::Json::Null }));
-        loop ()
-    Some (Ok(message)) =>{          let worker =
-          thread_create(
-            (|()|               /* RT-TODO: try/exception => Result match */ { list_iter(( write (handle( server,  message)),  { /* RT-TODO: match arms/close */ _ => ()}), 
-            ());
-        workers = list_append(vec![worker], workers);
-        loop ();
-  loop ();
-  list_iter( thread_join,  workers);
-  server.background_write = None;
-  server.request_client = None
-})
 
-)}}}})})}))} }}})}}}}})} }}}         
+pub fn tool_title(
+    tool_name: &str,
+    input: &Option<crate::message::Json>,
+) -> Option<String> {
+    if canonical_name(tool_name) == "shell" {
+        input_string(input, "command")
+            .or_else(|| input_string(input, "cmd"))
+            .or_else(|| Some(tool_name.to_string()))
+    } else {
+        Some(tool_name.to_string())
+    }
+}
+
+pub fn tool_locations(
+    cwd: &str,
+    tool_name: &str,
+    input: &Option<crate::message::Json>,
+) -> Vec<Json> {
+    let request = crate::permission::make_request(
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        String::new(),
+        tool_name.to_string(),
+        Vec::new(),
+    );
+    permission_locations(cwd, tool_name, input, &request)
+}
+
+pub fn raw_input_json(
+    cwd: &str,
+    tool_name: &str,
+    input: &Option<crate::message::Json>,
+) -> Json {
+    match input {
+        Some(crate::message::Json::Object(fields)) => {
+            let has_cwd = fields.iter().any(|(key, _)| key == "cwd");
+            let has_workdir =
+                fields.iter().any(|(key, _)| key == "workdir");
+            if canonical_name(tool_name) == "shell"
+                && !has_cwd
+                && !has_workdir
+            {
+                let mut fields = fields.clone();
+                fields.push((
+                    "cwd".to_string(),
+                    crate::message::Json::String(cwd.to_string()),
+                ));
+                json_of_message(&crate::message::Json::Object(fields))
+            } else {
+                json_of_message(&crate::message::Json::Object(
+                    fields.clone(),
+                ))
+            }
+        }
+        Some(other) => json_of_message(other),
+        None => obj(vec![]),
+    }
+}
+
+pub fn pending_tool_call(
+    cwd: String,
+    tool_call_id: String,
+    tool_name: String,
+    input: Option<crate::message::Json>,
+) -> Json {
+    let mut fields = vec![
+        ("sessionUpdate".to_string(), str("tool_call".to_string())),
+        ("toolCallId".to_string(), str(tool_call_id)),
+        ("name".to_string(), str(tool_name.clone())),
+    ];
+    if let Some(title) = tool_title(&tool_name, &input) {
+        fields.push(("title".to_string(), str(title)));
+    }
+    fields.push((
+        "kind".to_string(),
+        str(permission_kind(&tool_name)),
+    ));
+    fields.push(("status".to_string(), str("pending".to_string())));
+    fields.push((
+        "locations".to_string(),
+        arr(tool_locations(&cwd, &tool_name, &input)),
+    ));
+    fields.push((
+        "rawInput".to_string(),
+        raw_input_json(&cwd, &tool_name, &input),
+    ));
+    obj(fields)
+}
+
+pub fn running_tool_update(
+    cwd: String,
+    tool_call_id: String,
+    tool_name: String,
+    input: Option<crate::message::Json>,
+) -> Json {
+    let mut fields = vec![
+        (
+            "sessionUpdate".to_string(),
+            str("tool_call_update".to_string()),
+        ),
+        ("toolCallId".to_string(), str(tool_call_id)),
+        ("status".to_string(), str("in_progress".to_string())),
+        ("kind".to_string(), str(permission_kind(&tool_name))),
+    ];
+    if let Some(title) = tool_title(&tool_name, &input) {
+        fields.push(("title".to_string(), str(title)));
+    }
+    fields.push((
+        "locations".to_string(),
+        arr(tool_locations(&cwd, &tool_name, &input)),
+    ));
+    fields.push((
+        "rawInput".to_string(),
+        raw_input_json(&cwd, &tool_name, &input),
+    ));
+    obj(fields)
+}
+
+pub fn read_display_text(text: &str) -> Option<String> {
+    if text.is_empty() || !text.starts_with('{') {
+        return None;
+    }
+    match crate::json::parse(text) {
+        Err(_) => None,
+        Ok(envelope) => {
+            let content = field("content", &envelope);
+            let type_ = field("type", &envelope);
+            let encoding = field("encoding", &envelope);
+            match (content, type_, encoding) {
+                (Some(Json::String(content)), Some(Json::String(t)), _)
+                    if t == "text-page" =>
+                {
+                    Some(content)
+                }
+                (Some(Json::String(content)), _, Some(Json::String(e)))
+                    if e == "utf8" =>
+                {
+                    Some(content)
+                }
+                _ => match field("entries", &envelope) {
+                    Some(Json::Array(entries)) => Some(
+                        entries
+                            .into_iter()
+                            .filter_map(|entry| match entry {
+                                Json::String(entry) => Some(entry),
+                                Json::Object(_) => {
+                                    match field("path", &entry) {
+                                        Some(Json::String(path)) => {
+                                            Some(path)
+                                        }
+                                        _ => None,
+                                    }
+                                }
+                                _ => None,
+                            })
+                            .collect::<Vec<String>>()
+                            .join("\n"),
+                    ),
+                    _ => None,
+                },
+            }
+        }
+    }
+}
+
+pub fn tool_content_json(
+    content: &Vec<crate::message::ToolContent>,
+) -> Vec<Json> {
+    content
+        .iter()
+        .filter_map(|part| match part {
+            crate::message::ToolContent::ToolText { text } => Some(obj(vec![
+                ("type".to_string(), str("content".to_string())),
+                ("content".to_string(), text_content(text.clone())),
+            ])),
+            crate::message::ToolContent::ToolFile { uri, mime, .. } => {
+                if uri.starts_with("data:")
+                    && uri.len() > 5
+                    && mime.len() >= 6
+                    && mime.starts_with("image/")
+                {
+                    match uri.find(',') {
+                        Some(comma) => Some(obj(vec![
+                            (
+                                "type".to_string(),
+                                str("content".to_string()),
+                            ),
+                            (
+                                "content".to_string(),
+                                obj(vec![
+                                    (
+                                        "type".to_string(),
+                                        str("image".to_string()),
+                                    ),
+                                    (
+                                        "mimeType".to_string(),
+                                        str(mime.clone()),
+                                    ),
+                                    (
+                                        "data".to_string(),
+                                        str(uri[comma + 1..].to_string()),
+                                    ),
+                                ]),
+                            ),
+                        ])),
+                        None => None,
+                    }
+                } else {
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
+pub fn metadata_json(
+    metadata: &Option<Vec<(String, crate::message::Json)>>,
+) -> Option<Json> {
+    metadata.as_ref().map(|fields| {
+        json_of_message(&crate::message::Json::Object(fields.clone()))
+    })
+}
+
+pub fn completed_tool_update(
+    cwd: String,
+    tool_call_id: String,
+    tool_name: String,
+    input: Option<crate::message::Json>,
+    metadata: Option<Vec<(String, crate::message::Json)>>,
+    content: Vec<crate::message::ToolContent>,
+) -> Json {
+    let normalized = tool_content_json(&content);
+    let first_text = content.iter().find_map(|part| match part {
+        crate::message::ToolContent::ToolText { text } => Some(text.clone()),
+        _ => None,
+    });
+    let read = if canonical_name(&tool_name) == "read" {
+        first_text.and_then(|text| read_display_text(&text))
+    } else {
+        None
+    };
+    fn is_image(part: &Json) -> bool {
+        match field("content", part) {
+            Some(content) => {
+                field("type", &content)
+                    == Some(Json::String("image".to_string()))
+            }
+            None => false,
+        }
+    }
+    let images: Vec<Json> = normalized
+        .iter()
+        .filter(|part| is_image(part))
+        .cloned()
+        .collect();
+    let primary: Vec<Json> = match read {
+        Some(text) => vec![obj(vec![
+            ("type".to_string(), str("content".to_string())),
+            ("content".to_string(), text_content(text)),
+        ])],
+        None => normalized
+            .into_iter()
+            .filter(|part| !is_image(part))
+            .collect(),
+    };
+    let mut content_fields = primary;
+    content_fields.extend(images);
+    obj(vec![
+        (
+            "sessionUpdate".to_string(),
+            str("tool_call_update".to_string()),
+        ),
+        ("toolCallId".to_string(), str(tool_call_id)),
+        ("status".to_string(), str("completed".to_string())),
+        (
+            "locations".to_string(),
+            arr(tool_locations(&cwd, &tool_name, &input)),
+        ),
+        ("content".to_string(), arr(content_fields)),
+        (
+            "rawOutput".to_string(),
+            obj(match metadata_json(&metadata) {
+                Some(metadata) => {
+                    vec![("metadata".to_string(), metadata)]
+                }
+                None => vec![],
+            }),
+        ),
+    ])
+}
+
+pub fn error_tool_update(
+    cwd: String,
+    tool_call_id: String,
+    tool_name: String,
+    input: Option<crate::message::Json>,
+    metadata: Option<Vec<(String, crate::message::Json)>>,
+    content: Vec<crate::message::ToolContent>,
+    error: String,
+) -> Json {
+    let mut fields = vec![
+        (
+            "sessionUpdate".to_string(),
+            str("tool_call_update".to_string()),
+        ),
+        ("toolCallId".to_string(), str(tool_call_id)),
+        ("status".to_string(), str("failed".to_string())),
+        ("kind".to_string(), str(permission_kind(&tool_name))),
+    ];
+    if let Some(title) = tool_title(&tool_name, &input) {
+        fields.push(("title".to_string(), str(title)));
+    }
+    fields.push((
+        "locations".to_string(),
+        arr(tool_locations(&cwd, &tool_name, &input)),
+    ));
+    fields.push((
+        "rawInput".to_string(),
+        raw_input_json(&cwd, &tool_name, &input),
+    ));
+    let mut content_fields = tool_content_json(&content);
+    content_fields.push(obj(vec![
+        ("type".to_string(), str("content".to_string())),
+        ("content".to_string(), text_content(error.clone())),
+    ]));
+    fields.push(("content".to_string(), arr(content_fields)));
+    let mut raw_output = match metadata_json(&metadata) {
+        Some(metadata) => vec![("metadata".to_string(), metadata)],
+        None => vec![],
+    };
+    raw_output.push(("error".to_string(), str(error)));
+    fields.push(("rawOutput".to_string(), obj(raw_output)));
+    obj(fields)
+}
+
+#[derive(Clone, Drop)]
+pub struct DiffSource {
+    pub tool_name: String,
+    pub input: Option<crate::message::Json>,
+    pub metadata: Option<Vec<(String, crate::message::Json)>>,
+}
+
+pub fn with_completed_diffs(
+    cwd: String,
+    source: DiffSource,
+    update: Json,
+) -> Json {
+    let is_update = field("sessionUpdate", &update)
+        == Some(Json::String("tool_call_update".to_string()));
+    if !is_update || canonical_name(&source.tool_name) == "execute" {
+        return update;
+    }
+    let files_value = source.metadata.as_ref().and_then(|metadata| {
+        metadata
+            .iter()
+            .find(|(key, _)| key == "files")
+            .map(|(_, value)| value.clone())
+    });
+    let files = decode_file_diffs(&files_value);
+    let hunks = if canonical_name(&source.tool_name) == "patch" {
+        match input_string(&source.input, "patchText") {
+            Some(patch_text) => {
+                match crate::tool_patch::parse(&patch_text) {
+                    Ok(hunks) => hunks,
+                    Err(_) => Vec::new(),
+                }
+            }
+            None => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
+    let diffs: Vec<Preview> = files
+        .into_iter()
+        .filter_map(|diff| {
+            let path = absolute_path(&cwd, &diff.file);
+            let new_text = if diff.status == "deleted" {
+                Some(String::new())
+            } else {
+                read_file_opt(&path)
+            };
+            match new_text {
+                None => None,
+                Some(new_text) => {
+                    if diff.status == "added" {
+                        Some(Preview {
+                            path,
+                            old_text: None,
+                            new_text,
+                        })
+                    } else {
+                        match parse_patch(&diff.patch) {
+                            None => None,
+                            Some(recorded) => match apply_patch(
+                                &new_text,
+                                reverse_patch(recorded.clone()),
+                            ) {
+                                Some(old_text) => Some(Preview {
+                                    path,
+                                    old_text: Some(old_text),
+                                    new_text,
+                                }),
+                                None => {
+                                    let hunk = hunks.iter().find(|hunk| {
+                                        match hunk {
+                                            crate::tool_patch::Hunk::Update {
+                                                path: hunk_path,
+                                                move_path,
+                                                ..
+                                            } => {
+                                                absolute_path(
+                                                    &cwd,
+                                                    move_path
+                                                        .as_deref()
+                                                        .unwrap_or(hunk_path),
+                                                ) == path
+                                            }
+                                            _ => false,
+                                        }
+                                    });
+                                    match hunk {
+                                        Some(crate::tool_patch::Hunk::Update {
+                                            path: hunk_path,
+                                            chunks,
+                                            ..
+                                        }) if chunks.iter().all(|chunk| {
+                                            !chunk.old_lines.is_empty()
+                                                && !chunk
+                                                    .new_lines
+                                                    .is_empty()
+                                        }) =>
+                                        {
+                                            let swapped: Vec<
+                                                crate::tool_patch::Chunk,
+                                            > = chunks
+                                                .iter()
+                                                .map(|chunk| {
+                                                    crate::tool_patch::Chunk {
+                                                        old_lines: chunk
+                                                            .new_lines
+                                                            .clone(),
+                                                        new_lines: chunk
+                                                            .old_lines
+                                                            .clone(),
+                                                        change_context: chunk
+                                                            .change_context
+                                                            .clone(),
+                                                        end_of_file: chunk
+                                                            .end_of_file,
+                                                    }
+                                                })
+                                                .collect();
+                                            match crate::tool_patch::derive(
+                                                hunk_path,
+                                                &swapped,
+                                                &new_text,
+                                            ) {
+                                                Err(_) => None,
+                                                Ok((rebuilt, _)) => {
+                                                    let structured =
+                                                        crate::tool_edit::file_diff(
+                                                            None,
+                                                            &path,
+                                                            &rebuilt,
+                                                            &new_text,
+                                                        );
+                                                    match parse_patch(
+                                                        &structured.patch,
+                                                    ) {
+                                                        Some(ranges)
+                                                            if patch_ranges(
+                                                                &ranges,
+                                                            ) == patch_ranges(
+                                                                &recorded,
+                                                            ) =>
+                                                        {
+                                                            Some(Preview {
+                                                                path,
+                                                                old_text: Some(rebuilt),
+                                                                new_text,
+                                                            })
+                                                        }
+                                                        _ => None,
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        _ => None,
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+        })
+        .collect();
+    if diffs.is_empty() {
+        return update;
+    }
+    let existing = match field("content", &update) {
+        Some(Json::Array(items)) => items,
+        _ => Vec::new(),
+    };
+    match update {
+        Json::Object(fields) => {
+            let has_content =
+                fields.iter().any(|(key, _)| key == "content");
+            let mut out: Vec<(String, Json)> = fields
+                .into_iter()
+                .map(|(key, value)| {
+                    if key == "content" {
+                        let mut items = existing.clone();
+                        items.extend(diffs.iter().map(diff_json));
+                        (key, Json::Array(items))
+                    } else {
+                        (key, value)
+                    }
+                })
+                .collect();
+            if !has_content {
+                out.push((
+                    "content".to_string(),
+                    Json::Array(diffs.iter().map(diff_json).collect()),
+                ));
+            }
+            Json::Object(out)
+        }
+        other => other,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum ChildEvent {
+    Child_update(Json),
+    Child_status {
+        status: String,
+        error: Option<(String, String)>,
+    },
+}
+
+pub fn child_update_params(
+    root_session_id: String,
+    child: &ChildSession,
+    event: ChildEvent,
+) -> Json {
+    let fields = vec![
+        ("rootSessionId".to_string(), str(root_session_id)),
+        ("childSessionId".to_string(), str(child.child_id.clone())),
+        ("parentSessionId".to_string(), str(child.parent_id.clone())),
+        ("depth".to_string(), int(child.depth)),
+    ];
+    let mut fields =
+        opt_field("title", child.child_title.clone().map(str), fields);
+    match event {
+        ChildEvent::Child_update(update) => {
+            fields.push(("type".to_string(), str("update".to_string())));
+            fields.push(("update".to_string(), update));
+        }
+        ChildEvent::Child_status { status, error } => {
+            fields.push(("type".to_string(), str("status".to_string())));
+            fields.push(("status".to_string(), str(status)));
+            if let Some((type_, message)) = error {
+                fields.push((
+                    "error".to_string(),
+                    obj(vec![
+                        ("type".to_string(), str(type_)),
+                        ("message".to_string(), str(message)),
+                    ]),
+                ));
+            }
+        }
+    }
+    obj(fields)
+}
+
+pub fn child_update_notification(
+    root_session_id: String,
+    child: &ChildSession,
+    event: ChildEvent,
+) -> Json {
+    obj(vec![
+        ("jsonrpc".to_string(), str("2.0".to_string())),
+        ("method".to_string(), str(child_update_method().to_string())),
+        (
+            "params".to_string(),
+            child_update_params(root_session_id, child, event),
+        ),
+    ])
+}

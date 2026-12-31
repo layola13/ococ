@@ -257,12 +257,12 @@ pub fn finish_tool_events(
             Some(custom) => custom.field.clone(),
             None => "input".to_string(),
         };
-        let streamed = match crate::json::parse(format!(
+        let streamed = match crate::json::parse(&format!(
             "{}{}",
             tool.input,
             crate::ai_freeform::stream_end
         )) {
-            Ok(value) => match crate::json::find(field_name.clone(), value.clone()) {
+            Ok(value) => match crate::json::find(&field_name, &value) {
                 Some(crate::json::Json::String(text)) => Some(text),
                 _ => None,
             },

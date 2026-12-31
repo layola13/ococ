@@ -1,416 +1,878 @@
 // Ported from lib/mini_live.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 use super::*;
-#[derive(Drop)]
-pub struct Engine {
-    pub mutex: std::sync::Mutex<()>,
-    pub cond: std::sync::Condvar,
-    pub engine_state: State,
-    pub seq: i64,
-    pub transport: Transport,
-    pub shell: ShellRunner,
-    pub on_settle: Box<dyn Fn(crate::session::Session) -> () + Drop>,
-    pub on_frame: Box<dyn Fn(i64, State) -> () + Drop>,
-    pub thread_active: bool,
-    pub interrupt_requested: bool,
-    pub shell_kill: Option<Box<dyn Fn(()) -> () + Drop>>,
-    pub permission_waiters: Vec<PermissionWaiter>,
-    pub form_waiters: Vec<FormWaiter>,
-    pub events: Vec<Action>,
-    pub closed: bool,
+pub fn byte_cursor(mini: crate::mini::State) -> i64 {
+    list_fold_left(
+        |acc: i64, char: String| acc + string_length(char),
+        0,
+        list_filteri(
+            |i: i64, _char: String| i < mini.cursor,
+            crate::mini::codepoints(mini.input.clone()),
+        ),
+    )
 }
-pub fn default_shell_runner<T0: Clone + Drop, T2: Clone + Drop>(register_kill: T0, state: State, command: T2)                                         {
-run_shell_command(
-    state.mini.session.location.directory, 
-    register_kill,  command)
+pub fn codepoint_cursor(text: String, byte: i64) -> i64 {
+    crate::mini::codepoints(string_sub(text, 0, byte)).len() as i64
 }
-pub fn create_engine<T0: Clone + Drop, T1: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop>(on_frame: T0, _arg1: T1, shell: crate::platform::Shell, default_shell_runner: T3, on_settle: T4, transport: T5, state: State)                                         {
-{
-    mutex = mutex_create ();
-    cond = condition_create ();
-    engine_state = state;
-    seq = 0;
-    transport;
-    shell;
-    on_settle;
-    on_frame;
-    thread_active = false;
-    interrupt_requested = false;
-    shell_kill = None;
-    permission_waiters = Vec::new();
-    form_waiters = Vec::new();
-    events = Vec::new();
-    closed = false;
-}}
-pub fn engine_snapshot(engine: Engine) {
-mutex_lock( engine.mutex);
-  let snapshot = (engine.seq, engine.engine_state);
-  mutex_unlock( engine.mutex);
-  snapshot
-}
-pub fn engine_state(engine: Engine) {
-snd (engine_snapshot( engine))
-}
-pub fn engine_drain_events(engine: Engine) {
-mutex_lock( engine.mutex);
-  let events = engine.events;
-  engine.events = Vec::new();
-  mutex_unlock( engine.mutex);
-  events
-}
-pub fn engine_wait_idle<T1: Clone + Drop>(engine: Engine, timeout: T1)                                         {
-let deadline = unix_gettimeofday () + timeout;
-  fn go() { mutex_lock( engine.mutex); }
-    let idle = !engine.thread_active;
-    mutex_unlock( engine.mutex);
-    if idle { true
-    } else { if unix_gettimeofday () >= deadline { false
-    } else { {
-      thread_delay( 0.01);
-      go ()
-    };
-  go ()
-
-/* Swap state under the lock, then paint the snapshot unlocked. */
-}}}
-pub fn engine_mutate<T1: Clone + Drop>(engine: Engine, f: T1) {
-mutex_lock( engine.mutex);
-  let state, result == f( engine.engine_state);
-  engine.engine_state = state;
-  engine.seq = engine.seq + 1;
-  let seq = engine.seq;
-  mutex_unlock( engine.mutex);
-  engine.on_frame seq( state);
-  result
-}
-pub fn engine_update<T1: Clone + Drop>(engine: Engine, f: T1) {
-engine_mutate( engine (|state| (f( state), ())))
-}
-pub fn engine_tick(engine: Engine) {
-if is_running (engine_state( engine)) {
-    engine_update( engine,  tick)
-
-/* Cancel every blocked ask (interrupt / exit): permission
-   rejects, forms cancel, the turn thread wakes and settles. */
-}}
-pub fn cancel_waiters_locked(engine: Engine) {
-list_iter(
-    (|waiter|       if !(waiter.p_reply) == None { {
-        waiter.p_reply =
-          Some (crate::permission::Reply::Reject, Some(crate::permission::permission_rejected_feedback));
-        engine.engine_state =
-          record_permission_decision( "cancel", 
-            engine.engine_state,  waiter.p_request,  crate::permission::Reply::Reject
-            (Some(crate::permission::permission_rejected_feedback)))
-      }})
-    engine.permission_waiters;
-  list_iter(
-    (|waiter|       if !(waiter.f_outcome) == None {
-        waiter.f_outcome = Some(crate::form_present::Outcome::Cancelled)})
-    engine.form_waiters;
-  engine.permission_waiters = Vec::new();
-  engine.form_waiters = Vec::new();
-  condition_broadcast( engine.cond)
-))}
-pub fn engine_interrupt(engine: Engine) {
-mutex_lock( engine.mutex);
-  let running = is_running( engine.engine_state);
-  if running { engine.interrupt_requested == true;
-  let kill = engine.shell_kill;
-  let session_id = crate::session::id( engine.engine_state.mini.session);
-  cancel_waiters_locked( engine);
-  engine.engine_state =
-    { engine.engine_state with permission = None, form_view: None, form_scroll: 0 };
-  engine.seq = engine.seq + 1;
-  let seq = engine.seq; let state = engine.engine_state;
-  mutex_unlock( engine.mutex);
-  if running { {
-    let _ = (crate::session_execution::interrupt( session_id));
-    option_iter( (|kill| kill ()),  kill)
-  };
-  engine.on_frame seq( state);
-  running
-}}}
-pub fn engine_close(engine: Engine) {
-mutex_lock( engine.mutex);
-  let already = engine.closed;
-  engine.closed = true;
-  let kill = engine.shell_kill;
-  cancel_waiters_locked( engine);
-  mutex_unlock( engine.mutex);
-  if !already { option_iter( (|kill| kill ()),  kill)
-}}
-pub fn engine_ask(engine: Engine, request: Request) {
-mutex_lock( engine.mutex);
-  if engine.closed { {
-    mutex_unlock( engine.mutex);
-    (crate::permission::Reply::Reject, Some(crate::permission::permission_rejected_feedback))
-}
-  else { {
-    let waiter = PermissionWaiter PermissionWaiter PermissionWaiter PermissionWaiter PermissionWaiter PermissionWaiter { p_request: request, p_reply: std::sync::Arc::new(std::sync::Mutex::new(None)) };
-    let head = engine.permission_waiters = Vec::new();
-    engine.permission_waiters = engine.permission_waiters + vec![ waiter ];
-    if head {
-      engine.engine_state = request_permission( engine.engine_state,  request);
-    engine.seq = engine.seq + 1;
-    let seq = engine.seq; let state = engine.engine_state;
-    mutex_unlock( engine.mutex);
-    engine.on_frame seq( state);
-    mutex_lock( engine.mutex);
-    while !(waiter.p_reply) == None {
-      condition_wait( engine.cond,  engine.mutex)
-    };
-    let reply = option_get !(waiter.p_reply);
-    mutex_unlock( engine.mutex);
-    reply
-}}}}
-}
-pub fn engine_present_form<T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop, T6: Clone + Drop>(engine: Engine, session_id: T1, _arg2: T2, title: T3, message: T4, fields: T5, timeout_ms: T6)                                         {
-mutex_lock( engine.mutex);
-  if engine.closed { {
-    mutex_unlock( engine.mutex);
-    Some(crate::form_present::Outcome::Cancelled)
-}
-  else { {
-    let waiter =
-      {
-        f_view =
-          {
-            (crate::form_present::create_view( title,  fields)) with
-            crate::form_present::view_message = message;
-          };
-        f_outcome = std::sync::Arc::new(std::sync::Mutex::new(None));
-      };
-    let head = engine.form_waiters = Vec::new();
-    engine.form_waiters = engine.form_waiters + vec![ waiter ];
-    if head {
-      engine.engine_state =
-        { engine.engine_state with form_view = waiter.f_view, form_scroll: 0 };
-    engine.seq = engine.seq + 1;
-    let seq = engine.seq; let state = engine.engine_state;
-    mutex_unlock( engine.mutex);
-    engine.on_frame seq( state);
-    (match timeout_ms { /* RT-TODO: match arms/close */
-     Some(ms) if ms > 0 =>{           let _ =
-           (thread_create(
-              (|()|                 thread_delay (float_of_int( ms) / 1000.0);
-                mutex_lock( engine.mutex);
-                if !(waiter.f_outcome) == None { {
-                  waiter.f_outcome = Some(crate::form_present::Outcome::Cancelled);
-                  let was_head =
-                    match engine.form_waiters { /* RT-TODO: match arms/close */
-                    [first, _ @ ..] => first = waiter,
-                    [] => false;
-                  engine.form_waiters =
-                    list_filter (|w| w != waiter) engine.form_waiters;
-                  if was_head {
-                    engine.engine_state =
-                      {
-                        engine.engine_state with
-                        form_view =
-                          (match engine.form_waiters { /* RT-TODO: match arms/close */
-                           [next, _ @ ..] => next.f_view,
-                           [] => None});
-                      };
-                  engine.seq = engine.seq + 1;
-                  let seq = engine.seq; let state = engine.engine_state;
-                  condition_broadcast( engine.cond);
-                  mutex_unlock( engine.mutex);
-                  engine.on_frame seq( state)
-}
-                else { mutex_unlock( engine.mutex) }
-              ()}}})
-     _ => ());
-    mutex_lock( engine.mutex);
-    while !(waiter.f_outcome) == None {
-      condition_wait( engine.cond,  engine.mutex)
-    };
-    let outcome = option_get !(waiter.f_outcome);
-    mutex_unlock( engine.mutex);
-    Some(outcome)
-)}})}}}}}
-
-pub fn engine_run_loop(engine: Engine, prompt: crate::mini_service::Prompt) {
-let state = engine_state( engine);
-  let request = request_of_prompt( state,  prompt);
-  let emit = |event|
-    engine_update( engine (|state| on_turn_event( state,  event)));
-  let register_kill = |kill|
-    mutex_lock( engine.mutex);
-    engine.shell_kill = Some(kill);
-    let interrupted = engine.interrupt_requested;
-    mutex_unlock( engine.mutex);
-    if interrupted { kill ();
-  let owned =
-    if prompt.shell { false
-    } else { crate::session_execution::begin_drain( request.session_id);
-  pub const result: &str =
-    /* RT-TODO: try/exception => Result match */ {
-      if prompt.shell {
-        Ok (engine.shell register_kill( state,  prompt.text))
-      } else {
-        match engine.transport request( emit (engine_ask( engine)),  { /* RT-TODO: match arms/close */
-        Ok () => Ok { output: "", exit_code: 0 },
-        Err(message) => Err(message),
-    with exn => Err (printexc_to_string( exn));
-  if owned { crate::session_execution::finish_drain( request.session_id);
-  mutex_lock( engine.mutex);
-  let interrupted = engine.interrupt_requested;
-  let state = engine.engine_state;
-  let state =
-    if prompt.shell {
-      let output =
-        match result { /* RT-TODO: match arms/close */ Ok(shell) => shell.output , Err(_) => "";
-      let entries =
-        if
-          state.mini.options.shell_output_show
-          && string_trim( output) != ""
-        {
-          state.mini.entries
-          + vec![ { crate::mini::kind = crate::mini::EntryKind::System, text: string_trim( output), detail: "" } ]
-        } else { state.mini.entries;
-      {
-        state with
-        mini =
-          {
-            state.mini with
-            crate::mini::phase = crate::mini::Phase::Idle;
-            status = "";
-            interrupt_armed = false;
-            entries;
-          };
-        queue = crate::mini_service::finish_active( state.queue);
-        turn = None;
-        permission = None;
-        started_at = None;
-        last_error = None;
-}
-    else { if interrupted { settle( state,  "Step interrupted",  ())
+pub fn refresh_completion(state: State) -> State {
+    if !completion_enabled() {
+        State {
+            completion: None,
+            ..state
+        }
     } else {
-      match result { /* RT-TODO: match arms/close */
-      Err(message) => settle( state,  message ()),
-      Ok(_) => (
-          match state.turn { /* RT-TODO: match arms/close */
-          None => state,
-          Some(turn) => (
-              match crate::turn::complete( turn,  { /* RT-TODO: match arms/close */
-              Err(message) => settle( state,  message ()),
-              Ok(turn_result) =>                   let error =
-                    if turn_result.finish.reason == crate::turn::Err {
-                      Some
-                        (option_value( turn_result.finish.detail, 
-                           "The model returned an error."))
-                    } else { None;
-                  settle( state,  error,  turn_result.tokens
-                    
-                      (option_bind( turn_result.usage (|usage|                            usage.cost_usd)))
-                    ())}}));
-  let state, next, locals == promote_next_locals( state);
-  list_iter(
-    (|text|       engine.events == engine.events
-        + vec![
-            (if crate::mini::is_compact_command( text,  { Compact }) else { New_session}),
-          ])
-    locals;
-  engine.shell_kill = None;
-  engine.interrupt_requested = false;
-  (match next { /* RT-TODO: match arms/close */ None => engine.thread_active == false , Some(_) => ()});
-  engine.engine_state = state;
-  engine.seq = engine.seq + 1;
-  let seq = engine.seq;
-  mutex_unlock( engine.mutex);
-  /* paint the settled frame first, then persist: a slow save
-     must not freeze the completed answer */
-  engine.on_frame seq( state);
-  if !prompt.shell { engine.on_settle request.session;
-  match next { /* RT-TODO: match arms/close */
-  Some(prompt) => engine_run_loop( engine,  prompt),
-  None => ()
-
-/* Start the turn thread for a Submit/Shell_submit action when
-   no loop is running; a running loop promotes queued work
-   itself after settle. */
-}})})}}}}}}}})}}}}}
-pub fn engine_maybe_start<T1: Clone + Drop>(engine: Engine, action: T1) {
-match action { /* RT-TODO: match arms/close */
-  Submit(_) , Shell_submit(_) =>       mutex_lock( engine.mutex);
-      let prompt =
-        if engine.thread_active { None
-        } else {
-          match engine.engine_state.queue.active { /* RT-TODO: match arms/close */
-          Some(prompt) =>               engine.thread_active = true;
-              engine.interrupt_requested = false;
-              Some(prompt)
-          None => None;
-      mutex_unlock engine.mutex;
-      option_iter
-        (|prompt|{            let _ = (thread_create( (engine_run_loop( engine)),  prompt)) })
-        prompt
-  _ => ()
-}}}}
-pub fn engine_submit<T1: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop>(engine: Engine, delivery: T1, shell: crate::platform::Shell, false_arg3: T3, text: T4)                                         {
-let action =
-    engine_mutate( engine (|state| submit_text( state,  delivery,  shell,  text)));
-  engine_maybe_start( engine,  action);
-  action
+        let mini = state.mini.clone();
+        let cursor = byte_cursor(mini.clone());
+        let catalog = catalog_hook()(mini.clone());
+        let open_menu = |mode: CompletionMode,
+                         at: i64,
+                         query: String,
+                         options: Vec<crate::mini_service::CompletionOption>| {
+            let menu = match state.completion.clone() {
+                Some(current)
+                    if current.completion_mode == mode
+                        && current.at == at
+                        && current.query == query =>
+                {
+                    crate::mini_service::menu_reconcile(
+                        current.menu,
+                        options.len() as i64,
+                    )
+                }
+                _ => crate::mini_service::menu_create(None),
+            };
+            State {
+                completion: Some(Completion {
+                    completion_mode: mode,
+                    at: at,
+                    query: query,
+                    options: options,
+                    menu: menu,
+                }),
+                ..state.clone()
+            }
+        };
+        let slash = crate::mini_service::slash_query(mini.input.clone(), cursor);
+        match (state.completion.clone(), slash) {
+            (Some(completion), None)
+                if completion.completion_mode == CompletionMode::Slash =>
+            {
+                State {
+                    completion: None,
+                    ..state
+                }
+            }
+            (_, Some((at, query))) => open_menu(
+                CompletionMode::Slash,
+                at,
+                query.clone(),
+                crate::mini_service::slash_candidates(
+                    query,
+                    catalog.commands.clone(),
+                ),
+            ),
+            (Some(completion), None)
+                if completion.completion_mode == CompletionMode::Mention =>
+            {
+                let at = completion.at;
+                let span = if cursor > at {
+                    string_sub(mini.input.clone(), at, cursor - at)
+                } else {
+                    "".to_string()
+                };
+                if cursor <= at || crate::tui_input::has_whitespace(&span) {
+                    State {
+                        completion: None,
+                        ..state
+                    }
+                } else {
+                    let query =
+                        string_sub(span.clone(), 1, string_length(span) - 1);
+                    open_menu(
+                        CompletionMode::Mention,
+                        at,
+                        query.clone(),
+                        crate::mini_service::mention_options(
+                            1000,
+                            query.clone(),
+                            catalog.agents.clone(),
+                            (catalog.find_files.clone())(
+                                crate::tui_util::strip_file_line_range(&query),
+                            ),
+                            catalog.references.clone(),
+                        ),
+                    )
+                }
+            }
+            (None, None) => {
+                match crate::mini_service::mention_query(
+                    mini.input.clone(),
+                    cursor,
+                ) {
+                    None => state,
+                    Some((at, query)) => open_menu(
+                        CompletionMode::Mention,
+                        at,
+                        query.clone(),
+                        crate::mini_service::mention_options(
+                            1000,
+                            query.clone(),
+                            catalog.agents.clone(),
+                            (catalog.find_files.clone())(
+                                crate::tui_util::strip_file_line_range(&query),
+                            ),
+                            catalog.references.clone(),
+                        ),
+                    ),
+                }
+            }
+            (Some(_), None) => state,
+        }
+    }
 }
-pub fn engine_step_key<T1: Clone + Drop>(engine: Engine, key: T1) {
-mutex_lock( engine.mutex);
-  let width, height == crate::mini::terminal_size ();
-  let state, action == step_key true width( height,  engine.engine_state,  key);
-  let state =
-    match action { /* RT-TODO: match arms/close */
-    Permission_reply(reply) => (
-        match engine.permission_waiters { /* RT-TODO: match arms/close */
-        [waiter, rest @ ..] => waiter.p_reply == Some (reply.decision, reply.message);
-            engine.permission_waiters = rest;
-            condition_broadcast engine.cond;
-            (match rest { /* RT-TODO: match arms/close */
-             [next, _ @ ..] => request_permission( state,  next.p_request),
-             [] => state}),
-        [] => state}),
-    Form_outcome(outcome) => (
-        match engine.form_waiters { /* RT-TODO: match arms/close */
-        [waiter, rest @ ..] => waiter.f_outcome == Some(outcome);
-            engine.form_waiters = rest;
-            condition_broadcast engine.cond;
-            (match rest { /* RT-TODO: match arms/close */
-             [next, _ @ ..] => { state with form_view = next.f_view, form_scroll: 0 },
-             [] => state}),
-        [] => state}), _ => state;
-  engine.engine_state = state;
-  engine.seq = engine.seq + 1;
-  let seq = engine.seq;
-  mutex_unlock engine.mutex;
-  engine.on_frame seq state;
-  (match action { /* RT-TODO: match arms/close */
-   Interrupt =>{  let _ = (engine_interrupt( engine)) },
-   Exit => engine_close( engine), _ => ()});
-  engine_maybe_start engine action;
-  action
-
-/* Adapt Runner_routing (catalog/auth resolution, package protocol
-   routing + real streaming transport) to the mini transport shape.
-   History is read from the session at call time, so the
-   just-submitted user message and all
-   settled turns are included, as the runner expects. */
-}}
-pub fn transport_of_runner<T2: Clone + Drop>(config: crate::config::Config, agent: crate::config::Agent, system: T2)                                         {
-|request, emit, _ask|{    let runner_request : crate::session_runner::request =
-    {
-      session_id = request.session_id;
-      agent;
-      model = request.model;
-      step = 1;
-      attempt = 1;
-      last_step = false;
-      system;
-      history = crate::session::history( request.session);
+pub fn cancel_completion(state: State) -> State {
+    match state.completion.clone() {
+        None => state,
+        Some(completion) => {
+            let mini = state.mini.clone();
+            let cursor = byte_cursor(mini.clone());
+            let input = string_sub(mini.input.clone(), 0, completion.at)
+                + &string_sub(
+                    mini.input.clone(),
+                    cursor,
+                    string_length(mini.input.clone()) - cursor,
+                );
+            State {
+                completion: None,
+                mini: crate::mini::State {
+                    cursor: codepoint_cursor(input.clone(), completion.at),
+                    input: input,
+                    ..mini
+                },
+                ..state
+            }
+        }
+    }
+}
+pub fn completion_move(state: State, dir: i64) -> State {
+    match state.completion.clone() {
+        None => state,
+        Some(completion) => State {
+            completion: Some(Completion {
+                menu: crate::mini_service::menu_move(
+                    completion.menu.clone(),
+                    completion.options.len() as i64,
+                    dir,
+                ),
+                ..completion
+            }),
+            ..state
+        },
+    }
+}
+pub fn select_mention(
+    state: State,
+    completion: Completion,
+    candidate: crate::mini_service::MentionCandidate,
+) -> State {
+    let mini = state.mini.clone();
+    let cursor = byte_cursor(mini.clone());
+    let after = string_sub(
+        mini.input.clone(),
+        cursor,
+        string_length(mini.input.clone()) - cursor,
+    );
+    let append = "@".to_string()
+        + &candidate.value
+        + if string_length(after.clone()) > 0 && after.as_bytes()[0] == b' ' {
+            ""
+        } else {
+            " "
+        };
+    let input = string_sub(mini.input.clone(), 0, completion.at)
+        + &append
+        + &after;
+    let start = codepoint_cursor(input.clone(), completion.at);
+    let text = "@".to_string() + &candidate.value;
+    let mention = crate::tui_input::Mention {
+        kind: match candidate.kind {
+            crate::mini_service::MentionKind::Mention_agent => {
+                crate::tui_input::MentionKind::Agent
+            }
+            crate::mini_service::MentionKind::Mention_file => {
+                crate::tui_input::MentionKind::File
+            }
+            crate::mini_service::MentionKind::Mention_reference => {
+                crate::tui_input::MentionKind::Reference
+            }
+        },
+        name: candidate.value.clone(),
+        start: start,
+        stop: start + crate::mini::codepoints(text.clone()).len() as i64,
+        text: text,
+        path: candidate.path.clone(),
     };
-  match crate::runner_routing::stream( emit,  config,  runner_request,  { /* RT-TODO: match arms/close */
-  Ok(_events) => Ok (),
-  Err(error) =>       set_structured_error (Some (crate::message::normalize_error( error.error)));
-      Err(error).error.message
-}) }
-
-} 
+    let mut mentions = list_filter(
+        |existing: crate::tui_input::Mention| {
+            !(existing.kind == mention.kind
+                && existing.name == mention.name
+                && existing.path == mention.path)
+        },
+        state.mentions.clone(),
+    );
+    mentions.push(mention);
+    State {
+        completion: None,
+        mentions: mentions,
+        mini: crate::mini::State {
+            cursor: start + crate::mini::codepoints(append).len() as i64,
+            input: input,
+            ..mini
+        },
+        ..state
+    }
+}
+pub fn expand_mention(
+    state: State,
+    completion: Completion,
+    candidate: crate::mini_service::MentionCandidate,
+) -> State {
+    let mini = state.mini.clone();
+    let cursor = byte_cursor(mini.clone());
+    let input = string_sub(mini.input.clone(), 0, completion.at)
+        + "@"
+        + &candidate.value
+        + &string_sub(
+            mini.input.clone(),
+            cursor,
+            string_length(mini.input.clone()) - cursor,
+        );
+    let state = State {
+        mini: crate::mini::State {
+            cursor: codepoint_cursor(
+                input.clone(),
+                completion.at + 1 + string_length(candidate.value.clone()),
+            ),
+            input: input,
+            ..mini
+        },
+        ..state
+    };
+    refresh_completion(state)
+}
+pub fn panel_all_entries(
+    state: State,
+    kind: PanelKind,
+) -> Vec<crate::mini_service::PanelEntry> {
+    let catalog = catalog_hook()(state.mini.clone());
+    let entry_of_item = |action: String, item: crate::mini_service::MenuItem| {
+        crate::mini_service::PanelEntry {
+            item: item,
+            action: action,
+        }
+    };
+    match kind {
+        PanelKind::Panel_command => {
+            crate::mini_service::command_panel_entries(
+                crate::mini_service::subagent_command_row(subagent_tab_list(
+                    state.clone(),
+                )),
+                state.pending.len() as i64,
+                string_concat(
+                    " ".to_string(),
+                    list_map(
+                        |queued: crate::mini_service::QueuedPrompt| queued.text,
+                        state.pending.clone(),
+                    ),
+                ),
+                catalog.variants.clone(),
+                "ctrl+t".to_string(),
+                "ctrl+l".to_string(),
+            )
+        }
+        PanelKind::Panel_agent => list_map(
+            |item: crate::mini_service::MenuItem| {
+                entry_of_item("agent.select".to_string(), item)
+            },
+            crate::mini_service::agent_menu(
+                Some(state.mini.agent.clone()),
+                catalog.agents.clone(),
+            ),
+        ),
+        PanelKind::Panel_model => {
+            let current = if state.mini.model == "" {
+                None
+            } else {
+                Some(crate::model_ref::ModelRef {
+                    provider_id: state.mini.provider.clone(),
+                    model_id: state.mini.model.clone(),
+                    variant: state.mini.variant.clone(),
+                })
+            };
+            list_map(
+                |item: crate::mini_service::MenuItem| {
+                    entry_of_item("model.select".to_string(), item)
+                },
+                crate::mini_service::model_menu(
+                    current,
+                    catalog.providers.clone().unwrap_or_default(),
+                ),
+            )
+        }
+        PanelKind::Panel_variant => list_map(
+            |item: crate::mini_service::MenuItem| {
+                entry_of_item("variant.select".to_string(), item)
+            },
+            crate::mini_service::variant_menu(
+                state.mini.variant.clone(),
+                catalog.variants.clone(),
+            ),
+        ),
+        PanelKind::Panel_settings => {
+            crate::mini_service::settings_panel_entries(
+                state.mini.options.clone(),
+            )
+        }
+        PanelKind::Panel_queued => {
+            crate::mini_service::queued_panel_entries(state.pending.clone())
+        }
+        PanelKind::Panel_subagent => {
+            crate::mini_service::subagent_panel_entries(
+                state.subagent_active,
+                match state.inspector.clone() {
+                    Some((session_id, _scroll)) => Some(session_id),
+                    None => None,
+                },
+                subagent_tab_list(state.clone()),
+            )
+        }
+    }
+}
+pub fn open_panel(state: State, kind: PanelKind) -> State {
+    let entries = panel_all_entries(state.clone(), kind.clone());
+    let menu = crate::mini_service::menu_create(Some(panel_limit(kind.clone())));
+    let menu = match kind.clone() {
+        PanelKind::Panel_agent
+        | PanelKind::Panel_model
+        | PanelKind::Panel_variant => {
+            fn find(
+                index: i64,
+                rest: Vec<crate::mini_service::PanelEntry>,
+            ) -> Option<i64> {
+                match rest.split_first() {
+                    None => None,
+                    Some((entry, _tail)) if entry.item.current => Some(index),
+                    Some((_, tail)) => find(index + 1, tail.to_vec()),
+                }
+            }
+            match find(0, entries.clone()) {
+                Some(index) => crate::mini_service::menu_reveal(
+                    menu,
+                    entries.len() as i64,
+                    index,
+                ),
+                None => menu,
+            }
+        }
+        _ => menu,
+    };
+    State {
+        completion: None,
+        panel: Some(sync_panel_group(
+            None,
+            Panel {
+                panel_kind: kind,
+                panel_query: "".to_string(),
+                panel_menu: menu,
+                panel_group: crate::mini_service::empty_group_state(),
+                panel_total: entries.len() as i64,
+                panel_entries: entries,
+            },
+        )),
+        ..state
+    }
+}
+pub fn install_open_settings_panel() {
+    set_open_settings_panel(std::sync::Arc::new(|state: State| {
+        open_panel(state, PanelKind::Panel_settings)
+    }));
+}
+pub fn refresh_panel(limit: Option<i64>, state: State) -> State {
+    match state.panel.clone() {
+        None => state,
+        Some(panel) => {
+            let all = panel_all_entries(state.clone(), panel.panel_kind.clone());
+            let entries = crate::mini_service::match_panel(
+                panel.panel_query.clone(),
+                all.clone(),
+            );
+            State {
+                panel: Some(sync_panel_group(
+                    limit,
+                    Panel {
+                        panel_total: all.len() as i64,
+                        panel_menu: crate::mini_service::menu_reconcile(
+                            panel.panel_menu.clone(),
+                            entries.len() as i64,
+                        ),
+                        panel_entries: entries,
+                        ..panel
+                    },
+                )),
+                ..state
+            }
+        }
+    }
+}
+pub fn close_panel(state: State) -> State {
+    State {
+        panel: None,
+        ..state
+    }
+}
+pub fn footer_status(state: State) -> String {
+    let mini = state.mini.clone();
+    let separator = if mini.options.mono {
+        " - ".to_string()
+    } else {
+        " \u{00b7} ".to_string()
+    };
+    let mut details = vec![
+        if is_running(state.clone()) {
+            "running".to_string()
+        } else {
+            "idle".to_string()
+        },
+        "agent ".to_string() + &mini.agent,
+    ];
+    if mini.model != "" {
+        details.push(
+            mini.model.clone()
+                + &match mini.variant.clone() {
+                    Some(variant) if variant != "" => {
+                        " ".to_string() + &variant
+                    }
+                    _ => "".to_string(),
+                },
+        );
+    }
+    match state.usage.tracker_last.clone() {
+        None => (),
+        Some(usage) => {
+            if usage.usage_tokens > 0 {
+                details.push(crate::mini::context_usage_text(
+                    usage.usage_tokens,
+                    usage.usage_percent,
+                ));
+            }
+            match usage.usage_cache_hit.clone() {
+                Some(hit) => details.push(hit + "% cache"),
+                None => (),
+            }
+            match crate::mini::usage_cost_text(usage) {
+                Some(cost) => details.push(cost),
+                None => (),
+            }
+        }
+    }
+    if !state.pending.is_empty() {
+        details.push(format!("{} pending", state.pending.len()));
+    }
+    let active = crate::mini_service::subagent_running_count(
+        subagent_tab_list(state.clone()),
+    );
+    if active > 0 {
+        details.push(
+            format!("{} subagent", active)
+                + if active == 1 { "" } else { "s" },
+        );
+    }
+    string_concat(separator, details)
+}
+pub fn select_completion(
+    state: State,
+    delivery: Option<crate::mini_service::Delivery>,
+) -> (State, Action) {
+    match state.completion.clone() {
+        None => (state, Action::Continue),
+        Some(completion) => {
+            match list_nth_opt(
+                completion.options.clone(),
+                completion.menu.selected,
+            ) {
+                None => (state, Action::Continue),
+                Some(crate::mini_service::CompletionOption::Mention_option(
+                    candidate,
+                )) => (
+                    select_mention(state, completion, candidate),
+                    Action::Continue,
+                ),
+                Some(crate::mini_service::CompletionOption::Slash_option {
+                    name,
+                    action,
+                    ..
+                }) => {
+                    let mini = state.mini.clone();
+                    match action.clone() {
+                        Some(action_name) if action_name == "Editor" => {
+                            let arguments = match parse_slash_head(
+                                mini.input.clone(),
+                            ) {
+                                Some((head, arguments))
+                                    if string_lowercase_ascii(head.clone())
+                                        == "editor" =>
+                                {
+                                    arguments
+                                }
+                                _ => mini.input.clone(),
+                            };
+                            (
+                                State {
+                                    completion: None,
+                                    mini: crate::mini::State {
+                                        cursor: crate::mini::codepoints(
+                                            arguments.clone(),
+                                        )
+                                        .len() as i64,
+                                        input: arguments,
+                                        ..mini
+                                    },
+                                    ..state
+                                },
+                                Action::Editor,
+                            )
+                        }
+                        Some(action_name)
+                            if action_name == "Settings"
+                                && mini.mode != crate::mini::Mode::Shell =>
+                        {
+                            (
+                                open_panel(
+                                    cancel_completion(state),
+                                    PanelKind::Panel_settings,
+                                ),
+                                Action::Settings,
+                            )
+                        }
+                        _ => {
+                            let shell = mini.mode == crate::mini::Mode::Shell;
+                            let head = parse_slash_head(mini.input.clone());
+                            let local = !shell
+                                && (name == "new"
+                                    || crate::mini::is_exit_command(
+                                        "/".to_string() + &name,
+                                    ));
+                            let separator = if !shell
+                                && !local
+                                && head.is_some()
+                                && match head.clone() {
+                                    Some((head_name, _args)) => {
+                                        let at = 1
+                                            + string_length(head_name);
+                                        at < string_length(mini.input.clone())
+                                            && (mini.input.as_bytes()
+                                                [at as usize]
+                                                == b' '
+                                                || mini.input.as_bytes()
+                                                    [at as usize]
+                                                    == b'\t'
+                                                || mini.input.as_bytes()
+                                                    [at as usize]
+                                                    == b'\n'
+                                                || mini.input.as_bytes()
+                                                    [at as usize]
+                                                    == b'\r')
+                                    }
+                                    None => false,
+                                } {
+                                "".to_string()
+                            } else {
+                                " ".to_string()
+                            };
+                            let inserted =
+                                "/".to_string() + &name + &separator;
+                            let cursor = byte_cursor(mini.clone());
+                            let delete_to = if shell || head.is_none() {
+                                cursor
+                            } else if local {
+                                string_length(mini.input.clone())
+                            } else {
+                                match head.clone() {
+                                    Some((head_name, _args)) => {
+                                        1 + string_length(head_name)
+                                    }
+                                    None => cursor,
+                                }
+                            };
+                            let input = inserted.clone()
+                                + &string_sub(
+                                    mini.input.clone(),
+                                    delete_to,
+                                    string_length(mini.input.clone())
+                                        - delete_to,
+                                );
+                            let state = State {
+                                completion: None,
+                                leader: false,
+                                mini: crate::mini::State {
+                                    cursor: crate::mini::codepoints(
+                                        inserted.clone(),
+                                    )
+                                    .len() as i64,
+                                    input: input.clone(),
+                                    ..mini.clone()
+                                },
+                                ..state
+                            };
+                            if shell {
+                                (state, Action::Continue)
+                            } else {
+                                let state = State {
+                                    mini: crate::mini::State {
+                                        input: "".to_string(),
+                                        cursor: 0,
+                                        mode: crate::mini::Mode::Normal,
+                                        notice: "".to_string(),
+                                        ..state.mini.clone()
+                                    },
+                                    ..state
+                                };
+                                submit_text(
+                                    state,
+                                    delivery,
+                                    false,
+                                    None,
+                                    input,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+pub fn complete_completion(
+    state: State,
+    delivery: Option<crate::mini_service::Delivery>,
+) -> (State, Action) {
+    match state.completion.clone() {
+        None => (state, Action::Continue),
+        Some(completion) => {
+            match list_nth_opt(
+                completion.options.clone(),
+                completion.menu.selected,
+            ) {
+                Some(crate::mini_service::CompletionOption::Mention_option(
+                    candidate,
+                )) if candidate.directory => (
+                    expand_mention(state, completion, candidate),
+                    Action::Continue,
+                ),
+                None
+                    if completion.completion_mode
+                        == CompletionMode::Slash =>
+                {
+                    (
+                        State {
+                            completion: None,
+                            ..state
+                        },
+                        Action::Continue,
+                    )
+                }
+                _ => select_completion(state, delivery),
+            }
+        }
+    }
+}
+pub fn panel_select(
+    state: State,
+    entry: crate::mini_service::PanelEntry,
+) -> (State, Action) {
+    let mini = state.mini.clone();
+    match entry.action.as_str() {
+        "agent" => (open_panel(state, PanelKind::Panel_agent), Action::Continue),
+        "model" => (open_panel(state, PanelKind::Panel_model), Action::Continue),
+        "variant.list" => (
+            open_panel(state, PanelKind::Panel_variant),
+            Action::Continue,
+        ),
+        "settings" => (open_settings_panel()(state), Action::Settings),
+        "queued" => (
+            open_panel(state, PanelKind::Panel_queued),
+            Action::Continue,
+        ),
+        "subagent" => (
+            open_panel(
+                State {
+                    subagent_active: true,
+                    ..state
+                },
+                PanelKind::Panel_subagent,
+            ),
+            Action::Continue,
+        ),
+        "subagent.select" => (
+            State {
+                inspector: Some((entry.item.value.clone(), 0)),
+                ..close_panel(state)
+            },
+            Action::Continue,
+        ),
+        "editor" => (close_panel(state), Action::Editor),
+        "status" => {
+            let status = footer_status(state.clone());
+            (
+                State {
+                    mini: crate::mini::State {
+                        notice: status.clone(),
+                        ..mini
+                    },
+                    ..close_panel(state)
+                },
+                Action::Status(status),
+            )
+        }
+        "variant.cycle" => {
+            let catalog = catalog_hook()(mini.clone());
+            let variant = crate::mini_service::cycle_variant(
+                mini.variant.clone(),
+                catalog.variants.clone(),
+            );
+            (
+                State {
+                    mini: crate::mini::State {
+                        variant: variant.clone(),
+                        ..mini
+                    },
+                    ..close_panel(state)
+                },
+                Action::Variant_select(variant),
+            )
+        }
+        "clear" => (close_panel(state), Action::Clear_screen),
+        "exit" => {
+            let (state, _abort) = close(close_panel(state));
+            (state, Action::Exit)
+        }
+        "slash" => {
+            let text = "/".to_string() + &entry.item.value;
+            let state = State {
+                mini: crate::mini::State {
+                    input: "".to_string(),
+                    cursor: 0,
+                    notice: "".to_string(),
+                    ..mini
+                },
+                ..close_panel(state)
+            };
+            submit_text(state, None, false, None, text)
+        }
+        "agent.select" => (
+            State {
+                mini: crate::mini::State {
+                    agent: entry.item.value.clone(),
+                    ..mini
+                },
+                ..close_panel(state)
+            },
+            Action::Agent_select(entry.item.value.clone()),
+        ),
+        "model.select" => match string_index_opt(entry.item.value.clone(), b'/') {
+            None => (close_panel(state), Action::Continue),
+            Some(split) => {
+                let provider =
+                    string_sub(entry.item.value.clone(), 0, split);
+                let model = string_sub(
+                    entry.item.value.clone(),
+                    split + 1,
+                    string_length(entry.item.value.clone()) - split - 1,
+                );
+                (
+                    State {
+                        mini: crate::mini::State {
+                            provider: provider.clone(),
+                            model: model.clone(),
+                            variant: None,
+                            ..mini
+                        },
+                        ..close_panel(state)
+                    },
+                    Action::Model_select(provider, model),
+                )
+            }
+        },
+        "variant.select" => {
+            let variant = if entry.item.value == "" {
+                None
+            } else {
+                Some(entry.item.value.clone())
+            };
+            (
+                State {
+                    mini: crate::mini::State {
+                        variant: variant.clone(),
+                        ..mini
+                    },
+                    ..close_panel(state)
+                },
+                Action::Variant_select(variant),
+            )
+        }
+        "queued.select" => {
+            let queued = list_find_opt(
+                |item: crate::mini_service::QueuedPrompt| {
+                    item.message_id == entry.item.value.clone()
+                },
+                state.pending.clone(),
+            );
+            match queued {
+                None => (refresh_panel(None, state), Action::Continue),
+                Some(queued) => {
+                    let state = match queued.delivery.clone() {
+                        crate::mini_service::Delivery::Queue => {
+                            steer_pending(state, queued.message_id.clone())
+                        }
+                        crate::mini_service::Delivery::Steer => {
+                            queue_pending(state, queued.message_id.clone())
+                        }
+                    };
+                    (
+                        close_panel(state),
+                        Action::Queued(queued.delivery.clone()),
+                    )
+                }
+            }
+        }
+        action
+            if string_length(action.to_string()) > 8
+                && string_sub(action.to_string(), 0, 8) == "setting:" =>
+        {
+            let key = string_sub(
+                action.to_string(),
+                8,
+                string_length(action.to_string()) - 8,
+            );
+            let options = crate::mini_service::apply_setting(
+                mini.options.clone(),
+                key.clone(),
+                1,
+            );
+            (
+                refresh_panel(
+                    None,
+                    State {
+                        mini: crate::mini::State {
+                            options: options,
+                            notice: "settings updated".to_string(),
+                            ..mini
+                        },
+                        ..state
+                    },
+                ),
+                Action::Setting_changed(key),
+            )
+        }
+        _ => (close_panel(state), Action::Continue),
+    }
+}

@@ -36,7 +36,7 @@ pub fn driver_connect(driver: Driver, connection: Connection) {
         };
         inner.instance = Some(hello.instance.clone());
         inner.connection = Some(connection.clone());
-        let listed = match crate::json::find("processes".to_string(), hello.raw.clone())
+        let listed = match crate::json::find("processes", &hello.raw)
         {
             Some(crate::json::Json::Array(items)) => items,
             _ => vec![],
@@ -246,20 +246,20 @@ fn driver_handle(driver: Driver, connection: Connection, json: crate::json::Json
             if let Some(process) = inner.processes.get(&id).cloned() {
                 let offset =
                     int_field(json.clone(), "offset".to_string()).unwrap_or(0);
-                let data = match crate::json::find("data".to_string(), json.clone())
+                let data = match crate::json::find("data", &json)
                 {
                     Some(crate::json::Json::String(encoded)) => {
-                        base64_decode(encoded).unwrap_or_default()
+                        base64_decode(&encoded).unwrap_or_default()
                     }
-                    _ => "".to_string(),
+                    _ => vec![],
                 };
                 let mut process_inner = process.inner.lock();
                 if offset <= process_inner.delivered {
                     let skip = (process_inner.delivered - offset) as usize;
                     if skip < data.len() {
-                        let fresh = data[skip..].to_string();
+                        let fresh = data[skip..].to_vec();
                         process_inner.delivered += fresh.len() as i64;
-                        process_inner.output.push_str(&fresh);
+                        process_inner.output.extend_from_slice(&fresh);
                         if let Some(on_output) = inner.on_output.clone() {
                             on_output(
                                 id.clone(),
@@ -358,7 +358,7 @@ pub fn driver_start(
             started_error: None,
             exit: None,
             delivered: 0,
-            output: String::new(),
+            output: vec![],
         })),
     };
     driver
@@ -487,7 +487,7 @@ pub fn driver_release(driver: Driver, id: String) {
 pub fn driver_stdin(
     driver: Driver,
     id: String,
-    data: Option<String>,
+    data: Option<Vec<u8>>,
 ) -> Result<(), String> {
     let (connection, machine) = {
         let inner = driver.inner.lock();
@@ -516,7 +516,7 @@ pub fn driver_stdin(
                     "data".to_string(),
                     match &data {
                         Some(bytes) => crate::json::Json::String(
-                            base64_encode(bytes.clone()),
+                            base64_encode(bytes),
                         ),
                         None => crate::json::Json::Null,
                     },
@@ -526,7 +526,7 @@ pub fn driver_stdin(
     );
     match reply {
         Some(reply) => {
-            match crate::json::find("ok".to_string(), reply.clone()) {
+            match crate::json::find("ok", &reply) {
                 Some(crate::json::Json::Bool(true)) => Ok(()),
                 _ => Err(string_field(reply, "message".to_string())
                     .unwrap_or_else(|| "stdin failed".to_string())),
@@ -557,10 +557,10 @@ pub fn driver_wait_exit(
     }
 }
 
-pub fn driver_output(driver: Driver, id: String) -> String {
+pub fn driver_output(driver: Driver, id: String) -> Vec<u8> {
     let inner = driver.inner.lock();
     match inner.processes.get(&id).cloned() {
         Some(process) => process.inner.lock().output.clone(),
-        None => "".to_string(),
+        None => vec![],
     }
 }

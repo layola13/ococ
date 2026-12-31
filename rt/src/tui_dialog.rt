@@ -12,6 +12,14 @@ pub mod p05;
 pub use p05::*;
 pub mod p06;
 pub use p06::*;
+pub mod p07;
+pub use p07::*;
+pub mod p08;
+pub mod p09;
+pub mod p10;
+pub use p08::*;
+pub use p09::*;
+pub use p10::*;
 // RT-TODO: OCaml stdlib shims (copy-phase names); compile phase replaces
 // with std equivalents / inlines them. Semantics follow OCaml stdlib.
 pub fn list_map<A: Clone + Drop, B: Clone + Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
@@ -37,8 +45,8 @@ pub fn list_nth_opt<A: Clone + Drop>(xs: Vec<A>, n: i64) -> Option<A> { if n < 0
 pub fn list_nth<A: Clone + Drop>(xs: Vec<A>, n: i64) -> A { xs.into_iter().nth(n as usize).unwrap_or_else(|| panic!("Failure(\"nth\")")) }
 pub fn list_init<A: Clone + Drop, F: Fn(i64) -> A + Drop>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
 pub fn list_concat_map<A: Clone + Drop, B: Clone + Drop, F: Fn(A) -> Vec<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().flat_map(f).collect() }
-pub fn list_sort<A: Clone + Drop + Ord, F: Fn(A, A) -> i64 + Drop>(cmp: F, xs: Vec<A>) -> Vec<A> { let mut v = xs; v.sort_by(|a, b| match cmp(a.clone(), b.clone()) { x if x < 0 => std::cmp::Ordering::Less, x if x > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); v }
-pub fn list_stable_sort<A: Clone + Drop + Ord, F: Fn(A, A) -> i64 + Drop>(cmp: F, xs: Vec<A>) -> Vec<A> { list_sort(cmp, xs) }
+pub fn list_sort<A: Clone + Drop, F: Fn(A, A) -> i64 + Drop>(cmp: F, xs: Vec<A>) -> Vec<A> { let mut v = xs; v.sort_by(|a, b| match cmp(a.clone(), b.clone()) { x if x < 0 => std::cmp::Ordering::Less, x if x > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); v }
+pub fn list_stable_sort<A: Clone + Drop, F: Fn(A, A) -> i64 + Drop>(cmp: F, xs: Vec<A>) -> Vec<A> { list_sort(cmp, xs) }
 pub fn list_append<A: Clone + Drop>(a: Vec<A>, b: Vec<A>) -> Vec<A> { let mut v = a; v.extend(b); v }
 pub fn list_rev_append<A: Clone + Drop>(a: Vec<A>, b: Vec<A>) -> Vec<A> { let mut v: Vec<A> = a.into_iter().rev().collect(); v.extend(b); v }
 pub fn list_concat<A: Clone + Drop>(xss: Vec<Vec<A>>) -> Vec<A> { xss.into_iter().flatten().collect() }
@@ -185,3 +193,26 @@ pub fn bytes_length(s: String) -> i64 { s.len() as i64 }
 pub fn bytes_of_string(s: String) -> String { s }
 pub fn bytes_create(n: i64) -> String { String::from_utf8(vec![0u8; n as usize]).unwrap_or_default() }
 pub fn printf_sprintf_rt<A: Clone + Drop>(a: A) -> String { let _ = a; panic!("RT-STUB: printf_sprintf garbled call site") }
+
+// Round-4 helpers (OCaml Stdlib max/min/compare + Hashtbl.find).
+pub fn max<T: Clone + Drop + Ord>(a: T, b: T) -> T { if a >= b { a } else { b } }
+pub fn min<T: Clone + Drop + Ord>(a: T, b: T) -> T { if a <= b { a } else { b } }
+pub fn compare<T: Clone + Drop + Ord>(a: T, b: T) -> i64 { match a.cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn hashtbl_find<K: Clone + Drop + std::hash::Hash + Eq, V: Clone + Drop>(t: std::collections::HashMap<K, V>, k: K) -> V { t.get(&k).cloned().unwrap_or_else(|| panic!("Not_found")) }
+pub fn string_cat(a: String, b: String) -> String { format!("{}{}", a, b) }
+pub fn utf8_decode_length(s: String, pos: i64) -> i64 {
+    if pos < 0 || pos >= s.len() as i64 {
+        0
+    } else {
+        let b = s.as_bytes()[pos as usize];
+        if b < 0x80 {
+            1
+        } else if b < 0xE0 {
+            2
+        } else if b < 0xF0 {
+            3
+        } else {
+            4
+        }
+    }
+}

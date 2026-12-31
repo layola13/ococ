@@ -120,7 +120,7 @@ pub fn opencode_snapshot(catalog: &crate::models_catalog::Catalog) -> Option<cra
 
 pub fn settings_api_key(snapshot: &crate::models_catalog::Snapshot) -> Option<String> {
     match &snapshot.provider.settings {
-        Some(settings) => match crate::json::find("apiKey", settings.clone()) {
+        Some(settings) => match crate::json::find("apiKey", &settings) {
             Some(crate::json::Json::String(key)) => Some(key),
             _ => None,
         },
@@ -526,7 +526,7 @@ pub fn decode_fetch_response(
             true,
             response.body.clone(),
         ) {
-            Err(error) => Err(crate::json::error_to_string(error)),
+            Err(error) => Err(crate::json::error_to_string(&error)),
             Ok((_, _, 0)) => Ok(FetchOutcome::Empty_catalog),
             Ok((catalog, date_costs, _)) => Ok(FetchOutcome::Updated {
                 catalog,

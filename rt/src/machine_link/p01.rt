@@ -1,9 +1,12 @@
 // Ported from lib/machine_link.ml (ococ 0.1.249).
 // Part p01: bytes/base64, SHA-1, identity, AES-256-GCM, join string.
-// RT-TODO: OCaml byte strings (keys, ciphertext) ride in Rattle
-// String, which is UTF-8 invariant; lossy conversions at the
-// edges corrupt non-UTF-8 bytes. A Vec<u8> representation pass
-// is needed before this is wire-correct.
+// Byte fidelity: OCaml byte strings (keys, ciphertext, digests)
+// are Vec<u8> / &[u8] here end to end. String appears only at
+// true text boundaries (base64/hex/JSON encodings). The one
+// remaining String bridge is crate::x25519, whose String is a
+// latin-1 char-per-byte encoding (byte_at masks codepoints to
+// 8 bits, encode maps bytes to chars), so the bridge below is
+// byte-exact; that module switching to &[u8] would remove it.
 use super::*;
 
 // Machine link: join strings, Noise XX handshake, framed transport,
@@ -27,16 +30,14 @@ pub const close_code: i64 = 1008;
 
 // --- bytes / base64url ---
 
-pub fn random_bytes(count: i64) -> String {
-    String::from_utf8_lossy(&crate::platform::process::random_bytes(count)).into_owned()
+pub fn random_bytes(count: i64) -> Vec<u8> {
+    crate::platform::process::random_bytes(count)
 }
 
 pub const b64url_alphabet: &str =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-pub fn base64url_encode(text: String) -> String {
-    let bytes = text.as_bytes();
-    let alphabet = b64url_alphabet.as_bytes();
+fn base64_encode_with(alphabet: &[u8], bytes: &[u8], pad: bool) -> String {
     let mut buf: Vec<u8> = vec![];
     let mut i = 0usize;
     while i < bytes.len() {
@@ -55,21 +56,30 @@ pub fn base64url_encode(text: String) -> String {
         buf.push(alphabet[(((a & 3) << 4) | (b >> 4)) as usize]);
         if i + 1 < bytes.len() {
             buf.push(alphabet[(((b & 15) << 2) | (c >> 6)) as usize]);
+        } else if pad {
+            buf.push(b'=');
         }
         if i + 2 < bytes.len() {
             buf.push(alphabet[(c & 63) as usize]);
+        } else if pad {
+            buf.push(b'=');
         }
         i += 3;
     }
-    String::from_utf8_lossy(&buf).into_owned()
+    // Alphabet and '=' are ASCII: exact, not lossy.
+    String::from_utf8(buf).unwrap_or_default()
 }
 
-pub fn base64url_decode(text: String) -> Option<String> {
+pub fn base64url_encode(bytes: &[u8]) -> String {
+    base64_encode_with(b64url_alphabet.as_bytes(), bytes, false)
+}
+
+fn base64_decode_with(alphabet: &[u8], text: &str) -> Option<Vec<u8>> {
     let mut buf: Vec<u8> = vec![];
     let mut acc = 0i64;
     let mut bits = 0i64;
     for c in text.bytes() {
-        let v = b64url_alphabet.bytes().position(|a| a == c)? as i64;
+        let v = alphabet.iter().position(|a| *a == c)? as i64;
         acc = (acc << 6) | v;
         bits += 6;
         if bits >= 8 {
@@ -78,74 +88,162 @@ pub fn base64url_decode(text: String) -> Option<String> {
             acc &= (1 << bits) - 1;
         }
     }
-    Some(String::from_utf8_lossy(&buf).into_owned())
+    Some(buf)
 }
 
-pub fn base64_encode(text: String) -> String {
-    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".as_bytes();
-    let bytes = text.as_bytes();
-    let mut buf: Vec<u8> = vec![];
-    let mut i = 0usize;
-    while i < bytes.len() {
-        let a = bytes[i] as i64;
-        let b = if i + 1 < bytes.len() {
-            bytes[i + 1] as i64
-        } else {
-            0
-        };
-        let c = if i + 2 < bytes.len() {
-            bytes[i + 2] as i64
-        } else {
-            0
-        };
-        buf.push(alphabet[(a >> 2) as usize]);
-        buf.push(alphabet[(((a & 3) << 4) | (b >> 4)) as usize]);
-        buf.push(if i + 1 < bytes.len() {
-            alphabet[(((b & 15) << 2) | (c >> 6)) as usize]
-        } else {
-            b'='
-        });
-        buf.push(if i + 2 < bytes.len() {
-            alphabet[(c & 63) as usize]
-        } else {
-            b'='
-        });
-        i += 3;
+pub fn base64url_decode(text: &str) -> Option<Vec<u8>> {
+    base64_decode_with(b64url_alphabet.as_bytes(), text)
+}
+
+pub fn base64_encode(bytes: &[u8]) -> String {
+    base64_encode_with(
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+        bytes,
+        true,
+    )
+}
+
+// Http_server.base64_decode semantics: '=' and whitespace are
+// stripped first, any other non-alphabet byte fails.
+pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let clean: String = text
+        .chars()
+        .filter(|c| !matches!(c, '=' | '\n' | '\r' | ' '))
+        .collect();
+    base64_decode_with(
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+        &clean,
+    )
+}
+
+// SHA-256 (FIPS 180-4) over arbitrary bytes, raw digest out.
+// provider_bedrock::sha256_raw is &str -> lossy String, so the
+// Noise handshake cannot use it for chaining keys / hashes.
+pub fn sha256(message: &[u8]) -> Vec<u8> {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b,
+        0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
+        0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7,
+        0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
+        0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152,
+        0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+        0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
+        0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08,
+        0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f,
+        0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+        0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    ];
+    let length = message.len();
+    let padded_length = ((length + 9 + 63) / 64) * 64;
+    let mut padded = vec![0u8; padded_length];
+    padded[..length].copy_from_slice(message);
+    padded[length] = 0x80;
+    let bit_length = (length as u64) * 8;
+    for i in 0..8 {
+        padded[padded_length - 1 - i] =
+            ((bit_length >> (i * 8)) & 0xff) as u8;
     }
-    String::from_utf8_lossy(&buf).into_owned()
+    let mut w = [0u32; 64];
+    for block in 0..padded_length / 64 {
+        for i in 0..16 {
+            let o = block * 64 + i * 4;
+            w[i] = ((padded[o] as u32) << 24)
+                | ((padded[o + 1] as u32) << 16)
+                | ((padded[o + 2] as u32) << 8)
+                | (padded[o + 3] as u32);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7)
+                ^ w[i - 15].rotate_right(18)
+                ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17)
+                ^ w[i - 2].rotate_right(19)
+                ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7].wrapping_add(s1));
+        }
+        let (mut a, mut b, mut c, mut d) = (h[0], h[1], h[2], h[3]);
+        let (mut e, mut f, mut g, mut hh) = (h[4], h[5], h[6], h[7]);
+        for i in 0..64 {
+            let s1 =
+                e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch.wrapping_add(K[i].wrapping_add(w[i])));
+            let s0 =
+                a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ ((a & c) ^ (b & c));
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+    let mut out = vec![0u8; 32];
+    for (i, word) in h.iter().enumerate() {
+        for j in 0..4 {
+            out[i * 4 + j] = ((word >> ((3 - j) * 8)) & 0xff) as u8;
+        }
+    }
+    out
 }
 
-pub fn base64_decode(text: String) -> Option<String> {
-    crate::http_server::base64_decode(text)
+pub fn hmac_sha256(key: &[u8], message: &[u8]) -> Vec<u8> {
+    let mut key_block = if key.len() > 64 {
+        sha256(key)
+    } else {
+        key.to_vec()
+    };
+    key_block.resize(64, 0);
+    let inner: Vec<u8> = key_block.iter().map(|c| c ^ 0x36).collect();
+    let outer: Vec<u8> = key_block.iter().map(|c| c ^ 0x5c).collect();
+    let mut inner_msg = inner;
+    inner_msg.extend_from_slice(message);
+    let mut outer_msg = outer;
+    outer_msg.extend_from_slice(&sha256(&inner_msg));
+    sha256(&outer_msg)
 }
 
-pub fn sha256(text: String) -> String {
-    crate::provider_bedrock::sha256_raw(text)
-}
-
-pub fn hmac_sha256(key: String, message: String) -> String {
-    crate::provider_bedrock::hmac_sha256(key, message)
-}
-
-pub fn constant_time_equal(a: String, b: String) -> bool {
+pub fn constant_time_equal(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }
     let mut diff = 0u8;
     for i in 0..a.len() {
-        diff |= a.as_bytes()[i] ^ b.as_bytes()[i];
+        diff |= a[i] ^ b[i];
     }
     diff == 0
 }
 
 // --- SHA-1 (RFC 6455 accept key only) ---
 
-pub fn sha1(text: String) -> String {
+pub fn sha1(text: &[u8]) -> Vec<u8> {
     let mut h: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
     let length = text.len();
     let padded_length = ((length + 9 + 63) / 64) * 64;
     let mut padded = vec![0u8; padded_length];
-    padded[..length].copy_from_slice(text.as_bytes());
+    padded[..length].copy_from_slice(text);
     padded[length] = 0x80;
     let bit_length = (length as u64) * 8;
     for i in 0..8 {
@@ -198,52 +296,123 @@ pub fn sha1(text: String) -> String {
             out[i * 4 + j] = ((h[i] >> ((3 - j) * 8)) & 0xff) as u8;
         }
     }
-    String::from_utf8_lossy(&out).into_owned()
+    out
 }
 
 // --- openssl raw-key operations (identity.ts / x25519.ts) ---
 
-// RT-STUB: subprocess (openssl CLI) until the C shim lands
-// (rt/C-SHIM.md); loud panic, never fake success.
-pub fn run_openssl(_args: Vec<String>, _stdin: String) -> Option<String> {
-    panic!("RT-STUB run_openssl (subprocess)")
+// openssl CLI through the C shim: stdin/stdout are raw bytes
+// (DER keys, signatures), stderr is drained and discarded, a
+// nonzero exit or spawn failure is None, as in OCaml.
+pub fn run_openssl(args: Vec<String>, stdin: &[u8]) -> Option<Vec<u8>> {
+    use std::io::{Read, Write};
+    use std::os::unix::io::FromRawFd;
+    let mut argv = vec!["openssl".to_string()];
+    argv.extend(args);
+    let child = crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv,
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Pipe,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Pipe,
+    })
+    .ok()?;
+    let mut stdin_file =
+        unsafe { std::fs::File::from_raw_fd(child.stdin?) };
+    let mut stdout_file =
+        unsafe { std::fs::File::from_raw_fd(child.stdout?) };
+    let mut stderr_file =
+        unsafe { std::fs::File::from_raw_fd(child.stderr?) };
+    let _ = stdin_file.write_all(stdin);
+    drop(stdin_file);
+    // Drain stderr on a thread so a chatty openssl cannot block
+    // on a full pipe while we read stdout.
+    let drain = std::thread::spawn(move || {
+        let mut sink = Vec::new();
+        let _ = stderr_file.read_to_end(&mut sink);
+    });
+    let mut out = Vec::new();
+    let read_ok = stdout_file.read_to_end(&mut out).is_ok();
+    drop(stdout_file);
+    let _ = drain.join();
+    match child.wait() {
+        Ok(crate::cshim::ExitStatus::Exited(0)) if read_ok => Some(out),
+        _ => None,
+    }
 }
 
 pub fn with_temp_file<T: Drop>(
-    contents: String,
+    contents: &[u8],
     f: std::sync::Arc<dyn Fn(String) -> T + Send + Sync + Drop>,
 ) -> T {
-    // RT-STUB: Filename.open_temp_file + Unix.chmod/unlink until
-    // the C shim lands; loud panic, never fake success.
-    let _ = (contents, f);
-    panic!("RT-STUB with_temp_file (temp file)")
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    // Filename.open_temp_file "opencode-machine-" ".der" +
+    // chmod 0o600, unlink on both paths. The random suffix is
+    // hex text; the file contents stay raw bytes.
+    let suffix: String = random_bytes(8)
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect();
+    let path = std::env::temp_dir()
+        .join(format!("opencode-machine-{}.der", suffix));
+    let path_string = path.to_string_lossy().into_owned();
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .unwrap_or_else(|e| panic!("with_temp_file {}: {}", path_string, e));
+    let _ = std::fs::set_permissions(
+        &path,
+        std::fs::Permissions::from_mode(0o600),
+    );
+    file.write_all(contents)
+        .unwrap_or_else(|e| panic!("with_temp_file {}: {}", path_string, e));
+    drop(file);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+        || f(path_string.clone()),
+    ));
+    let _ = std::fs::remove_file(&path);
+    match result {
+        Ok(value) => value,
+        Err(payload) => std::panic::resume_unwind(payload),
+    }
 }
 
-pub fn hex_bytes(hex: String) -> String {
+pub fn hex_bytes(hex: &str) -> Vec<u8> {
     let mut buf: Vec<u8> = vec![];
     let mut i = 0usize;
-    while i + 1 < hex.len() + 1 && i < hex.len() {
+    while i + 1 < hex.len() {
         buf.push(u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0));
         i += 2;
     }
-    String::from_utf8_lossy(&buf).into_owned()
+    buf
 }
 
 // identity.ts fixed DER prefixes around a raw 32-byte seed/key.
-pub fn ed25519_pkcs8() -> String {
-    hex_bytes("302e020100300506032b657004220420".to_string())
+pub fn ed25519_pkcs8() -> Vec<u8> {
+    hex_bytes("302e020100300506032b657004220420")
 }
 
-pub fn ed25519_spki() -> String {
-    hex_bytes("302a300506032b6570032100".to_string())
+pub fn ed25519_spki() -> Vec<u8> {
+    hex_bytes("302a300506032b6570032100")
 }
 
-pub fn derive_public(pkcs8: String, spki: String, private_key: String) -> Option<String> {
+pub fn derive_public(
+    pkcs8: &[u8],
+    spki: &[u8],
+    private_key: &[u8],
+) -> Option<Vec<u8>> {
     if private_key.len() != 32 {
         None
     } else {
+        let mut der = pkcs8.to_vec();
+        der.extend_from_slice(private_key);
+        let spki_len = spki.len();
         with_temp_file(
-            format!("{}{}", pkcs8, private_key),
+            &der,
             std::sync::Arc::new(move |path: String| {
                 match run_openssl(
                     vec![
@@ -256,10 +425,10 @@ pub fn derive_public(pkcs8: String, spki: String, private_key: String) -> Option
                         "-outform".to_string(),
                         "DER".to_string(),
                     ],
-                    "".to_string(),
+                    &[],
                 ) {
-                    Some(der) if der.len() == spki.len() + 32 => {
-                        Some(der[spki.len()..].to_string())
+                    Some(der) if der.len() == spki_len + 32 => {
+                        Some(der[spki_len..].to_vec())
                     }
                     _ => None,
                 }
@@ -270,17 +439,29 @@ pub fn derive_public(pkcs8: String, spki: String, private_key: String) -> Option
 
 #[derive(Clone, Drop)]
 pub struct KeyPair {
-    pub public_key: String,
-    pub private_key: String,
+    pub public_key: Vec<u8>,
+    pub private_key: Vec<u8>,
+}
+
+// crate::x25519 String is latin-1 char-per-byte (see header):
+// these two bridges are byte-exact, never lossy.
+fn x25519_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| *b as char).collect()
+}
+
+fn x25519_decode(text: &str) -> Vec<u8> {
+    text.chars().map(|c| (c as u32 & 0xff) as u8).collect()
 }
 
 // x25519.ts software ladder (lib/x25519.ml), no openssl subprocess.
-pub fn x25519_key_pair(private_key: String) -> Option<KeyPair> {
+pub fn x25519_key_pair(private_key: Vec<u8>) -> Option<KeyPair> {
     if private_key.len() != 32 {
         None
     } else {
         Some(KeyPair {
-            public_key: crate::x25519::derive_public_key(private_key.clone()),
+            public_key: x25519_decode(&crate::x25519::derive_public_key(
+                &x25519_encode(&private_key),
+            )),
             private_key,
         })
     }
@@ -290,13 +471,19 @@ pub fn x25519_generate() -> Option<KeyPair> {
     x25519_key_pair(random_bytes(32))
 }
 
-pub fn x25519_shared(private_key: String, public_key: String) -> Option<String> {
+pub fn x25519_shared(
+    private_key: &[u8],
+    public_key: &[u8],
+) -> Option<Vec<u8>> {
     if private_key.len() != 32 || public_key.len() != 32 {
         None
     } else {
-        let shared = crate::x25519::scalar_mult(private_key, public_key);
+        let shared = x25519_decode(&crate::x25519::scalar_mult(
+            &x25519_encode(private_key),
+            &x25519_encode(public_key),
+        ));
         // noise.ts refuses all-zero low-order outputs.
-        if shared.bytes().all(|c| c == 0) {
+        if shared.iter().all(|c| *c == 0) {
             None
         } else {
             Some(shared)
@@ -306,32 +493,48 @@ pub fn x25519_shared(private_key: String, public_key: String) -> Option<String> 
 
 #[derive(Clone, Drop)]
 pub struct Identity {
-    pub seed: String,
-    pub public_key: String,
+    pub seed: Vec<u8>,
+    pub public_key: Vec<u8>,
 }
 
-pub fn identity_of_seed(seed: String) -> Option<Identity> {
+pub fn identity_of_seed_bytes(seed: &[u8]) -> Option<Identity> {
     if seed.len() != 32 {
         None
     } else {
-        match derive_public(ed25519_pkcs8(), ed25519_spki(), seed.clone()) {
-            Some(public_key) => Some(Identity { seed, public_key }),
+        match derive_public(&ed25519_pkcs8(), &ed25519_spki(), seed) {
+            Some(public_key) => Some(Identity {
+                seed: seed.to_vec(),
+                public_key,
+            }),
             None => None,
         }
     }
 }
 
-pub fn identity_generate() -> Option<Identity> {
-    identity_of_seed(random_bytes(32))
+// String-seed wrapper for callers that still hold the seed as
+// text (server_gap); conversion is exact, the seed bytes are
+// whatever the caller already had.
+pub fn identity_of_seed(seed: String) -> Option<Identity> {
+    identity_of_seed_bytes(seed.as_bytes())
 }
 
-pub fn identity_sign(identity: Identity, message: String) -> Option<String> {
+pub fn identity_generate() -> Option<Identity> {
+    identity_of_seed_bytes(&random_bytes(32))
+}
+
+pub fn identity_sign(
+    identity: Identity,
+    message: &[u8],
+) -> Option<Vec<u8>> {
+    let mut der = ed25519_pkcs8();
+    der.extend_from_slice(&identity.seed);
+    let message = message.to_vec();
     with_temp_file(
-        format!("{}{}", ed25519_pkcs8(), identity.seed),
+        &der,
         std::sync::Arc::new(move |key_path: String| {
             let message = message.clone();
             with_temp_file(
-                message,
+                &message,
                 std::sync::Arc::new(move |message_path: String| {
                     run_openssl(
                         vec![
@@ -345,7 +548,7 @@ pub fn identity_sign(identity: Identity, message: String) -> Option<String> {
                             "-in".to_string(),
                             message_path,
                         ],
-                        "".to_string(),
+                        &[],
                     )
                 }),
             )
@@ -353,21 +556,29 @@ pub fn identity_sign(identity: Identity, message: String) -> Option<String> {
     )
 }
 
-pub fn identity_verify(public_key: String, message: String, signature: String) -> bool {
+pub fn identity_verify(
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> bool {
     if public_key.len() != 32 || signature.len() != 64 {
         false
     } else {
+        let mut der = ed25519_spki();
+        der.extend_from_slice(public_key);
+        let message = message.to_vec();
+        let signature = signature.to_vec();
         with_temp_file(
-            format!("{}{}", ed25519_spki(), public_key),
+            &der,
             std::sync::Arc::new(move |key_path: String| {
                 let message = message.clone();
                 let signature = signature.clone();
                 with_temp_file(
-                    message,
+                    &message,
                     std::sync::Arc::new(move |message_path: String| {
                         let key_path = key_path.clone();
                         with_temp_file(
-                            signature.clone(),
+                            &signature,
                             std::sync::Arc::new(move |sig_path: String| {
                                 match run_openssl(
                                     vec![
@@ -384,7 +595,7 @@ pub fn identity_verify(public_key: String, message: String, signature: String) -
                                         "-sigfile".to_string(),
                                         sig_path,
                                     ],
-                                    "".to_string(),
+                                    &[],
                                 ) {
                                     Some(_) => true,
                                     None => false,
@@ -447,14 +658,14 @@ pub fn aes_sbox() -> Vec<i64> {
         .collect()
 }
 
-pub fn aes256_round_keys(key: String) -> Vec<i64> {
+pub fn aes256_round_keys(key: &[u8]) -> Vec<i64> {
     let sbox = aes_sbox();
     let mut w = vec![0i64; 60];
     for i in 0..8usize {
-        w[i] = ((key.as_bytes()[i * 4] as i64) << 24)
-            | ((key.as_bytes()[i * 4 + 1] as i64) << 16)
-            | ((key.as_bytes()[i * 4 + 2] as i64) << 8)
-            | (key.as_bytes()[i * 4 + 3] as i64);
+        w[i] = ((key[i * 4] as i64) << 24)
+            | ((key[i * 4 + 1] as i64) << 16)
+            | ((key[i * 4 + 2] as i64) << 8)
+            | (key[i * 4 + 3] as i64);
     }
     let rcon = [1i64, 2, 4, 8, 16, 32, 64];
     let sub_word = |word: i64| -> i64 {
@@ -477,9 +688,9 @@ pub fn aes256_round_keys(key: String) -> Vec<i64> {
     w
 }
 
-pub fn aes256_encrypt_block(round_keys: Vec<i64>, block: String) -> String {
+pub fn aes256_encrypt_block(round_keys: &[i64], block: &[u8]) -> Vec<u8> {
     let sbox = aes_sbox();
-    let mut state: Vec<i64> = (0..16).map(|i| block.as_bytes()[i] as i64).collect();
+    let mut state: Vec<i64> = (0..16).map(|i| block[i] as i64).collect();
     let add_round = |state: &mut Vec<i64>, round: usize| {
         for col in 0..4usize {
             let word = round_keys[round * 4 + col];
@@ -521,22 +732,19 @@ pub fn aes256_encrypt_block(round_keys: Vec<i64>, block: String) -> String {
         }
     }
     add_round(&mut state, 14);
-    String::from_utf8_lossy(
-        &state.iter().map(|v| *v as u8).collect::<Vec<u8>>(),
-    )
-    .into_owned()
+    state.iter().map(|v| *v as u8).collect()
 }
 
 // GHASH over GF(2^128), polynomial x^128 + x^7 + x^2 + x + 1.
-pub fn ghash_mul(x: String, y: String) -> String {
-    let get_bit = |s: &String, i: usize| -> i64 {
-        ((s.as_bytes()[i / 8] >> (7 - (i % 8))) & 1) as i64
+pub fn ghash_mul(x: &[u8], y: &[u8]) -> Vec<u8> {
+    let get_bit = |s: &[u8], i: usize| -> i64 {
+        ((s[i / 8] >> (7 - (i % 8))) & 1) as i64
     };
     let mut z = vec![0u8; 16];
-    let mut v: Vec<u8> = y.as_bytes().to_vec();
+    let mut v: Vec<u8> = y.to_vec();
     v.resize(16, 0);
     for i in 0..128usize {
-        if get_bit(&x, i) == 1 {
+        if get_bit(x, i) == 1 {
             for j in 0..16 {
                 z[j] ^= v[j];
             }
@@ -550,50 +758,42 @@ pub fn ghash_mul(x: String, y: String) -> String {
             v[0] ^= 0xe1;
         }
     }
-    String::from_utf8_lossy(&z).into_owned()
+    z
 }
 
-pub fn ghash(h: String, data: String) -> String {
-    let mut acc = String::from_utf8_lossy(&[0u8; 16]).into_owned();
+pub fn ghash(h: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut acc = vec![0u8; 16];
     let mut offset = 0usize;
     while offset < data.len() {
         let mut block = vec![0u8; 16];
         let take = std::cmp::min(16, data.len() - offset);
-        block[..take].copy_from_slice(&data.as_bytes()[offset..offset + take]);
-        let xored: Vec<u8> = (0..16)
-            .map(|i| acc.as_bytes()[i] ^ block[i])
-            .collect();
-        acc = ghash_mul(
-            String::from_utf8_lossy(&xored).into_owned(),
-            h.clone(),
-        );
+        block[..take].copy_from_slice(&data[offset..offset + take]);
+        let xored: Vec<u8> =
+            (0..16).map(|i| acc[i] ^ block[i]).collect();
+        acc = ghash_mul(&xored, h);
         offset += 16;
     }
     acc
 }
 
-pub fn xor_bytes(a: String, b: String) -> String {
-    String::from_utf8_lossy(
-        &(0..a.len())
-            .map(|i| a.as_bytes()[i] ^ b.as_bytes()[i])
-            .collect::<Vec<u8>>(),
-    )
-    .into_owned()
+pub fn xor_bytes(a: &[u8], b: &[u8]) -> Vec<u8> {
+    (0..a.len()).map(|i| a[i] ^ b[i]).collect()
 }
 
-pub fn gcm_crypt(round_keys: Vec<i64>, nonce: String, data: String) -> String {
-    let mut counter: Vec<u8> = nonce.as_bytes().to_vec();
+pub fn gcm_crypt(
+    round_keys: &[i64],
+    nonce: &[u8],
+    data: &[u8],
+) -> Vec<u8> {
+    let mut counter: Vec<u8> = nonce.to_vec();
     counter.extend_from_slice(&[0, 0, 0, 2]);
     let mut buf: Vec<u8> = vec![];
     let mut offset = 0usize;
     while offset < data.len() {
-        let keystream = aes256_encrypt_block(
-            round_keys.clone(),
-            String::from_utf8_lossy(&counter).into_owned(),
-        );
+        let keystream = aes256_encrypt_block(round_keys, &counter);
         let take = std::cmp::min(16, data.len() - offset);
         for i in 0..take {
-            buf.push(data.as_bytes()[offset + i] ^ keystream.as_bytes()[i]);
+            buf.push(data[offset + i] ^ keystream[i]);
         }
         // inc32
         let value = (((counter[12] as i64) << 24)
@@ -607,19 +807,16 @@ pub fn gcm_crypt(round_keys: Vec<i64>, nonce: String, data: String) -> String {
         }
         offset += 16;
     }
-    String::from_utf8_lossy(&buf).into_owned()
+    buf
 }
 
 pub fn gcm_tag(
-    round_keys: Vec<i64>,
-    nonce: String,
-    ad: String,
-    ciphertext: String,
-) -> String {
-    let h = aes256_encrypt_block(
-        round_keys.clone(),
-        String::from_utf8_lossy(&[0u8; 16]).into_owned(),
-    );
+    round_keys: &[i64],
+    nonce: &[u8],
+    ad: &[u8],
+    ciphertext: &[u8],
+) -> Vec<u8> {
+    let h = aes256_encrypt_block(round_keys, &[0u8; 16]);
     let mut lengths = vec![0u8; 16];
     let put_bits = |lengths: &mut Vec<u8>, offset: usize, bits: usize| {
         for i in 0..8usize {
@@ -630,65 +827,55 @@ pub fn gcm_tag(
     put_bits(&mut lengths, 8, ciphertext.len() * 8);
     // GHASH(ad || pad || ciphertext || pad || lengths) in one pass:
     // ghash pads each segment boundary to 16 bytes.
-    let padded = |text: &String| -> String {
-        let rem = text.len() % 16;
-        if rem == 0 {
-            text.clone()
-        } else {
-            format!(
-                "{}{}",
-                text,
-                String::from_utf8_lossy(&vec![0u8; 16 - rem]).into_owned()
-            )
+    let padded = |data: &[u8]| -> Vec<u8> {
+        let mut out = data.to_vec();
+        let rem = data.len() % 16;
+        if rem != 0 {
+            out.resize(data.len() + (16 - rem), 0);
         }
+        out
     };
-    let digest = ghash(
-        h,
-        format!(
-            "{}{}{}",
-            padded(&ad),
-            padded(&ciphertext),
-            String::from_utf8_lossy(&lengths).into_owned()
-        ),
-    );
-    let mut nonce_block: Vec<u8> = nonce.as_bytes().to_vec();
+    let mut ghash_input = padded(ad);
+    ghash_input.extend_from_slice(&padded(ciphertext));
+    ghash_input.extend_from_slice(&lengths);
+    let digest = ghash(&h, &ghash_input);
+    let mut nonce_block: Vec<u8> = nonce.to_vec();
     nonce_block.extend_from_slice(&[0, 0, 0, 1]);
     xor_bytes(
-        digest,
-        aes256_encrypt_block(
-            round_keys,
-            String::from_utf8_lossy(&nonce_block).into_owned(),
-        ),
+        &digest,
+        &aes256_encrypt_block(round_keys, &nonce_block),
     )
 }
 
-pub fn aes_gcm_encrypt(key: String, nonce: String, ad: String, plaintext: String) -> String {
+pub fn aes_gcm_encrypt(
+    key: &[u8],
+    nonce: &[u8],
+    ad: &[u8],
+    plaintext: &[u8],
+) -> Vec<u8> {
     let round_keys = aes256_round_keys(key);
-    let ciphertext = gcm_crypt(round_keys.clone(), nonce.clone(), plaintext);
-    format!(
-        "{}{}",
-        ciphertext,
-        gcm_tag(round_keys, nonce, ad, ciphertext.clone())
-    )
+    let mut ciphertext = gcm_crypt(&round_keys, nonce, plaintext);
+    let tag = gcm_tag(&round_keys, nonce, ad, &ciphertext);
+    ciphertext.extend_from_slice(&tag);
+    ciphertext
 }
 
 pub fn aes_gcm_decrypt(
-    key: String,
-    nonce: String,
-    ad: String,
-    ciphertext: String,
-) -> Option<String> {
+    key: &[u8],
+    nonce: &[u8],
+    ad: &[u8],
+    ciphertext: &[u8],
+) -> Option<Vec<u8>> {
     if ciphertext.len() < 16 {
         None
     } else {
-        let body = ciphertext[..ciphertext.len() - 16].to_string();
-        let tag = ciphertext[ciphertext.len() - 16..].to_string();
+        let (body, tag) = ciphertext.split_at(ciphertext.len() - 16);
         let round_keys = aes256_round_keys(key);
         if constant_time_equal(
             tag,
-            gcm_tag(round_keys.clone(), nonce.clone(), ad, body.clone()),
+            &gcm_tag(&round_keys, nonce, ad, body),
         ) {
-            Some(gcm_crypt(round_keys, nonce, body))
+            Some(gcm_crypt(&round_keys, nonce, body))
         } else {
             None
         }
@@ -705,8 +892,8 @@ pub mod join {
 
     #[derive(Clone, Drop)]
     pub struct Value {
-        pub home: String,
-        pub secret: String,
+        pub home: Vec<u8>,
+        pub secret: Vec<u8>,
         pub expires: i64,
         pub reach: Vec<crate::json::Json>,
     }
@@ -716,11 +903,11 @@ pub mod join {
             ("v".to_string(), crate::json::Json::Number("1".to_string())),
             (
                 "home".to_string(),
-                crate::json::Json::String(base64url_encode(value.home)),
+                crate::json::Json::String(base64url_encode(&value.home)),
             ),
             (
                 "secret".to_string(),
-                crate::json::Json::String(base64url_encode(value.secret)),
+                crate::json::Json::String(base64url_encode(&value.secret)),
             ),
             (
                 "expires".to_string(),
@@ -728,13 +915,17 @@ pub mod join {
             ),
             ("reach".to_string(), crate::json::Json::Array(value.reach)),
         ]);
-        format!("{}{}", prefix, base64url_encode(crate::json::to_string(wire)))
+        format!(
+            "{}{}",
+            prefix,
+            base64url_encode(crate::json::to_string(&wire).as_bytes())
+        )
     }
 
     pub fn encoded_length(reach: Vec<crate::json::Json>, expires: i64) -> i64 {
         encode(Value {
-            home: String::from_utf8_lossy(&[0u8; 32]).into_owned(),
-            secret: String::from_utf8_lossy(&[0u8; 32]).into_owned(),
+            home: vec![0u8; 32],
+            secret: vec![0u8; 32],
             expires,
             reach,
         })
@@ -742,9 +933,9 @@ pub mod join {
     }
 
     pub fn decode_reach_entry(entry: crate::json::Json) -> Option<crate::json::Json> {
-        match crate::json::find("type".to_string(), entry.clone()) {
+        match crate::json::find("type", &entry) {
             Some(crate::json::Json::String(kind)) if kind == "url" => {
-                match crate::json::find("url".to_string(), entry.clone()) {
+                match crate::json::find("url", &entry) {
                     Some(crate::json::Json::String(_)) => Some(entry),
                     _ => None,
                 }
@@ -754,21 +945,24 @@ pub mod join {
         }
     }
 
-    pub fn decode(text: String) -> Option<Value> {
+    pub fn decode(text: &str) -> Option<Value> {
         if text.len() as i64 > max_length || !text.starts_with(prefix) {
             return None;
         }
-        let encoded = text[prefix.len()..].to_string();
-        let bytes = base64url_decode(encoded.clone())?;
+        let encoded = &text[prefix.len()..];
+        let bytes = base64url_decode(encoded)?;
         // Only canonical base64url passes (join.ts).
-        if base64url_encode(bytes.clone()) != encoded {
+        if base64url_encode(&bytes) != encoded {
             return None;
         }
-        let wire = crate::json::parse(bytes).ok()?;
-        let key = |name: &str| -> Option<String> {
-            match crate::json::find(name.to_string(), wire.clone()) {
+        // The wire payload is JSON text: lossy only here, at the
+        // text boundary (home/secret inside are base64url).
+        let wire =
+            crate::json::parse(&String::from_utf8_lossy(&bytes)).ok()?;
+        let key = |name: &str| -> Option<Vec<u8>> {
+            match crate::json::find(name, &wire) {
                 Some(crate::json::Json::String(encoded)) => {
-                    match base64url_decode(encoded) {
+                    match base64url_decode(&encoded) {
                         Some(raw) if raw.len() == 32 => Some(raw),
                         _ => None,
                     }
@@ -777,20 +971,20 @@ pub mod join {
             }
         };
         let version_ok = matches!(
-            crate::json::find("v".to_string(), wire.clone()),
+            crate::json::find("v", &wire),
             Some(crate::json::Json::Number(ref n)) if n == "1"
         );
         let home = key("home")?;
         let secret = key("secret")?;
-        let expires_json = crate::json::find("expires".to_string(), wire.clone())?;
-        let reach = match crate::json::find("reach".to_string(), wire) {
+        let expires_json = crate::json::find("expires", &wire)?;
+        let reach = match crate::json::find("reach", &wire) {
             Some(crate::json::Json::Array(reach)) => reach,
             _ => return None,
         };
         if !version_ok {
             return None;
         }
-        match crate::json::as_int(expires_json) {
+        match crate::json::as_int(&expires_json) {
             Some(expires) if expires >= 0 => Some(Value {
                 home,
                 secret,

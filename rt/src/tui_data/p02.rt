@@ -46,12 +46,12 @@ pub fn normalize_stash_prompt(prompt: &Json) -> Json {
                 Some(Json::Array(files)) => {
                     let files: Vec<Json> = files.iter().map(|file| {
                         let is_server_file =
-                            match crate::json::find("uri".to_string(), file.clone()) {
+                            match crate::json::find("uri", &file) {
                                 Some(Json::String(uri)) =>
                                     uri.len() >= 5 && &uri[..5] == "file:"
                                     // !file.path: an empty path is no
                                     // local path
-                                    && match crate::json::find("path".to_string(), file.clone()) {
+                                    && match crate::json::find("path", &file) {
                                         None | Some(Json::Null)
                                         | Some(Json::Bool(false)) => true,
                                         Some(Json::String(s)) => s.is_empty(),
@@ -60,10 +60,9 @@ pub fn normalize_stash_prompt(prompt: &Json) -> Json {
                                                 == Some(0.0),
                                         Some(_) => false,
                                     }
-                                    && match crate::json::find("mention".to_string(), file.clone()) {
+                                    && match crate::json::find("mention", &file) {
                                         Some(mention) => {
-                                            match crate::json::find("text".to_string(),
-                                                    mention.clone()) {
+                                            match crate::json::find("text", &mention) {
                                                 Some(Json::String(text)) =>
                                                     !(text.len() > 0
                                                         && text.starts_with('@')),
@@ -119,20 +118,20 @@ pub fn normalize_stash_prompt(prompt: &Json) -> Json {
 pub fn parse_stash(text: &str) -> Vec<crate::tui_screens::StashEntry> {
     let mut parsed: Vec<(String, f64, Json)> = Vec::new();
     for line in text.split('\n').filter(|line| !line.is_empty()) {
-        let json = match crate::json::parse(line.to_string()) {
+        let json = match crate::json::parse(line) {
             Ok(json) => json,
             Err(_) => continue,
         };
-        let (prompt, raw) = match (crate::json::find("prompt".to_string(), json.clone()),
-                crate::json::find("timestamp".to_string(), json.clone())) {
+        let (prompt, raw) = match (crate::json::find("prompt", &json),
+                crate::json::find("timestamp", &json)) {
             (Some(prompt @ Json::Object(_)), Some(Json::Number(raw))) =>
                 (prompt.clone(), raw.clone()),
             _ => continue,
         };
-        let pasted_ok = matches!(crate::json::find("pasted".to_string(), prompt.clone()),
+        let pasted_ok = matches!(crate::json::find("pasted", &prompt),
             None | Some(Json::Array(_)));
         if let (Some(Json::String(text)), Some(timestamp_ms)) = (
-                crate::json::find("text".to_string(), prompt.clone()), raw.parse::<f64>().ok()) {
+                crate::json::find("text", &prompt), raw.parse::<f64>().ok()) {
             if pasted_ok
                 && crate::prompt_attach::prompt_files_well_formed(&prompt) {
                 parsed.push((text.clone(), timestamp_ms,
@@ -161,7 +160,7 @@ pub fn hashtbl_hash(text: &str) -> i64 {
 pub fn serialize_stash(entries: &[crate::tui_screens::StashEntry])
         -> String {
     entries.iter().map(|entry| {
-        format!("{}\n", crate::json::to_string(Json::Object(vec![
+        format!("{}\n", crate::json::to_string(&Json::Object(vec![
             ("prompt".into(), entry.prompt.clone()),
             ("timestamp".into(),
                 // JSON.stringify: a non-finite number (a 1e999
@@ -204,7 +203,7 @@ pub fn stash_json_equal(left: &Json, right: &Json) -> bool {
                         None => false,
                     }
                 }),
-        _ => crate::json::equal(left.clone(), right.clone()),
+        _ => crate::json::equal(&left, &right),
     }
 }
 
@@ -281,7 +280,7 @@ pub fn flock_base_delay_ms() -> i64 { 100 }
 pub fn flock_max_delay_ms() -> i64 { 2_000 }
 
 pub fn flock_lock_path(dir: &str, key: &str) -> String {
-    concat(dir, &format!("{}.lock", crate::project_id::sha1_hex(key.to_string())))
+    concat(dir, &format!("{}.lock", crate::project_id::sha1_hex(key)))
 }
 
 pub fn remove_tree(path: &str) {
@@ -324,7 +323,7 @@ pub fn flock_is_stale(lock_dir: &str, stale_ms: i64) -> bool {
 
 pub fn flock_token() -> String {
     match std::panic::catch_unwind(
-            crate::platform::process::random_bytes_16) {
+            || crate::platform::process::random_bytes(16)) {
         Ok(bytes) => bytes.iter().map(|c| format!("{:02x}", c)).collect(),
         Err(_) => format!("{}-{}-{}", std::process::id(),
             (gettimeofday() * 1000.0) as i64, random_int(1_000_000_000)),
@@ -333,14 +332,28 @@ pub fn flock_token() -> String {
 
 pub fn flock_iso_of_ms(ms: f64) -> String {
     let seconds = ms / 1000.0;
-    // RT-STUB: Unix.gmtime (broken-down UTC; libc gmtime_r in fix phase)
+    // Unix.gmtime: civil-from-days conversion below.
     let tm = gmtime(seconds);
     format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
         tm.0 + 1900, tm.1 + 1, tm.2, tm.3, tm.4, tm.5,
         ((seconds - seconds.floor()) * 1000.0) as i64)
 }
-pub fn gmtime(_seconds: f64) -> (i64, i64, i64, i64, i64, i64) {
-    panic!("RT-STUB: Unix.gmtime")
+pub fn gmtime(seconds: f64) -> (i64, i64, i64, i64, i64, i64) {
+    let total = seconds.floor() as i64;
+    let days = total.div_euclid(86400);
+    let day_secs = total.rem_euclid(86400);
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let mday = doy - (153 * mp + 2) / 5 + 1;
+    let mon = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if mon <= 2 { y + 1 } else { y };
+    (year - 1900, mon - 1, mday,
+     day_secs / 3600, (day_secs % 3600) / 60, day_secs % 60)
 }
 
 pub fn flock_iso_now() -> String { flock_iso_of_ms(gettimeofday() * 1000.0) }
@@ -422,11 +435,11 @@ pub fn flock_try_acquire(lock_dir: &str, stale_ms: i64)
         ("token".into(), Json::String(token.clone())),
         ("pid".into(), Json::Number(std::process::id().to_string())),
         ("hostname".into(), Json::String(
-            crate::platform::process::gethostname())),
+            std::env::var("HOSTNAME").unwrap_or_default())),
         ("createdAt".into(), Json::String(flock_iso_now())),
     ]);
     if write_exclusive(&meta_path,
-            &crate::json::to_string_pretty(meta.clone())).is_err() {
+            &crate::json::to_string_pretty(&meta)).is_err() {
         remove_tree(lock_dir);
         return Err(
             "Lock acquired but meta.json already existed (possible compromise).".into());
@@ -456,10 +469,10 @@ pub fn flock_try_acquire(lock_dir: &str, stale_ms: i64)
         let current = match crate::tui_effects::read_file(&meta_path) {
             None => return Err(
                 "Refusing to release: lock is compromised (metadata missing).".into()),
-            Some(raw) => match crate::json::parse(raw.clone()) {
+            Some(raw) => match crate::json::parse(&raw) {
                 Err(_) => return Err(
                     "Refusing to release: lock is compromised (metadata invalid).".into()),
-                Ok(json) => crate::json::find("token".to_string(), json.clone()),
+                Ok(json) => crate::json::find("token", &json),
             },
         };
         // token check: never delete a lock re-acquired by another
@@ -472,9 +485,12 @@ pub fn flock_try_acquire(lock_dir: &str, stale_ms: i64)
     };
     Ok(Some(Box::new(release)))
 }
-// RT-STUB: Unix.utimes
-pub fn filetime_now(_path: &str) -> Result<(), String> {
-    panic!("RT-STUB: Unix.utimes")
+// Unix.utimes path now now: set mtime to now (heartbeat touch).
+pub fn filetime_now(path: &str) -> Result<(), String> {
+    let file = std::fs::OpenOptions::new().append(true).open(path)
+        .map_err(|e| e.to_string())?;
+    file.set_modified(std::time::SystemTime::now())
+        .map_err(|e| e.to_string())
 }
 
 pub fn with_flock<T: Drop, F: FnOnce() -> Result<T, String> + Drop>(
@@ -551,7 +567,7 @@ pub fn stash_loaded(path: &str)
 
 pub fn stash_push_prompt(path: &str, now_ms: f64, prompt: &Json)
         -> Result<Vec<crate::tui_screens::StashEntry>, String> {
-    let text = match crate::json::find("text".to_string(), prompt.clone()) {
+    let text = match crate::json::find("text", &prompt) {
         Some(Json::String(text)) => text.clone(),
         _ => String::new(),
     };

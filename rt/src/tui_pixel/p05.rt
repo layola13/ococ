@@ -67,7 +67,7 @@ pub fn execute_image(mut base: Option<notty_image::Image>, mut new_designs: Opti
             row(Some(band.clone()), inner, notty_image::hcat(vec![
                 text(Some(theme.text_muted.clone()), Some(band.clone()), None, digits, padded_number),
                 fill(1, 1, band.clone()),
-                text(Some(theme.text_base.clone()), Some(band.clone()), None, crate::tui::text_width(chunk.clone()), chunk),
+                text(Some(theme.text_base.clone()), Some(band.clone()), None, crate::tui::text_width(&chunk), chunk),
             ]))
         }).collect::<Vec<_>>())
     };
@@ -140,7 +140,7 @@ pub fn execute_image(mut base: Option<notty_image::Image>, mut new_designs: Opti
     legacy_secondary.extend(copies);
     legacy_secondary.push(footer_action(None, "back".to_string(), "esc".to_string()));
     let legacy_footer_image = legacy_footer_actions_image(theme.clone(), inner, Some(width), Some(legacy_secondary), None);
-    let title = title.unwrap_or_else(|| crate::tui_screens::execute_title.to_string());
+    let title = title.unwrap_or_else(|| crate::tui_screens::execute_title());
     let header_fg = if view.execute_failed { theme.text_feedback_error.base.clone() } else { theme.text_muted.clone() };
     dialog_image(base, Some(new_designs), None, None, None,
         Some((view.execute_status.clone(), header_fg)), Some(2), Some(true), None, Some(true), Some(0), None, Some(legacy_footer_image), None,
@@ -194,8 +194,8 @@ pub fn export_options_image(mut base: Option<notty_image::Image>, mut new_design
         ];
         match options.export_format {
             crate::tui_screens::ExportFormat::Export_markdown => {
-                rows.push(("thinking".to_string(), crate::i18n::tr("Thinking".to_string()), Some("Options".to_string()), include_label(options.export_thinking)));
-                rows.push(("tools".to_string(), crate::i18n::tr("Tools".to_string()), Some("Options".to_string()), include_label(options.export_tools)));
+                rows.push(("thinking".to_string(), crate::i18n::tr("Thinking"), Some("Options".to_string()), include_label(options.export_thinking)));
+                rows.push(("tools".to_string(), crate::i18n::tr("Tools"), Some("Options".to_string()), include_label(options.export_tools)));
             }
             crate::tui_screens::ExportFormat::Export_json => {
                 rows.push(("sanitize".to_string(), "Sanitize".to_string(), Some("Options".to_string()),
@@ -219,13 +219,13 @@ pub fn export_options_image(mut base: Option<notty_image::Image>, mut new_design
             let active = *id == selected_row;
             let value_img = notty_image::hcat(vec![
                 text(Some(theme.text_muted.clone()), Some(bg.clone()), None, 2, if active { "\u{2039} ".to_string() } else { "  ".to_string() }),
-                text(Some(theme.text_base.clone()), Some(bg.clone()), None, crate::tui::text_width(value.clone()), value.clone()),
+                text(Some(theme.text_base.clone()), Some(bg.clone()), None, crate::tui::text_width(&value), value.clone()),
                 text(Some(theme.text_muted.clone()), Some(bg.clone()), None, 2, if active { " \u{203a}".to_string() } else { "  ".to_string() }),
             ]);
             let value_w = notty_image::width(&value_img);
             body_rows.push(row(Some(bg.clone()), inner, notty_image::hcat(vec![
-                text(Some(theme.text_base.clone()), Some(bg.clone()), None, crate::tui::text_width(title.clone()), title.clone()),
-                fill(std::cmp::max(0, inner - crate::tui::text_width(title.clone()) - value_w), 1, bg.clone()),
+                text(Some(theme.text_base.clone()), Some(bg.clone()), None, crate::tui::text_width(&title), title.clone()),
+                fill(std::cmp::max(0, inner - crate::tui::text_width(&title) - value_w), 1, bg.clone()),
                 value_img,
             ])));
         }
@@ -233,7 +233,7 @@ pub fn export_options_image(mut base: Option<notty_image::Image>, mut new_design
         let footer = footer_band_image(theme.clone(), bw, None, None, Some(vec![("copy".to_string(), "c".to_string()), ("save to file".to_string(), "enter".to_string())]), None, None);
         dialog_image(base, Some(new_designs), None, None, None, None, None, None, None, None, None, None, None, None,
             theme, width, height, crate::tui_dialog::Size::Medium, false,
-            crate::tui_screens::export_title.to_string(), body, Some(footer), None)
+            crate::tui_screens::export_title(), body, Some(footer), None)
     } else {
         let mark_color = |active: bool, checked: bool| {
             if active {
@@ -257,7 +257,7 @@ pub fn export_options_image(mut base: Option<notty_image::Image>, mut new_design
                 fill(1, 1, bg.clone()),
                 text(Some(mark_color(active, checked)), Some(bg.clone()), None, 1, if checked { "\u{25c9}".to_string() } else { "\u{25cb}".to_string() }),
                 fill(1, 1, bg.clone()),
-                text(Some(label_color(active)), Some(bg.clone()), None, crate::tui::text_width(label.clone()), label),
+                text(Some(label_color(active)), Some(bg.clone()), None, crate::tui::text_width(&label), label),
                 fill(1, 1, bg.clone()),
             ])
         };
@@ -266,7 +266,7 @@ pub fn export_options_image(mut base: Option<notty_image::Image>, mut new_design
             row(Some(bg.clone()), inner, notty_image::hcat(vec![
                 text(Some(mark_color(active, checked)), Some(bg.clone()), None, 3, if checked { "[x]".to_string() } else { "[ ]".to_string() }),
                 fill(1, 1, bg.clone()),
-                text(Some(label_color(active)), Some(bg.clone()), None, crate::tui::text_width(label.clone()), label),
+                text(Some(label_color(active)), Some(bg.clone()), None, crate::tui::text_width(&label), label),
             ]))
         };
         let mut blocks = vec![row(Some(bg.clone()), inner, notty_image::hcat(vec![
@@ -292,12 +292,12 @@ pub fn export_options_image(mut base: Option<notty_image::Image>, mut new_design
                 Some(theme.text_action_primary.base.clone()), None, label)
         };
         let legacy_footer_image = legacy_buttons_row(theme.clone(), inner, 1, vec![
-            button("copy".to_string(), crate::i18n::tr("Copy".to_string())),
-            button("export".to_string(), crate::i18n::tr("Export".to_string())),
+            button("copy".to_string(), crate::i18n::tr("Copy")),
+            button("export".to_string(), crate::i18n::tr("Export")),
         ]);
         dialog_image(base, Some(new_designs), None, None, None, None, None, None, None, None, None, None, Some(legacy_footer_image), None,
             theme, width, height, crate::tui_dialog::Size::Medium, false,
-            crate::tui_screens::export_title.to_string(), body, None, None)
+            crate::tui_screens::export_title(), body, None, None)
     }
 }
 
@@ -328,11 +328,11 @@ pub fn export_result_image(mut base: Option<notty_image::Image>, mut new_designs
         },
     ]), None, None);
     let legacy_footer_image = legacy_buttons_row(theme.clone(), inner, 1, vec![
-        legacy_button(theme.clone(), 3, true, None, None, None, crate::i18n::tr("Close".to_string())),
+        legacy_button(theme.clone(), 3, true, None, None, None, crate::i18n::tr("Close")),
     ]);
     dialog_image(base, Some(new_designs), None, None, None, None, None, None, None, None, None, None, Some(legacy_footer_image), None,
         theme, width, height, crate::tui_dialog::Size::Medium, false,
-        crate::tui_screens::export_result_title.to_string(), body, Some(footer), None)
+        crate::tui_screens::export_result_title(), body, Some(footer), None)
 }
 
 // Generic info panel (rename / mcp-detail placeholders) through
@@ -354,7 +354,7 @@ pub fn panel_image(mut base: Option<notty_image::Image>, mut offset: Option<i64>
                 for segments in wrapped {
                     rows.push(row(Some(bg.clone()), inner, notty_image::hcat(segments.into_iter().map(|seg| {
                         text(Some(seg.seg_fg.clone().unwrap_or(theme.text_base.clone())), Some(bg.clone()), Some(seg.seg_bold),
-                            crate::tui::text_width(seg.seg_text.clone()), seg.seg_text)
+                            crate::tui::text_width(&seg.seg_text), seg.seg_text)
                     }).collect::<Vec<_>>())));
                 }
             }

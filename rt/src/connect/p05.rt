@@ -527,7 +527,7 @@ pub fn gateway_base_url_preset(
     let gateway = |suffix: &str, url: Option<String>| -> bool {
         match url {
             Some(url) => {
-                crate::provider_plugins::gateway_url(url, suffix.to_string()).is_some()
+                crate::provider_plugins::gateway_url(&url, suffix).is_some()
             }
             None => false,
         }

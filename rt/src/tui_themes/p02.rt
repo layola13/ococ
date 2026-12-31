@@ -1,143 +1,181 @@
 // Ported from lib/tui_themes.ml (ococ 0.1.249)
+use super::*;
+use super::{p01::*, p03::*, p04::*};
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn migrate_v1_new_designs(name: super::RtTodo, resolved: super::RtTodo, mode: super::RtTodo) -> crate::tui_theme::TuiTheme {
-    {
-        let get = (v1_get)(resolved);
-        {
-            let neutral = (neutral_scale_new)(resolved, mode);
-            {
-                let (by_token, by_hue) = (infer_hues)(resolved);
-                {
-                    fn hue_scale_of(hue_name: super::RtTodo) {
-                        match by_hue.iter().find(|(k, _)| *k == hue_name).map(|(_, v)| v.clone()) {
-                            Some(color) => (hue_scale_new)(color, mode, neutral),
-                            None => neutral.scale,
-                        }
-                    }
-                    {
-                        fn token_scale(token: super::RtTodo) {
-                            match by_token.iter().find(|(k, _)| *k == token).map(|(_, v)| v.clone()) {
-                                Some(hue) => (hue_scale_of)(hue),
-                                None => neutral.scale,
-                            }
-                        }
-                        {
-                            let categorical = {
-                                let hues = categorical_tokens.iter().cloned().filter_map(|token| by_token.iter().find(|(k, _)| *k == token).map(|(_, v)| v.clone())).collect::<Vec<_>>();
-                                {
-                                    let unique = hues.iter().cloned().fold(Vec::new(), |acc, x| (|acc, hue| if acc.contains(&hue) {
-                                        acc
-                                    } else {
-                                        { let mut v = acc.clone(); v.extend(vec![hue]); v }
-                                    })(acc, x));
-                                    match unique {
-                                        [] => vec![neutral.scale],
-                                        _ => unique.iter().cloned().map(hue_scale_of).collect::<Vec<_>>(),
-                                    }
-                                }
-                            };
-                            {
-                                fn neutral_step(step: super::RtTodo) {
-                                    crate::tui_theme::hue_get(neutral.scale, step)
-                                }
-                                {
-                                    let interactive = (token_scale)("primary");
-                                    {
-                                        let text_base = (neutral_step)(100);
-                                        let text_muted = (neutral_step)(200);
-                                        let text_faint = (neutral_step)(300);
-                                        let primary = crate::tui_theme::hue_get(interactive, 400);
-                                        let background_base = (neutral_step)(900);
-                                        let raised_base = (neutral_step)(700);
-                                        let raised_high = (neutral_step)(600);
-                                        let raised_max = (neutral_step)(500);
-                                        {
-                                            let destructive = (selected_foreground)(resolved, (get)("error"));
-                                            {
-                                                fn feedback(color: super::RtTodo) {
-                                                    /* RT-TODO: record literal type */ { base: color, muted: color }
-                                                }
-                                                {
-                                                    let old = (migrate_v1)(name, resolved, mode);
-                                                    { hue: /* RT-TODO: record literal type */ { gray: neutral.scale, blue: (hue_scale_of)("blue"), orange: (hue_scale_of)("orange"), purple: (hue_scale_of)("purple"), red: (hue_scale_of)("red"), green: (hue_scale_of)("green"), accent: (token_scale)("accent"), interactive, neutral: neutral.scale }, categorical, text_base, text_muted, text_faint, text_selection: text_base, text_action_primary: crate::tui_theme::stateful(text_base, primary, text_faint, text_base), text_action_secondary: crate::tui_theme::stateful(text_base, crate::tui_theme::hue_get(interactive, 200), text_muted), text_action_destructive: crate::tui_theme::stateful(text_faint, destructive), text_formfield: crate::tui_theme::stateful(primary, primary, primary, primary, text_faint, text_base), text_feedback_error: (feedback)((get)("error")), text_feedback_warning: (feedback)((get)("warning")), text_feedback_success: (feedback)((get)("success")), text_feedback_info: (feedback)((get)("info")), background_base, background_selection: crate::tui_theme::hue_get(interactive, 600), background_raised_base: raised_base, background_raised_high: raised_high, background_raised_max: raised_max, background_action_primary: crate::tui_theme::stateful(raised_base, crate::tui_theme::hue_get(interactive, 600), crate::tui_theme::transparent, crate::tui_theme::transparent), background_action_secondary: crate::tui_theme::stateful(crate::tui_theme::transparent), background_action_destructive: crate::tui_theme::stateful((get)("error")), background_formfield: crate::tui_theme::stateful(background_base), background_feedback_error: background_base, background_feedback_warning: background_base, background_feedback_success: background_base, background_feedback_info: background_base, find_text_current: text_base, find_background_match: raised_max, find_background_current: crate::tui_theme::hue_get(interactive, 600), dialog_background_base: match mode {
-                                                        // expand.ts selection default: $text.action.primary.$focused
-                                                        /* @dialog from migrateMode, with lightOverrides on light:
+pub fn migrate_v1_new_designs(name: String, resolved: &V1Resolved, mode: Mode) -> crate::tui_theme::TuiTheme {
+    let get = |key: &str| v1_get(resolved, key);
+    let neutral = neutral_scale_new(resolved, mode.clone());
+    let (by_token, by_hue) = infer_hues(resolved);
+    let hue_scale_of = |hue_name: &str| -> crate::tui_theme::HueScale {
+        match by_hue.iter().find(|(k, _)| k == hue_name) {
+            Some((_, color)) => hue_scale_new(color.clone(), mode.clone(), &neutral),
+            None => neutral.scale.clone(),
+        }
+    };
+    let token_scale = |token: &str| -> crate::tui_theme::HueScale {
+        match by_token.iter().find(|(k, _)| k == token) {
+            Some((_, hue)) => hue_scale_of(hue),
+            None => neutral.scale.clone(),
+        }
+    };
+    let categorical = {
+        let hues: Vec<String> = categorical_tokens().into_iter()
+            .filter_map(|token| by_token.iter()
+                .find(|(k, _)| k == token).map(|(_, v)| v.clone()))
+            .collect();
+        let mut unique: Vec<String> = Vec::new();
+        for hue in hues {
+            if !unique.contains(&hue) { unique.push(hue); }
+        }
+        if unique.is_empty() {
+            vec![neutral.scale.clone()]
+        } else {
+            unique.iter().map(|hue| hue_scale_of(hue)).collect::<Vec<_>>()
+        }
+    };
+    let neutral_step = |step: i64| crate::tui_theme::hue_get(&neutral.scale, step);
+    let interactive = token_scale("primary");
+    let text_base = neutral_step(100);
+    let text_muted = neutral_step(200);
+    let text_faint = neutral_step(300);
+    let primary = crate::tui_theme::hue_get(&interactive, 400);
+    let background_base = neutral_step(900);
+    let raised_base = neutral_step(700);
+    let raised_high = neutral_step(600);
+    let raised_max = neutral_step(500);
+    let destructive = selected_foreground(resolved, get("error"));
+    let feedback = |color: crate::tui_theme::Color| crate::tui_theme::Feedback {
+        base: color.clone(), muted: color,
+    };
+    // T.stateful ?hovered ?focused ?pressed ?selected ?disabled base
+    let stateful = |hovered: Option<crate::tui_theme::Color>,
+                    focused: Option<crate::tui_theme::Color>,
+                    pressed: Option<crate::tui_theme::Color>,
+                    selected: Option<crate::tui_theme::Color>,
+                    disabled: Option<crate::tui_theme::Color>,
+                    base: crate::tui_theme::Color| {
+        crate::tui_theme::stateful(hovered, focused, pressed, selected,
+            disabled, base)
+    };
+    let mut theme = migrate_v1(name, resolved, mode.clone());
+    theme.hue = crate::tui_theme::Hue {
+        gray: neutral.scale.clone(),
+        blue: hue_scale_of("blue"),
+        orange: hue_scale_of("orange"),
+        purple: hue_scale_of("purple"),
+        red: hue_scale_of("red"),
+        green: hue_scale_of("green"),
+        accent: token_scale("accent"),
+        interactive: interactive.clone(),
+        neutral: neutral.scale.clone(),
+    };
+    theme.categorical = categorical;
+    theme.text_base = text_base.clone();
+    theme.text_muted = text_muted.clone();
+    theme.text_faint = text_faint.clone();
+    // expand.ts selection default: $text.action.primary.$focused
+    theme.text_selection = text_base.clone();
+    theme.text_action_primary = stateful(None, Some(text_base.clone()), None,
+        Some(primary.clone()), Some(text_faint.clone()), text_base.clone());
+    theme.text_action_secondary = stateful(Some(text_base.clone()),
+        Some(crate::tui_theme::hue_get(&interactive, 200)), None, None, None,
+        text_muted.clone());
+    theme.text_action_destructive = stateful(None, None, None, None,
+        Some(text_faint.clone()), destructive);
+    theme.text_formfield = stateful(Some(primary.clone()), Some(primary.clone()),
+        Some(primary.clone()), Some(primary), Some(text_faint.clone()),
+        text_base.clone());
+    theme.text_feedback_error = feedback(get("error"));
+    theme.text_feedback_warning = feedback(get("warning"));
+    theme.text_feedback_success = feedback(get("success"));
+    theme.text_feedback_info = feedback(get("info"));
+    theme.background_base = background_base.clone();
+    theme.background_selection = crate::tui_theme::hue_get(&interactive, 600);
+    theme.background_raised_base = raised_base.clone();
+    theme.background_raised_high = raised_high.clone();
+    theme.background_raised_max = raised_max.clone();
+    theme.background_action_primary = stateful(Some(raised_base),
+        Some(crate::tui_theme::hue_get(&interactive, 600)), None,
+        Some(crate::tui_theme::transparent()), None,
+        crate::tui_theme::transparent());
+    theme.background_action_secondary = stateful(None, None, None, None, None,
+        crate::tui_theme::transparent());
+    theme.background_action_destructive = stateful(None, None, None, None,
+        None, get("error"));
+    theme.background_formfield = stateful(None, None, None, None, None,
+        background_base.clone());
+    theme.background_feedback_error = background_base.clone();
+    theme.background_feedback_warning = background_base.clone();
+    theme.background_feedback_success = background_base.clone();
+    theme.background_feedback_info = background_base;
+    theme.find_text_current = text_base;
+    theme.find_background_match = raised_max.clone();
+    theme.find_background_current = crate::tui_theme::hue_get(&interactive, 600);
+    /* @dialog from migrateMode, with lightOverrides on light:
        dialogs sit a step below the page (neutral.800), raised
-       high neutral.700, hovered neutral.600.  */
-                                                        crate::tui_theme::Dark => (dialog_background)(resolved),
-                                                        crate::tui_theme::Light => if ((get)("backgroundPanel").a == 255) {
-                                                            (neutral_step)(800)
-                                                        } else {
-                                                            (dialog_background)(resolved)
-                                                        },
-                                                    }, dialog_background_raised_high: match mode {
-                                                        crate::tui_theme::Dark => raised_high,
-                                                        crate::tui_theme::Light => (neutral_step)(700),
-                                                    }, dialog_action_hovered: match mode {
-                                                        crate::tui_theme::Dark => raised_max,
-                                                        crate::tui_theme::Light => (neutral_step)(600),
-                                                    }, dialog_footer_text_muted: text_muted, ..old.clone() }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+       high neutral.700, hovered neutral.600. */
+    theme.dialog_background_base = match mode {
+        Mode::Dark => dialog_background(resolved),
+        Mode::Light => {
+            if get("backgroundPanel").a == 255 {
+                neutral_step(800)
+            } else {
+                dialog_background(resolved)
             }
         }
-    }
+    };
+    theme.dialog_background_raised_high = match mode {
+        Mode::Dark => raised_high,
+        Mode::Light => neutral_step(700),
+    };
+    theme.dialog_action_hovered = match mode {
+        Mode::Dark => raised_max,
+        Mode::Light => neutral_step(600),
+    };
+    theme.dialog_footer_text_muted = text_muted;
+    theme
 }
 
-/* migrateV1 / migrateV1NewDesigns: identical opaque backgrounds in
-   both modes collapse to the detected single mode.  */
-pub fn resolve_v1(name: super::RtTodo, document: super::RtTodo, mode: super::RtTodo, new_designs: super::RtTodo) {
-    let new_designs = new_designs.unwrap_or(true);
-    {
-        let migrate = if new_designs {
-            migrate_v1_new_designs
+pub fn resolve_v1(new_designs: bool, name: String, document: crate::json::Json, mode: Mode) -> Result<crate::tui_theme::TuiTheme, String> {
+    let light = resolve_v1_colors(document.clone(), Mode::Light)?;
+    let dark = resolve_v1_colors(document, Mode::Dark)?;
+    let light_bg = v1_get(&light, "background");
+    let dark_bg = v1_get(&dark, "background");
+    let migrate = |resolved: &V1Resolved, mode: Mode| {
+        if new_designs {
+            migrate_v1_new_designs(name.clone(), resolved, mode)
         } else {
-            migrate_v1
-        };
-        match ((resolve_v1_colors)(document, crate::tui_theme::Light), (resolve_v1_colors)(document, crate::tui_theme::Dark)) {
-            (Ok(light), Ok(dark)) => {
-                let light_bg = (v1_get)(light, "background");
-                let dark_bg = (v1_get)(dark, "background");
-                if ((((light_bg.a > 0) && (dark_bg.a > 0)) && (light_bg == dark_bg)) && ((detect_mode)(light) == (detect_mode)(dark))) {
-                    {
-                        let detected = (detect_mode)(light);
-                        Ok((migrate)(name, if (detected == crate::tui_theme::Light) {
-                            light
-                        } else {
-                            dark
-                        }, detected))
-                    }
-                } else {
-                    Ok((migrate)(name, match mode {
-                        crate::tui_theme::Light => light,
-                        crate::tui_theme::Dark => dark,
-                    }, mode))
-                }
-            },
-            (error @ Error(_), _) => error,
-            (_, error @ Error(_)) => error,
+            migrate_v1(name.clone(), resolved, mode)
         }
+    };
+    if light_bg.a > 0 && dark_bg.a > 0 && light_bg == dark_bg
+        && detect_mode(&light) == detect_mode(&dark) {
+        let detected = detect_mode(&light);
+        Ok(migrate(if detected == Mode::Light { &light } else { &dark }, detected))
+    } else {
+        Ok(migrate(match mode { Mode::Light => &light, Mode::Dark => &dark }, mode))
     }
 }
 
 // --- v2 theme documents (assets/v2/*.json, custom base documents) ---
-pub fn deep_merge(base: super::RtTodo, overlay: super::RtTodo) {
+
+pub fn deep_merge(base: crate::json::Json, overlay: crate::json::Json) -> crate::json::Json {
     match (base, overlay) {
-        (crate::json::Json::Object(base_fields), crate::json::Json::Object(overlay_fields)) => crate::json::Json::Object(overlay_fields.iter().cloned().fold(base_fields, |acc, x| (|acc, __p1| {
-            let (key, value) = __p1;
-            match acc.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()) {
-                Some(existing) => { let mut v = vec![(key, (deep_merge)(existing, value))]; v.extend(acc.iter().cloned().filter(|(k, _)| *k != key).collect::<Vec<_>>()); v },
-                None => { let mut v = vec![(key, value)]; v.extend(acc); v },
+        (crate::json::Json::Object(base_fields),
+         crate::json::Json::Object(overlay_fields)) => {
+            let mut acc = base_fields;
+            for (key, value) in overlay_fields {
+                match acc.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()) {
+                    Some(existing) => {
+                        acc.retain(|(k, _)| *k != key);
+                        acc.insert(0, (key, deep_merge(existing, value)));
+                    }
+                    None => acc.insert(0, (key, value)),
+                }
             }
-        })(acc, x))),
+            crate::json::Json::Object(acc)
+        }
         (_, overlay) => overlay,
     }
 }
@@ -148,564 +186,458 @@ pub fn deep_merge(base: super::RtTodo, overlay: super::RtTodo) {
    must resolve while parsing. A broken document is
    [Invalid theme: <name> <value> is an invalid value]
    (themeDecodeError), never a silently transparent token. The
-   requested mode falls back to the available one (select.ts).  */
-/* RT-TODO: exception Invalid_theme of String; raises panic with message */
-
-pub fn invalid_theme_value(__arg: super::RtTodo) {
-    match __arg {
-        crate::json::Json::String(s) => format!("%S", s),
-        crate::json::Json::Number(raw) => raw,
-        crate::json::Json::Bool(b) => (b).to_string(),
-        crate::json::Json::Null => "null",
-        crate::json::Json::Array([]) => "[]",
+   requested mode falls back to the available one (select.ts). */
+// RT-TODO: exception Invalid_theme of String; raises panic with
+// message until resolve_v2 threads Result through check_* (the
+// OCaml try/with there turns it into Error "Invalid theme: ...").
+pub fn invalid_theme_value(json: &crate::json::Json) -> String {
+    match json {
+        crate::json::Json::String(s) => format!("{:?}", s),
+        crate::json::Json::Number(raw) => raw.clone(),
+        crate::json::Json::Bool(b) => b.to_string(),
+        crate::json::Json::Null => "null".to_string(),
+        crate::json::Json::Array(items) if items.is_empty() => "[]".to_string(),
         json => crate::json::to_string(json),
     }
 }
 
-pub fn invalid(json: super::RtTodo) {
-    panic!("{}", (invalid_theme_value)(json)) /* raise Invalid_theme */
+pub fn invalid(json: &crate::json::Json) -> ! {
+    panic!("Invalid_theme: {}", invalid_theme_value(json))
 }
 
-pub fn invalid_word(_unit: ()) {
-    panic!("{}", "value") /* raise Invalid_theme */
+pub fn invalid_word(_unit: ()) -> ! {
+    panic!("Invalid_theme: value")
 }
 
-pub fn is_hex_color(s: super::RtTodo) {
-    {
-        let digits = if (((s.len() as i64) > 0) && (s[(0) as usize] == b'#')) {
-            s[(1) as usize..((1) + (((s.len() as i64) - 1))) as usize].to_string()
-        } else {
-            ""
-        };
-        (vec![3, 4, 6, 8].contains(&(digits.len() as i64)) && digits.bytes().all(|c| ((((c >= b'0') && (c <= b'9')) || ((c >= b'a') && (c <= b'f'))) || ((c >= b'A') && (c <= b'F')))))
+pub fn is_hex_color(s: &str) -> bool {
+    let digits = if s.starts_with('#') { &s[1..] } else { "" };
+    matches!(digits.len(), 3 | 4 | 6 | 8)
+        && digits.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn check_color_value(json: &crate::json::Json) {
+    match json {
+        crate::json::Json::String(s)
+            if s == "transparent" || is_hex_color(s)
+                || (s.len() > 1 && s.starts_with('$')) => {}
+        _ => invalid(json),
     }
 }
 
-pub fn check_color_value(json: super::RtTodo) {
-    match json {
-        crate::json::Json::String("transparent") => (),
-        crate::json::Json::String(s) if (is_hex_color)(s) => (),
-        crate::json::Json::String(s) if (((s.len() as i64) > 1) && (s[(0) as usize] == b'$')) => (),
-        _ => (invalid)(json),
-    }
+pub fn hue_step_names() -> Vec<String> {
+    steps().into_iter().map(|step| step.to_string()).collect()
 }
 
-pub fn hue_step_names() {
-    steps.iter().cloned().map(string_of_int).collect::<Vec<_>>()
-}
-
-pub fn check_hue_color_value(json: super::RtTodo) {
+pub fn check_hue_color_value(json: &crate::json::Json) {
     match json {
-        crate::json::Json::String(s) if (is_hex_color)(s) => (),
+        crate::json::Json::String(s) if is_hex_color(s) => {}
         crate::json::Json::String(s) => {
             let prefix = "$hue.";
-            {
-                let ok = ((((s.len() as i64) > (prefix.len() as i64)) && (s[(0) as usize..((0) + ((prefix.len() as i64))) as usize].to_string() == prefix)) && match s.rfind(b'.' as char).map(|i| i as i64) {
-                    Some(dot) => ((dot > (prefix.len() as i64)) && hue_step_names.contains(&s[((dot + 1)) as usize..(((dot + 1)) + ((((s.len() as i64) - dot) - 1))) as usize].to_string())),
+            let ok = s.len() > prefix.len() && s.starts_with(prefix)
+                && match s.rfind('.') {
+                    Some(dot) => dot > prefix.len()
+                        && hue_step_names().contains(&s[dot + 1..].to_string()),
                     None => false,
-                });
-                if (!ok) {
-                    (invalid)(json);
-                }
-            }
-        },
-        _ => (invalid)(json),
+                };
+            if !ok { invalid(json); }
+        }
+        _ => invalid(json),
     }
 }
 
-pub fn fields_of(json: super::RtTodo) {
+pub fn fields_of(json: &crate::json::Json) -> Vec<(String, crate::json::Json)> {
     match json {
-        crate::json::Json::Object(fields) => fields,
-        _ => (invalid)(json),
+        crate::json::Json::Object(fields) => fields.clone(),
+        _ => invalid(json),
     }
 }
 
-pub fn field(fields: super::RtTodo, key: super::RtTodo) {
-    fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone())
+pub fn field(fields: &[(String, crate::json::Json)], key: &str) -> Option<crate::json::Json> {
+    fields.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
 }
 
-pub fn require(fields: super::RtTodo, key: super::RtTodo) {
-    match (field)(fields, key) {
+pub fn require(fields: &[(String, crate::json::Json)], key: &str) -> crate::json::Json {
+    match field(fields, key) {
         Some(value) => value,
-        None => panic!("{}", "undefined") /* raise Invalid_theme */,
+        None => panic!("Invalid_theme: undefined"),
     }
 }
 
-pub fn check_stateful(complete: super::RtTodo, json: super::RtTodo) {
-    {
-        let fields = (fields_of)(json);
-        {
-            match (field)(fields, "base") {
-                Some(value) => (check_color_value)(value),
-                None => if complete {
-                    panic!("{}", "undefined") /* raise Invalid_theme */;
-                },
-            };
-            { for x in vec!["hovered", "focused", "pressed", "selected", "disabled"].iter().cloned() { (|state| match (field)(fields, format!("{}{}", "$", state)) {
-                Some(value) => (check_color_value)(value),
-                None => (),
-            })(x); } }
+fn undefined_if(complete: bool) {
+    if complete { panic!("Invalid_theme: undefined"); }
+}
+
+pub fn check_stateful(complete: bool, json: &crate::json::Json) {
+    let fields = fields_of(json);
+    match field(&fields, "base") {
+        Some(value) => check_color_value(&value),
+        None => undefined_if(complete),
+    }
+    for state in ["hovered", "focused", "pressed", "selected", "disabled"] {
+        if let Some(value) = field(&fields, &format!("${}", state)) {
+            check_color_value(&value);
         }
     }
 }
 
-pub fn check_action(complete: super::RtTodo, json: super::RtTodo) {
-    {
-        let fields = (fields_of)(json);
-        { for x in vec!["primary", "secondary", "destructive"].iter().cloned() { (|variant| match (field)(fields, variant) {
-            Some(value) => (check_stateful)(complete, value),
-            None => if complete {
-                panic!("{}", "undefined") /* raise Invalid_theme */;
-            },
-        })(x); } }
+pub fn check_action(complete: bool, json: &crate::json::Json) {
+    let fields = fields_of(json);
+    for variant in ["primary", "secondary", "destructive"] {
+        match field(&fields, variant) {
+            Some(value) => check_stateful(complete, &value),
+            None => undefined_if(complete),
+        }
     }
 }
 
-pub fn check_feedback(complete: super::RtTodo, muted: super::RtTodo, json: super::RtTodo) {
-    {
-        let fields = (fields_of)(json);
-        { for x in vec!["error", "warning", "success", "info"].iter().cloned() { (|kind| match (field)(fields, kind) {
+pub fn check_feedback(complete: bool, muted: bool, json: &crate::json::Json) {
+    let fields = fields_of(json);
+    for kind in ["error", "warning", "success", "info"] {
+        match field(&fields, kind) {
             Some(value) => {
-                let kind_fields = (fields_of)(value);
-                {
-                    match (field)(kind_fields, "base") {
-                        Some(base) => (check_color_value)(base),
-                        None => if complete {
-                            panic!("{}", "undefined") /* raise Invalid_theme */;
-                        },
-                    };
-                    if muted {
-                        match (field)(kind_fields, "muted") {
-                            Some(value) => (check_color_value)(value),
-                            None => (),
-                        };
-                    }
+                let kind_fields = fields_of(&value);
+                match field(&kind_fields, "base") {
+                    Some(base) => check_color_value(&base),
+                    None => undefined_if(complete),
                 }
-            },
-            None => if complete {
-                panic!("{}", "undefined") /* raise Invalid_theme */;
-            },
-        })(x); } }
-    }
-}
-
-pub fn syntax_tokens() {
-    vec!["comment", "keyword", "function", "variable", "string", "number", "type", "operator", "punctuation"]
-}
-
-pub fn markdown_tokens() {
-    vec!["text", "heading", "link", "linkText", "code", "blockQuote", "emphasis", "strong", "horizontalRule", "listItem", "listEnumeration", "image", "imageText", "codeBlock"]
-}
-
-pub fn check_tokens(complete: super::RtTodo, json: super::RtTodo) {
-    {
-        let fields = (fields_of)(json);
-        {
-            fn section(key: super::RtTodo, check: super::RtTodo) {
-                match (field)(fields, key) {
-                    Some(value) => (check)(value),
-                    None => if complete {
-                        panic!("{}", "undefined") /* raise Invalid_theme */;
-                    },
-                }
-            }
-            {
-                (section)("text", |value| {
-                    let text = (fields_of)(value);
-                    {
-                        fn color(key: super::RtTodo, required: super::RtTodo) {
-                            match (field)(text, key) {
-                                Some(value) => (check_color_value)(value),
-                                None => if required {
-                                    panic!("{}", "undefined") /* raise Invalid_theme */;
-                                },
-                            }
-                        }
-                        {
-                            (color)("base", complete);
-                            {
-                                (color)("muted", complete);
-                                {
-                                    (color)("faint", false);
-                                    {
-                                        (color)("selection", false);
-                                        {
-                                            match (field)(text, "action") {
-                                                Some(value) => (check_action)(complete, value),
-                                                None => if complete {
-                                                    panic!("{}", "undefined") /* raise Invalid_theme */;
-                                                },
-                                            };
-                                            {
-                                                match (field)(text, "formfield") {
-                                                    Some(value) => (check_stateful)(complete, value),
-                                                    None => if complete {
-                                                        panic!("{}", "undefined") /* raise Invalid_theme */;
-                                                    },
-                                                };
-                                                match (field)(text, "feedback") {
-                                                    Some(value) => (check_feedback)(complete, true, value),
-                                                    None => if complete {
-                                                        panic!("{}", "undefined") /* raise Invalid_theme */;
-                                                    },
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                });
-                {
-                    (section)("background", |value| {
-                        let background = (fields_of)(value);
-                        {
-                            match (field)(background, "base") {
-                                Some(value) => (check_color_value)(value),
-                                None => if complete {
-                                    panic!("{}", "undefined") /* raise Invalid_theme */;
-                                },
-                            };
-                            {
-                                match (field)(background, "selection") {
-                                    Some(value) => (check_color_value)(value),
-                                    None => (),
-                                };
-                                {
-                                    match (field)(background, "raised") {
-                                        Some(value) => {
-                                            let raised = (fields_of)(value);
-                                            { for x in vec!["base", "high", "max"].iter().cloned() { (|key| match (field)(raised, key) {
-                                                Some(value) => (check_color_value)(value),
-                                                None => if complete {
-                                                    panic!("{}", "undefined") /* raise Invalid_theme */;
-                                                },
-                                            })(x); } }
-                                        },
-                                        None => if complete {
-                                            panic!("{}", "undefined") /* raise Invalid_theme */;
-                                        },
-                                    };
-                                    {
-                                        match (field)(background, "action") {
-                                            Some(value) => (check_action)(complete, value),
-                                            None => if complete {
-                                                panic!("{}", "undefined") /* raise Invalid_theme */;
-                                            },
-                                        };
-                                        {
-                                            match (field)(background, "formfield") {
-                                                Some(value) => (check_stateful)(complete, value),
-                                                None => if complete {
-                                                    panic!("{}", "undefined") /* raise Invalid_theme */;
-                                                },
-                                            };
-                                            match (field)(background, "feedback") {
-                                                Some(value) => (check_feedback)(complete, false, value),
-                                                None => if complete {
-                                                    panic!("{}", "undefined") /* raise Invalid_theme */;
-                                                },
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    });
-                    {
-                        { for x in vec!["border", "scrollbar"].iter().cloned() { (|key| (section)(key, |value| {
-                            let fields = (fields_of)(value);
-                            match (field)(fields, "base") {
-                                Some(value) => (check_color_value)(value),
-                                None => if complete {
-                                    panic!("{}", "undefined") /* raise Invalid_theme */;
-                                },
-                            }
-                        }))(x); } };
-                        {
-                            (section)("diff", |value| {
-                                let diff = (fields_of)(value);
-                                {
-                                    fn group(key: super::RtTodo, keys: super::RtTodo) {
-                                        match (field)(diff, key) {
-                                            Some(value) => {
-                                                let fields = (fields_of)(value);
-                                                { for x in keys.iter().cloned() { (|key| match (field)(fields, key) {
-                                                    Some(value) => (check_color_value)(value),
-                                                    None => if complete {
-                                                        panic!("{}", "undefined") /* raise Invalid_theme */;
-                                                    },
-                                                })(x); } }
-                                            },
-                                            None => if complete {
-                                                panic!("{}", "undefined") /* raise Invalid_theme */;
-                                            },
-                                        }
-                                    }
-                                    {
-                                        (group)("text", vec!["added", "removed", "context", "hunkHeader"]);
-                                        {
-                                            (group)("background", vec!["added", "removed", "context"]);
-                                            {
-                                                (group)("highlight", vec!["added", "removed"]);
-                                                match (field)(diff, "lineNumber") {
-                                                    Some(value) => {
-                                                        let fields = (fields_of)(value);
-                                                        {
-                                                            match (field)(fields, "text") {
-                                                                Some(value) => (check_color_value)(value),
-                                                                None => if complete {
-                                                                    panic!("{}", "undefined") /* raise Invalid_theme */;
-                                                                },
-                                                            };
-                                                            match (field)(fields, "background") {
-                                                                Some(value) => {
-                                                                    let fields = (fields_of)(value);
-                                                                    { for x in vec!["added", "removed"].iter().cloned() { (|key| match (field)(fields, key) {
-                                                                        Some(value) => (check_color_value)(value),
-                                                                        None => if complete {
-                                                                            panic!("{}", "undefined") /* raise Invalid_theme */;
-                                                                        },
-                                                                    })(x); } }
-                                                                },
-                                                                None => if complete {
-                                                                    panic!("{}", "undefined") /* raise Invalid_theme */;
-                                                                },
-                                                            }
-                                                        }
-                                                    },
-                                                    None => if complete {
-                                                        panic!("{}", "undefined") /* raise Invalid_theme */;
-                                                    },
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            });
-                            {
-                                match (field)(fields, "find") {
-                                    Some(value) => {
-                                        let find = (fields_of)(value);
-                                        {
-                                            match (field)(find, "text") {
-                                                Some(value) => match (field)((fields_of)(value), "current") {
-                                                    Some(value) => (check_color_value)(value),
-                                                    None => (),
-                                                },
-                                                None => (),
-                                            };
-                                            match (field)(find, "background") {
-                                                Some(value) => {
-                                                    let fields = (fields_of)(value);
-                                                    { for x in vec!["match", "current"].iter().cloned() { (|key| match (field)(fields, key) {
-                                                        Some(value) => (check_color_value)(value),
-                                                        None => (),
-                                                    })(x); } }
-                                                },
-                                                None => (),
-                                            }
-                                        }
-                                    },
-                                    None => (),
-                                };
-                                {
-                                    fn hue_section(key: super::RtTodo, tokens: super::RtTodo) {
-                                        (section)(key, |value| {
-                                            let fields = (fields_of)(value);
-                                            { for x in tokens.iter().cloned() { (|token| match (field)(fields, token) {
-                                                Some(value) => (check_hue_color_value)(value),
-                                                None => if complete {
-                                                    panic!("{}", "undefined") /* raise Invalid_theme */;
-                                                },
-                                            })(x); } }
-                                        })
-                                    }
-                                    {
-                                        (hue_section)("syntax", syntax_tokens);
-                                        (hue_section)("markdown", markdown_tokens)
-                                    }
-                                }
-                            }
-                        }
+                if muted {
+                    if let Some(value) = field(&kind_fields, "muted") {
+                        check_color_value(&value);
                     }
                 }
             }
+            None => undefined_if(complete),
         }
     }
 }
 
-pub fn check_dialog(json: super::RtTodo) {
-    {
-        let fields = (fields_of)(json);
-        {
-            (check_tokens)(false, json);
-            match (field)(fields, "@footer") {
-                Some(footer) => (check_tokens)(false, footer),
-                None => (),
+pub fn syntax_tokens() -> Vec<&'static str> {
+    vec!["comment", "keyword", "function", "variable", "string", "number", "type",
+        "operator", "punctuation"]
+}
+
+pub fn markdown_tokens() -> Vec<&'static str> {
+    vec!["text", "heading", "link", "linkText", "code", "blockQuote", "emphasis",
+        "strong", "horizontalRule", "listItem", "listEnumeration", "image",
+        "imageText", "codeBlock"]
+}
+
+pub fn check_tokens(complete: bool, json: &crate::json::Json) {
+    let fields = fields_of(json);
+    let section = |key: &str, check: &dyn Fn(&crate::json::Json)| {
+        match field(&fields, key) {
+            Some(value) => check(&value),
+            None => undefined_if(complete),
+        }
+    };
+    section("text", &|value| {
+        let text = fields_of(value);
+        let color = |key: &str, required: bool| {
+            match field(&text, key) {
+                Some(value) => check_color_value(&value),
+                None => undefined_if(required),
+            }
+        };
+        color("base", complete);
+        color("muted", complete);
+        color("faint", false);
+        color("selection", false);
+        match field(&text, "action") {
+            Some(value) => check_action(complete, &value),
+            None => undefined_if(complete),
+        }
+        match field(&text, "formfield") {
+            Some(value) => check_stateful(complete, &value),
+            None => undefined_if(complete),
+        }
+        match field(&text, "feedback") {
+            Some(value) => check_feedback(complete, true, &value),
+            None => undefined_if(complete),
+        }
+    });
+    section("background", &|value| {
+        let background = fields_of(value);
+        match field(&background, "base") {
+            Some(value) => check_color_value(&value),
+            None => undefined_if(complete),
+        }
+        if let Some(value) = field(&background, "selection") {
+            check_color_value(&value);
+        }
+        match field(&background, "raised") {
+            Some(value) => {
+                let raised = fields_of(&value);
+                for key in ["base", "high", "max"] {
+                    match field(&raised, key) {
+                        Some(value) => check_color_value(&value),
+                        None => undefined_if(complete),
+                    }
+                }
+            }
+            None => undefined_if(complete),
+        }
+        match field(&background, "action") {
+            Some(value) => check_action(complete, &value),
+            None => undefined_if(complete),
+        }
+        match field(&background, "formfield") {
+            Some(value) => check_stateful(complete, &value),
+            None => undefined_if(complete),
+        }
+        match field(&background, "feedback") {
+            Some(value) => check_feedback(complete, false, &value),
+            None => undefined_if(complete),
+        }
+    });
+    for key in ["border", "scrollbar"] {
+        section(key, &|value| {
+            let fields = fields_of(value);
+            match field(&fields, "base") {
+                Some(value) => check_color_value(&value),
+                None => undefined_if(complete),
+            }
+        });
+    }
+    section("diff", &|value| {
+        let diff = fields_of(value);
+        let group = |key: &str, keys: &[&str]| {
+            match field(&diff, key) {
+                Some(value) => {
+                    let fields = fields_of(&value);
+                    for key in keys {
+                        match field(&fields, key) {
+                            Some(value) => check_color_value(&value),
+                            None => undefined_if(complete),
+                        }
+                    }
+                }
+                None => undefined_if(complete),
+            }
+        };
+        group("text", &["added", "removed", "context", "hunkHeader"]);
+        group("background", &["added", "removed", "context"]);
+        group("highlight", &["added", "removed"]);
+        match field(&diff, "lineNumber") {
+            Some(value) => {
+                let fields = fields_of(&value);
+                match field(&fields, "text") {
+                    Some(value) => check_color_value(&value),
+                    None => undefined_if(complete),
+                }
+                match field(&fields, "background") {
+                    Some(value) => {
+                        let fields = fields_of(&value);
+                        for key in ["added", "removed"] {
+                            match field(&fields, key) {
+                                Some(value) => check_color_value(&value),
+                                None => undefined_if(complete),
+                            }
+                        }
+                    }
+                    None => undefined_if(complete),
+                }
+            }
+            None => undefined_if(complete),
+        }
+    });
+    if let Some(value) = field(&fields, "find") {
+        let find = fields_of(&value);
+        if let Some(value) = field(&find, "text") {
+            if let Some(value) = field(&fields_of(&value), "current") {
+                check_color_value(&value);
+            }
+        }
+        if let Some(value) = field(&find, "background") {
+            let fields = fields_of(&value);
+            for key in ["match", "current"] {
+                if let Some(value) = field(&fields, key) {
+                    check_color_value(&value);
+                }
             }
         }
     }
+    let hue_section = |key: &str, tokens: Vec<&str>| {
+        section(key, &|value| {
+            let fields = fields_of(value);
+            for token in &tokens {
+                match field(&fields, token) {
+                    Some(value) => check_hue_color_value(&value),
+                    None => undefined_if(complete),
+                }
+            }
+        });
+    };
+    hue_section("syntax", syntax_tokens());
+    hue_section("markdown", markdown_tokens());
 }
 
-pub fn check_categorical(json: super::RtTodo) {
+pub fn check_dialog(json: &crate::json::Json) {
+    let fields = fields_of(json);
+    check_tokens(false, json);
+    if let Some(footer) = field(&fields, "@footer") {
+        check_tokens(false, &footer);
+    }
+}
+
+pub fn check_categorical(json: &crate::json::Json) {
     match json {
-        crate::json::Json::Array([]) => (invalid)(json),
-        crate::json::Json::Array(items) => { for x in items.iter().cloned() { (|__arg| match __arg {
-            crate::json::Json::String(name) if (name != "") => (),
-            item => (invalid)(item),
-        })(x); } },
-        _ => (invalid)(json),
+        crate::json::Json::Array(items) if !items.is_empty() => {
+            for item in items {
+                match item {
+                    crate::json::Json::String(name) if !name.is_empty() => {}
+                    item => invalid(item),
+                }
+            }
+        }
+        _ => invalid(json),
     }
 }
 
-pub fn check_hues(json: super::RtTodo) {
-    {
-        let fields = (fields_of)(json);
-        {
-            { for x in vec!["accent", "interactive", "neutral"].iter().cloned() { (|name| if (!fields.iter().any(|(k, _)| *k == name)) {
-                (invalid_word)(());
-            })(x); } };
-            { for x in fields.iter().cloned() { (|__p0| {
-                let (name, value) = __p0;
-                {
-                    if (name == "") {
-                        (invalid_word)(());
-                    };
-                    match value {
-                        crate::json::Json::String(s) => {
-                            let prefix = "$hue.";
-                            if (!(((s.len() as i64) > (prefix.len() as i64)) && (s[(0) as usize..((0) + ((prefix.len() as i64))) as usize].to_string() == prefix))) {
-                                (invalid)(value);
-                            }
-                        },
-                        crate::json::Json::Object(scale) => {
-                            { for x in scale.iter().cloned() { (|__p0| {
-                                let (step, color) = __p0;
-                                {
-                                    if (!hue_step_names.contains(&step)) {
-                                        (invalid_word)(());
-                                    };
-                                    match color {
-                                        crate::json::Json::String(s) if (is_hex_color)(s) => (),
-                                        _ => (invalid_word)(()),
-                                    }
-                                }
-                            })(x); } };
-                            { for x in hue_step_names.iter().cloned() { (|step| if (!scale.iter().any(|(k, _)| *k == step)) {
-                                (invalid_word)(());
-                            })(x); } }
-                        },
-                        _ => (invalid)(value),
+pub fn check_hues(json: &crate::json::Json) {
+    let fields = fields_of(json);
+    for name in ["accent", "interactive", "neutral"] {
+        if !fields.iter().any(|(k, _)| k == name) {
+            invalid_word(());
+        }
+    }
+    for (name, value) in &fields {
+        if name.is_empty() {
+            invalid_word(());
+        }
+        match value {
+            crate::json::Json::String(s) => {
+                let prefix = "$hue.";
+                if !(s.len() > prefix.len() && s.starts_with(prefix)) {
+                    invalid(value);
+                }
+            }
+            crate::json::Json::Object(scale) => {
+                for (step, color) in scale {
+                    if !hue_step_names().contains(step) {
+                        invalid_word(());
+                    }
+                    match color {
+                        crate::json::Json::String(s) if is_hex_color(s) => {}
+                        _ => invalid_word(()),
                     }
                 }
-            })(x); } }
+                for step in hue_step_names() {
+                    if !scale.iter().any(|(k, _)| *k == step) {
+                        invalid_word(());
+                    }
+                }
+            }
+            _ => invalid(value),
         }
     }
 }
 
 /* expand.ts defaults injected into a token tree before merging /
-   resolving, so references to defaulted tokens resolve too.  */
-pub fn expand_tokens(json: super::RtTodo) {
-    {
-        fn set_missing(fields: super::RtTodo, key: super::RtTodo, value: super::RtTodo) {
-            if fields.iter().any(|(k, _)| *k == key) {
-                fields
-            } else {
-                { let mut v = vec![(key, value)]; v.extend(fields); v }
-            }
+   resolving, so references to defaulted tokens resolve too. */
+pub fn expand_tokens(json: crate::json::Json) -> crate::json::Json {
+    fn set_missing(mut fields: Vec<(String, crate::json::Json)>, key: &str,
+                   value: crate::json::Json) -> Vec<(String, crate::json::Json)> {
+        if fields.iter().any(|(k, _)| k == key) {
+            fields
+        } else {
+            fields.insert(0, (key.to_string(), value));
+            fields
         }
-        {
-            fn expand_stateful(path: super::RtTodo, json: super::RtTodo) {
-                match json {
-                    crate::json::Json::Object(fields) if fields.iter().any(|(k, _)| *k == "base") => crate::json::Json::Object(vec!["disabled", "pressed", "focused", "selected", "hovered"].iter().cloned().fold(fields, |acc, x| (|fields, state| (set_missing)(fields, format!("{}{}", "$", state), crate::json::Json::String(format!("{}{}", "$", format!("{}{}", path, ".base")))))(acc, x))),
-                    _ => json,
+    }
+    fn expand_stateful(path: &str, json: crate::json::Json) -> crate::json::Json {
+        match json {
+            crate::json::Json::Object(fields)
+                if fields.iter().any(|(k, _)| k == "base") => {
+                let mut fields = fields;
+                for state in ["disabled", "pressed", "focused", "selected", "hovered"] {
+                    fields = set_missing(fields, &format!("${}", state),
+                        crate::json::Json::String(format!("${}.base", path)));
                 }
+                crate::json::Json::Object(fields)
             }
-            {
-                fn expand_action(path: super::RtTodo, json: super::RtTodo) {
-                    match json {
-                        crate::json::Json::Object(fields) => crate::json::Json::Object(fields.iter().cloned().map(|__p0| {
-                            let (variant, value) = __p0;
-                            (variant, (expand_stateful)(format!("{}{}", path, format!("{}{}", ".", variant)), value))
-                        }).collect::<Vec<_>>()),
-                        _ => json,
-                    }
-                }
-                match json {
-                    crate::json::Json::Object(fields) => {
-                        let fields = fields.iter().cloned().map(|__p0| {
-                            let (key, value) = __p0;
-                            match (key, value) {
-                                ("text", crate::json::Json::Object(text)) => {
-                                    let text = if text.iter().any(|(k, _)| *k == "base") {
-                                        (set_missing)(text, "muted", crate::json::Json::String("$text.base"))
-                                    } else {
-                                        text
-                                    };
-                                    {
-                                        let text = if (text.iter().any(|(k, _)| *k == "muted") || text.iter().any(|(k, _)| *k == "base")) {
-                                            (set_missing)(text, "faint", crate::json::Json::String("$text.muted"))
-                                        } else {
-                                            text
-                                        };
-                                        {
-                                            let text = if text.iter().any(|(k, _)| *k == "base") {
-                                                (set_missing)(text, "selection", crate::json::Json::String("$text.action.primary.$focused"))
-                                            } else {
-                                                text
-                                            };
-                                            {
-                                                let text = text.iter().cloned().map(|__p0| {
-                                                    let (key, value) = __p0;
-                                                    match key {
-                                                        "action" => (key, (expand_action)("text.action", value)),
-                                                        "formfield" => (key, (expand_stateful)("text.formfield", value)),
-                                                        "feedback" => match value {
-                                                            crate::json::Json::Object(kinds) => (key, crate::json::Json::Object(kinds.iter().cloned().map(|__p0| {
-                                                                let (kind, feedback) = __p0;
-                                                                match feedback {
-                                                                    crate::json::Json::Object(feedback) if feedback.iter().any(|(k, _)| *k == "base") => (kind, crate::json::Json::Object((set_missing)(feedback, "muted", crate::json::Json::String(format!("{}{}", "$text.feedback.", format!("{}{}", kind, ".base")))))),
-                                                                    _ => (kind, feedback),
-                                                                }
-                                                            }).collect::<Vec<_>>())),
-                                                            _ => (key, value),
-                                                        },
-                                                        _ => (key, value),
+            json => json,
+        }
+    }
+    fn expand_action(path: &str, json: crate::json::Json) -> crate::json::Json {
+        match json {
+            crate::json::Json::Object(fields) => crate::json::Json::Object(
+                fields.into_iter().map(|(variant, value)| {
+                    let expanded = expand_stateful(
+                        &format!("{}.{}", path, variant), value);
+                    (variant, expanded)
+                }).collect()),
+            json => json,
+        }
+    }
+    match json {
+        crate::json::Json::Object(fields) => {
+            let fields = fields.into_iter().map(|(key, value)| {
+                match (key.as_str(), value) {
+                    ("text", crate::json::Json::Object(mut text)) => {
+                        if text.iter().any(|(k, _)| k == "base") {
+                            text = set_missing(text, "muted",
+                                crate::json::Json::String("$text.base".to_string()));
+                        }
+                        if text.iter().any(|(k, _)| k == "muted" || k == "base") {
+                            text = set_missing(text, "faint",
+                                crate::json::Json::String("$text.muted".to_string()));
+                        }
+                        if text.iter().any(|(k, _)| k == "base") {
+                            text = set_missing(text, "selection",
+                                crate::json::Json::String(
+                                    "$text.action.primary.$focused".to_string()));
+                        }
+                        let text = text.into_iter().map(|(key, value)| {
+                            match key.as_str() {
+                                "action" => (key,
+                                    expand_action("text.action", value)),
+                                "formfield" => (key,
+                                    expand_stateful("text.formfield", value)),
+                                "feedback" => match value {
+                                    crate::json::Json::Object(kinds) => (key,
+                                        crate::json::Json::Object(
+                                            kinds.into_iter().map(|(kind, feedback)| {
+                                                match feedback {
+                                                    crate::json::Json::Object(feedback)
+                                                        if feedback.iter()
+                                                            .any(|(k, _)| k == "base") => {
+                                                        let muted = crate::json::Json::String(
+                                                            format!("$text.feedback.{}.base", kind));
+                                                        (kind, crate::json::Json::Object(
+                                                            set_missing(feedback, "muted", muted)))
                                                     }
-                                                }).collect::<Vec<_>>();
-                                                (key, crate::json::Json::Object(text))
-                                            }
-                                        }
-                                    }
-                                },
-                                ("background", crate::json::Json::Object(background)) => {
-                                    let background = if background.iter().any(|(k, _)| *k == "base") {
-                                        (set_missing)(background, "selection", crate::json::Json::String("$background.action.primary.$focused"))
-                                    } else {
-                                        background
-                                    };
-                                    {
-                                        let background = background.iter().cloned().map(|__p0| {
-                                            let (key, value) = __p0;
-                                            match key {
-                                                "action" => (key, (expand_action)("background.action", value)),
-                                                "formfield" => (key, (expand_stateful)("background.formfield", value)),
-                                                _ => (key, value),
-                                            }
-                                        }).collect::<Vec<_>>();
-                                        (key, crate::json::Json::Object(background))
-                                    }
+                                                    feedback => (kind, feedback),
+                                                }
+                                            }).collect())),
+                                    value => (key, value),
                                 },
                                 _ => (key, value),
                             }
-                        }).collect::<Vec<_>>();
-                        crate::json::Json::Object(fields)
-                    },
-                    _ => json,
+                        }).collect();
+                        (key, crate::json::Json::Object(text))
+                    }
+                    ("background", crate::json::Json::Object(mut background)) => {
+                        if background.iter().any(|(k, _)| k == "base") {
+                            background = set_missing(background, "selection",
+                                crate::json::Json::String(
+                                    "$background.action.primary.$focused".to_string()));
+                        }
+                        let background = background.into_iter().map(|(key, value)| {
+                            match key.as_str() {
+                                "action" => (key,
+                                    expand_action("background.action", value)),
+                                "formfield" => (key,
+                                    expand_stateful("background.formfield", value)),
+                                _ => (key, value),
+                            }
+                        }).collect();
+                        (key, crate::json::Json::Object(background))
+                    }
+                    (_, value) => (key, value),
                 }
-            }
+            }).collect();
+            crate::json::Json::Object(fields)
         }
+        json => json,
     }
 }

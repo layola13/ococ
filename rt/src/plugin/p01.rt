@@ -415,7 +415,7 @@ pub fn resolve_path(path: &str) -> Option<String> {
 pub fn package_manifest(directory: &str) -> Option<Json> {
     let file = filename_concat(directory, "package.json");
     let text = std::fs::read_to_string(&file).ok()?;
-    match crate::json::parse(text) {
+    match crate::json::parse(&text) {
         Ok(value @ Json::Object(_)) => Some(value),
         _ => None,
     }

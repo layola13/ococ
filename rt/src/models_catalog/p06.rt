@@ -1,0 +1,788 @@
+// Ported from lib/models_catalog.ml (ococ 0.1.249), round 4:
+// snapshot JSON encode/decode, discovery overlay.
+use crate::json::Json;
+use super::*;
+
+pub fn activation_to_string(activation: Activation) -> String {
+    match activation {
+        Activation::Auto => "auto".to_string(),
+        Activation::Enabled => "enabled".to_string(),
+        Activation::Disabled => "disabled".to_string(),
+    }
+}
+
+pub fn activation_of_string(value: &str) -> Activation {
+    match value {
+        "enabled" => Activation::Enabled,
+        "disabled" => Activation::Disabled,
+        _ => Activation::Auto,
+    }
+}
+
+pub fn headers_to_json(headers: Vec<(String, String)>) -> Json {
+    Json::Object(
+        headers
+            .into_iter()
+            .map(|(key, value)| (key, Json::String(value)))
+            .collect(),
+    )
+}
+
+pub fn cost_to_json(cost: &Cost) -> Json {
+    let mut fields = Vec::new();
+    fields.extend(opt_field(
+        "tier",
+        |size| {
+            Json::Object(vec![
+                ("type".to_string(), Json::String("context".to_string())),
+                ("size".to_string(), json_number(size as f64)),
+            ])
+        },
+        cost.tier_size,
+    ));
+    fields.push(("input".to_string(), json_number(cost.input)));
+    fields.push(("output".to_string(), json_number(cost.output)));
+    fields.push((
+        "cache".to_string(),
+        Json::Object(vec![
+            ("read".to_string(), json_number(cost.cache_read)),
+            ("write".to_string(), json_number(cost.cache_write)),
+        ]),
+    ));
+    Json::Object(fields)
+}
+
+pub fn variant_to_json(variant: &Variant) -> Json {
+    let mut fields =
+        vec![("id".to_string(), Json::String(variant.id.clone()))];
+    fields.extend(opt_field("settings", |v| v, variant.settings.clone()));
+    fields.extend(opt_field(
+        "headers",
+        headers_to_json,
+        variant.headers.clone(),
+    ));
+    fields.extend(opt_field("body", |v| v, variant.body.clone()));
+    Json::Object(fields)
+}
+
+pub fn model_to_json(model: &ModelInfo) -> Json {
+    let mut compatibility: Vec<(String, Json)> = Vec::new();
+    if let Some(value) = model
+        .settings
+        .as_ref()
+        .and_then(|s| field_string("reasoningField", s))
+    {
+        compatibility
+            .push(("reasoningField".to_string(), Json::String(value)));
+    }
+    if let Some(value) = model
+        .settings
+        .as_ref()
+        .and_then(|s| field_string("maxTokensField", s))
+    {
+        compatibility
+            .push(("maxTokensField".to_string(), Json::String(value)));
+    }
+    if let Some(updates) = model.capabilities.reasoning_updates {
+        compatibility.push((
+            "supportsEffortUpdates".to_string(),
+            Json::Bool(updates),
+        ));
+    }
+    if let Some(binding) = model.capabilities.reasoning_block_binding {
+        compatibility.push((
+            "supportsThinkingBlockBinding".to_string(),
+            Json::Bool(binding),
+        ));
+    }
+    if let Some(value) = prompt_cache_compatibility(&model.settings) {
+        compatibility.push((
+            "supportsPromptCacheKey".to_string(),
+            Json::Bool(value),
+        ));
+    }
+    if let Some(updates) = model.capabilities.system_updates {
+        compatibility.push((
+            "supportsSystemUpdates".to_string(),
+            Json::Bool(updates),
+        ));
+    }
+    if let Some(value) = model
+        .settings
+        .as_ref()
+        .and_then(|s| field_string("mediaInput", s))
+    {
+        compatibility.push(("mediaInput".to_string(), Json::String(value)));
+    }
+    let mut experimental: Vec<(String, Json)> = Vec::new();
+    if let Some((base, speed_id, faster)) = &model.speed {
+        experimental.push((
+            "speed".to_string(),
+            Json::Object(vec![
+                ("base".to_string(), Json::String(base.clone())),
+                ("id".to_string(), Json::String(speed_id.clone())),
+                ("faster".to_string(), Json::Bool(*faster)),
+            ]),
+        ));
+    }
+    if let Some((factor, until)) = &model.promotion {
+        experimental.push((
+            "promotion".to_string(),
+            Json::Object(vec![
+                ("factor".to_string(), json_number(*factor)),
+                ("until".to_string(), Json::String(until.clone())),
+            ]),
+        ));
+    }
+    let mut fields = vec![
+        ("id".to_string(), Json::String(model.id.clone())),
+        ("modelID".to_string(), Json::String(model.model_id.clone())),
+        (
+            "providerID".to_string(),
+            Json::String(model.provider_id.clone()),
+        ),
+    ];
+    fields.extend(opt_field(
+        "canonical",
+        Json::String,
+        model.canonical.clone(),
+    ));
+    if !model.type_.is_empty() {
+        fields.push(("type".to_string(), Json::String(model.type_.clone())));
+    }
+    fields.extend(opt_field(
+        "family",
+        Json::String,
+        match &model.family {
+            Some(family) if family.is_empty() => None,
+            other => other.clone(),
+        },
+    ));
+    fields.push(("name".to_string(), Json::String(model.name.clone())));
+    if !compatibility.is_empty() {
+        fields.push((
+            "compatibility".to_string(),
+            Json::Object(compatibility),
+        ));
+    }
+    fields.extend(opt_field(
+        "package",
+        Json::String,
+        model.package.clone(),
+    ));
+    fields.extend(opt_field(
+        "settings",
+        |v| v,
+        order_settings(without_prompt_cache_compatibility(
+            model.settings.clone(),
+        )),
+    ));
+    fields.extend(opt_field(
+        "headers",
+        headers_to_json,
+        model.headers.clone(),
+    ));
+    fields.extend(opt_field("body", |v| v, model.body.clone()));
+    let mut capability_fields =
+        vec![("tools".to_string(), Json::Bool(model.capabilities.tools))];
+    capability_fields.extend(opt_field(
+        "freeform",
+        |formats| {
+            Json::Array(formats.into_iter().map(Json::String).collect())
+        },
+        model.capabilities.tools_freeform.clone(),
+    ));
+    capability_fields.push((
+        "input".to_string(),
+        Json::Array(
+            model
+                .capabilities
+                .input
+                .iter()
+                .cloned()
+                .map(Json::String)
+                .collect(),
+        ),
+    ));
+    capability_fields.push((
+        "output".to_string(),
+        Json::Array(
+            model
+                .capabilities
+                .output
+                .iter()
+                .cloned()
+                .map(Json::String)
+                .collect(),
+        ),
+    ));
+    capability_fields.extend(opt_field(
+        "temperature",
+        Json::Bool,
+        model.capabilities.temperature,
+    ));
+    fields.push((
+        "capabilities".to_string(),
+        Json::Object(capability_fields),
+    ));
+    fields.push((
+        "variants".to_string(),
+        Json::Array(model.variants.iter().map(variant_to_json).collect()),
+    ));
+    if !experimental.is_empty() {
+        fields.push((
+            "experimental".to_string(),
+            Json::Object(experimental),
+        ));
+    }
+    fields.push((
+        "time".to_string(),
+        Json::Object(vec![(
+            "released".to_string(),
+            json_number(model.released),
+        )]),
+    ));
+    fields.push((
+        "cost".to_string(),
+        Json::Array(model.cost.iter().map(cost_to_json).collect()),
+    ));
+    fields.push((
+        "status".to_string(),
+        Json::String(model.status.clone()),
+    ));
+    fields.push(("enabled".to_string(), Json::Bool(model.enabled)));
+    let mut limit_fields = vec![(
+        "context".to_string(),
+        json_number(model.limit_context as f64),
+    )];
+    limit_fields.extend(opt_field(
+        "input",
+        |value| json_number(value as f64),
+        model.limit_input,
+    ));
+    limit_fields.push((
+        "output".to_string(),
+        json_number(model.limit_output as f64),
+    ));
+    fields.push(("limit".to_string(), Json::Object(limit_fields)));
+    Json::Object(fields)
+}
+
+pub fn snapshot_model(
+    provider: &ProviderInfo,
+    model: &ModelInfo,
+) -> ModelInfo {
+    ModelInfo {
+        canonical: match &provider.canonical {
+            Some(canonical) => Some(canonical.clone()),
+            None => model.canonical.clone(),
+        },
+        package: match &model.package {
+            Some(package) => Some(package.clone()),
+            None => {
+                if provider.package.is_empty() {
+                    None
+                } else {
+                    Some(provider.package.clone())
+                }
+            }
+        },
+        settings: merge_overlay(
+            model_settings(provider.settings.clone()),
+            model_settings(model.settings.clone()),
+        ),
+        headers: merge_headers(
+            provider.headers.clone(),
+            model.headers.clone(),
+        ),
+        body: merge_overlay(provider.body.clone(), model.body.clone()),
+        ..model.clone()
+    }
+}
+
+pub fn snapshot_model_json(
+    provider: &ProviderInfo,
+    model: &ModelInfo,
+) -> Json {
+    model_to_json(&snapshot_model(provider, model))
+}
+
+pub fn provider_to_json(provider: &ProviderInfo) -> Json {
+    let mut fields =
+        vec![("id".to_string(), Json::String(provider.id.clone()))];
+    fields.extend(opt_field(
+        "canonical",
+        Json::String,
+        provider.canonical.clone(),
+    ));
+    fields.extend(opt_field(
+        "integrationID",
+        Json::String,
+        provider.integration_id.clone(),
+    ));
+    fields.push(("name".to_string(), Json::String(provider.name.clone())));
+    fields.push((
+        "activation".to_string(),
+        Json::String(activation_to_string(provider.activation)),
+    ));
+    fields.push((
+        "package".to_string(),
+        Json::String(provider.package.clone()),
+    ));
+    if let Some(value) = prompt_cache_compatibility(&provider.settings) {
+        fields.push((
+            "compatibility".to_string(),
+            Json::Object(vec![(
+                "supportsPromptCacheKey".to_string(),
+                Json::Bool(value),
+            )]),
+        ));
+    }
+    fields.extend(opt_field(
+        "settings",
+        |v| v,
+        order_settings(without_prompt_cache_compatibility(
+            provider.settings.clone(),
+        )),
+    ));
+    fields.extend(opt_field(
+        "headers",
+        headers_to_json,
+        provider.headers.clone(),
+    ));
+    fields.extend(opt_field("body", |v| v, provider.body.clone()));
+    fields.extend(opt_field(
+        "experimental",
+        |identity| {
+            Json::Object(vec![(
+                "identity".to_string(),
+                Json::String(identity),
+            )])
+        },
+        provider.identity.clone(),
+    ));
+    Json::Object(fields)
+}
+
+pub fn snapshot_to_json(snapshot: &Snapshot) -> Json {
+    Json::Object(vec![
+        ("info".to_string(), provider_to_json(&snapshot.provider)),
+        (
+            "models".to_string(),
+            Json::Array(
+                snapshot.models.iter().map(model_to_json).collect(),
+            ),
+        ),
+        (
+            "environment".to_string(),
+            Json::Array(
+                snapshot
+                    .environment
+                    .iter()
+                    .cloned()
+                    .map(Json::String)
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
+pub fn snapshot_changed(other: &Snapshot, snap: &Snapshot) -> bool {
+    other != snap
+        && crate::json::to_string(&snapshot_to_json(other))
+            != crate::json::to_string(&snapshot_to_json(snap))
+}
+
+pub fn discovery_changed(
+    overlay: &Vec<Snapshot>,
+    previous: &Vec<Snapshot>,
+) -> bool {
+    overlay != previous
+        && overlay
+            .iter()
+            .map(|snap| crate::json::to_string(&snapshot_to_json(snap)))
+            .collect::<Vec<String>>()
+            != previous
+                .iter()
+                .map(|snap| {
+                    crate::json::to_string(&snapshot_to_json(snap))
+                })
+                .collect::<Vec<String>>()
+}
+
+pub fn discovery_overlay(
+    base: Vec<Snapshot>,
+    result: Vec<Snapshot>,
+) -> Vec<Snapshot> {
+    let mut base_by_id: std::collections::HashMap<String, Snapshot> =
+        std::collections::HashMap::new();
+    for snap in &base {
+        if !base_by_id.contains_key(&snap.provider.id) {
+            base_by_id.insert(snap.provider.id.clone(), snap.clone());
+        }
+    }
+    result
+        .into_iter()
+        .filter(|snap| match base_by_id.get(&snap.provider.id) {
+            None => true,
+            Some(other) => snapshot_changed(other, snap),
+        })
+        .collect()
+}
+
+pub fn merge_discovery_overlay(
+    previous: Vec<Snapshot>,
+    failed: Vec<String>,
+    overlay: Vec<Snapshot>,
+) -> Vec<Snapshot> {
+    let previous_of = |id: &str| {
+        previous
+            .iter()
+            .find(|snap| snap.provider.id == id)
+            .cloned()
+    };
+    let kept: Vec<Snapshot> = overlay
+        .iter()
+        .filter_map(|snap| {
+            if failed.contains(&snap.provider.id) {
+                match previous_of(&snap.provider.id) {
+                    Some(previous) => Some(previous),
+                    None => Some(snap.clone()),
+                }
+            } else {
+                Some(snap.clone())
+            }
+        })
+        .collect();
+    let retained: Vec<Snapshot> = previous
+        .iter()
+        .filter(|snap| {
+            failed.contains(&snap.provider.id)
+                && !overlay
+                    .iter()
+                    .any(|other| other.provider.id == snap.provider.id)
+        })
+        .cloned()
+        .collect();
+    let mut out = kept;
+    out.extend(retained);
+    out
+}
+
+pub fn apply_discovery_overlay(
+    catalog: Catalog,
+    overlay: Vec<Snapshot>,
+) -> Catalog {
+    let mut catalog = catalog;
+    for updated in overlay {
+        if catalog
+            .iter()
+            .any(|snap| snap.provider.id == updated.provider.id)
+        {
+            for slot in catalog.iter_mut() {
+                if slot.provider.id == updated.provider.id {
+                    *slot = updated.clone();
+                }
+            }
+        } else {
+            catalog.push(updated);
+        }
+    }
+    catalog
+}
+
+pub fn catalog_to_json(catalog: &Catalog) -> Json {
+    Json::Array(catalog.iter().map(snapshot_to_json).collect())
+}
+
+pub fn catalog_to_json_string(catalog: &Catalog) -> String {
+    let mut out = String::from("[");
+    for (index, snapshot) in catalog.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str(&crate::json::to_string(&snapshot_to_json(snapshot)));
+    }
+    out.push(']');
+    out
+}
+
+pub fn output_catalog_json(
+    writer: &mut dyn std::io::Write,
+    catalog: &Catalog,
+) {
+    let _ = writer.write_all(b"[");
+    for (index, snapshot) in catalog.iter().enumerate() {
+        if index > 0 {
+            let _ = writer.write_all(b",");
+        }
+        let _ = writer.write_all(
+            crate::json::to_string(&snapshot_to_json(snapshot)).as_bytes(),
+        );
+    }
+    let _ = writer.write_all(b"]");
+}
+
+pub fn cost_of_json(value: &Json) -> Option<Cost> {
+    match (field_float("input", value), field_float("output", value)) {
+        (Some(input), Some(output)) => {
+            let cache = field("cache", value);
+            Some(Cost {
+                tier_size: field("tier", value)
+                    .and_then(|t| field_int("size", &t)),
+                input,
+                output,
+                cache_read: cache
+                    .as_ref()
+                    .and_then(|c| field_float("read", c))
+                    .unwrap_or(0.0),
+                cache_write: cache
+                    .as_ref()
+                    .and_then(|c| field_float("write", c))
+                    .unwrap_or(0.0),
+            })
+        }
+        _ => None,
+    }
+}
+
+pub fn variant_of_json(value: &Json) -> Option<Variant> {
+    field_string("id", value).map(|id| Variant {
+        id,
+        settings: field("settings", value),
+        headers: field("headers", value)
+            .and_then(|h| headers_of_json(&h)),
+        body: field("body", value),
+    })
+}
+
+pub fn model_of_json(value: &Json) -> Option<ModelInfo> {
+    let id = field_string("id", value)?;
+    let provider_id = field_string("providerID", value)?;
+    let name = field_string("name", value)?;
+    let capabilities = field("capabilities", value);
+    let limit = field("limit", value);
+    Some(ModelInfo {
+        model_id: field_string("modelID", value)
+            .unwrap_or_else(|| id.clone()),
+        id: id.clone(),
+        provider_id: provider_id.clone(),
+        canonical: field_string("canonical", value),
+        type_: field_string("type", value).unwrap_or_default(),
+        family: field_string("family", value),
+        name,
+        package: field_string("package", value),
+        settings: with_prompt_cache_compatibility(
+            field("settings", value),
+            field("compatibility", value),
+        ),
+        headers: field("headers", value)
+            .and_then(|h| headers_of_json(&h)),
+        body: field("body", value),
+        capabilities: Capabilities {
+            tools: capabilities
+                .as_ref()
+                .and_then(|c| field_bool("tools", c))
+                .unwrap_or(true),
+            input: capabilities
+                .as_ref()
+                .and_then(|c| field_string_list("input", c))
+                .unwrap_or_else(|| {
+                    vec!["text".to_string(), "image".to_string()]
+                }),
+            output: capabilities
+                .as_ref()
+                .and_then(|c| field_string_list("output", c))
+                .unwrap_or_else(|| vec!["text".to_string()]),
+            temperature: capabilities
+                .as_ref()
+                .and_then(|c| field_bool("temperature", c)),
+            reasoning_updates: field("compatibility", value)
+                .and_then(|c| field_bool("supportsEffortUpdates", &c)),
+            reasoning_block_binding: field("compatibility", value)
+                .and_then(|c| {
+                    field_bool("supportsThinkingBlockBinding", &c)
+                }),
+            tools_async: field("compatibility", value)
+                .and_then(|c| field_bool("supportsAsyncTools", &c)),
+            tools_freeform: capabilities
+                .as_ref()
+                .and_then(|c| field_string_list("freeform", c))
+                .map(known_freeform_formats),
+            tools_updates: bundled_tool_updates(&provider_id, &id),
+            system_updates: field("compatibility", value)
+                .and_then(|c| field_bool("supportsSystemUpdates", &c)),
+        },
+        variants: match field("variants", value) {
+            Some(Json::Array(entries)) => {
+                entries.iter().filter_map(variant_of_json).collect()
+            }
+            _ => Vec::new(),
+        },
+        released: field("time", value)
+            .and_then(|t| field_float("released", &t))
+            .unwrap_or(0.0),
+        cost: match field("cost", value) {
+            Some(Json::Array(entries)) => {
+                entries.iter().filter_map(cost_of_json).collect()
+            }
+            _ => Vec::new(),
+        },
+        status: field_string("status", value)
+            .unwrap_or_else(|| "active".to_string()),
+        enabled: field_bool("enabled", value).unwrap_or(true),
+        speed: match field("experimental", value)
+            .and_then(|e| field("speed", &e))
+        {
+            Some(speed) => match (
+                field_string("base", &speed),
+                field_string("id", &speed),
+                field_bool("faster", &speed),
+            ) {
+                (Some(base), Some(speed_id), Some(faster)) => {
+                    Some((base, speed_id, faster))
+                }
+                _ => None,
+            },
+            None => None,
+        },
+        promotion: match field("experimental", value)
+            .and_then(|e| field("promotion", &e))
+        {
+            Some(promotion) => match (
+                field_float("factor", &promotion),
+                field_string("until", &promotion),
+            ) {
+                (Some(factor), Some(until)) => Some((factor, until)),
+                _ => None,
+            },
+            None => None,
+        },
+        limit_context: limit
+            .as_ref()
+            .and_then(|l| field_int("context", l))
+            .unwrap_or(0),
+        limit_input: limit.as_ref().and_then(|l| field_int("input", l)),
+        limit_output: limit
+            .as_ref()
+            .and_then(|l| field_int("output", l))
+            .unwrap_or(0),
+    })
+}
+
+pub fn provider_of_json(value: &Json) -> Option<ProviderInfo> {
+    let id = field_string("id", value)?;
+    let name = field_string("name", value)?;
+    Some(ProviderInfo {
+        id,
+        canonical: field_string("canonical", value),
+        integration_id: field_string("integrationID", value),
+        name,
+        activation: activation_of_string(
+            &field_string("activation", value)
+                .unwrap_or_else(|| "auto".to_string()),
+        ),
+        package: field_string("package", value).unwrap_or_default(),
+        settings: with_prompt_cache_compatibility(
+            field("settings", value),
+            field("compatibility", value),
+        ),
+        headers: field("headers", value)
+            .and_then(|h| headers_of_json(&h)),
+        body: field("body", value),
+        identity: field_string("identity", value),
+    })
+}
+
+pub fn snapshot_of_json(value: &Json) -> Option<Snapshot> {
+    let provider = field("info", value)
+        .and_then(|info| provider_of_json(&info))?;
+    let models = match field("models", value) {
+        Some(Json::Array(models)) => models,
+        _ => return None,
+    };
+    Some(Snapshot {
+        provider,
+        models: models.iter().filter_map(model_of_json).collect(),
+        environment: field_string_list("environment", value)
+            .unwrap_or_default(),
+    })
+}
+
+pub fn catalog_of_json(value: &Json) -> Catalog {
+    match value {
+        Json::Array(snapshots) => {
+            snapshots.iter().filter_map(snapshot_of_json).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+pub fn valid_snapshot_item(item: &Json) -> bool {
+    match item {
+        Json::Object(_) => {
+            let info_ok = match field("info", item) {
+                Some(Json::Object(_)) => {
+                    let info = field("info", item).unwrap();
+                    field("id", &info)
+                        .and_then(|id| crate::json::as_string(&id))
+                        .is_some()
+                }
+                _ => false,
+            };
+            let models_ok = matches!(field("models", item), Some(Json::Array(_)));
+            info_ok && models_ok
+        }
+        _ => false,
+    }
+}
+
+pub fn catalog_of_json_text(text: &str) -> Option<Catalog> {
+    match scan_spans(text, SpanKind::Array) {
+        None => None,
+        Some(spans) => {
+            let mut acc: Vec<Snapshot> = Vec::new();
+            for (start, stop) in spans {
+                let slice = &text[start as usize..stop as usize];
+                match crate::json::parse(slice) {
+                    Ok(value) if valid_snapshot_item(&value) => {
+                        std::thread::yield_now();
+                        if let Some(snapshot) = snapshot_of_json(&value) {
+                            acc.push(snapshot);
+                        }
+                    }
+                    _ => return None,
+                }
+            }
+            Some(acc)
+        }
+    }
+}
+
+pub fn catalog_of_json_channel(
+    reader: &mut dyn std::io::Read,
+) -> Option<Catalog> {
+    let mut acc: Vec<Snapshot> = Vec::new();
+    let ok = stream_members(
+        reader,
+        SpanKind::Array,
+        &|_| true,
+        &mut |_, text| match crate::json::parse(&text) {
+            Ok(value) if valid_snapshot_item(&value) => {
+                std::thread::yield_now();
+                if let Some(snapshot) = snapshot_of_json(&value) {
+                    if keep_snapshot(&snapshot) {
+                        acc.push(crate::hashcons_obj::share(snapshot));
+                    }
+                }
+                true
+            }
+            _ => false,
+        },
+    );
+    if ok {
+        Some(acc)
+    } else {
+        None
+    }
+}

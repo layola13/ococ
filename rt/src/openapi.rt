@@ -1,484 +1,616 @@
-// Ported from lib/openapi.ml (ococ 0.1.249)
-// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
-// translation, samples inspected. RT-TODO marks unannotated param/return
-// types, labelled/optional-arg order, global-value accessors, local-rec
-// captures, cons/record-update shapes and exception->Result sites for the
-// compile/fix loop. RT-STUB helpers panic loud. Strings/comments preserved.
+// Ported from lib/openapi.ml (ococ 0.1.249).
+
+/* OpenAPI document post-processing, mirroring
+   packages/protocol/script/openapi-parameters.ts and
+   openapi-stabilize.ts. Pure JSON transforms.  */
 use crate::json::Json;
-// ---- copy-phase helpers (OCaml stdlib shapes; compile loop refines types) ----
-// RT-STUB: Buffer.add_channel
-pub fn buffer_add_channel<A0, A1, A2, T>(_a0: A0, _a1: A1, _a2: A2) -> T { panic!("RT-STUB: Buffer.add_channel") }
-pub fn buffer_add_char(buf: &mut String, c: u8) { buf.push(c as char); }
-pub fn buffer_contents(buf: String) -> String { buf }
-pub fn buffer_create(_n: i64) -> String { String::new() }
-pub fn char_chr(n: i64) -> u8 { n as u8 }
-pub fn char_code(c: u8) -> i64 { c as i64 }
-// RT-STUB: close_in_noerr
-pub fn close_in_noerr_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: close_in_noerr") }
-// RT-STUB: close_out
-pub fn close_out_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: close_out") }
-pub fn cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> { let mut v = vec![head]; v.extend(tail); v }
-pub fn list_append<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
-pub fn list_assoc<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> V { list_assoc_opt(k, xs).expect("List.assoc: Not_found") }
-pub fn list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
-pub fn list_filter<T: Clone, F: Fn(T) -> bool>(f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x.clone())).collect() }
-pub fn list_filter_map<T, U, F: Fn(T) -> Option<U>>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(f).collect() }
-pub fn list_find_map<T, U, F: Fn(T) -> Option<U>>(f: F, xs: Vec<T>) -> Option<U> { xs.into_iter().find_map(f) }
-pub fn list_fold_left<A, T, F: Fn(A, T) -> A>(f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, f) }
-pub fn list_length<T>(xs: Vec<T>) -> i64 { xs.len() as i64 }
-pub fn list_map<T, U, F: Fn(T) -> U>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(f).collect() }
-pub fn list_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
-pub fn list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
-pub fn list_sort<T: Clone, F: Fn(T, T) -> i64>(f: F, mut xs: Vec<T>) -> Vec<T> { xs.sort_by(|a, b| f(a.clone(), b.clone()).cmp(&0)); xs }
-pub fn option_bind<T, U, F: Fn(T) -> Option<U>>(opt: Option<T>, f: F) -> Option<U> { opt.and_then(f) }
-pub fn option_value<T>(opt: Option<T>, default: T) -> T { opt.unwrap_or(default) }
-// RT-STUB: output_string
-pub fn output_string_stub<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: output_string") }
-pub fn ref_new<T>(v: T) -> T { v }
-pub fn string_cat(a: impl AsRef<str>, b: impl AsRef<str>) -> String { format!("{}{}", a.as_ref(), b.as_ref()) }
-pub fn string_compare(a: impl AsRef<str>, b: impl AsRef<str>) -> i64 { match a.as_ref().cmp(b.as_ref()) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
-pub fn string_get(s: impl AsRef<str>, i: i64) -> u8 { s.as_ref().as_bytes().get(i as usize).copied().unwrap_or(0) }
-pub fn string_length(s: impl AsRef<str>) -> i64 { s.as_ref().len() as i64 }
-pub fn string_sub(s: impl AsRef<str>, start: i64, len: i64) -> String { let s = s.as_ref(); let a = start.max(0) as usize; let b = (start + len).max(0) as usize; s.get(a..b).unwrap_or("").to_string() /* RT-TODO: byte indices */ }
-// RT-STUB: Thread.create
-pub fn thread_create<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: Thread.create") }
-// RT-STUB: Thread.join
-pub fn thread_join<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Thread.join") }
-// RT-STUB: Unix.close
-pub fn unix_close<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.close") }
-// RT-STUB: Unix.in_channel_of_descr
-pub fn unix_in_channel_of_descr<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.in_channel_of_descr") }
-// RT-STUB: Unix.openfile
-pub fn unix_openfile<A0, A1, A2, T>(_a0: A0, _a1: A1, _a2: A2) -> T { panic!("RT-STUB: Unix.openfile") }
-// RT-STUB: Unix.out_channel_of_descr
-pub fn unix_out_channel_of_descr<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.out_channel_of_descr") }
-// RT-STUB: Unix.pipe
-pub fn unix_pipe<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: Unix.pipe") }
-// RT-STUB: Unix.waitpid
-pub fn unix_waitpid<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: Unix.waitpid") }
 
-// OpenAPI document post-processing, mirroring
-// packages/protocol/script/openapi-parameters.ts and
-// openapi-stabilize.ts. Pure JSON transforms.
-pub fn remove_field(mut name: String, mut fields: String /* RT-TODO: param type */) {
-    list_filter(|(k, _): String /* RT-TODO: param type */| { (k != name) }, fields)
+pub fn remove_field(
+    name: &str,
+    fields: Vec<(String, Json)>,
+) -> Vec<(String, Json)> {
+    fields.into_iter().filter(|(k, _)| k != name).collect()
 }
 
-pub fn is_description(__arg: String /* RT-TODO: param type */) {
-    match __arg { Json::Object([("description", Json::String(_))]) => { true }, _ => { false } }
-}
-
-pub fn description_of(__arg: String /* RT-TODO: param type */) {
-    match __arg { Json::Object([("description", Json::String(s))]) => { Some(s) }, _ => { None } }
-}
-
-// liftParameterDescriptions: move schema.description (or a lone
-// {description} allOf member) onto the parameter itself.
-pub fn lift_parameter(mut parameter: String /* RT-TODO: param type */) {
-    match parameter {
+pub fn is_description(node: &Json) -> bool {
+    match node {
         Json::Object(fields) => {
-            (match (crate::json::find("description", parameter), crate::json::find("schema", parameter)) {
-                (Some(_), _) | (_, None) => { parameter },
-                (None, Some(Json::Object(schema))) => {
-                    let mut all_of = match crate::json::find("allOf", (Json::Object(schema))) {
-                        Some(Json::Array(members)) => { members },
-                        _ => { Vec::new() }
-                    };
-                    let mut description = match list_find_map(description_of, all_of) {
-                        found @ Some(_) => { found },
-                        None => {
-                            (match crate::json::find("description", (Json::Object(schema))) {
-                                Some(Json::String(s)) => { Some(s) },
-                                _ => { None }
-                            })
-                        }
-                    };
-                    (match description {
-                        None => { parameter },
-                        Some(description) => {
-                            let mut rest = remove_field("allOf", remove_field("description", schema));
-                            let mut kept = list_filter(|mut m: String /* RT-TODO: param type */| {
-                                (!(is_description(m)))
-                            }, all_of);
-                            let mut schema' = match kept {
-                                [] => { Json::Object(rest) },
-                                [single] if (rest == Vec::new()) => { single },
-                                _ => { Json::Object((list_append(rest, vec![("allOf", Json::Array(kept))]))) }
-                            };
-                            Json::Object((list_append(list_map(|(k, v): String /* RT-TODO: param type */| {
-                                if (k == "schema") { (k, schema') }
-                                else { (k, v) }
-                            }, fields), vec![("description", Json::String(description))])))
-                        }
-                    })
-                },
-                (None, Some(_)) => { parameter }
-            })
-        },
-        _ => { parameter }
+            fields.len() == 1
+                && fields[0].0 == "description"
+                && matches!(fields[0].1, Json::String(_))
+        }
+        _ => false,
     }
 }
 
-pub fn lift_parameter_descriptions(mut document: String /* RT-TODO: param type */) {
-    match document {
-        Json::Object(fields) => {
-            (match crate::json::find("paths", document) {
-                Some(Json::Object(paths)) => {
-                    let mut paths = list_map(|(path, item): String /* RT-TODO: param type */| {
-                        match item {
-                            Json::Object(operations) => {
-                                (path, Json::Object((list_map(|(method_, operation): String /* RT-TODO: param type */| {
-                                    match operation {
-                                        Json::Object(op_fields) => {
-                                            (match crate::json::find("parameters", operation) {
-                                                Some(Json::Array(params)) => {
-                                                    (method_, Json::Object((list_map(|(k, v): String /* RT-TODO: param type */| {
-                                                        if (k == "parameters") {
-                                                            (k, Json::Array((list_map(lift_parameter, params))))
-                                                        }
-                                                        else { (k, v) }
-                                                    }, op_fields))))
-                                                },
-                                                _ => { (method_, operation) }
-                                            })
-                                        },
-                                        _ => { (method_, operation) }
+pub fn description_of(node: &Json) -> Option<String> {
+    match node {
+        Json::Object(fields) if fields.len() == 1 => {
+            if fields[0].0 == "description" {
+                match &fields[0].1 {
+                    Json::String(s) => Some(s.clone()),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/* liftParameterDescriptions: move schema.description (or a lone
+   {description} allOf member) onto the parameter itself.  */
+pub fn lift_parameter(parameter: Json) -> Json {
+    let fields = match &parameter {
+        Json::Object(fields) => fields.clone(),
+        _ => return parameter,
+    };
+    if crate::json::find("description", &parameter).is_some() {
+        return parameter;
+    }
+    let schema = match crate::json::find("schema", &parameter) {
+        Some(Json::Object(schema)) => schema,
+        _ => return parameter,
+    };
+    let all_of = match crate::json::find("allOf", &Json::Object(schema.clone()))
+    {
+        Some(Json::Array(members)) => members,
+        _ => Vec::new(),
+    };
+    let description = all_of
+        .iter()
+        .find_map(description_of)
+        .or_else(|| {
+            match crate::json::find(
+                "description",
+                &Json::Object(schema.clone()),
+            ) {
+                Some(Json::String(s)) => Some(s),
+                _ => None,
+            }
+        });
+    let description = match description {
+        Some(description) => description,
+        None => return parameter,
+    };
+    let rest = remove_field("allOf", remove_field("description", schema));
+    let kept: Vec<Json> = all_of
+        .into_iter()
+        .filter(|member| !is_description(member))
+        .collect();
+    let schema = if kept.is_empty() {
+        Json::Object(rest)
+    } else if kept.len() == 1 && rest.is_empty() {
+        kept.into_iter().next().unwrap()
+    } else {
+        let mut rest = rest;
+        rest.push(("allOf".to_string(), Json::Array(kept)));
+        Json::Object(rest)
+    };
+    let mut out: Vec<(String, Json)> = fields
+        .into_iter()
+        .map(|(k, v)| {
+            if k == "schema" {
+                (k, schema.clone())
+            } else {
+                (k, v)
+            }
+        })
+        .collect();
+    out.push(("description".to_string(), Json::String(description)));
+    Json::Object(out)
+}
+
+pub fn lift_parameter_descriptions(document: Json) -> Json {
+    let fields = match &document {
+        Json::Object(fields) => fields.clone(),
+        _ => return document,
+    };
+    let paths = match crate::json::find("paths", &document) {
+        Some(Json::Object(paths)) => paths,
+        _ => return document,
+    };
+    let paths: Vec<(String, Json)> = paths
+        .into_iter()
+        .map(|(path, item)| {
+            let operations = match item {
+                Json::Object(operations) => operations,
+                other => return (path, other),
+            };
+            let operations: Vec<(String, Json)> = operations
+                .into_iter()
+                .map(|(method, operation)| {
+                    let op_fields = match &operation {
+                        Json::Object(op_fields) => op_fields.clone(),
+                        _ => return (method, operation),
+                    };
+                    let params =
+                        match crate::json::find("parameters", &operation) {
+                            Some(Json::Array(params)) => params,
+                            _ => return (method, operation),
+                        };
+                    let lifted: Vec<Json> =
+                        params.into_iter().map(lift_parameter).collect();
+                    (
+                        method,
+                        Json::Object(
+                            op_fields
+                                .into_iter()
+                                .map(|(k, v)| {
+                                    if k == "parameters" {
+                                        (k, Json::Array(lifted.clone()))
+                                    } else {
+                                        (k, v)
                                     }
-                                }, operations))))
-                            },
-                            _ => { (path, item) }
-                        }
-                    }, paths);
-                    Json::Object((list_map(|(k, v): String /* RT-TODO: param type */| {
-                        if (k == "paths") { (k, Json::Object(paths)) }
-                        else { (k, v) }
-                    }, fields)))
-                },
-                _ => { document }
+                                })
+                                .collect(),
+                        ),
+                    )
+                })
+                .collect();
+            (path, Json::Object(operations))
+        })
+        .collect();
+    Json::Object(
+        fields
+            .into_iter()
+            .map(|(k, v)| {
+                if k == "paths" {
+                    (k, Json::Object(paths.clone()))
+                } else {
+                    (k, v)
+                }
             })
-        },
-        _ => { document }
-    }
+            .collect(),
+    )
 }
 
 // --- stabilizeOpenApi ---
+
 pub const prefix: &str = "#/components/schemas/";
 
-pub fn starts_with(mut p: String /* RT-TODO: param type */, mut s: String /* RT-TODO: param type */) {
-    ((string_length(s) >= string_length(p)) && (string_sub(s, 0, (string_length(p))) == p))
+pub fn starts_with(p: &str, s: &str) -> bool {
+    s.starts_with(p)
 }
 
-pub fn ref_name(__arg: String /* RT-TODO: param type */) {
-    match __arg {
+pub fn ref_name(value: &Json) -> Option<String> {
+    match value {
         Json::String(value) if starts_with(prefix, value) => {
-            Some((string_sub(value, (string_length(prefix)), ((string_length(value) - string_length(prefix))))))
-        },
-        _ => { None }
+            Some(value[prefix.len()..].to_string())
+        }
+        _ => None,
     }
 }
 
-pub fn rename_refs(mut rename: String /* RT-TODO: param type */, mut node: String /* RT-TODO: param type */) {
+pub fn rename_refs<F>(rename: &F, node: Json) -> Json
+where
+    F: Fn(&str) -> String + Drop,
+{
     match node {
-        Json::Array(items) => { Json::Array((list_map((rename_refs(rename)), items))) },
-        Json::Object(fields) => {
-            Json::Object((list_map(|(key, value): String /* RT-TODO: param type */| {
-                match if (key == "$ref") { ref_name(value) }
-                else { None }
-                {
-                    Some(name) => { (key, Json::String((string_cat(prefix, rename(name))))) },
-                    None => { (key, rename_refs(rename, value)) }
-                }
-            }, fields)))
-        },
-        other => { other }
+        Json::Array(items) => Json::Array(
+            items.into_iter().map(|item| rename_refs(rename, item)).collect(),
+        ),
+        Json::Object(fields) => Json::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| {
+                    let renamed = if key == "$ref" {
+                        ref_name(&value)
+                    } else {
+                        None
+                    };
+                    match renamed {
+                        Some(name) => (
+                            key,
+                            Json::String(format!("{}{}", prefix, rename(&name))),
+                        ),
+                        None => (key, rename_refs(rename, value)),
+                    }
+                })
+                .collect(),
+        ),
+        other => other,
     }
 }
 
-// Sorted keys, references to inline components replaced by content.
-pub fn canonical(mut inline: String /* RT-TODO: param type */, mut seen: String /* RT-TODO: param type */, mut node: String /* RT-TODO: param type */) {
+/* Sorted keys, references to inline components replaced by content.  */
+pub fn canonical(
+    inline: &[(String, Json)],
+    seen: Vec<String>,
+    node: Json,
+) -> Json {
     match node {
-        Json::Array(items) => { Json::Array((list_map((canonical(inline, seen)), items))) },
+        Json::Array(items) => Json::Array(
+            items
+                .into_iter()
+                .map(|item| canonical(inline, seen.clone(), item))
+                .collect(),
+        ),
         Json::Object(fields) => {
-            Json::Object((list_map(|(key, value): String /* RT-TODO: param type */| {
-                match if (key == "$ref") { ref_name(value) }
-                else { None }
-                {
-                    Some(name) if list_mem_assoc(name, inline) => {
-                        if list_mem(name, seen) {
-                            panic!("{}", (string_cat("Recursive anonymous OpenAPI component: ", name))) /* RT-TODO: exception->Result */
+            let mut fields = fields;
+            fields.sort_by(|(a, _), (b, _)| a.cmp(b));
+            Json::Object(
+                fields
+                    .into_iter()
+                    .map(|(key, value)| {
+                        let target = if key == "$ref" {
+                            ref_name(&value).and_then(|name| {
+                                inline
+                                    .iter()
+                                    .find(|(other, _)| *other == name)
+                                    .map(|(_, schema)| (name, schema.clone()))
+                            })
+                        } else {
+                            None
+                        };
+                        match target {
+                            Some((name, schema)) => {
+                                if seen.contains(&name) {
+                                    panic!(
+                                        "Recursive anonymous OpenAPI component: {}",
+                                        name
+                                    )
+                                }
+                                let mut seen = seen.clone();
+                                seen.push(name);
+                                (key, canonical(inline, seen, schema))
+                            }
+                            None => {
+                                (key, canonical(inline, seen.clone(), value))
+                            }
                         }
-                        else { (key, canonical(inline, (cons(name, seen)), (list_assoc(name, inline)))) }
-                    },
-                    _ => { (key, canonical(inline, seen, value)) }
-                }
-            }, list_sort(|(a, _): String /* RT-TODO: param type */, (b, _): String /* RT-TODO: param type */| {
-                string_compare(a, b)
-            }, fields))))
-        },
-        other => { other }
+                    })
+                    .collect(),
+            )
+        }
+        other => other,
     }
 }
 
-pub fn shape(mut inline: Option<String> /* RT-TODO: param type */, mut node: String /* RT-TODO: param type */) {
-    let mut inline = inline.unwrap_or(Vec::new());
-    crate::json::to_string((canonical(inline, Vec::new(), node)))
+// OCaml: shape ?(inline = []) node.
+pub fn shape_with_inline(inline: &[(String, Json)], node: &Json) -> String {
+    crate::json::to_string(&canonical(inline, Vec::new(), node.clone()))
 }
 
-pub fn strip_suffix_digits(mut name: String) {
-    fn go(mut i: i64) {
-        if (((i > 0) && (string_get(name, (i - 1)) >= '0')) && (string_get(name, (i - 1)) <= '9')) { go(((i - 1))) }
-        else { i }
+pub fn shape(node: &Json) -> String {
+    shape_with_inline(&[], node)
+}
+
+pub fn strip_suffix_digits(name: &str) -> String {
+    let mut end = name.len();
+    while end > 0 && name.as_bytes()[end - 1].is_ascii_digit() {
+        end -= 1;
     }
-    /* RT-TODO: local rec captures */;
-    string_sub(name, 0, (go((string_length(name)))))
+    name[..end].to_string()
 }
 
-pub fn strip_underscore_digits(mut name: String) {
-    let mut n = string_length(name);
-    fn digits(mut i: i64) {
-        if (((i > 0) && (string_get(name, (i - 1)) >= '0')) && (string_get(name, (i - 1)) <= '9')) { digits(((i - 1))) }
-        else { i }
+pub fn strip_underscore_digits(name: &str) -> String {
+    // name.replace(/_\d+$/, "") / name.replace(/_\d*$/, "") variants
+    let n = name.len();
+    let mut i = n;
+    while i > 0 && name.as_bytes()[i - 1].is_ascii_digit() {
+        i -= 1;
     }
-    /* RT-TODO: local rec captures */;
-    let mut i = digits(n);
-    if (((i < n) && (i > 0)) && (string_get(name, (i - 1)) == '_')) { string_sub(name, 0, ((i - 1))) }
-    else { if (((i == n) && (n > 0)) && (string_get(name, (n - 1)) == '_')) { string_sub(name, 0, ((n - 1))) } else { name } }
+    if i < n && i > 0 && name.as_bytes()[i - 1] == b'_' {
+        name[..i - 1].to_string()
+    } else if i == n && n > 0 && name.as_bytes()[n - 1] == b'_' {
+        name[..n - 1].to_string()
+    } else {
+        name.to_string()
+    }
 }
 
-// name.replace(/_\d+$/, "") / name.replace(/_\d*$/, "") variants
-pub fn encoded_base(mut name: String) {
-    let mut base = strip_underscore_digits(name);
-    if (((base != name) && (string_length(base) >= 7)) && (string_sub(base, ((string_length(base) - 7)), 7) == "Encoded")) {
+pub fn encoded_base(name: &str) -> Option<String> {
+    // /^(.+Encoded)_\d+$/
+    let base = strip_underscore_digits(name);
+    if base != name && base.len() >= 7 && base.ends_with("Encoded") {
         Some(base)
+    } else {
+        None
     }
-    else { None }
 }
 
-// /^(.+Encoded)_\d+$/
-pub fn schemas_of(mut document: String /* RT-TODO: param type */) {
+pub fn schemas_of(document: &Json) -> Vec<(String, Json)> {
     match crate::json::find("components", document) {
         Some(components) => {
-            (match crate::json::find("schemas", components) { Some(Json::Object(schemas)) => { schemas }, _ => { Vec::new() } })
-        },
-        None => { Vec::new() }
+            match crate::json::find("schemas", &components) {
+                Some(Json::Object(schemas)) => schemas,
+                _ => Vec::new(),
+            }
+        }
+        None => Vec::new(),
     }
 }
 
-pub fn with_schemas(mut document: String /* RT-TODO: param type */, mut schemas: String /* RT-TODO: param type */) {
+pub fn with_schemas(
+    document: Json,
+    schemas: Vec<(String, Json)>,
+) -> Json {
     match document {
-        Json::Object(fields) => {
-            Json::Object((list_map(|(k, v): String /* RT-TODO: param type */| {
-                if (k == "components") {
-                    match v {
-                        Json::Object(comp) => {
-                            (k, Json::Object((list_map(|(k2, v2): String /* RT-TODO: param type */| {
-                                if (k2 == "schemas") { (k2, Json::Object(schemas)) }
-                                else { (k2, v2) }
-                            }, comp))))
-                        },
-                        _ => { (k, v) }
+        Json::Object(fields) => Json::Object(
+            fields
+                .into_iter()
+                .map(|(k, v)| {
+                    if k == "components" {
+                        match v {
+                            Json::Object(comp) => (
+                                k,
+                                Json::Object(
+                                    comp.into_iter()
+                                        .map(|(k2, v2)| {
+                                            if k2 == "schemas" {
+                                                (k2, Json::Object(schemas.clone()))
+                                            } else {
+                                                (k2, v2)
+                                            }
+                                        })
+                                        .collect(),
+                                ),
+                            ),
+                            other => (k, other),
+                        }
+                    } else {
+                        (k, v)
                     }
-                }
-                else { (k, v) }
-            }, fields)))
-        },
-        _ => { document }
+                })
+                .collect(),
+        ),
+        other => other,
     }
 }
 
-// collapseCopies: fold <Name>_<N> into <Name> only when deeply equal,
-// treating references to copies as references to originals while
-// those copies still fold.
-pub fn collapse_copies(mut document: String /* RT-TODO: param type */) {
-    let mut schemas = schemas_of(document);
-    let mut copies = list_filter_map(|(name, _): String /* RT-TODO: param type */| {
-        let mut original = strip_underscore_digits(name);
-        if ((original != name) && list_mem_assoc(original, schemas)) { Some((name, original)) }
-        else { None }
-    }, schemas);
-    fn resolve(mut copies: String /* RT-TODO: param type */, mut name: String) {
-        match list_assoc_opt(name, copies) { Some(original) => { resolve(copies, original) }, None => { name } }
+/* collapseCopies: fold <Name>_<N> into <Name> only when deeply equal,
+   treating references to copies as references to originals while
+   those copies still fold.  */
+pub fn collapse_copies(document: Json) -> Json {
+    let schemas = schemas_of(&document);
+    let copies: Vec<(String, String)> = schemas
+        .iter()
+        .filter_map(|(name, _)| {
+            let original = strip_underscore_digits(name);
+            if original != *name
+                && schemas.iter().any(|(other, _)| *other == original)
+            {
+                Some((name.clone(), original))
+            } else {
+                None
+            }
+        })
+        .collect();
+    fn resolve(copies: &[(String, String)], name: &str) -> String {
+        match copies.iter().find(|(copy, _)| copy == name) {
+            Some((_, original)) => resolve(copies, original),
+            None => name.to_string(),
+        }
     }
-    /* RT-TODO: local rec captures */;
-    fn prune(mut copies: String /* RT-TODO: param type */) {
-        let mut folded = |mut name: String| { shape((rename_refs((resolve(copies)), (list_assoc(name, schemas))))) };
-        let mut kept = list_filter(|(copy, original): String /* RT-TODO: param type */| {
-            (folded(copy) == folded(original))
-        }, copies);
-        if (list_length(kept) == list_length(copies)) { copies }
-        else { prune(kept) }
+    fn prune(
+        schemas: &[(String, Json)],
+        copies: Vec<(String, String)>,
+    ) -> Vec<(String, String)> {
+        let folded = |name: &str| -> String {
+            let schema = schemas
+                .iter()
+                .find(|(other, _)| other == name)
+                .map(|(_, schema)| schema.clone())
+                .unwrap_or(Json::Null);
+            shape(&rename_refs(
+                &|candidate: &str| resolve(&copies, candidate),
+                schema,
+            ))
+        };
+        let kept: Vec<(String, String)> = copies
+            .iter()
+            .filter(|(copy, original)| folded(copy) == folded(original))
+            .cloned()
+            .collect();
+        if kept.len() == copies.len() {
+            copies
+        } else {
+            prune(schemas, kept)
+        }
     }
-    /* RT-TODO: local rec captures */;
-    let mut copies = prune(copies);
-    if (copies == Vec::new()) { document }
-    else {
-        let mut result = rename_refs((resolve(copies)), document);
-        with_schemas(result, (list_filter(|(name, _): String /* RT-TODO: param type */| {
-            (!(list_mem_assoc(name, copies)))
-        }, (schemas_of(result)))))
+    let copies = prune(&schemas, copies);
+    if copies.is_empty() {
+        return document;
     }
+    let result = rename_refs(
+        &|name: &str| resolve(&copies, name),
+        document,
+    );
+    let remaining: Vec<(String, Json)> = schemas_of(&result)
+        .into_iter()
+        .filter(|(name, _)| !copies.iter().any(|(copy, _)| copy == name))
+        .collect();
+    with_schemas(result, remaining)
 }
 
-pub fn stabilize(mut document: String /* RT-TODO: param type */) {
-    let mut schemas = schemas_of(document);
-    let mut families = list_filter(|mut name: String| { list_mem_assoc(name, schemas) }, vec!["Union_", "Objects_", "Arrays_"]);
-    let mut encoded = list_filter_map(|(name, _): String /* RT-TODO: param type */| { encoded_base(name) }, schemas);
-    let mut anonymous = list_filter(|(name, _): String /* RT-TODO: param type */| {
-        (list_mem((strip_suffix_digits(name)), families) || list_mem((strip_underscore_digits(name)), encoded))
-    }, schemas);
-    let mut renames = list_map(|(name, schema): String /* RT-TODO: param type */| {
-        let mut hash = string_sub((crate::provider_bedrock::sha256_hex((shape(anonymous, schema)))), 0, 12);
-        (name, string_cat(strip_underscore_digits(name), string_cat("_", hash)))
-    }, anonymous);
-    let mut rename = |mut name: String| { option_value((list_assoc_opt(name, renames)), name) };
-    let mut result = rename_refs(rename, document);
-    let mut stable = list_fold_left(|mut acc: String /* RT-TODO: param type */, (name, schema): String /* RT-TODO: param type */| {
-        let mut target = rename(name);
-        (match list_assoc_opt(target, acc) {
-            Some(previous) if (shape(previous) != shape(schema)) => {
-                panic!("{}", (string_cat("Content-addressed OpenAPI component collision: ", target))) /* RT-TODO: exception->Result */
-            },
-            _ => { () }
-        });
-        if list_mem_assoc(target, acc) { acc }
-        else { list_append(acc, vec![(target, schema)]) }
-    }, Vec::new(), (schemas_of(result)));
-    let mut stable = list_sort(|(a, _): String /* RT-TODO: param type */, (b, _): String /* RT-TODO: param type */| {
-        string_compare(a, b)
-    }, stable);
-    collapse_copies((with_schemas(result, stable)))
+pub fn stabilize(document: Json) -> Json {
+    let schemas = schemas_of(&document);
+    let families: Vec<&str> = ["Union_", "Objects_", "Arrays_"]
+        .into_iter()
+        .filter(|name| schemas.iter().any(|(other, _)| other == name))
+        .collect();
+    let encoded: Vec<String> = schemas
+        .iter()
+        .filter_map(|(name, _)| encoded_base(name))
+        .collect();
+    let anonymous: Vec<(String, Json)> = schemas
+        .iter()
+        .filter(|(name, _)| {
+            families.contains(&strip_suffix_digits(name).as_str())
+                || encoded.contains(&strip_underscore_digits(name))
+        })
+        .cloned()
+        .collect();
+    let renames: Vec<(String, String)> = anonymous
+        .iter()
+        .map(|(name, schema)| {
+            let hash = crate::provider_bedrock::sha256_hex(
+                &shape_with_inline(&anonymous, schema),
+            );
+            (
+                name.clone(),
+                format!("{}_{}", strip_underscore_digits(name), &hash[..12]),
+            )
+        })
+        .collect();
+    let rename = |name: &str| -> String {
+        renames
+            .iter()
+            .find(|(other, _)| other == name)
+            .map(|(_, target)| target.clone())
+            .unwrap_or_else(|| name.to_string())
+    };
+    let result = rename_refs(&rename, document);
+    let mut stable: Vec<(String, Json)> = Vec::new();
+    for (name, schema) in schemas_of(&result) {
+        let target = rename(&name);
+        if let Some((_, previous)) =
+            stable.iter().find(|(other, _)| *other == target)
+        {
+            if shape(previous) != shape(&schema) {
+                panic!(
+                    "Content-addressed OpenAPI component collision: {}",
+                    target
+                );
+            }
+        }
+        if !stable.iter().any(|(other, _)| *other == target) {
+            stable.push((target, schema));
+        }
+    }
+    stable.sort_by(|(a, _), (b, _)| a.cmp(b));
+    collapse_copies(with_schemas(result, stable))
 }
 
 // --- bundled document (full schema snapshot) ---
-pub fn base64_decode(mut text: String) {
-    let mut value = (|__arg: String /* RT-TODO: param type */| match __arg {
-        c @ 'A'..='Z' => { (char_code(c) - char_code('A')) },
-        c @ 'a'..='z' => { ((char_code(c) - char_code('a')) + 26) },
-        c @ '0'..='9' => { ((char_code(c) - char_code('0')) + 52) },
-        '+' => { 62 },
-        '/' => { 63 },
-        '=' => { (-1) },
-        _ => { (-2) }
+
+pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    fn value(c: u8) -> i64 {
+        match c {
+            b'A'..=b'Z' => (c - b'A') as i64,
+            b'a'..=b'z' => (c - b'a') as i64 + 26,
+            b'0'..=b'9' => (c - b'0') as i64 + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => -1,
+            _ => -2,
+        }
+    }
+    let bytes = text.as_bytes();
+    if bytes.len() % 4 != 0 {
+        return None;
+    }
+    let mut buf: Vec<u8> = Vec::with_capacity(bytes.len() / 4 * 3);
+    let mut i = 0;
+    while i < bytes.len() {
+        let (a, b, c, d) = (
+            value(bytes[i]),
+            value(bytes[i + 1]),
+            value(bytes[i + 2]),
+            value(bytes[i + 3]),
+        );
+        if a < 0 || b < 0 || c == -2 || d == -2 {
+            return None;
+        }
+        buf.push(((a << 2) | (b >> 4)) as u8);
+        if c >= 0 {
+            buf.push((((b & 15) << 4) | (c >> 2)) as u8);
+        }
+        if d >= 0 && c >= 0 {
+            buf.push((((c & 3) << 6) | d) as u8);
+        }
+        i += 4;
+    }
+    Some(buf)
+}
+
+pub fn gunzip_text(text: &[u8]) -> Option<String> {
+    let gzip = crate::platform::which::which(
+        None,
+        Some(&crate::platform::paths::current().bin),
+        "gzip",
+    )?;
+    // /dev/null, not the terminal: gzip errors must not leak
+    // into the TUI (the original decompresses in-process).
+    // Rattle std has no process::Command; the C shim spawns.
+    let child = crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv: vec![gzip, "-dc".to_string()],
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Pipe,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Null,
+    })
+    .ok()?;
+    let stdin_fd = child.stdin?;
+    let stdout_fd = child.stdout?;
+    let input = text.to_vec();
+    let writer = std::thread::spawn(move || {
+        use std::io::Write;
+        use std::os::unix::io::FromRawFd;
+        let mut file = unsafe { std::fs::File::from_raw_fd(stdin_fd) };
+        let _ = file.write_all(&input);
     });
-    let mut length = string_length(text);
-    if ((length % 4) != 0) { None }
-    else {
-        let mut buf = buffer_create((((length / 4) * 3)));
-        let mut ok = true;
-        fn loop_(mut i: i64) {
-            if ((i < length) && (ok).clone() /* deref */) {
-                let mut v = |mut j: i64| { value(string_get(text, (i + j))) };
-                let mut (a, b, c, d) = (v(0), v(1), v(2), v(3));
-                if ((((a < 0) || (b < 0)) || (c == (-2))) || (d == (-2))) { ok = false }
-                else {
-                    buffer_add_char(buf, (char_chr(((((a << 2)) | ((b >> 4)))))));
-                    if (c >= 0) { buffer_add_char(buf, (char_chr(((((((b & 15)) << 4)) | ((c >> 2))))))); };
-                    if ((d >= 0) && (c >= 0)) { buffer_add_char(buf, (char_chr(((((((c & 3)) << 6)) | d))))); }
-                };
-                loop_(((i + 4)));
-            }
+    let mut buf: Vec<u8> = Vec::with_capacity(65536);
+    {
+        use std::io::Read;
+        use std::os::unix::io::FromRawFd;
+        let mut file = unsafe { std::fs::File::from_raw_fd(stdout_fd) };
+        let _ = file.read_to_end(&mut buf);
+    }
+    let _ = writer.join();
+    match child.wait() {
+        Ok(crate::cshim::ExitStatus::Exited(0)) => {
+            Some(String::from_utf8_lossy(&buf).into_owned())
         }
-        /* RT-TODO: local rec captures */;
-        loop_(0);
-        if (ok).clone() /* deref */ { Some((buffer_contents(buf))) }
-        else { None }
+        _ => None,
     }
 }
 
-pub fn gunzip_text(mut text: String) {
-    match crate::platform::which::which((crate::platform::paths::current()).bin, "gzip") {
-        None => { None },
-        Some(gzip) => {
-            (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                {
-                    let mut (in_read, in_write) = unix_pipe(true, ());
-                    let mut (out_read, out_write) = unix_pipe(true, ());
-                                        let mut devnull = unix_openfile(crate::platform::process::devnull_path,
-                        vec!["O_WRONLY".to_string() /* Unix.O_WRONLY */, "O_CLOEXEC".to_string() /* Unix.O_CLOEXEC */], 0o600);
-                    let mut pid = crate::platform::process::create_process(gzip, vec![gzip, "-dc"], in_read, out_write, devnull);
-                    unix_close(devnull);
-                    unix_close(in_read);
-                    unix_close(out_write);
-                    {
-                        let mut writer = thread_create(((|| {
-                            (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                {
-                                    let mut channel = unix_out_channel_of_descr(in_write);
-                                    output_string_stub(channel, text);
-                                    close_out_stub(channel)
-                                }
-                            })) { Ok(__v) => __v, Err(_) => { () }
-                            }
-                            /* RT-TODO: try/with arms: _ -> () */)
-                        })), ());
-                        let mut channel = unix_in_channel_of_descr(out_read);
-                        let mut buf = buffer_create(65536);
-                        (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            { while true { buffer_add_channel(buf, channel, 65536); } }
-                        })) { Ok(__v) => __v, Err(_) => { () }
-                        }
-                        /* RT-TODO: try/with arms: End_of_file -> () */);
-                        close_in_noerr_stub(channel);
-                        { let _ = (thread_join(writer)); };
-                        match unix_waitpid(Vec::new(), pid) {
-                            (_, _ /* RT-TODO: Unix.WEXITED(0) pattern */) => { Some((buffer_contents(buf))) },
-                            _ => { None }
-                        }
-                    }
-                }
-            })) { Ok(__v) => __v, Err(_) => { None }
-            }
-            /* RT-TODO: try/with arms: _ -> None */)
-        }
-    }
-}
-
-// /dev/null, not the terminal: gzip errors must not leak
-// into the TUI (the original decompresses in-process).
-// RT-TODO: global ref (OnceLock<Mutex<..>>)
-pub fn document_cache() -> &'static std::sync::Mutex<Option<String>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<String>>> = std::sync::OnceLock::new();
+fn document_cache() -> &'static std::sync::Mutex<Option<String>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<String>>> =
+        std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-// The full HttpApi document text, decoded once. None only when
-// gzip is unavailable; callers fall back to the generated
-// paths-only document.
-pub fn document_text() {
-    match document_cache().lock().clone() {
-        Some(text) => { Some(text) },
-        None => {
-            (match option_bind((base64_decode(crate::openapi_snapshot::gzip_base64)), gunzip_text) {
-                Some(text) if (string_length(text) == crate::openapi_snapshot::raw_length) => {
-                    *document_cache().lock() = Some(text);
-                    Some(text)
-                },
-                _ => { None }
-            })
-        }
+/* The full HttpApi document text, decoded once. None only when
+   gzip is unavailable; callers fall back to the generated
+   paths-only document.  */
+pub fn document_text() -> Option<String> {
+    if let Some(text) = document_cache().lock().clone() {
+        return Some(text);
+    }
+    let text = base64_decode(&crate::openapi_snapshot::gzip_base64())
+        .and_then(|bytes| gunzip_text(&bytes))?;
+    if text.len() as i64 == crate::openapi_snapshot::RAW_LENGTH {
+        *document_cache().lock() = Some(text.clone());
+        Some(text)
+    } else {
+        None
     }
 }
 
-// RT-TODO: global ref (OnceLock<Mutex<..>>)
-pub fn web_shell_cache() -> &'static std::sync::Mutex<Option<String>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<String>>> = std::sync::OnceLock::new();
+fn web_shell_cache() -> &'static std::sync::Mutex<Option<String>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<String>>> =
+        std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-// The web UI shell HTML (original GET /doc fallback), decoded
-// once. None only when gzip is unavailable; callers fall back
-// to the minimal shell.
-pub fn web_shell_text() {
-    match web_shell_cache().lock().clone() {
-        Some(text) => { Some(text) },
-        None => {
-            (match option_bind((base64_decode(crate::web_shell_snapshot::gzip_base64)), gunzip_text) {
-                Some(text) if (string_length(text) == crate::web_shell_snapshot::raw_length) => {
-                    *web_shell_cache().lock() = Some(text);
-                    Some(text)
-                },
-                _ => { None }
-            })
-        }
+/* The web UI shell HTML (original GET /doc fallback), decoded
+   once. None only when gzip is unavailable; callers fall back
+   to the minimal shell.  */
+pub fn web_shell_text() -> Option<String> {
+    if let Some(text) = web_shell_cache().lock().clone() {
+        return Some(text);
+    }
+    let text = base64_decode(&crate::web_shell_snapshot::gzip_base64())
+        .and_then(|bytes| gunzip_text(&bytes))?;
+    if text.len() as i64 == crate::web_shell_snapshot::raw_length() {
+        *web_shell_cache().lock() = Some(text.clone());
+        Some(text)
+    } else {
+        None
     }
 }

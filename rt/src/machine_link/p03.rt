@@ -6,7 +6,7 @@ use super::*;
 #[derive(Clone, Drop)]
 pub struct ConnectionInner {
     pub machine: String,
-    pub key: String,
+    pub key: Vec<u8>,
     pub hello: Hello,
     pub carrier: Carrier,
     pub ciphers: Ciphers,
@@ -32,7 +32,7 @@ pub struct Connection {
 #[derive(Clone, Drop)]
 pub struct MachineEntryInner {
     pub name: String,
-    pub key: Option<String>,
+    pub key: Option<Vec<u8>>,
     pub invitation: Option<(String, i64, bool)>,
     // secret hash (base64url sha256), expires ms, replace
     pub connection: Option<Connection>,
@@ -92,7 +92,8 @@ pub struct DriverInner {
     pub connection: Option<Connection>,
     pub instance: Option<String>,
     pub on_output: Option<
-        std::sync::Arc<dyn Fn(String, String, String) -> () + Send + Sync + Drop>,
+        // (id, stream, raw output bytes)
+        std::sync::Arc<dyn Fn(String, String, Vec<u8>) -> () + Send + Sync + Drop>,
     >,
     pub on_lost:
         Option<std::sync::Arc<dyn Fn(String, String) -> () + Send + Sync + Drop>>,
@@ -110,7 +111,7 @@ pub struct DriverProcessInner {
     pub started_error: Option<String>,
     pub exit: Option<crate::json::Json>,
     pub delivered: i64,
-    pub output: String,
+    pub output: Vec<u8>,
 }
 
 #[derive(Clone, Drop)]
@@ -249,7 +250,7 @@ fn persist_invitation_locked(
 ) {
     let (hash, expires, replace) = invitation;
     let at = now_ms();
-    let value = crate::json::to_string(crate::json::Json::Object(vec![
+    let value = crate::json::to_string(&crate::json::Json::Object(vec![
         ("hash".to_string(), crate::json::Json::String(hash)),
         (
             "expires".to_string(),
@@ -296,18 +297,18 @@ pub fn persist_invitation_remove(registry: Registry, name: String) {
     persist_invitation_remove_locked(&inner, &name);
 }
 
-fn persist_key_locked(inner: &RegistryInner, name: &str, key: &str) {
+fn persist_key_locked(inner: &RegistryInner, name: &str, key: &[u8]) {
     persist_locked(
         inner,
         format!(
             "UPDATE machine SET key = {} WHERE id = {};",
-            crate::sqlite_store::sql_text(base64url_encode(key.to_string())),
+            crate::sqlite_store::sql_text(base64url_encode(key)),
             crate::sqlite_store::sql_text(name.to_string())
         ),
     );
 }
 
-pub fn persist_key(registry: Registry, name: String, key: String) {
+pub fn persist_key(registry: Registry, name: String, key: Vec<u8>) {
     let inner = registry.inner.lock();
     persist_key_locked(&inner, &name, &key);
 }
@@ -327,7 +328,7 @@ pub fn attach_db(registry: Registry, db: crate::sqlite_store::SqliteStore) {
             if row.len() == 2 {
                 if let Some(name) = row[0].clone() {
                     let key = match row[1].clone() {
-                        Some(encoded) => match base64url_decode(encoded) {
+                        Some(encoded) => match base64url_decode(&encoded) {
                             Some(raw) if raw.len() == 32 => Some(raw),
                             _ => None,
                         },
@@ -353,11 +354,9 @@ pub fn attach_db(registry: Registry, db: crate::sqlite_store::SqliteStore) {
     let rest = format!(
         "FROM kv WHERE key >= {} AND key < {} ORDER BY key",
         crate::sqlite_store::sql_text(invite_prefix.to_string()),
-        crate::sqlite_store::sql_text(format!(
-            "{}{}",
-            invite_prefix,
-            String::from_utf8_lossy(&[0xffu8]).into_owned()
-        ))
+        // Upper bound above every invite key (machine names are
+        // [a-z0-9-]); OCaml used a raw 0xff byte here.
+        crate::sqlite_store::sql_text(format!("{}\u{fffd}", invite_prefix))
     );
     if let Ok(rows) = crate::sqlite_store::query(
         db,
@@ -374,23 +373,23 @@ pub fn attach_db(registry: Registry, db: crate::sqlite_store::SqliteStore) {
                 _ => continue,
             };
             let name = key[invite_prefix.len()..].to_string();
-            let json = match crate::json::parse(value) {
+            let json = match crate::json::parse(&value) {
                 Ok(json) => json,
                 Err(_) => continue,
             };
-            let hash = match crate::json::find("hash".to_string(), json.clone()) {
+            let hash = match crate::json::find("hash", &json) {
                 Some(crate::json::Json::String(hash)) => Some(hash),
                 _ => None,
             };
             let expires =
-                match crate::json::find("expires".to_string(), json.clone()) {
+                match crate::json::find("expires", &json) {
                     Some(crate::json::Json::Number(text)) => {
                         text.parse::<i64>().ok()
                     }
                     _ => None,
                 };
             let replace =
-                match crate::json::find("replace".to_string(), json) {
+                match crate::json::find("replace", &json) {
                     Some(crate::json::Json::Bool(replace)) => Some(replace),
                     _ => None,
                 };
@@ -414,8 +413,8 @@ pub fn registry_identity(registry: Registry) -> Identity {
     registry.inner.lock().identity.clone()
 }
 
-pub fn secret_digest(secret: String) -> String {
-    base64url_encode(sha256(secret))
+pub fn secret_digest(secret: &[u8]) -> String {
+    base64url_encode(&sha256(secret))
 }
 
 #[derive(Clone, Drop)]
@@ -456,7 +455,7 @@ pub fn invite(
         return Err(InviteError::Already_paired(name));
     }
     let secret = random_bytes(32);
-    let invitation = (secret_digest(secret.clone()), expires, replace);
+    let invitation = (secret_digest(&secret), expires, replace);
     entry_inner.invitation = Some(invitation.clone());
     persist_machine_row_locked(&inner, &name);
     persist_invitation_locked(&inner, &name, invitation);
@@ -471,11 +470,11 @@ pub fn invite(
     ))
 }
 
-pub fn identify(registry: Registry, key: String) -> Option<String> {
+pub fn identify(registry: Registry, key: &[u8]) -> Option<String> {
     let inner = registry.inner.lock();
     for (name, entry) in inner.machines.iter() {
         if let Some(paired) = entry.inner.lock().key.clone() {
-            if constant_time_equal(paired, key.clone()) {
+            if constant_time_equal(&paired, key) {
                 return Some(name.clone());
             }
         }
@@ -489,13 +488,13 @@ pub fn identify(registry: Registry, key: String) -> Option<String> {
 // (machines.ts join).
 pub fn join(
     registry: Registry,
-    secret: String,
-    key: String,
+    secret: Vec<u8>,
+    key: Vec<u8>,
 ) -> Option<String> {
     if key.len() != 32 {
         return None;
     }
-    let digest = secret_digest(secret);
+    let digest = secret_digest(&secret);
     let inner = registry.inner.lock();
     let now = now_ms();
     let mut found: Option<String> = None;
@@ -510,7 +509,7 @@ pub fn join(
             if expires <= now {
                 entry.inner.lock().invitation = None;
                 persist_invitation_remove_locked(&inner, name);
-            } else if constant_time_equal(hash, digest.clone()) && found.is_none()
+            } else if constant_time_equal(hash.as_bytes(), digest.as_bytes()) && found.is_none()
             {
                 // Spent on the try, not on success.
                 entry.inner.lock().invitation = None;
@@ -519,7 +518,7 @@ pub fn join(
                     other != name
                         && match other_entry.inner.lock().key.clone() {
                             Some(paired) => {
-                                constant_time_equal(paired, key.clone())
+                                constant_time_equal(&paired, &key)
                             }
                             None => false,
                         }
@@ -539,11 +538,11 @@ pub fn join(
 
 pub fn authenticate(
     registry: Registry,
-    key: String,
+    key: Vec<u8>,
     has_secret: bool,
-    secret: String,
+    secret: Vec<u8>,
 ) -> Option<String> {
-    match identify(registry.clone(), key.clone()) {
+    match identify(registry.clone(), &key) {
         Some(machine) => Some(machine),
         None => {
             if has_secret {
@@ -724,8 +723,14 @@ pub fn send_message(connection: Connection, json: crate::json::Json) {
         )
     };
     match mux_session {
-        Some(session) => mux::send_control(session, crate::json::to_string(json)),
-        None => write_frames(carrier, ciphers, crate::json::to_string(json)),
+        Some(session) => {
+            mux::send_control(session, crate::json::to_string(&json).into_bytes())
+        }
+        None => write_frames(
+            carrier,
+            ciphers,
+            crate::json::to_string(&json).into_bytes(),
+        ),
     }
 }
 
@@ -737,8 +742,8 @@ pub fn dispatch_message(connection: Connection, json: crate::json::Json) {
             connection.inner.lock().links.remove(&link);
         }
     }
-    let req = match crate::json::find("req".to_string(), json.clone()) {
-        Some(value) => crate::json::as_int(value),
+    let req = match crate::json::find("req", &json) {
+        Some(value) => crate::json::as_int(&value),
         None => None,
     };
     let handler = {
@@ -811,7 +816,8 @@ pub fn reader_loop(registry: Registry, connection: Connection) {
         // read_frames panics Refused/Closed where OCaml raises;
         // the OCaml try/with ends the loop the same way.
         let bytes = read_frames(carrier, ciphers);
-        match crate::json::parse(bytes) {
+        // Control messages are JSON text: lossy at this boundary.
+        match crate::json::parse(&String::from_utf8_lossy(&bytes)) {
             Ok(json) => {
                 // A second hello is as bad as any other invalid message.
                 if string_field(json.clone(), "type".to_string()).as_deref()
@@ -866,8 +872,8 @@ pub fn rpc(
 // connection, reconciled against each hello's process list. ---
 
 pub fn int_field(json: crate::json::Json, name: String) -> Option<i64> {
-    match crate::json::find(name, json) {
-        Some(value) => crate::json::as_int(value),
+    match crate::json::find(&name, &json) {
+        Some(value) => crate::json::as_int(&value),
         None => None,
     }
 }
@@ -875,7 +881,7 @@ pub fn int_field(json: crate::json::Json, name: String) -> Option<i64> {
 pub fn uuid() -> String {
     let bytes = random_bytes(16);
     let mut hex = String::new();
-    for (i, c) in bytes.bytes().enumerate() {
+    for (i, c) in bytes.iter().enumerate() {
         if i == 4 || i == 6 || i == 8 || i == 10 {
             hex.push('-');
         }
@@ -884,7 +890,7 @@ pub fn uuid() -> String {
         } else if i == 8 {
             (c & 0x3f) | 0x80
         } else {
-            c
+            *c
         };
         hex.push_str(&format!("{:02x}", c));
     }

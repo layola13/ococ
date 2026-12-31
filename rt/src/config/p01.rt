@@ -15,7 +15,7 @@ use crate::json::Json;
 use crate::model_ref::ModelRef;
 use std::sync::Mutex;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum DiagnosticKind {
     Conflict,
     Invalid,
@@ -23,28 +23,28 @@ pub enum DiagnosticKind {
     Unsupported,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct Diagnostic {
     pub kind: DiagnosticKind,
     pub path: Vec<String>,
     pub message: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum PermissionEffect {
     Allow,
     Deny,
     Ask,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct PermissionRule {
     pub action: String,
     pub resource: String,
     pub effect: PermissionEffect,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Agent {
     pub model: Option<ModelRef>,
     pub request: Option<Json>,
@@ -58,7 +58,7 @@ pub struct Agent {
     pub permissions: Option<Vec<PermissionRule>>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Provider {
     pub canonical: Option<String>,
     pub name: Option<String>,
@@ -74,7 +74,7 @@ pub struct Provider {
 }
 
 // schema/config/formatter.ts
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct FormatterEntry {
     pub disabled: Option<bool>,
     pub command: Option<Vec<String>>,
@@ -82,13 +82,13 @@ pub struct FormatterEntry {
     pub extensions: Option<Vec<String>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub enum FormatterConfig {
     FormatterBool(bool),
     FormatterEntries(Vec<(String, FormatterEntry)>),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Config {
     pub schema: Option<String>,
     pub shell: Option<String>,
@@ -178,7 +178,7 @@ pub fn diagnose(kind: DiagnosticKind, path: Vec<String>, message: &str) {
     );
 }
 
-pub fn invalid<T>(path: Vec<String>) -> Option<T> {
+pub fn invalid<T: Drop>(path: Vec<String>) -> Option<T> {
     diagnose(
         DiagnosticKind::Invalid,
         path,
@@ -234,7 +234,7 @@ pub fn decode_string_list(path: Vec<String>, value: &Json) -> Option<Vec<String>
 }
 
 fn json_string_field(value: &Json, name: &str) -> Option<String> {
-    crate::json::find(name, value.clone()).and_then(crate::json::as_string)
+    crate::json::find(name, value).and_then(|v| crate::json::as_string(&v))
 }
 
 pub fn decode_model(path: Vec<String>, value: &Json) -> Option<ModelRef> {
@@ -255,7 +255,7 @@ pub fn decode_model(path: Vec<String>, value: &Json) -> Option<ModelRef> {
                         && !provider_id.contains('#')
                         && !model_id.contains('#') =>
                 {
-                    match crate::json::find("variant", value.clone()) {
+                    match crate::json::find("variant", value) {
                         None => Some(crate::model_ref::make(
                             provider_id, model_id, None,
                         )),
@@ -331,13 +331,13 @@ pub fn valid_color(s: &str) -> bool {
         && bytes[1..].iter().all(|c| c.is_ascii_hexdigit())
 }
 
-fn field<T, F: Fn(Vec<String>, &Json) -> Option<T>>(
+fn field<T: Drop, F: Fn(Vec<String>, &Json) -> Option<T> + Drop>(
     value: &Json,
     path: &[String],
     name: &str,
     decode: F,
 ) -> Option<T> {
-    match crate::json::find(name, value.clone()) {
+    match crate::json::find(name, value) {
         None => None,
         Some(raw) => {
             let mut field_path = path.to_vec();
@@ -353,7 +353,7 @@ pub fn decode_agent(path: Vec<String>, value: &Json) -> Option<Agent> {
             let before = DIAGNOSTICS.lock().len();
             let agent = Agent {
                 model: field(value, &path, "model", decode_model),
-                request: crate::json::find("request", value.clone()),
+                request: crate::json::find("request", value),
                 system: field(value, &path, "system", decode_string),
                 description: field(value, &path, "description", decode_string),
                 mode: field(value, &path, "mode", |p, v| {
@@ -365,9 +365,9 @@ pub fn decode_agent(path: Vec<String>, value: &Json) -> Option<Agent> {
                     Some(color) if valid_color(&color) => Some(color),
                     _ => None,
                 },
-                steps: match crate::json::find("steps", value.clone()) {
+                steps: match crate::json::find("steps", value) {
                     None => None,
-                    Some(raw) => match crate::json::as_int(raw) {
+                    Some(raw) => match crate::json::as_int(&raw) {
                         Some(n) if n > 0 => Some(n),
                         _ => {
                             let mut p = path.clone();
@@ -398,8 +398,8 @@ pub fn decode_provider(path: Vec<String>, value: &Json) -> Option<Provider> {
                 name: field(value, &path, "name", decode_string),
                 env: field(value, &path, "env", decode_string_list),
                 package: field(value, &path, "package", decode_string),
-                settings: crate::json::find("settings", value.clone()),
-                headers: match crate::json::find("headers", value.clone()) {
+                settings: crate::json::find("settings", value),
+                headers: match crate::json::find("headers", value) {
                     Some(Json::Object(fields)) => Some(
                         fields
                             .iter()
@@ -416,10 +416,10 @@ pub fn decode_provider(path: Vec<String>, value: &Json) -> Option<Provider> {
                     }
                     None => None,
                 },
-                body: crate::json::find("body", value.clone()),
+                body: crate::json::find("body", value),
                 identity: field(value, &path, "identity", decode_string),
-                discovery: crate::json::find("discovery", value.clone()),
-                models: match crate::json::find("models", value.clone()) {
+                discovery: crate::json::find("discovery", value),
+                models: match crate::json::find("models", value) {
                     Some(Json::Object(fields)) => Some(fields),
                     Some(_) => {
                         let mut p = path.clone();
@@ -428,7 +428,7 @@ pub fn decode_provider(path: Vec<String>, value: &Json) -> Option<Provider> {
                     }
                     None => None,
                 },
-                compatibility: crate::json::find("compatibility", value.clone()),
+                compatibility: crate::json::find("compatibility", value),
             };
             if DIAGNOSTICS.lock().len() > before {
                 None
@@ -450,7 +450,7 @@ pub fn decode_formatter_entry(
             let entry = FormatterEntry {
                 disabled: field(value, &path, "disabled", decode_bool),
                 command: field(value, &path, "command", decode_string_list),
-                environment: match crate::json::find("environment", value.clone()) {
+                environment: match crate::json::find("environment", value) {
                     None => None,
                     Some(Json::Object(fields))
                         if fields
@@ -514,7 +514,7 @@ pub fn decode_formatter(
     }
 }
 
-pub fn decode_map<T, F: Fn(Vec<String>, &Json) -> Option<T>>(
+pub fn decode_map<T: Drop, F: Fn(Vec<String>, &Json) -> Option<T> + Drop>(
     path: Vec<String>,
     decode: F,
     value: &Json,
@@ -666,7 +666,7 @@ pub fn decode(value: &Json) -> Result<(Config, Vec<Diagnostic>), Vec<Diagnostic>
 // {env:VAR} substitution, mirroring config/variable.ts: raw values
 // first, JSON-escaped only when raw substitution breaks parsing.
 // A missing variable substitutes the empty string.
-pub fn substitute_env<F: Fn(&str) -> Option<String>>(getenv: F, text: &str) -> String {
+pub fn substitute_env<F: Fn(&str) -> Option<String> + Drop>(getenv: F, text: &str) -> String {
     let replace = |escape: bool| -> String {
         let bytes = text.as_bytes();
         let len = bytes.len();
@@ -711,7 +711,7 @@ pub fn substitute_env<F: Fn(&str) -> Option<String>>(getenv: F, text: &str) -> S
     }
 }
 
-pub fn parse_text<F: Fn(&str) -> Option<String>>(
+pub fn parse_text<F: Fn(&str) -> Option<String> + Drop>(
     getenv: F,
     text: &str,
 ) -> Result<(Config, Vec<Diagnostic>), crate::json::Error> {

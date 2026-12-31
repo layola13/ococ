@@ -5,10 +5,9 @@
    and the request normalization a custom API receives. Capabilities,
    compatibility and options are JSON objects, merged with the
    original rules: capabilities one level deep, compatibility per
-   key, options per key with native deep-merged. */ pub type RtAny = String;
+   key, options per key with native deep-merged. */
 
 pub fn vec_concat<T: Drop>(mut a : Vec<T>, b : Vec<T>) -> Vec<T> { a.extend(b); a }
-// RT-TODO: placeholder type
 // --- OCaml stdlib helpers (body-layer pass) ---
 fn cons <T : Drop >(head : T, mut tail : Vec <T >) -> Vec <T > {
 tail.insert(0, head);
@@ -202,8 +201,21 @@ b.len() as i64}
 pub fn clear(b : &mut String) {
 b.clear();
 }
-pub fn add_channel(_b : &mut String, _ic : i64, _n : i64) {
-panic!("RT-STUB: Buffer.add_channel")}
+pub fn add_channel(b: &mut String, ic: i64, n: i64) {
+        use std::io::Read as _;
+        use std::os::unix::io::FromRawFd as _;
+        let mut file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(ic as i32) });
+        let mut left = n;
+        let mut chunk = [0u8; 4096];
+        while left > 0 {
+            let want = std::cmp::min(left, chunk.len() as i64) as usize;
+            match file.read(&mut chunk[..want]) {
+                Ok(0) => panic!("End_of_file"),
+                Ok(got) => { b.push_str(&String::from_utf8_lossy(&chunk[..got])); left -= got as i64; }
+                Err(e) => panic!("Unix_error: {}", e),
+            }
+        }
+    }
 }
 #[derive(Clone, Drop)] pub enum ByModel {Fixed(crate::json::Json),
 By_model(std::rc::Rc<dyn Fn(&str) -> Option<crate::json::Json> + Drop>)}

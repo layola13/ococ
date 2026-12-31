@@ -155,7 +155,7 @@ pub fn open_sessions_of_store(directory: &str, current_id: Option<&str>,
                 directory.to_string()
             } else { session.location.directory.clone() };
             let (project_name, project_canonical) = project_name_of(
-                project_info, &session.project_id, &directory);
+                project_info, &session.projectID, &directory);
             crate::tui_screens::OpenSession {
                 session_id: session.id.clone(),
                 // withTimestampedFallback(session), not a generic
@@ -168,7 +168,7 @@ pub fn open_sessions_of_store(directory: &str, current_id: Option<&str>,
                 attention: attention.contains(&session.id),
                 running: current_id == Some(session.id.as_str()),
                 in_tab: tabs.contains(&session.id),
-                parent_id: session.parent_id.clone(),
+                parent_id: session.parentID.clone(),
                 archived: false,
             }
         }).collect()
@@ -188,7 +188,7 @@ pub fn open_projects_of(project_info: Option<&Project_info>,
         if seen.contains(dir) { false }
         else { seen.push(dir.clone()); true }
     }).map(|dir| {
-        let project_id = crate::project_id::resolve(dir.clone());
+        let project_id = crate::project_id::resolve(&dir);
         let (name, canonical) =
             match project_info.and_then(|lookup| lookup(&project_id)) {
                 Some((name, canonical)) => (
@@ -201,7 +201,7 @@ pub fn open_projects_of(project_info: Option<&Project_info>,
                     // no project row yet: canonical is still the main
                     // checkout, not the (possibly linked-worktree or
                     // subdirectory) session directory itself
-                    let canonical = crate::project_id::canonical(dir.clone());
+                    let canonical = crate::project_id::canonical(&dir);
                     (Some(basename(&canonical)), canonical)
                 }
             };
@@ -218,7 +218,7 @@ pub fn open_projects_of(project_info: Option<&Project_info>,
 pub fn open_matched_id_of_filter(store: &crate::session_store::SessionStore,
         filter: &str) -> Option<String> {
     // parseSessionID + session.get; only an exact id match counts
-    match crate::tui_screens::open_parse_session_id(filter) {
+    match crate::tui_screens::open_parse_session_id(filter.to_string()) {
         Some(id) => match crate::session_store::get(store, &id) {
             Some(session) if session.id == id => Some(id),
             _ => None,
@@ -236,18 +236,18 @@ pub fn pair_load_of(urls: &[String],
         -> crate::tui_screens::PairLoad {
     // OCaml default issue = Server_gap.pair_issue Server_gap.default_state
     let response = issue();
-    let body = crate::json::parse(response.body.clone()).unwrap_or(Json::Null);
-    let field = |name: &str| crate::json::find(name.to_string(), body.clone());
+    let body = crate::json::parse(&response.body).unwrap_or(Json::Null);
+    let field = |name: &str| crate::json::find(name, &body);
     match (response.status, field("code"), field("expires_in")) {
         (200, Some(Json::String(code)), Some(Json::Number(raw))) =>
             crate::tui_screens::PairLoad::Pair_loaded(
-                crate::tui_screens::pair_info_of(urls.to_vec(), &code,
-                    Some(raw.parse::<f64>().unwrap_or(0.0)))),
+                crate::tui_screens::pair_info_of(urls.to_vec(), code,
+                    raw.parse::<f64>().unwrap_or(0.0) as i64)),
         _ => {
             let message = match field("message") {
                 Some(Json::String(message)) => message,
-                _ => match crate::json::find("error".to_string(), body.clone()) {
-                    Some(error) => match crate::json::find("message".to_string(), error.clone()) {
+                _ => match crate::json::find("error", &body) {
+                    Some(error) => match crate::json::find("message", &error) {
                         Some(Json::String(message)) => message.clone(),
                         _ => "Pairing is unavailable".to_string(),
                     },
@@ -321,11 +321,11 @@ pub fn update_state_of_check(check: &Update_check)
     match (check.fetch)(&url) {
         Err(message) =>
             crate::tui_screens::UpdateState::Update_check_failed(message),
-        Ok(body) => match crate::json::parse(body.clone()) {
-            Ok(json) => match crate::json::find("version".to_string(), json.clone()) {
+        Ok(body) => match crate::json::parse(&body) {
+            Ok(json) => match crate::json::find("version", &json) {
                 Some(Json::String(latest)) => {
                     if matches!(crate::stats_debug::update_action(
-                            &check.current, latest.clone(),
+                            &check.current, &latest,
                             crate::stats_debug::Policy::Policy_notify),
                             crate::stats_debug::UpdateAction::Action_notify) {
                         crate::tui_screens::UpdateState::
@@ -400,7 +400,7 @@ pub fn tui_config_path(paths: &crate::platform::paths::Paths) -> String {
 }
 
 pub fn experiments_config_of(config: &Json) -> Vec<(String, bool)> {
-    match crate::tui_effects::get_path(config, &["experimental"]) {
+    match crate::tui_effects::get_path(config.clone(), vec!["experimental".to_string()]) {
         Some(Json::Object(fields)) => fields.iter().filter_map(|(k, v)| {
             match v { Json::Bool(value) => Some((k.clone(), *value)),
                       _ => None }
@@ -503,10 +503,13 @@ pub fn flag_enabled_of(getenv: &dyn Fn(&str) -> Option<String>,
 // disk file refuses, excess fields stay in the file).
 pub fn save_experiment(path: &str, config: &Json, id: &str, next: bool)
         -> Result<(), String> {
-    crate::tui_effects::update_config(path, config.clone(), |current| {
-        crate::tui_effects::set_path(current, &["experimental", id],
+    match crate::tui_effects::update_config_result(path, config.clone(), &|current| {
+        crate::tui_effects::set_path(current, vec!["experimental".to_string(), id.to_string()],
             Json::Bool(next))
-    })
+    }) {
+        (_, None) => Ok(()),
+        (_, Some(error)) => Err(error),
+    }
 }
 
 // ---------- DialogStash (prompt/stash.tsx) ----------

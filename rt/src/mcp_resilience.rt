@@ -2,11 +2,10 @@
 /* MCP resilience (core/src/mcp/resilience.ts): retry backoff for a
    dropped or never-connected server, and the saved tool listing a
    server keeps across a drop or restart (kv key mcp/tools/<sha256>,
-   30-day TTL pruned once per pool). */ pub type RtAny = String;
+   30-day TTL pruned once per pool). */
 
 pub fn cons<T: Drop>(head : T, mut tail : Vec<T>) -> Vec<T> { tail.insert(0, head); tail }
 pub fn vec_concat<T: Drop>(mut a : Vec<T>, b : Vec<T>) -> Vec<T> { a.extend(b); a }
-// RT-TODO: placeholder type
 // --- OCaml stdlib helpers (body-layer pass) ---
 fn string_of_int(v : i64) -> String {
 v.to_string()}

@@ -347,10 +347,10 @@ pub fn export_output(
         } else {
             None
         },
-        crate::json::to_string_pretty(crate::json::Json::Array(
+        crate::json::to_string_pretty(&crate::json::Json::Array(
             credentials
                 .into_iter()
-                .map(crate::credential::entry_to_json)
+                .map(|e| crate::credential::entry_to_json(&e))
                 .collect(),
         )) + "\n",
     ))
@@ -400,7 +400,7 @@ pub fn legacy_field(
     key: &str,
     at: String,
 ) -> Result<crate::json::Json, String> {
-    match crate::json::find(key.to_string(), crate::json::Json::Object(fields)) {
+    match crate::json::find(key, &crate::json::Json::Object(fields)) {
         Some(value) => Ok(value),
         None => Err(legacy_fail(
             "Missing key".to_string(),
@@ -460,7 +460,7 @@ pub fn legacy_metadata(
     at: String,
     configuration: Option<Vec<(String, crate::json::Json)>>,
 ) -> Result<Option<Vec<(String, crate::json::Json)>>, String> {
-    let base = match crate::json::find("metadata".to_string(), crate::json::Json::Object(fields))
+    let base = match crate::json::find("metadata", &crate::json::Json::Object(fields))
     {
         None => None,
         Some(crate::json::Json::Object(metadata)) => Some(metadata),
@@ -513,7 +513,7 @@ pub fn legacy_credential(
         crate::json::Json::Object(fields) => fields,
         _ => return Err(union),
     };
-    let kind = match crate::json::find("type".to_string(), crate::json::Json::Object(fields.clone())) {
+    let kind = match crate::json::find("type", &crate::json::Json::Object(fields.clone())) {
         Some(crate::json::Json::String(kind)) => kind,
         _ => return Err(union),
     };
@@ -525,7 +525,7 @@ pub fn legacy_credential(
             let access = legacy_string_field(fields.clone(), "access", at.clone(), "string")?;
             let expires_value = legacy_field(fields.clone(), "expires", at.clone())?;
             let expires = match &expires_value {
-                crate::json::Json::Number(_) => match crate::json::as_float(expires_value.clone())
+                crate::json::Json::Number(_) => match crate::json::as_float(&expires_value)
                 {
                     Some(number) if number.fract() == 0.0 && number >= 0.0 => {
                         if number >= 4611686018427387904.0 {
@@ -560,7 +560,7 @@ pub fn legacy_credential(
         "key" => {
             let key = legacy_string_field(fields.clone(), "key", at.clone(), "string")?;
             let configuration =
-                match crate::json::find("configuration".to_string(), crate::json::Json::Object(fields.clone())) {
+                match crate::json::find("configuration", &crate::json::Json::Object(fields.clone())) {
                     None => None,
                     Some(configuration) => Some(legacy_answer(
                         configuration,
@@ -621,7 +621,7 @@ pub fn import_text<Store: Clone + Drop>(
     store: Store,
     text: String,
 ) -> Result<String, String> {
-    let json = match crate::json::parse(text) {
+    let json = match crate::json::parse(&text) {
         Ok(json) => json,
         Err(_) => return Err("Expected a valid JSON string".to_string()),
     };

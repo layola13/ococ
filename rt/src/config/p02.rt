@@ -7,7 +7,7 @@ use crate::json::Json;
 
 // --- merging entries, lowest to highest priority ---
 
-pub fn latest<T: Clone, F: Fn(&Config) -> Option<T>>(
+pub fn latest<T: Clone + Drop, F: Fn(&Config) -> Option<T> + Drop>(
     pick: F,
     entries: &[Config],
 ) -> Option<T> {
@@ -20,7 +20,7 @@ pub fn latest<T: Clone, F: Fn(&Config) -> Option<T>>(
     acc
 }
 
-pub fn concat<T: Clone, F: Fn(&Config) -> Option<Vec<T>>>(
+pub fn concat<T: Clone + Drop, F: Fn(&Config) -> Option<Vec<T>> + Drop>(
     pick: F,
     entries: &[Config],
 ) -> Option<Vec<T>> {
@@ -39,7 +39,7 @@ pub fn concat<T: Clone, F: Fn(&Config) -> Option<Vec<T>>>(
 
 // JS object semantics: an overwritten key keeps its first-insertion
 // position; new keys append.
-pub fn assoc_overlay<T: Clone, F: Fn(T, T) -> T>(
+pub fn assoc_overlay<T: Clone + Drop, F: Fn(T, T) -> T + Drop>(
     merge: F,
     acc: Vec<(String, T)>,
     name: String,
@@ -63,7 +63,7 @@ pub fn assoc_overlay<T: Clone, F: Fn(T, T) -> T>(
     }
 }
 
-pub fn overlay_map<T: Clone, M: Fn(T, T) -> T, F: Fn(&Config) -> Option<Vec<(String, T)>>>(
+pub fn overlay_map<T: Clone + Drop, M: Fn(T, T) -> T + Drop, F: Fn(&Config) -> Option<Vec<(String, T)>> + Drop>(
     merge: M,
     entries: &[Config],
     pick: F,
@@ -81,7 +81,7 @@ pub fn overlay_map<T: Clone, M: Fn(T, T) -> T, F: Fn(&Config) -> Option<Vec<(Str
     }
 }
 
-pub fn prefer<T>(newer: Option<T>, older: Option<T>) -> Option<T> {
+pub fn prefer<T: Drop>(newer: Option<T>, older: Option<T>) -> Option<T> {
     match newer {
         Some(_) => newer,
         None => older,
@@ -281,7 +281,7 @@ pub fn merge_model_config(older: Json, newer: Json) -> Json {
         (Json::Object(a), Json::Object(b)) => {
             let reasoning_reset = match assoc_opt("capabilities", &b) {
                 Some(capabilities) => {
-                    crate::json::find("reasoning", capabilities.clone()).is_some()
+                    crate::json::find("reasoning", &capabilities).is_some()
                 }
                 None => false,
             };
@@ -316,11 +316,8 @@ pub fn merge_model_config(older: Json, newer: Json) -> Json {
                     (Json::Array(a), Json::Array(b)) => {
                         let id_of = |variant: &Json| -> Option<String> {
                             match variant {
-                                Json::Object(_) => crate::json::find(
-                                    "id",
-                                    variant.clone(),
-                                )
-                                .and_then(crate::json::as_string),
+                                Json::Object(_) => crate::json::find("id", variant)
+                                    .and_then(|v| crate::json::as_string(&v)),
                                 _ => None,
                             }
                         };

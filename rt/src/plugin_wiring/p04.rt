@@ -419,10 +419,10 @@ pub fn normalize_result(
                                 text.clone()
                             }
                             Some(value) => crate::json::to_string(
-                                json_of_message(value),
+                                &json_of_message(value),
                             ),
                             None => {
-                                crate::json::to_string(result.clone())
+                                crate::json::to_string(result)
                             }
                         })
                     } else {
@@ -435,14 +435,14 @@ pub fn normalize_result(
                         Some(crate::message::Json::String(text)) => {
                             text.clone()
                         }
-                        _ => crate::json::to_string(result.clone()),
+                        _ => crate::json::to_string(result),
                     }),
                     Some(message_of_json(result)),
                 ),
             }
         }
         other => (
-            text_part(crate::json::to_string(other.clone())),
+            text_part(crate::json::to_string(other)),
             Some(message_of_json(other)),
         ),
     }

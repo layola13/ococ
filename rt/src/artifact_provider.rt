@@ -241,7 +241,7 @@ pub fn workspace_of(credential: &Option<CredentialValue>) -> Result<String, Stri
                 _ => match value {
                     CredentialValue::Key { key, .. } => Some(format!(
                         "key-{}",
-                        &crate::provider_bedrock::sha256_hex(key)[..12]
+                        &crate::provider_bedrock::sha256_hex(key.as_str())[..12]
                     )),
                     _ => match assoc("accountID") {
                         Some(Json::String(account_id)) => {
@@ -366,7 +366,7 @@ pub fn console_publish(
             (
                 path.clone(),
                 bytes.clone(),
-                crate::provider_bedrock::sha256_hex(bytes),
+                crate::provider_bedrock::sha256_hex(bytes.as_str()),
             )
         })
         .collect();

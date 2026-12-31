@@ -1,191 +1,400 @@
 // Ported from lib/tui_notty.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+// part 05 of tui_notty
+use super::*;
+use super::{p01::*, p02::*, p03::*, p04::*};
 
-/* stdin readable: without this the mid-turn poller never
-       consumes terminal input at all (esc/mouse sat in the tty
-       buffer until the turn ended)  */
-pub fn reader_event(reader: super::RtTodo, term: super::RtTodo, timeout: super::RtTodo) -> Option<super::TermEvent> {
-    {
-        fn loop_(deadline: super::RtTodo, zero_reads: super::RtTodo) {
-            match (decoder_next)(reader.decoder) {
-                Some(event) => {
-                    { reader.exceptional_streak = 0; };
-                    {
-                        match event {
-                            /* useKeyboard(onFocus): a key proves the terminal has
-           focus even if no focus-in report ever arrived  */
-                            Key(_) | Mouse(_) | Paste(_) => (note_terminal_focus)(true),
-                            _ => (),
-                        };
-                        Some(event)
-                    }
-                },
-                None => match (take_resize)(reader, term) {
-                    resize @ Some(_) => {
-                        { reader.exceptional_streak = 0; };
-                        resize
-                    },
-                    None => {
-                        let wait = match deadline {
-                            None => (-1.0),
-                            Some(deadline) => std::cmp::max(0.0, (deadline - std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0))),
-                        };
-                        {
-                            /* Windows has no SIGWINCH to interrupt the wait:
-               cap each slice so the size poll at the top of the
-               loop (take_resize) observes a console resize
-               within 100ms even with no deadline.  POSIX keeps
-               the single blocking select.  */
-                            let wait = if (crate::platform::is_windows && ((wait < 0.0) || (wait > 0.1))) {
-                                0.1
-                            } else {
-                                wait
-                            };
-                            {
-                                fn read_and_feed(next_zero_reads: super::RtTodo) {
-                                    {
-                                        (reassert_console_raw_mode)(());
-                                        {
-                                            /* before read: a console that fell back to cooked
-                 mode since the last idle tick is raw again
-                 before this read (Windows only, throttled).  */
-                                            let mut buffer = vec![0u8; (8192) as usize];
-                                            {
-                                                let count = /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(stub_unix_read(crate::unix::stdin, buffer, 0, 8192)) })() {
-                                                    Ok(__v) => __v,
-                                                    Err(__exn) => match __exn {
-                                                        crate::unix::Unix_error(err, _, _) => {
-                                                            crate::debug_log::logf("tui reader: stdin read error %s", stub_unix_error_message(err));
-                                                            0
-                                                        },
-                                                    },
-                                                };
-                                                {
-                                                    crate::debug_log::logf("tui reader: stdin read count=%d", count);
-                                                    if (count == 0) {
-                                                        Some(End)
-                                                    } else {
-                                                        {
-                                                            (decoder_feed)(reader.decoder, String::from_utf8_lossy(&buffer[(0) as usize..((0) + (count)) as usize]).to_string());
-                                                            (loop_)(deadline, next_zero_reads)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                if ((wait == 0.0) && (deadline != None)) {
-                                    if ((zero_reads < 32) && (stdin_readable_now)(())) {
-                                        {
-                                            (check_console_focus)(());
-                                            (read_and_feed)((zero_reads + 1))
-                                        }
-                                    } else {
-                                        None
-                                    }
-                                } else {
-                                    match crate::platform::process::select(vec![crate::unix::stdin], Vec::new(), Vec::new(), wait) {
-                                        /* Zero-timeout poll (motion drain, key batching):
-                 bytes already queued in the console/tty but not
-                 yet read must still be consumed, or coalescing
-                 only sees the decoder queue and a motion/key
-                 flood is stepped one read-chunk per loop turn
-                 with a frame between chunks.  Bounded so a
-                 continuous flood cannot trap the caller past
-                 its deadline.  */
-                                        ([], _, exceptional) => {
-                                            (reassert_console_raw_mode)(());
-                                            {
-                                                (check_console_focus)(());
-                                                {
-                                                    if (crate::platform::is_windows && (exceptional != Vec::new())) {
-                                                        {
-                                                            { reader.exceptional_streak = (reader.exceptional_streak + 1); };
-                                                            if (reader.exceptional_streak > 8) {
-                                                                {
-                                                                    { reader.exceptional_streak = 0; };
-                                                                    { let _ = crate::platform::process::select(Vec::new(), Vec::new(), Vec::new(), 0.01); }
-                                                                };
-                                                            }
-                                                        };
-                                                    };
-                                                    match (take_resize)(reader, term) {
-                                                        /* idle tick (Windows slices are capped at
-                     100ms above): keep the console raw even
-                     when no key ever arrives to trigger the
-                     read-path re-assert.  */
-                                                        /* Exceptional-only on Windows: non-byte console
-                     records (focus/resize/key-up/menu) were
-                     discarded and nothing is readable.  This
-                     used to fall into the plain timeout branch
-                     indistinguishably; a continuous generator
-                     (resize storm, focus flapping) then spun
-                     the loop at full CPU, starving input.  The
-                     stub now drains the whole non-byte head, so
-                     one return empties the queue; if returns
-                     still repeat back-to-back, sleep briefly
-                     instead of spinning.  */
-                                                        /* idle timeout: re-check the size before
-                     reporting nothing, so a missed SIGWINCH
-                     still reflows within one idle tick  */
-                                                        resize @ Some(_) => {
-                                                            { reader.exceptional_streak = 0; };
-                                                            resize
-                                                        },
-                                                        None => if (crate::platform::is_windows && ((deadline == None) || (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) < deadline.unwrap_or(0.0)))) {
-                                                            (loop_)(deadline, zero_reads)
-                                                        } else {
-                                                            None
-                                                        },
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        _ => {
-                                            (check_console_focus)(());
-                                            {
-                                                { reader.exceptional_streak = 0; };
-                                                (read_and_feed)(zero_reads)
-                                            }
-                                        },
-                                        /* RT-TODO: exception pattern */ crate::unix::Unix_error(crate::unix::EINTR, _, _) => (loop_)(deadline, zero_reads),
-                                    }
-                                }
-                            }
-                        }
-                    },
-                },
+/* Blocking event reader over stdin with SIGWINCH resize,
+   replacing Notty_unix.Term.event so kitty sequences survive.
+
+   Resize must register through Term.Winch.add, never
+   Sys.set_signal: Term.create installs its own SIGWINCH handler
+   that updates the terminal machine's size (Term.size and the
+   render dimension), and replacing the global handler silently
+   freezes both at the startup size, so the TUI never follows
+   the window. Winch.add chains into notty's handler table, so
+   the term size updates and this reader is notified with the
+   fresh winsize in the same delivery.
+
+   RT-TODO: Winch.add is a loud RT-STUB in the index shim (cshim
+   has no signal-handler install); resize is picked up by the
+   winsize poll in take_resize/reader_pending instead, which
+   the ML already does as a safety net. Stdin is read by a
+   dedicated thread into a channel (no select in cshim), which
+   preserves the timeout/pending semantics. */
+#[derive(Clone, Drop)]
+pub struct InputReader {
+    pub inner: std::rc::Rc<std::cell::RefCell<InputReaderInner>>,
+}
+
+#[derive(Drop)]
+pub struct InputReaderInner {
+    pub decoder: InputDecoder,
+    pub resized: bool,
+    pub pending_size: Option<(i64, i64)>,
+    pub last_size: (i64, i64),
+    pub unwinch: bool,
+    /* Consecutive exceptional-only select returns (Windows
+       non-byte console records discarded, nothing readable):
+       the anti-spin guard in reader_event. */
+    pub exceptional_streak: i64,
+    pub chunks: ChunkQueue,
+    pub stash: Vec<Option<String>>,
+    pub eof: bool,
+}
+
+impl std::fmt::Debug for InputReaderInner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InputReaderInner")
+            .field("last_size", &self.last_size)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for InputReader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InputReader").finish()
+    }
+}
+
+impl PartialEq for InputReader {
+    fn eq(&self, other: &Self) -> bool {
+        self.inner.borrow().last_size == other.inner.borrow().last_size
+    }
+}
+
+impl PartialEq for InputReaderInner {
+    fn eq(&self, other: &Self) -> bool {
+        self.last_size == other.last_size
+    }
+}
+
+// rattle std::sync has no mpsc; chunk queue on Mutex+Condvar
+// (same shape prompt_attach uses).
+#[derive(Clone, Drop)]
+pub struct ChunkQueue {
+    pub inner: std::sync::Arc<(
+        std::sync::Mutex<Vec<Option<String>>>, std::sync::Condvar)>,
+}
+
+impl ChunkQueue {
+    pub fn new() -> ChunkQueue {
+        ChunkQueue { inner: std::sync::Arc::new((
+            std::sync::Mutex::new(Vec::new()), std::sync::Condvar::new())) }
+    }
+    pub fn send(&self, chunk: Option<String>) {
+        let (mutex, cond) = &*self.inner;
+        mutex.lock().push(chunk);
+        cond.notify_one();
+    }
+    pub fn try_recv(&self) -> Option<Option<String>> {
+        let (mutex, _) = &*self.inner;
+        let mut queue = mutex.lock();
+        if queue.is_empty() { None } else { Some(queue.remove(0)) }
+    }
+    pub fn recv_timeout(&self, wait: f64) -> Option<Option<String>> {
+        let (mutex, cond) = &*self.inner;
+        let mut queue = mutex.lock();
+        let deadline = now_seconds() + wait;
+        loop {
+            if !queue.is_empty() {
+                return Some(queue.remove(0));
             }
+            let remaining = deadline - now_seconds();
+            if remaining <= 0.0 {
+                return None;
+            }
+            drop(queue);
+            std::thread::sleep(std::time::Duration::from_secs_f64(
+                remaining.min(0.005)));
+            queue = mutex.lock();
         }
-        {
-            /* SIGWINCH interrupts the select; loop back
-                     to take_resize at the top  */
-            let deadline = timeout.map(|timeout| (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) + timeout));
-            (loop_)(deadline, 0)
+    }
+    pub fn recv(&self) -> Option<Option<String>> {
+        let (mutex, cond) = &*self.inner;
+        let mut queue = mutex.lock();
+        loop {
+            if !queue.is_empty() {
+                return Some(queue.remove(0));
+            }
+            queue = cond.wait(queue);
         }
     }
 }
 
-// RT-STUB: Condition.create
-pub fn stub_condition_create(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Condition.create") }
-// RT-STUB: Condition.signal
-pub fn stub_condition_signal(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Condition.signal") }
-// RT-STUB: Condition.wait
-pub fn stub_condition_wait(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Condition.wait") }
-// RT-STUB: Mutex.create
-pub fn stub_mutex_create(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Mutex.create") }
-// RT-STUB: Mutex.lock
-pub fn stub_mutex_lock(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Mutex.lock") }
-// RT-STUB: Mutex.unlock
-pub fn stub_mutex_unlock(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Mutex.unlock") }
-// RT-STUB: Thread.create
-pub fn stub_thread_create(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Thread.create") }
-// RT-STUB: Unix.error_message
-pub fn stub_unix_error_message(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.error_message") }
-// RT-STUB: Unix.isatty
-pub fn stub_unix_isatty(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.isatty") }
-// RT-STUB: Unix.read
-pub fn stub_unix_read(_a0: super::RtTodo, _a1: super::RtTodo, _a2: super::RtTodo, _a3: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.read") }
-// RT-STUB: Unix.write
-pub fn stub_unix_write(_a0: super::RtTodo, _a1: super::RtTodo, _a2: super::RtTodo, _a3: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.write") }
+pub fn create_input_reader(term: Term) -> InputReader {
+    let chunks = ChunkQueue::new();
+    let sender = chunks.clone();
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let mut stdin = std::io::stdin().lock();
+        loop {
+            let mut buffer = vec![0u8; 8192];
+            match stdin.read(&mut buffer) {
+                Ok(0) => {
+                    sender.send(None);
+                    break;
+                }
+                Ok(count) => {
+                    buffer.truncate(count);
+                    let text = String::from_utf8_lossy(&buffer).into_owned();
+                    sender.send(Some(text));
+                }
+                Err(error) => {
+                    crate::debug_log::logf(format!(
+                        "tui reader: stdin read error {}", error));
+                    sender.send(None);
+                    break;
+                }
+            }
+        }
+    });
+    let reader = InputReader {
+        inner: std::rc::Rc::new(std::cell::RefCell::new(InputReaderInner {
+            decoder: create_input_decoder(()),
+            resized: false,
+            pending_size: None,
+            last_size: super::notty_unix::term::size(&term),
+            unwinch: false,
+            exceptional_streak: 0,
+            chunks,
+            stash: Vec::new(),
+            eof: false,
+        })),
+    };
+    write_stdout(format!("{}{}", kitty_push(), caps_query()));
+    reader
+}
+
+pub fn release_input_reader(reader: InputReader) {
+    reader.inner.borrow_mut().unwinch = false;
+    write_stdout(kitty_pop().to_string());
+}
+
+/* Current tty size straight from the kernel, falling back to
+   the term's tracked size. Polled as a safety net so a resize
+   is still picked up on the idle timeout even if a SIGWINCH
+   delivery was coalesced or missed. */
+pub fn current_size(term: &Term) -> (i64, i64) {
+    match super::notty_unix::winsize(1) {
+        Some(size) => size,
+        None => super::notty_unix::term::size(term),
+    }
+}
+
+/* Consume a pending resize: [Some (`Resize size)] when the
+   size actually changed since the last one reported. */
+pub fn take_resize(reader: &InputReader, term: &Term) -> Option<TermEvent> {
+    let mut inner = reader.inner.borrow_mut();
+    let size = match inner.pending_size {
+        Some(size) => size,
+        None => current_size(term),
+    };
+    inner.resized = false;
+    inner.pending_size = None;
+    if size != inner.last_size {
+        inner.last_size = size;
+        Some(TermEvent::Resize(size))
+    } else {
+        None
+    }
+}
+
+/* Legacy conhost focus-in: the console stub discards the
+   FOCUS_EVENT_RECORD and flags it; consume the flag here so
+   the mode re-assert + repaint happen even when no key
+   follows the refocus.  VT terminals take the CSI I path in
+   the decoder instead. */
+pub fn check_console_focus(_unit: ()) {
+    if crate::platform::is_windows()
+        && crate::platform::process::console_take_focus_in() {
+        note_terminal_focus(true);
+        caps_state().lock().focus_repaint_pending = true;
+        reassert_terminal_modes(());
+    }
+}
+
+pub fn stdin_readable_now(reader: &InputReader) -> bool {
+    // Windows: PeekConsoleInput directly (no select probe
+    // exception per poll); POSIX: zero-timeout select. Here:
+    // a queued chunk from the reader thread.
+    let mut inner = reader.inner.borrow_mut();
+    if !inner.stash.is_empty() || inner.eof {
+        return true;
+    }
+    match inner.chunks.try_recv() {
+        Some(chunk) => {
+            inner.stash.push(chunk);
+            true
+        }
+        None => false,
+    }
+}
+
+pub fn reader_pending(reader: InputReader) -> bool {
+    /* idle poll (mid-turn): same throttled Windows raw-mode
+       re-assert, before the readable probe -- in cooked mode
+       a queued key is not readable until Enter flushes it. */
+    reassert_console_raw_mode(());
+    let pending = {
+        let inner = reader.inner.borrow();
+        decoder_pending(&inner.decoder) || inner.resized
+            || match super::notty_unix::winsize(1) {
+                Some(size) => size != inner.last_size,
+                None => false,
+            }
+    } || stdin_readable_now(&reader);
+    check_console_focus(());
+    pending
+}
+
+pub fn reader_event(timeout: f64, reader: InputReader, term: Term)
+    -> Option<TermEvent> {
+    // timeout < 0: block until an event (ML None deadline).
+    let deadline = if timeout < 0.0 {
+        None
+    } else {
+        Some(now_seconds() + timeout)
+    };
+    let mut zero_reads = 0i64;
+    loop {
+        let event = {
+            let mut inner = reader.inner.borrow_mut();
+            decoder_next(&mut inner.decoder)
+        };
+        if let Some(event) = event {
+            reader.inner.borrow_mut().exceptional_streak = 0;
+            /* useKeyboard(onFocus): a key proves the terminal has
+               focus even if no focus-in report ever arrived */
+            match &event {
+                TermEvent::Key(..) | TermEvent::Mouse(..)
+                | TermEvent::Paste(_) => note_terminal_focus(true),
+                _ => {}
+            }
+            return Some(event);
+        }
+        if let Some(resize) = take_resize(&reader, &term) {
+            reader.inner.borrow_mut().exceptional_streak = 0;
+            return Some(resize);
+        }
+        let wait = match deadline {
+            None => -1.0,
+            Some(deadline) => (deadline - now_seconds()).max(0.0),
+        };
+        /* Windows has no SIGWINCH to interrupt the wait:
+           cap each slice so the size poll at the top of the
+           loop (take_resize) observes a console resize
+           within 100ms even with no deadline.  POSIX keeps
+           the single blocking select. */
+        let wait = if crate::platform::is_windows()
+            && (wait < 0.0 || wait > 0.1) {
+            0.1
+        } else {
+            wait
+        };
+        if wait == 0.0 && deadline.is_some() {
+            /* Zero-timeout poll (motion drain, key batching):
+               bytes already queued in the console/tty but not
+               yet read must still be consumed, or coalescing
+               only sees the decoder queue and a motion/key
+               flood is stepped one read-chunk per loop turn
+               with a frame between chunks.  Bounded so a
+               continuous flood cannot trap the caller past
+               its deadline. */
+            if zero_reads < 32 && stdin_readable_now(&reader) {
+                check_console_focus(());
+                zero_reads += 1;
+                if let Some(end) = read_and_feed(&reader) {
+                    return Some(end);
+                }
+                continue;
+            }
+            return None;
+        }
+        // Wait for the next chunk (slice-capped on Windows).
+        let chunk = {
+            let mut inner = reader.inner.borrow_mut();
+            if !inner.stash.is_empty() {
+                Some(inner.stash.remove(0))
+            } else if inner.eof {
+                Some(None)
+            } else {
+                drop(inner);
+                let received = if wait < 0.0 {
+                    reader.inner.borrow().chunks.recv()
+                } else {
+                    reader.inner.borrow().chunks.recv_timeout(wait)
+                };
+                received
+            }
+        };
+        match chunk {
+            Some(chunk) => {
+                check_console_focus(());
+                reader.inner.borrow_mut().exceptional_streak = 0;
+                match feed_chunk(&reader, chunk) {
+                    Some(end) => return Some(end),
+                    None => continue,
+                }
+            }
+            None => {
+                /* idle tick (Windows slices are capped at
+                   100ms above): keep the console raw even
+                   when no key ever arrives to trigger the
+                   read-path re-assert. */
+                reassert_console_raw_mode(());
+                check_console_focus(());
+                /* idle timeout: re-check the size before
+                   reporting nothing, so a missed SIGWINCH
+                   still reflows within one idle tick */
+                if let Some(resize) = take_resize(&reader, &term) {
+                    reader.inner.borrow_mut().exceptional_streak = 0;
+                    return Some(resize);
+                }
+                if crate::platform::is_windows()
+                    && (deadline.is_none()
+                        || now_seconds() < deadline.unwrap_or(0.0)) {
+                    continue;
+                }
+                return None;
+            }
+        }
+    }
+}
+
+fn feed_chunk(reader: &InputReader, chunk: Option<String>)
+    -> Option<TermEvent> {
+    match chunk {
+        None => {
+            reader.inner.borrow_mut().eof = true;
+            crate::debug_log::logf(
+                "tui reader: stdin read count=0".to_string());
+            Some(TermEvent::End)
+        }
+        Some(text) => {
+            crate::debug_log::logf(format!(
+                "tui reader: stdin read count={}", text.len()));
+            let mut inner = reader.inner.borrow_mut();
+            decoder_feed(&mut inner.decoder, text);
+            None
+        }
+    }
+}
+
+fn read_and_feed(reader: &InputReader) -> Option<TermEvent> {
+    /* before read: a console that fell back to cooked
+       mode since the last idle tick is raw again
+       before this read (Windows only, throttled). */
+    reassert_console_raw_mode(());
+    let chunk = {
+        let mut inner = reader.inner.borrow_mut();
+        if inner.stash.is_empty() {
+            None
+        } else {
+            Some(inner.stash.remove(0))
+        }
+    };
+    match chunk {
+        Some(chunk) => feed_chunk(reader, chunk),
+        None => None,
+    }
+}

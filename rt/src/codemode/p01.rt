@@ -528,16 +528,16 @@ crate::json::Json::Object(vec![("header".to_string(), crate::json::Json::String(
                 crate::json::Json::Array((catalog.blocks.iter().cloned().map(block_to_json).collect::<Vec<_>>())))])
 }
 pub fn block_of_json(value: crate::json::Json) -> Option<Block> {
-    let text = crate::json::find("text", value.clone()).and_then(crate::json::as_string);
-    let path: Option<Vec<String>> = match crate::json::find("path", value.clone()) {
+    let text = crate::json::find("text", &value).and_then(|v| crate::json::as_string(&v));
+    let path: Option<Vec<String>> = match crate::json::find("path", &value) {
         Some(crate::json::Json::Array(items)) => {
             let parts: Vec<Option<String>> = items.iter().cloned()
-                .map(crate::json::as_string).collect();
+                .map(|v| crate::json::as_string(&v)).collect();
             if parts.iter().all(|x| x.is_some()) {
                 Some(parts.into_iter().filter_map(|x| x).collect())
             } else { None } }
         _ => None, };
-    let tag = crate::json::find("_tag", value).and_then(crate::json::as_string);
+    let tag = crate::json::find("_tag", &value).and_then(|v| crate::json::as_string(&v));
     match (tag.as_deref(), text, path) {
         (Some("tool"), Some(text), Some(path)) => Some(Block::Block_tool((path, text))),
         (Some("namespace"), Some(text), Some(path)) => Some(Block::Block_namespace((path, text))),
@@ -546,8 +546,8 @@ pub fn block_of_json(value: crate::json::Json) -> Option<Block> {
         (Some("more"), Some(text), _) => Some(Block::Block_more(text)),
         _ => None, } }
 pub fn catalog_of_json(value: crate::json::Json) -> Option<Catalog> {
-    let header = crate::json::find("header", value.clone()).and_then(crate::json::as_string);
-    match (header, crate::json::find("blocks", value)) {
+    let header = crate::json::find("header", &value).and_then(|v| crate::json::as_string(&v));
+    match (header, crate::json::find("blocks", &value)) {
         (Some(header), Some(crate::json::Json::Array(items))) => {
             let blocks: Vec<Option<Block>> = items.iter().cloned().map(block_of_json).collect();
             if blocks.iter().all(|x| x.is_some()) {

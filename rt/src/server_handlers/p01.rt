@@ -1,5 +1,8 @@
 // Ported from lib/server_handlers.ml (ococ 0.1.249)
-use super::*; // RT-TODO: cross-part names (split module)
+use super::*;
+use crate::json::Json;
+pub type Resp = crate::http_server::Response;
+pub type RespResult = Result<Resp, Resp>;
 /* Server core handlers, 1:1 semantic replica of opencode.
    Mirrors packages/server/src/handlers/{session,message,server,model,
    provider,agent,config}.ts over the protocol contract in
@@ -28,7 +31,6 @@ use super::*; // RT-TODO: cross-part names (split module)
    the runner segment, so session.active is empty and interrupt
    reports {interrupted: false} for an existing idle session. */
 
-pub type RtAny = String; // RT-TODO: placeholder type
 
 /* Mutation lock for long-blocking handlers (session.shell):
    serve_fd runs those outside its handler_mutex so a running
@@ -159,7 +161,7 @@ pub fn location_response(ctx: &Context, value: crate::json::Json) -> crate::http
 pub fn location_response_for(ctx: &Context, request: &crate::http_server::Request, value: crate::json::Json) -> crate::http_server::Response {
   let directory = match crate::http_server::query_param(request, "location[directory]") {
       Some(directory) if !directory.is_empty() => crate::server_gap::normalize_directory(&directory),
-      match _ => match crate::http_server::header(request, "x-opencode-directory") {
+      _ => match crate::http_server::header(request, "x-opencode-directory") {
           Some(directory) if !directory.is_empty() =>
               crate::server_gap::normalize_directory(&crate::http_server::percent_decode(&directory)),
           _ => ctx.directory.clone(),
@@ -196,281 +198,289 @@ pub fn error(tag: &str, fields: Vec<(String, crate::json::Json)>, message: Strin
   object.extend(ordered);
   crate::http_server::json_response(Some(status), crate::json::Json::Object(object))
 }
-pub fn session_not_found(session_id: String) -> RtAny /*RT-TODO: return type*/ {
-  error("SessionNotFoundError",[ ("sessionID", crate::json::Json::String session_id) ],format!("{}{}", "Session not found: ", session_id))
-
+pub fn session_not_found(session_id: &str) -> Resp {
+  error("SessionNotFoundError", vec![("sessionID".to_string(), Json::String(session_id.to_string()))], format!("Session not found: {}", session_id))
+}
 /* Session.ClosedError mapped by handlers/session.ts closedSession:
    ConflictError resource=sessionID. requireOpen gates prompt,
    shell, skill, compact and resume (session/session.ts); archived
    sessions stay open, synthetic/command are not gated. */
+pub fn closed_conflict(session_id: &str) -> Resp {
+  error("ConflictError", vec![("resource".to_string(), Json::String(session_id.to_string()))], format!("Session is closed and read-only: {}", session_id))
 }
-pub fn closed_conflict(session_id: String) -> RtAny /*RT-TODO: return type*/ {
-  error("ConflictError",[ ("resource", crate::json::Json::String session_id) ],format!("{}{}", "Session is closed and read-only: ", session_id))
-}
-pub fn require_open(session: RtAny) -> RtAny /*RT-TODO: return type*/ {
+pub fn require_open(session: &crate::session::T) -> Result<(), Resp> {
   if crate::codemode_agents_wire::require_open(session) { Ok(()) }
-  else { Err(closed_conflict(session.id))
-
+  else { Err(closed_conflict(&session.id)) }
+}
 /* handlers/session-error.ts failedMessageDecode policy: UnknownError
-   with a log ref err_<8 hex>. */ }
+   with a log ref err_<8 hex>. */
+pub fn unknown_error_ref() -> String {
+  let hex = b"0123456789abcdef";
+  let mut out = "err_".to_string();
+  for _ in 0..8 { out.push(hex[crate::server_handlers::rt_random_i64(16) as usize] as char); }
+  out
 }
-pub fn unknown_error_ref() -> String /*RT-TODO: return type*/ {
-  let hex = "0123456789abcdef" ;
-  format!("{}{}", "err_", crate::server_handlers::rt_string_init(8,|_| hex.as_bytes()[(crate::server_handlers::rt_random_i64(16)) as usize]))
+pub fn unknown_error() -> Resp {
+  error("UnknownError", vec![("ref".to_string(), Json::String(unknown_error_ref()))], "Unexpected server error. Check server logs for details.".to_string())
 }
-pub fn unknown_error(_unit: ()) -> RtAny /*RT-TODO: return type*/ {
-  error("UnknownError",[ ("ref", crate::json::Json::String (unknown_error_ref())) ],"Unexpected server error. Check server logs for details.")
-
 /* middleware/defect-response.ts: an unanswered defect becomes a
    500 UnknownError with a log ref (not the session-error wording). */
+pub fn defect_error() -> Resp {
+  error("UnknownError", vec![("ref".to_string(), Json::String(unknown_error_ref()))], "Server failed to handle the request. Check server logs for details.".to_string())
 }
-pub fn defect_error(_unit: ()) -> RtAny /*RT-TODO: return type*/ {
-  error("UnknownError",[ ("ref", crate::json::Json::String (unknown_error_ref())) ],"Server failed to handle the request. Check server logs for details.")
+pub fn invalid_request(field: Option<&str>, message: String) -> Resp {
+  error("InvalidRequestError", match field { Some(field) => vec![("field".to_string(), Json::String(field.to_string()))], None => Vec::new() }, message)
 }
-pub fn invalid_request(field: Option<String>, message: String) -> RtAny /*RT-TODO: return type*/ {
-  error("InvalidRequestError",match field { Some(field) => [ ("field", crate::json::Json::String field) ], None => [] },message)
-
 /* Payload decode failures (Effect HttpApi): message first, then
    kind:"Payload" — verified against v2.5.1 api command. */
+pub fn payload_error(message: String) -> Resp {
+  crate::http_server::json_response(Some(400), Json::Object(vec![
+    ("_tag".to_string(), Json::String("InvalidRequestError".to_string())),
+    ("message".to_string(), Json::String(message)),
+    ("kind".to_string(), Json::String("Payload".to_string())),
+  ]))
 }
-pub fn payload_error(message: String) -> RtAny /*RT-TODO: return type*/ {
-  crate::http_server::json_response(400,crate::json::Json::Object([ ("_tag", crate::json::Json::String "InvalidRequestError"),
-         ("message", crate::json::Json::String message),
-         ("kind", crate::json::Json::String "Payload") ]))
+pub fn invalid_cursor(message: String) -> Resp {
+  error("InvalidCursorError", Vec::new(), message)
 }
-pub fn invalid_cursor(message: String) -> RtAny /*RT-TODO: return type*/ {
- error("InvalidCursorError",[],message)
-
 /* Query/Params decode failures: same envelope, kind names the
    input part (Effect HttpApi). */
+pub fn kind_error(kind: &str, message: String) -> Resp {
+  crate::http_server::json_response(Some(400), Json::Object(vec![
+    ("_tag".to_string(), Json::String("InvalidRequestError".to_string())),
+    ("message".to_string(), Json::String(message)),
+    ("kind".to_string(), Json::String(kind.to_string())),
+  ]))
 }
-pub fn kind_error(kind: String, message: String) -> RtAny /*RT-TODO: return type*/ {
-  crate::http_server::json_response(400,crate::json::Json::Object([ ("_tag", crate::json::Json::String "InvalidRequestError"),
-         ("message", crate::json::Json::String message),
-         ("kind", crate::json::Json::String kind) ]))
-
 /* --- base64url (message/list cursors) --- */
+pub fn base64url_encode(s: &str) -> String {
+  let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  let bytes = s.as_bytes();
+  let mut buf = String::new();
+  let mut i = 0usize;
+  while i < bytes.len() {
+    let a = bytes[i] as i64;
+    let b = if i + 1 < bytes.len() { bytes[i + 1] as i64 } else { 0 };
+    let c = if i + 2 < bytes.len() { bytes[i + 2] as i64 } else { 0 };
+    buf.push(alphabet[(a >> 2) as usize] as char);
+    buf.push(alphabet[(((a & 3) << 4) | (b >> 4)) as usize] as char);
+    if i + 1 < bytes.len() { buf.push(alphabet[(((b & 15) << 2) | (c >> 6)) as usize] as char); }
+    if i + 2 < bytes.len() { buf.push(alphabet[(c & 63) as usize] as char); }
+    i += 3;
+  }
+  buf
 }
-pub fn base64url_encode(s: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let alphabet =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-  ;
-  let mut buf = crate::server_handlers::rt_buffer_create(((crate::server_handlers::rt_string_length(&s) + 2) / 3 * 4)) ;
-  let rec go i =
-    if i < crate::server_handlers::rt_string_length(&s) { {
-      let a = crate::server_handlers::rt_char_code(s([i])) ;
-      let b = if i + 1 < crate::server_handlers::rt_string_length(&s) { crate::server_handlers::rt_char_code(s([i + 1])) } else { 0 } ;
-      let c = if i + 2 < crate::server_handlers::rt_string_length(&s) { crate::server_handlers::rt_char_code(s([i + 2])) } else { 0 } ;
-      crate::server_handlers::rt_buffer_add_char(&mut buf,alphabet([a >> 2]));
-      crate::server_handlers::rt_buffer_add_char(&mut buf,alphabet([((a & 3) << 4) | (b >> 4)]));
-      if i + 1 < crate::server_handlers::rt_string_length(&s) {
-        crate::server_handlers::rt_buffer_add_char(&mut buf,alphabet([((b & 15) << 2) | (c >> 6)])) };
-      if i + 2 < crate::server_handlers::rt_string_length(&s) { crate::server_handlers::rt_buffer_add_char(&mut buf,alphabet([c & 63])) };
-      go((i + 3))
-    } }
-  ;
-  go(0);
-  crate::server_handlers::rt_buffer_contents(&buf)
+pub fn base64url_decode(s: &str) -> Option<String> {
+  fn value(c: u8) -> i64 {
+    match c {
+      b'A'..=b'Z' => (c - b'A') as i64,
+      b'a'..=b'z' => (c - b'a') as i64 + 26,
+      b'0'..=b'9' => (c - b'0') as i64 + 52,
+      b'-' => 62,
+      b'_' => 63,
+      _ => -1,
+    }
+  }
+  let mut buf: Vec<u8> = Vec::new();
+  let mut acc: i64 = 0;
+  let mut bits: i64 = 0;
+  for &ch in s.as_bytes() {
+    if ch == b'=' { continue; }
+    let v = value(ch);
+    if v < 0 { return None; }
+    acc = (acc << 6) | v;
+    bits += 6;
+    if bits >= 8 {
+      bits -= 8;
+      buf.push(((acc >> bits) & 0xff) as u8);
+      acc &= (1i64 << bits) - 1;
+    }
+  }
+  Some(String::from_utf8_lossy(&buf).to_string())
 }
-pub fn base64url_decode(s: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let value c =
-    match c { 'A' .. 'Z' => crate::server_handlers::rt_char_code(c,- crate::server_handlers::rt_char_code,'A'), 'a' .. 'z' => crate::server_handlers::rt_char_code(c,- crate::server_handlers::rt_char_code,'a') + 26, '0' .. '9' => crate::server_handlers::rt_char_code(c,- crate::server_handlers::rt_char_code,'0') + 52, '-' => 62, '_' => 63, _ => -1 }
-  ;
-  let mut buf = crate::server_handlers::rt_buffer_create((crate::server_handlers::rt_string_length(&s) * 3 / 4 + 3)) ;
-  let rec go i acc bits =
-    if i >= crate::server_handlers::rt_string_length(&s) { Some((crate::server_handlers::rt_buffer_contents(&buf))) }
-    else { if s([i]) == '=' { go(i + 1,acc,bits) }
-    else {
-      let v = value(s([i])) } } ;
-      if v < 0 { None }
-      else { {
-        let acc = (acc << 6) | v and bits = bits + 6 ;
-        if bits >= 8 { {
-          let bits = bits - 8 ;
-          crate::server_handlers::rt_buffer_add_char(&mut buf,crate::server_handlers::rt_char_chr((acc >> bits) & 0xff));
-          go(i + 1,acc & ((1 << bits) - 1),bits)
-        } }
-        else { go(i + 1,acc,bits) }
-      } }
-  ;
-  go(0,0,0)
-
 /* --- payload helpers --- */
-}
-pub fn parse_body(request: crate::http_server::Request) -> RtAny /*RT-TODO: return type*/ {
-  let body = crate::http_server::trim(request.body) ;
-  if body = "" { Ok((crate::json::Json::Object [])) }
+pub fn parse_body(request: &crate::http_server::Request) -> Result<Json, Resp> {
+  let body = crate::http_server::trim(&request.body);
+  if body.is_empty() { Ok(Json::Object(Vec::new())) }
   else {
-    match Json.parse_strict body { Ok((crate::json::Json::Object _ as value)) => Ok(value), Ok(_) => Err(payload_error("Expected object")), Err(_) => Err(payload_error("Expected a valid JSON body"))
-
-/* Effect Schema payload wording: "Expected <type>\n  at [\"field\"]"
-   / "Missing key\n  at [\"field\"]", kind Payload (v2.5.1 probe). */ } }
-}
-pub fn payload_expected(expected: String, path: String) -> RtAny /*RT-TODO: return type*/ {
-  payload_error((format!( "Expected {}\n  at {}",expected,crate::server_handlers::rt_string_concat("",crate::server_handlers::rt_list_map(|key| format! "[%S]" key,path)))))
-}
-pub fn payload_missing(path: String) -> RtAny /*RT-TODO: return type*/ {
-  payload_error((format!( "Missing key\n  at {}",crate::server_handlers::rt_string_concat("",crate::server_handlers::rt_list_map(|key| format! "[%S]" key,path)))))
-}
-pub fn string_field(expected: Option<String>, payload: crate::json::Json, name: String) -> RtAny /*RT-TODO: return type*/ { // RT-TODO: optional expected default "string | null"
-  match Json.find name payload { None => Ok(None), Some(crate::json::Json::Null) => Ok(None), Some((crate::json::Json::String value)) => Ok((Some(value))), Some(_) => Err(payload_expected(expected,[ name ])) }
-}
-pub fn required_string_field(payload: crate::json::Json, name: String) -> RtAny /*RT-TODO: return type*/ {
-  match Json.find name payload { None => Err(payload_missing([ name ])) }, Some((crate::json::Json::String value)) => Ok(value), Some(_) => Err(payload_expected("string",[ name ]))
-}
-pub fn model_ref_field(payload: crate::json::Json) -> RtAny /*RT-TODO: return type*/ {
-  match Json.find "model" payload { None => Ok(None) }, Some(crate::json::Json::Null) => Ok(None), Some((crate::json::Json::Object _ as model)) => (
-      match (Json.find "id" model, Json.find "providerID" model) { }, Some((crate::json::Json::String id)), Some((crate::json::Json::String providerID)) =>
-          let variant =
-            match Json.find "variant" model { }, Some((crate::json::Json::String variant)) => Some(variant), _ => None
-          ;
-          Ok((Some({ Message.id; providerID; variant }))), None, _ => Err(payload_missing([ "model", "id" ])), _, None => Err(payload_missing([ "model", "providerID" ])), Some(_), _ =>
-          Err(payload_expected("Model.ID",[ "model", "id" ]))), Some(_) => Err(payload_expected("Model.Ref | null",[ "model" ]))
-}
-pub fn let_star() -> RtAny /*RT-TODO: return type*/ { crate::server_handlers::rt_result_bind }
-pub fn default_location(ctx: Context) -> RtAny /*RT-TODO: return type*/ {
-  {
-    crate::session_deep::directory = ctx.directory;
-    workspace_id = None;
-    project_id = ctx.project_id;
-    subpath = None;
+    match crate::json::parse_strict(&body) {
+      Ok(value @ Json::Object(_)) => Ok(value),
+      Ok(_) => Err(payload_error("Expected object".to_string())),
+      Err(_) => Err(payload_error("Expected a valid JSON body".to_string())),
+    }
   }
 }
-pub fn location_of(ctx: Context, session: RtAny) -> RtAny /*RT-TODO: return type*/ {
+/* Effect Schema payload wording: "Expected <type>\n  at [\"field\"]"
+   / "Missing key\n  at [\"field\"]", kind Payload (v2.5.1 probe). */
+pub fn payload_expected(expected: &str, path: &[&str]) -> Resp {
+  let at: String = path.iter().map(|key| format!("[{:?}]", key)).collect();
+  payload_error(format!("Expected {}\n  at {}", expected, at))
+}
+pub fn payload_missing(path: &[&str]) -> Resp {
+  let at: String = path.iter().map(|key| format!("[{:?}]", key)).collect();
+  payload_error(format!("Missing key\n  at {}", at))
+}
+pub fn string_field(expected: Option<&str>, payload: &Json, name: &str) -> Result<Option<String>, Resp> {
+  match crate::json::find(name, payload) {
+    None => Ok(None),
+    Some(Json::Null) => Ok(None),
+    Some(Json::String(value)) => Ok(Some(value)),
+    Some(_) => Err(payload_expected(expected.unwrap_or("string | null"), &[name])),
+  }
+}
+pub fn required_string_field(payload: &Json, name: &str) -> Result<String, Resp> {
+  match crate::json::find(name, payload) {
+    None => Err(payload_missing(&[name])),
+    Some(Json::String(value)) => Ok(value),
+    Some(_) => Err(payload_expected("string", &[name])),
+  }
+}
+pub fn model_ref_field(payload: &Json) -> Result<Option<crate::message::ModelRef>, Resp> {
+  match crate::json::find("model", payload) {
+    None => Ok(None),
+    Some(Json::Null) => Ok(None),
+    Some(model @ Json::Object(_)) => {
+      match (crate::json::find("id", &model), crate::json::find("providerID", &model)) {
+        (Some(Json::String(id)), Some(Json::String(provider_id))) => {
+          let variant = match crate::json::find("variant", &model) {
+            Some(Json::String(variant)) => Some(variant),
+            _ => None,
+          };
+          Ok(Some(crate::message::ModelRef { id, providerID: provider_id, variant }))
+        }
+        (None, _) => Err(payload_missing(&["model", "id"])),
+        (_, None) => Err(payload_missing(&["model", "providerID"])),
+        (Some(_), _) => Err(payload_expected("Model.ID", &["model", "id"])),
+      }
+    }
+    Some(_) => Err(payload_expected("Model.Ref | null", &["model"])),
+  }
+}
+pub fn default_location(ctx: &Context) -> crate::session_deep::Location {
+  crate::session_deep::Location {
+    directory: ctx.directory.clone(),
+    workspace_id: None,
+    project_id: ctx.project_id.clone(),
+    subpath: None,
+  }
+}
+pub fn location_of(ctx: &Context, session: &crate::session::T) -> crate::session_deep::Location {
   /* Default from the session row itself, not the server cwd. */
-  crate::server_handlers::rt_option_value(crate::session_deep::location_of(ctx.deep,crate::session::id(session)),
-      {
-        crate::session_deep::directory = session.location.directory;
-        workspace_id = session.location.workspaceID;
-        project_id = session.project_id;
-        subpath = session.subpath;
-      })
-
+  crate::session_deep::location_of(&ctx.deep, &session.id).unwrap_or(crate::session_deep::Location {
+    directory: session.location.directory.clone(),
+    workspace_id: session.location.workspaceID.clone(),
+    project_id: session.projectID.clone(),
+    subpath: session.subpath.clone(),
+  })
+}
 /* Session.Info: location/projectID/subpath follow the session's
    moved location; fork and revert appear once staged/forked. */
-}
-pub fn info_json(ctx: Context, session: RtAny) -> crate::json::Json /*RT-TODO: return type*/ {
-  let location = location_of(ctx,session) ;
-  let base =
-    crate::session_cmd::info_json({
-        crate::session_cmd::session;
-        project_id = location.project_id;
-        directory = location.directory;
-      })
-  ;
-  match base { crate::json::Json::Object(fields) =>
-      let extra =
-        crate::server_handlers::rt_append((match location.subpath { }, Some(subpath) if subpath != "" =>
-             [ ("subpath", crate::json::Json::String(subpath)) ], _ => []), (match crate::session_deep::fork_of(ctx.deep,crate::session::id(session)) { }, Some((parent_id, boundary_type, boundary_id)) =>
-               [
-                 ( "fork",
-                   crate::json::Json::Object([
-                       ("sessionID", crate::json::Json::String parent_id),
-                       ( "boundary",
-                         crate::json::Json::Object
-                           [
-                             ("type", crate::json::Json::String boundary_type),
-                             ("messageID", crate::json::Json::String boundary_id),
-                           ] ),
-                     ]) ),
-               ], None => []))
-        @
-        match crate::session_deep::revert_of(ctx.deep,crate::session::id(session)) { }, Some(revert) => [ ("revert", crate::session_deep::revert_json(revert)) ], None => [] }
-      ;
+pub fn info_json(ctx: &Context, session: &crate::session::T) -> Json {
+  let location = location_of(ctx, session);
+  let base = crate::session::info_json(Some(location.project_id.clone()), Some(location.directory.clone()), session);
+  match base {
+    Json::Object(fields) => {
+      let mut extra: Vec<(String, Json)> = Vec::new();
+      if let Some(subpath) = &location.subpath {
+        if !subpath.is_empty() { extra.push(("subpath".to_string(), Json::String(subpath.clone()))); }
+      }
+      if let Some((parent_id, boundary_type, boundary_id)) = crate::session_deep::fork_of(&ctx.deep, &session.id) {
+        extra.push(("fork".to_string(), Json::Object(vec![
+          ("sessionID".to_string(), Json::String(parent_id)),
+          ("boundary".to_string(), Json::Object(vec![
+            ("type".to_string(), Json::String(boundary_type)),
+            ("messageID".to_string(), Json::String(boundary_id)),
+          ])),
+        ])));
+      }
+      if let Some(revert) = crate::session_deep::revert_of(&ctx.deep, &session.id) {
+        extra.push(("revert".to_string(), crate::session_deep::revert_json(&revert)));
+      }
       /* extra overrides base keys, no duplicates; merged fields
          are emitted in PublicSessionInfo wire order (Session.Info
          order with location last, dual-serve v2.5.1, par114) so
          deep-store subpath/fork/revert land at their wire slots
          instead of after location. */
-      let merged =
-        crate::server_handlers::rt_append(crate::server_handlers::rt_list_map(fun(key, value) ->
-            (key, crate::server_handlers::rt_option_value(crate::server_handlers::rt_list_assoc_opt(key,extra),value)),fields), crate::server_handlers::rt_list_filter(fun(key, _) -> ! (crate::server_handlers::rt_list_mem_assoc(key,fields)),extra))
-      ;
-      let wire_order =
-        [
-          "id", "parentID", "fork", "projectID", "agent", "model", "cost",
-          "tokens", "outcome", "time", "title", "subpath", "metadata",
-          "permissions", "revert", "location",
-        ]
-      ;
-      let rank key =
-        let rec go index = |__arg| match __arg { [] => crate::server_handlers::rt_list_length(&wire_order), crate::server_handlers::rt_cons(head, _) if head == key => index, crate::server_handlers::rt_cons(_, rest) => go(index + 1,rest)}
-        in
-        go(0,wire_order)
-      ;
-      crate::json::Json::Object((crate::server_handlers::rt_list_stable_sort(fun(a, _,b, _) -> crate::server_handlers::rt_compare(rank(a),rank(b)),merged)))
-  | other -> other
+      let mut merged: Vec<(String, Json)> = fields.iter().map(|(key, value)| {
+        (key.clone(), extra.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap_or_else(|| value.clone()))
+      }).collect();
+      for (key, value) in &extra {
+        if !fields.iter().any(|(k, _)| k == key) { merged.push((key.clone(), value.clone())); }
+      }
+      let wire_order = ["id", "parentID", "fork", "projectID", "agent", "model", "cost",
+        "tokens", "outcome", "time", "title", "subpath", "metadata",
+        "permissions", "revert", "location"];
+      let rank = |key: &str| wire_order.iter().position(|k| *k == key).unwrap_or(wire_order.len());
+      merged.sort_by(|a, b| rank(&a.0).cmp(&rank(&b.0)));
+      Json::Object(merged)
+    }
+    other => other,
+  }
 }
-pub fn param(params: Vec<(String, String)>, name: String) -> RtAny /*RT-TODO: return type*/ {
- crate::server_handlers::rt_list_assoc_opt(name,params)
-
+pub fn param(params: &[(String, String)], name: &str) -> Option<String> {
+  params.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+}
 /* Effect Schema NumberFromString: JS Number() semantics, then
    integer check. " 2", "2.0", "0x10", "1e2" parse; "" is 0;
    "1.5"/"NaN"/"Infinity" fail the integer check. */
-}
-pub fn query_int(request: crate::http_server::Request, name: String) -> RtAny /*RT-TODO: return type*/ {
-  match crate::http_server::query_param(request,name) { None => Ok(None), Some(raw) => (
-      let trimmed = crate::http_server::trim(raw) ;
-      let parsed =
-        if trimmed = "" { Some(0.0) }
-        else { if crate::server_handlers::rt_string_contains(&trimmed,'_') { None }
+pub fn query_int(request: &crate::http_server::Request, name: &str) -> Result<Option<i64>, Resp> {
+  match crate::http_server::query_param(request, name) {
+    None => Ok(None),
+    Some(raw) => {
+      let trimmed = crate::http_server::trim(&raw);
+      let parsed = if trimmed.is_empty() { Some(0.0) }
+        else if trimmed.contains('_') { None }
         else {
-          match crate::server_handlers::rt_float_of_string_opt(&trimmed) { Some(value) => Some(value), None => (
-              match crate::server_handlers::rt_int_of_string_opt(&trimmed) { }, Some(value) => Some((crate::server_handlers::rt_float_of_int(value))), None => None) } } }
-      ;
-      match parsed { }, Some(value)
-        if crate::server_handlers::rt_float_is_finite(value) && crate::server_handlers::rt_float_equal(value,crate::server_handlers::rt_float_round(value))
-        =>
-          Ok((Some(crate::server_handlers::rt_int_of_float(value)))), _ =>
-          Error
-            (kind_error("Query",format!( "Expected an integer\n  at [{}]",name)))) }
+          match trimmed.parse::<f64>() {
+            Ok(value) => Some(value),
+            Err(_) => trimmed.parse::<i64>().ok().map(|v| v as f64),
+          }
+        };
+      match parsed {
+        Some(value) if value.is_finite() && value == value.round() => Ok(Some(value as i64)),
+        _ => Err(kind_error("Query", format!("Expected an integer\n  at [{:?}]", name))),
+      }
+    }
+  }
 }
-pub fn query_dup(request: crate::http_server::Request, name: String) -> i64 /*RT-TODO: return type*/ {
-  crate::server_handlers::rt_list_length(&(crate::server_handlers::rt_list_filter(fun(key, _) => key = name,request.query))) > 1
-
+pub fn query_dup(request: &crate::http_server::Request, name: &str) -> bool {
+  request.query.iter().filter(|(key, _)| key == name).count() > 1
+}
 /* Bracket forms ParsedSearchParams nests -- field[]=v,
    field[0]=v, field[foo]=v, plain+bracket mixes -- decode a
    scalar field as an array/object and fail its schema the same
    way a repeated key does (session.list / model.list family).
    Query keys arrive percent-decoded, so encoded brackets land
    here too. */
+pub fn query_bracket(request: &crate::http_server::Request, name: &str) -> bool {
+  let prefix = format!("{}[", name);
+  request.query.iter().any(|(key, _)| {
+    key.len() > prefix.len() && key.starts_with(&prefix) && key.ends_with(']')
+  })
 }
-pub fn query_bracket(request: crate::http_server::Request, name: String) -> RtAny /*RT-TODO: return type*/ {
-  let prefix = name + "[" ;
-  crate::server_handlers::rt_list_exists(fun(key, _) ->
-      crate::server_handlers::rt_string_length(&key) > crate::server_handlers::rt_string_length(&prefix)
-      && crate::server_handlers::rt_string_sub(&key,0,crate::server_handlers::rt_string_length(&prefix)) == prefix
-      && key([crate::server_handlers::rt_string_length(&key,- 1)]) == ']',request.query)
-
 /* ArrayEnsure fields (model.list types, session asset type): a
    repeated key and the bracket array forms name[]=v / name[0]=v
    are elements; name[foo]=v decodes the field as an object and
    fails decode. Returns (element values in request order,
    object-bracket present). */
+pub fn query_array_ensure(request: &crate::http_server::Request, name: &str) -> (Vec<String>, bool) {
+  let prefix = format!("{}[", name);
+  let mut values: Vec<String> = Vec::new();
+  let mut object_ = false;
+  for (key, value) in &request.query {
+    if key == name { values.push(value.clone()); }
+    else if key.len() > prefix.len() && key.starts_with(&prefix) && key.ends_with(']') {
+      let inner = &key[prefix.len()..key.len() - 1];
+      if inner.is_empty() || inner.bytes().all(|c| c.is_ascii_digit()) {
+        values.push(value.clone());
+      } else { object_ = true; }
+    }
+  }
+  (values, object_)
 }
-pub fn query_array_ensure(request: crate::http_server::Request, name: String) -> RtAny /*RT-TODO: return type*/ {
-  let prefix = name + "[" ;
-  crate::server_handlers::rt_list_fold_left(fun(values, object_,key, value) ->
-      if key == name({ (crate::server_handlers::rt_append(values, [ value ]), object_) })
-      else { if
-        crate::server_handlers::rt_string_length(&key) > crate::server_handlers::rt_string_length(&prefix)
-        && crate::server_handlers::rt_string_sub(&key,0,crate::server_handlers::rt_string_length(&prefix)) == prefix
-        && key([crate::server_handlers::rt_string_length(&key,- 1)]) == ']'
-      {
-        let inner =
-          crate::server_handlers::rt_string_sub(&key,crate::server_handlers::rt_string_length(&prefix),crate::server_handlers::rt_string_length(&key,- crate::server_handlers::rt_string_length,prefix,- 1)) } }
-        ;
-        if
-          inner = ""
-          || crate::server_handlers::rt_string_for_all(|c| c >= '0' && c <= '9',inner)
-        { (crate::server_handlers::rt_append(values, [ value ]), object_) }
-        else { (values, true)
-      else (values, object_) },[], false,request.query)
-
 /* Session.ListCursor (schema/session.ts): base64url of the JSON
    list filter plus anchor; the canonical session list cursor. */
-}
-#[derive(Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ListCursor {
     pub search: Option<String>,
     pub order: Option<String>,
@@ -484,31 +494,38 @@ pub struct ListCursor {
     pub anchor_time: f64,
     pub anchor_direction: String,
 }
-pub fn list_cursor_make(cursor: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let fields =
-    crate::server_handlers::rt_append(crate::server_handlers::rt_append(crate::server_handlers::rt_append(crate::server_handlers::rt_append((match cursor.order { Some(order) => [ ("order", crate::json::Json::String(order)) ], None => [] }), (match cursor.search { Some(search) => [ ("search", crate::json::Json::String(search)) ], None => [] })), (match cursor.parent_id { Some((Some(parent))) => [ ("parentID", crate::json::Json::String(parent)) ], Some(None) => [ ("parentID", crate::json::Json::String("null")) ], None => [] })), (match cursor.archived { Some(archived) =>
-           [ ("archived", crate::json::Json::String((if archived { "true" } else { "false" }))) ], None => [] })), (match cursor.directory { Some(directory) => [ ("directory", crate::json::Json::String(directory)) ], None => [] }))
-    /* ListCursorInput is a union tried directory-first
-       (schema/session.ts): with a directory the project/subpath
-       keys are excess and stripped on encode, even though the
-       first page's store query applied them. */
-    @ crate::server_handlers::rt_append(crate::server_handlers::rt_append((match (cursor.directory, cursor.project) { None }, Some(project) -> [ ("project", crate::json::Json::String(project)) ]
-       | _ -> []), (match (cursor.directory, cursor.project, cursor.subpath) { None }, Some(_), Some(subpath) -> [ ("subpath", crate::json::Json::String(subpath)) ]
-       | _ -> [])), [
-        ( "anchor",
-          crate::json::Json::Object([
-              ("id", crate::json::Json::String cursor.anchor_id),
-              ( "time",
-                crate::json::Json::Number
-                  (if crate::server_handlers::rt_float_is_integer(cursor.anchor_time) {
-                     crate::server_handlers::rt_string_of_int(crate::server_handlers::rt_int_of_float(cursor.anchor_time)) }
-                   else { crate::server_handlers::rt_string_of_float(cursor.anchor_time) }) ),
-              ("direction", crate::json::Json::String cursor.anchor_direction),
-            ]) ),
-      ])
-  ;
-  base64url_encode((Json.to_string (crate::json::Json::Object fields)))
-
+pub fn list_cursor_make(cursor: &ListCursor) -> String {
+  let mut fields: Vec<(String, Json)> = Vec::new();
+  if let Some(order) = &cursor.order { fields.push(("order".to_string(), Json::String(order.clone()))); }
+  if let Some(search) = &cursor.search { fields.push(("search".to_string(), Json::String(search.clone()))); }
+  match &cursor.parent_id {
+    Some(Some(parent)) => fields.push(("parentID".to_string(), Json::String(parent.clone()))),
+    Some(None) => fields.push(("parentID".to_string(), Json::String("null".to_string()))),
+    None => {}
+  }
+  if let Some(archived) = cursor.archived {
+    fields.push(("archived".to_string(), Json::String(if archived { "true" } else { "false" }.to_string())));
+  }
+  if let Some(directory) = &cursor.directory { fields.push(("directory".to_string(), Json::String(directory.clone()))); }
+  /* ListCursorInput is a union tried directory-first
+     (schema/session.ts): with a directory the project/subpath
+     keys are excess and stripped on encode, even though the
+     first page's store query applied them. */
+  if cursor.directory.is_none() {
+    if let Some(project) = &cursor.project { fields.push(("project".to_string(), Json::String(project.clone()))); }
+    if cursor.project.is_some() {
+      if let Some(subpath) = &cursor.subpath { fields.push(("subpath".to_string(), Json::String(subpath.clone()))); }
+    }
+  }
+  fields.push(("anchor".to_string(), Json::Object(vec![
+    ("id".to_string(), Json::String(cursor.anchor_id.clone())),
+    ("time".to_string(), Json::Number(if cursor.anchor_time.fract() == 0.0 {
+      format!("{}", cursor.anchor_time as i64)
+    } else { format!("{}", cursor.anchor_time) })),
+    ("direction".to_string(), Json::String(cursor.anchor_direction.clone())),
+  ])));
+  base64url_encode(&crate::json::to_string(&Json::Object(fields)))
+}
 /* ListCursor.parse (schema/session.ts): base64url JSON decoded
    against the ListCursorInput union -- directory variant first,
    then project (+ optional subpath), then bare filter. Struct
@@ -517,72 +534,86 @@ pub fn list_cursor_make(cursor: RtAny) -> RtAny /*RT-TODO: return type*/ {
    fields and the anchor must decode strictly. Optional fields
    accept an absent key or JSON null (Schema.optional encoded
    form). Duplicate JSON keys keep the last value (JSON.parse). */
+pub fn list_cursor_parse(raw: &str) -> Result<ListCursor, String> {
+  let invalid = || "Invalid cursor".to_string();
+  let text = base64url_decode(raw).ok_or_else(invalid)?;
+  let fields = match crate::json::parse(&text) {
+    Ok(Json::Object(fields)) => fields,
+    _ => return Err(invalid()),
+  };
+  let find = |name: &str| fields.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v.clone());
+  let anchor = match find("anchor") {
+    Some(Json::Object(anchor_fields)) => {
+      let afind = |name: &str| anchor_fields.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v.clone());
+      match (afind("id"), afind("time"), afind("direction")) {
+        (Some(Json::String(id)), Some(time), Some(Json::String(direction)))
+          if id.len() >= 3 && &id[..3] == "ses" && (direction == "previous" || direction == "next") => {
+          match crate::json::as_float(&time) {
+            Some(anchor_time) if anchor_time.is_finite() => Some((id, anchor_time, direction)),
+            _ => None,
+          }
+        }
+        _ => None,
+      }
+    }
+    _ => None,
+  };
+  /* Shared ListFilterFields: [Some value] decodes, [None]
+     fails the whole cursor. */
+  let order = match find("order") {
+    None | Some(Json::Null) => Some(None),
+    Some(Json::String(o)) if o == "asc" || o == "desc" => Some(Some(o)),
+    Some(_) => None,
+  };
+  let search = match find("search") {
+    None | Some(Json::Null) => Some(None),
+    Some(Json::String(s)) => Some(Some(s)),
+    Some(_) => None,
+  };
+  let parent_id = match find("parentID") {
+    None | Some(Json::Null) => Some(None),
+    Some(Json::String(p)) if p == "null" => Some(Some(None)),
+    Some(Json::String(p)) if p.len() >= 3 && &p[..3] == "ses" => Some(Some(Some(p))),
+    Some(_) => None,
+  };
+  let archived = match find("archived") {
+    None | Some(Json::Null) => Some(None),
+    Some(Json::String(a)) if a == "true" => Some(Some(true)),
+    Some(Json::String(a)) if a == "false" => Some(Some(false)),
+    Some(_) => None,
+  };
+  let (anchor_id, anchor_time, anchor_direction) = anchor.ok_or_else(invalid)?;
+  let order = order.ok_or_else(invalid)?;
+  let search = search.ok_or_else(invalid)?;
+  let parent_id = parent_id.ok_or_else(invalid)?;
+  let archived = archived.ok_or_else(invalid)?;
+  let (directory, project, subpath) = match find("directory") {
+    Some(Json::String(directory)) => (Some(directory), None, None),
+    _ => match find("project") {
+      Some(Json::String(project)) => {
+        let subpath = match find("subpath") {
+          Some(Json::String(s)) => Some(Some(s)),
+          None | Some(Json::Null) => Some(None),
+          Some(_) => None,
+        };
+        match subpath {
+          Some(subpath) => (None, Some(project), subpath),
+          None => (None, None, None),
+        }
+      }
+      _ => (None, None, None),
+    },
+  };
+  /* A project variant with a wrongly-typed subpath
+     falls through to the bare variant: project and
+     subpath are stripped there. */
+  Ok(ListCursor { search, order, parent_id, archived, directory, project, subpath, anchor_id, anchor_time, anchor_direction })
 }
-pub fn list_cursor_parse(raw: RtAny) -> RtAny /*RT-TODO: return type*/ {
-  let invalid = Error "Invalid cursor" ;
-  match base64url_decode(raw) { None => invalid, Some(text) => (
-      match Json.parse text { }, Err(_) => invalid, Ok((crate::json::Json::Object fields)) => (
-          let find name =
-            crate::server_handlers::rt_list_fold_left(fun(acc,key, value) =>
-                if key = name({ Some(value) }) else { acc },None fields)
-          ;
-          let anchor =
-            match find("anchor") { }, Some((crate::json::Json::Object anchor_fields)) => (
-                let afind name =
-                  crate::server_handlers::rt_list_fold_left(fun(acc,key, value) =>
-                      if key = name({ Some(value) }) else { acc },None anchor_fields)
-                ;
-                match (afind("id"), afind("time"), afind("direction")) { }, Some((crate::json::Json::String id)), Some(time),
-                  Some((crate::json::Json::String direction))
-                  if crate::server_handlers::rt_string_length(&id) >= 3
-                       && crate::server_handlers::rt_string_sub(&id,0,3) == "ses"
-                       && (direction == "previous" || direction == "next") => (
-                    match Json.as_float time { }, Some(anchor_time) if crate::server_handlers::rt_float_is_finite(anchor_time) =>,
-                        Some((id, anchor_time, direction))
-                    | _ => None), _ => None), _ => None
-          ;
-          /* Shared ListFilterFields: [Some value] decodes, [None]
-             fails the whole cursor. */
-          let order =
-            match find("order") { }, None, Some(crate::json::Json::Null) => Some(None), Some((crate::json::Json::String ("asc", "desc" as order))) => Some((Some(order))), Some(_) => None
-          ;
-          let search =
-            match find("search") { }, None, Some(crate::json::Json::Null) => Some(None), Some((crate::json::Json::String search)) => Some((Some(search))), Some(_) => None
-          ;
-          let parent_id =
-            match find("parentID") { }, None, Some(crate::json::Json::Null) => Some(None), Some((crate::json::Json::String "null")) => Some((Some(None))), Some((crate::json::Json::String parent))
-              if crate::server_handlers::rt_string_length(&parent) >= 3
-                   && crate::server_handlers::rt_string_sub(&parent,0,3) == "ses" =>
-                Some((Some(Some(parent)))), Some(_) => None
-          ;
-          let archived =
-            match find("archived") { }, None, Some(crate::json::Json::Null) => Some(None), Some((crate::json::Json::String "true")) => Some((Some(true))), Some((crate::json::Json::String "false")) => Some((Some(false))), Some(_) => None
-          ;
-          match (anchor, order, search, parent_id, archived) { }, Some((anchor_id, anchor_time, anchor_direction)), Some(order),
-            Some(search), Some(parent_id), Some(archived) =>
-              let directory, project, subpath =
-                match find("directory") { }, Some((crate::json::Json::String directory)) =>,
-                    (Some(directory), None, None)
-                | _ => (
-                    match find("project") { }, Some((crate::json::Json::String project)) =>
-                        let subpath =
-                          match find("subpath") { }, Some((crate::json::Json::String subpath)) => Some((Some(subpath))), None, Some(crate::json::Json::Null) => Some(None), Some(_) => None
-                        ;,
-                        (match subpath { Some(subpath) => (None, Some(project), subpath) }, None => (None, None, None)), _ => (None, None, None))
-              ;
-              /* A project variant with a wrongly-typed subpath
-                 falls through to the bare variant: project and
-                 subpath are stripped there. */
-              Ok
-                ListCursor{ search, order, parent_id, archived, directory, project, subpath, anchor_id, anchor_time, anchor_direction }, _ => invalid), Ok(_) => invalid)
-
-/* --- session list --- */ }
+/* --- session list --- */
+pub fn duplicate_query(request: &crate::http_server::Request, name: &str) -> bool {
+  request.query.iter().filter(|(n, _)| n == name).count() > 1
 }
-pub fn duplicate_query(request: crate::http_server::Request, name: String) -> i64 /*RT-TODO: return type*/ {
-  crate::server_handlers::rt_list_length(&(crate::server_handlers::rt_list_filter(fun(n, _) -> n == name,request.query)))
-  > 1
-}
-pub fn session_list(ctx: Context, request: crate::http_server::Request) -> RtAny /*RT-TODO: return type*/ {
+pub fn session_list(ctx: &Context, request: &crate::http_server::Request) -> RespResult {
   /* SessionsQuery decode (protocol/groups/session.ts) runs before
      the handler in schema field order -- limit, order, search,
      parentID, archived, directory, project, subpath, cursor -- so
@@ -595,117 +626,169 @@ pub fn session_list(ctx: Context, request: crate::http_server::Request) -> RtAny
      order[foo]=asc, plain+bracket mixes -- decode the field as
      an array/object and fail the same way at that field, in
      field order (same family as model.list types brackets). */
-  let q name = crate::http_server::query_param(request,name) ;
-  let q_bracket name =
-    let prefix = name + "[" ;
-    crate::server_handlers::rt_list_exists(fun(key, _) ->
-        crate::server_handlers::rt_string_length(&key) > crate::server_handlers::rt_string_length(&prefix)
-        && crate::server_handlers::rt_string_sub(&key,0,crate::server_handlers::rt_string_length(&prefix)) == prefix
-        && key([crate::server_handlers::rt_string_length(&key,- 1)]) == ']',request.query)
-  ;
-  let q_dup name =
-    if duplicate_query(request,name) || q_bracket(name) {
-      Error
-        (kind_error("Query",format!( "Expected string\n  at [{}]",name))) }
-    else { Ok(()) }
-  ;
-  let () = q_dup("limit")? ;
+  let q = |name: &str| crate::http_server::query_param(request, name);
+  let q_dup = |name: &str| -> Result<(), Resp> {
+    if duplicate_query(request, name) || query_bracket(request, name) {
+      Err(kind_error("Query", format!("Expected string\n  at [{:?}]", name)))
+    } else { Ok(()) }
+  };
+  q_dup("limit")?;
   /* limit: NumberFromString then PositiveInt -- JS Number parsing
      (1e3, 0x10, surrounding space), integer-valued, greater than 0,
      no upper bound. */
-  let limit =
-    match q("limit") { None => Ok(50), Some(raw) => (
-        match crate::http_server::js_number_of_string(raw) { }, Some(value) if crate::server_handlers::rt_float_is_finite(value) && crate::server_handlers::rt_float_is_integer(value) =>
-            if value <= 0. {
-              Error
-                (kind_error("Query","Expected a value greater than 0\n  at [\"limit\"]")) }
-            else { if value >= crate::server_handlers::rt_float_of_int((max_int / 2)) { Ok(max_int) }
-            else { Ok((crate::server_handlers::rt_int_of_float(value)))
-        | _ =>
-            Error
-              (kind_error("Query","Expected an integer\n  at [\"limit\"]")) } })? }
-  ;
-  let () = q_dup("order")? ;
-  let () =
-    match q("order") { None | Some("asc") | Some("desc") => Ok(()), Some(_) =>
-        Error
-          (kind_error("Query","Expected \"asc\" | \"desc\"\n  at [\"order\"]"))? }
-  ;
-  let () = q_dup("search")? ;
-  let () = q_dup("parentID")? ;
-  let () =
-    match q("parentID") { None | Some("null") => Ok(()), Some(id) if crate::server_handlers::rt_string_length(&id) >= 3 && crate::server_handlers::rt_string_sub(&id,0,3) == "ses" =>,
-        Ok(())
-    | Some(_) =>
-        Error
-          (kind_error("Query","Expected a string starting with \"ses\"\n  at [\"parentID\"]"))? }
-  ;
-  let () = q_dup("archived")? ;
-  let () =
-    match q("archived") { None | Some("true") | Some("false") => Ok(()), Some(_) =>
-        Error
-          (kind_error("Query","Expected \"true\" | \"false\"\n  at [\"archived\"]"))? }
-  ;
-  let () = q_dup("directory")? ;
-  let () = q_dup("project")? ;
-  let () = q_dup("subpath")? ;
-  let () = q_dup("cursor")? ;
+  let limit = match q("limit") {
+    None => 50,
+    Some(raw) => match crate::http_server::js_number_of_string(&raw) {
+      Some(value) if value.is_finite() && value.fract() == 0.0 => {
+        if value <= 0.0 {
+          return Err(kind_error("Query", "Expected a value greater than 0\n  at [\"limit\"]".to_string()));
+        } else if value >= (i64::MAX / 2) as f64 { i64::MAX }
+        else { value as i64 }
+      }
+      _ => return Err(kind_error("Query", "Expected an integer\n  at [\"limit\"]".to_string())),
+    },
+  };
+  q_dup("order")?;
+  match q("order").as_deref() {
+    None | Some("asc") | Some("desc") => {}
+    Some(_) => return Err(kind_error("Query", "Expected \"asc\" | \"desc\"\n  at [\"order\"]".to_string())),
+  }
+  q_dup("search")?;
+  q_dup("parentID")?;
+  match q("parentID") {
+    None => {}
+    Some(id) if id == "null" || (id.len() >= 3 && &id[..3] == "ses") => {}
+    Some(_) => return Err(kind_error("Query", "Expected a string starting with \"ses\"\n  at [\"parentID\"]".to_string())),
+  }
+  q_dup("archived")?;
+  match q("archived").as_deref() {
+    None | Some("true") | Some("false") => {}
+    Some(_) => return Err(kind_error("Query", "Expected \"true\" | \"false\"\n  at [\"archived\"]".to_string())),
+  }
+  q_dup("directory")?;
+  q_dup("project")?;
+  q_dup("subpath")?;
+  q_dup("cursor")?;
   /* Cursor carries all filters + order + anchor (schema/session.ts);
      with a cursor, query filters other than limit are ignored. */
-  let cursor =
-    match q("cursor") { None => Ok(None), Some(raw) => (
-        match list_cursor_parse(raw) { }, Ok(cursor) => Ok((Some(cursor))), Err(_) => Err(invalid_cursor("Invalid cursor"))) }
-  ;
-    let cursor = cursor? ;
-    let filters =
-      match cursor { Some(c) =>
-          Ok(( (match c.order { }, Some("asc") => Session_store.Asc, _ => Session_store.Desc),
-              (match c.parent_id { None => Session_store.All }, Some(None) => Session_store.Root, Some(Some(parent)) => Session_store.Parent parent),
-              c.search, c.archived, c.directory, c.project, c.subpath )), None => (
-          let order =
-            match crate::http_server::query_param(request,"order") { }, None, Some("desc") => Ok(Session_store.Desc), Some("asc") => Ok(Session_store.Asc), Some(_) =>
-                Error
-                  (kind_error("Query","Expected \"asc\" | \"desc\"\n  at [\"order\"]"))
-          ;
-          let archived =
-            match crate::http_server::query_param(request,"archived") { }, None => Ok(None), Some("true") => Ok((Some(true))), Some("false") => Ok((Some(false))), Some(_) =>
-                Error
-                  (kind_error("Query","Expected \"true\" | \"false\"\n  at [\"archived\"]"))
-          ;
-          match (order, archived) { }, Ok(order), Ok(archived) =>
-              Ok(( order,
-                  (match crate::http_server::query_param(request,"parentID") { }, None => Session_store.All, Some("null") => Session_store.Root, Some(parent) => Session_store.Parent parent),
-                  crate::http_server::query_param(request,"search"),
-                  archived,
-                  crate::http_server::query_param(request,"directory"),
-                  crate::http_server::query_param(request,"project"),
-                  crate::http_server::query_param(request,"subpath") )), Err(e), _ => Err(e), _, Err(e) => Err(e)) }
-    ;
-    let order, parent, search, archived, directory, project, subpath ==
-      filters?
-    ;
-    /* subpath only applies together with project (store.ts). */
-    let subpath = if project = None { None } else{ subpath } ;
-    let all =
-      crate::session_store::list(ctx.store,order,parent,:server_handlers::rt_pipe(search(directory,project,(if subpath == Some("") { None } else{ subpath }),archived,max_int,), crate::server_handlers::rt_list_filter) (|session|
-             /* subpath="" also matches root rows: path null and
-                directory = the project's worktree (store.ts
-                ProjectTable subquery; a missing project row matches
-                nothing). Without a wired project table only the
-                server's own project resolves, to the server dir. */
-             match (project, subpath) { Some(project_id) }, Some("") ->
-                 let worktree =
-                   match (ctx : context).project_worktree { Some(lookup) => lookup(project_id), None =>
-                       if project_id = (ctx : context).project_id {
-                         Some((ctx : context).directory) }
-                       else { None } }
-                 ;
-                 session.subpath = Some("")
-                 || (session.subpath == None
-                    && Some(session.location.directory)
-                       == worktree)
-             | _ -> true)
-    ;
-    /* (time_updated, id) tuple boundary in sort order. */
-    let key session =
+  let cursor = match q("cursor") {
+    None => None,
+    Some(raw) => match list_cursor_parse(&raw) {
+      Ok(cursor) => Some(cursor),
+      Err(_) => return Err(invalid_cursor("Invalid cursor".to_string())),
+    },
+  };
+  let (order, parent, search, archived, directory, project, subpath) = match &cursor {
+    Some(c) => (
+      match c.order.as_deref() { Some("asc") => crate::session_store::Order::Asc, _ => crate::session_store::Order::Desc },
+      match &c.parent_id {
+        None => crate::session_store::ParentFilter::All,
+        Some(None) => crate::session_store::ParentFilter::Root,
+        Some(Some(parent)) => crate::session_store::ParentFilter::Parent(parent.clone()),
+      },
+      c.search.clone(), c.archived, c.directory.clone(), c.project.clone(), c.subpath.clone(),
+    ),
+    None => {
+      let order = match q("order").as_deref() {
+        None | Some("desc") => crate::session_store::Order::Desc,
+        Some("asc") => crate::session_store::Order::Asc,
+        Some(_) => return Err(kind_error("Query", "Expected \"asc\" | \"desc\"\n  at [\"order\"]".to_string())),
+      };
+      let archived = match q("archived").as_deref() {
+        None => None,
+        Some("true") => Some(true),
+        Some("false") => Some(false),
+        Some(_) => return Err(kind_error("Query", "Expected \"true\" | \"false\"\n  at [\"archived\"]".to_string())),
+      };
+      let parent = match q("parentID") {
+        None => crate::session_store::ParentFilter::All,
+        Some(p) if p == "null" => crate::session_store::ParentFilter::Root,
+        Some(parent) => crate::session_store::ParentFilter::Parent(parent),
+      };
+      (order, parent, q("search"), archived, q("directory"), q("project"), q("subpath"))
+    }
+  };
+  /* subpath only applies together with project (store.ts). */
+  let subpath = if project.is_none() { None } else { subpath };
+  let store_subpath = if subpath.as_deref() == Some("") { None } else { subpath.clone() };
+  let all: Vec<crate::session::T> = crate::session_store::list_query(
+    &ctx.store, order, &parent, search.as_deref(), directory.as_deref(),
+    project.as_deref(), store_subpath.as_deref(), archived, i64::MAX,
+  ).into_iter().filter(|session| {
+    /* subpath="" also matches root rows: path null and
+       directory = the project's worktree (store.ts
+       ProjectTable subquery; a missing project row matches
+       nothing). Without a wired project table only the
+       server's own project resolves, to the server dir. */
+    match (&project, &subpath) {
+      (Some(project_id), Some(sp)) if sp.is_empty() => {
+        let worktree = match ctx.project_worktree {
+          Some(lookup) => lookup(project_id),
+          None => if project_id == &ctx.project_id { Some(ctx.directory.clone()) } else { None },
+        };
+        session.subpath.as_deref() == Some("")
+          || (session.subpath.is_none() && Some(session.location.directory.clone()) == worktree)
+      }
+      _ => true,
+    }
+  }).collect();
+  /* (time_updated, id) tuple boundary in sort order. */
+  let key = |session: &crate::session::T| (session.time_updated as f64, session.id.clone());
+  let before_anchor = |session: &crate::session::T, anchor_time: f64, anchor_id: &str| {
+    let (time, id) = key(session);
+    match order {
+      crate::session_store::Order::Asc => time < anchor_time || (time == anchor_time && id.as_str() < anchor_id),
+      crate::session_store::Order::Desc => time > anchor_time || (time == anchor_time && id.as_str() > anchor_id),
+    }
+  };
+  let after_anchor = |session: &crate::session::T, anchor_time: f64, anchor_id: &str| {
+    let (time, id) = key(session);
+    match order {
+      crate::session_store::Order::Asc => time > anchor_time || (time == anchor_time && id.as_str() > anchor_id),
+      crate::session_store::Order::Desc => time < anchor_time || (time == anchor_time && id.as_str() < anchor_id),
+    }
+  };
+  let page: Vec<crate::session::T> = match &cursor {
+    None => crate::session_store::take(limit, all),
+    Some(c) if c.anchor_direction == "next" => {
+      crate::session_store::take(limit, all.into_iter().filter(|s| after_anchor(s, c.anchor_time, &c.anchor_id)).collect())
+    }
+    Some(c) => {
+      /* previous: nearest page before anchor, in sort order */
+      let before: Vec<crate::session::T> = all.into_iter().filter(|s| before_anchor(s, c.anchor_time, &c.anchor_id)).collect();
+      let n = before.len() as i64;
+      before.into_iter().enumerate().filter(|(i, _)| (*i as i64) >= n - limit).map(|(_, s)| s).collect()
+    }
+  };
+  let make_cursor = |direction: &str, session: &crate::session::T| {
+    list_cursor_make(&ListCursor {
+      search: search.clone(),
+      order: match &cursor { Some(c) => c.order.clone(), None => q("order") },
+      parent_id: match &parent {
+        crate::session_store::ParentFilter::All => None,
+        crate::session_store::ParentFilter::Root => Some(None),
+        crate::session_store::ParentFilter::Parent(parent) => Some(Some(parent.clone())),
+      },
+      archived,
+      directory: directory.clone(),
+      project: project.clone(),
+      subpath: subpath.clone(),
+      anchor_id: session.id.clone(),
+      anchor_time: session.time_updated as f64,
+      anchor_direction: direction.to_string(),
+    })
+  };
+  /* Both cursors always present; empty page: both null. */
+  let cursor_fields = if page.is_empty() {
+    vec![("previous".to_string(), Json::Null), ("next".to_string(), Json::Null)]
+  } else {
+    vec![
+      ("previous".to_string(), Json::String(make_cursor("previous", &page[0]))),
+      ("next".to_string(), Json::String(make_cursor("next", &page[page.len() - 1]))),
+    ]
+  };
+  Ok(crate::http_server::json_response(None, Json::Object(vec![
+    ("data".to_string(), Json::Array(page.iter().map(|s| info_json(ctx, s)).collect())),
+    ("cursor".to_string(), Json::Object(cursor_fields)),
+  ])))
 }

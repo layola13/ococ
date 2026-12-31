@@ -1,46 +1,58 @@
 // Ported from lib/provider_transport.ml (ococ 0.1.249)
 // Index: parts split at top-level declaration boundaries.
-// RT-STUB: rattle std has no process::Command/Stdio/Child and no
-// sync::mpsc. Subprocess route is the C shim (rt/C-SHIM.md);
-// channel route is pure Rattle on Mutex+Condvar. Until then every
-// spawn/channel creation panics loudly naming the stub; builder
-// setters only record configuration, never fake a running child.
-pub struct Stdio { _kind: u8 }
+// Subprocess layer over crate::cshim (rt/C-SHIM.md): rattle std has
+// no process::Command/Stdio/Child. Builder setters record config;
+// spawn goes through cshim::spawn and pipe ends become File via
+// FromRawFd. Errors carry the real errno; nothing fakes success.
+#[derive(Drop)]
+pub struct Stdio {
+    kind: crate::cshim::Stdio,
+    _file: Option<std::fs::File>,
+}
 impl Stdio {
-    pub fn piped() -> Stdio { Stdio { _kind: 1 } }
-    pub fn null() -> Stdio { Stdio { _kind: 2 } }
+    pub fn piped() -> Stdio { Stdio { kind: crate::cshim::Stdio::Pipe, _file: None } }
+    pub fn null() -> Stdio { Stdio { kind: crate::cshim::Stdio::Null, _file: None } }
+    pub fn inherit() -> Stdio { Stdio { kind: crate::cshim::Stdio::Inherit, _file: None } }
 }
 impl From<std::fs::File> for Stdio {
-    fn from(_file: std::fs::File) -> Stdio { Stdio { _kind: 3 } }
+    fn from(file: std::fs::File) -> Stdio {
+        use std::os::unix::io::AsRawFd;
+        let fd = file.as_raw_fd();
+        Stdio { kind: crate::cshim::Stdio::Fd(fd), _file: Some(file) }
+    }
 }
-pub struct ChildStdin { _fd: i32 }
+#[derive(Drop)]
+pub struct ChildStdin { file: std::fs::File }
 impl std::io::Write for ChildStdin {
-    fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
-        panic!("RT-STUB: ChildStdin::write, C shim not landed")
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        panic!("RT-STUB: ChildStdin::flush, C shim not landed")
-    }
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> { self.file.write(buf) }
+    fn flush(&mut self) -> std::io::Result<()> { self.file.flush() }
 }
-pub struct ChildStdout { _fd: i32 }
+#[derive(Drop)]
+pub struct ChildStdout { file: std::fs::File }
 impl std::io::Read for ChildStdout {
-    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
-        panic!("RT-STUB: ChildStdout::read, C shim not landed")
-    }
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> { self.file.read(buf) }
 }
-pub struct ChildStderr { _fd: i32 }
+#[derive(Drop)]
+pub struct ChildStderr { file: std::fs::File }
 impl std::io::Read for ChildStderr {
-    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
-        panic!("RT-STUB: ChildStderr::read, C shim not landed")
-    }
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> { self.file.read(buf) }
 }
 #[derive(Clone, Copy)]
-pub struct ExitStatus { _code: Option<i32>, _signal: Option<i32> }
+pub struct ExitStatus { _code: Option<i32>, _signal: Option<i32>, _stopped: Option<i32> }
 impl ExitStatus {
     pub fn code(&self) -> Option<i32> { self._code }
     pub fn signal(&self) -> Option<i32> { self._signal }
-    pub fn stopped_signal(&self) -> Option<i32> { None }
+    pub fn stopped_signal(&self) -> Option<i32> { self._stopped }
+    fn of(status: crate::cshim::ExitStatus) -> ExitStatus {
+        match status {
+            crate::cshim::ExitStatus::Exited(code) => ExitStatus { _code: Some(code), _signal: None, _stopped: None },
+            crate::cshim::ExitStatus::Signaled(sig) => ExitStatus { _code: None, _signal: Some(sig), _stopped: None },
+            crate::cshim::ExitStatus::Stopped(sig) => ExitStatus { _code: None, _signal: None, _stopped: Some(sig) },
+            crate::cshim::ExitStatus::Continued => ExitStatus { _code: None, _signal: None, _stopped: None },
+        }
+    }
 }
+#[derive(Drop)]
 pub struct Child {
     pub stdin: Option<ChildStdin>,
     pub stdout: Option<ChildStdout>,
@@ -50,53 +62,99 @@ pub struct Child {
 impl Child {
     pub fn id(&self) -> u32 { self._pid }
     pub fn kill(&mut self) -> std::io::Result<()> {
-        panic!("RT-STUB: Child::kill, C shim not landed")
+        // Rust Child::kill is SIGKILL.
+        crate::cshim::kill_pid(self._pid as i32, 9)
+            .map_err(|e| std::io::Error::from_raw_os_error(e.errno))
     }
     pub fn wait(&mut self) -> std::io::Result<ExitStatus> {
-        panic!("RT-STUB: Child::wait, C shim not landed")
+        crate::cshim::wait_pid(self._pid as i32, 0)
+            .map_err(|e| std::io::Error::from_raw_os_error(e.errno))
+            .map(|s| ExitStatus::of(s.expect("blocking wait reaps")))
     }
 }
-pub struct Command { _program: String }
+#[derive(Drop)]
+pub struct Command {
+    _program: String,
+    _args: Vec<String>,
+    _cwd: Option<String>,
+    // None: inherit environ. Some: explicit set (env_clear starts
+    // empty; env() without env_clear seeds from environ first, the
+    // Rust Command semantics).
+    _env: Option<Vec<(String, String)>>,
+    _stdin: Option<Stdio>,
+    _stdout: Option<Stdio>,
+    _stderr: Option<Stdio>,
+}
 impl Command {
-    pub fn new<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
-        Command { _program: program.as_ref().to_string_lossy().into_owned() }
+    pub fn new<S: AsRef<std::ffi::OsStr> + Drop>(program: S) -> Command {
+        Command {
+            _program: program.as_ref().to_string_lossy().into_owned(),
+            _args: Vec::new(),
+            _cwd: None,
+            _env: None,
+            _stdin: None,
+            _stdout: None,
+            _stderr: None,
+        }
     }
-    pub fn arg<S: AsRef<std::ffi::OsStr>>(&mut self, _arg: S) -> &mut Command { self }
-    pub fn args<I, S>(&mut self, _args: I) -> &mut Command
-    where I: IntoIterator<Item = S>, S: AsRef<std::ffi::OsStr> { self }
-    pub fn current_dir<P: AsRef<std::path::Path>>(&mut self, _dir: P) -> &mut Command { self }
-    pub fn env<K: AsRef<std::ffi::OsStr>, V: AsRef<std::ffi::OsStr>>(&mut self, _k: K, _v: V) -> &mut Command { self }
-    pub fn env_clear(&mut self) -> &mut Command { self }
-    pub fn stdin(&mut self, _cfg: Stdio) -> &mut Command { self }
-    pub fn stdout(&mut self, _cfg: Stdio) -> &mut Command { self }
-    pub fn stderr(&mut self, _cfg: Stdio) -> &mut Command { self }
+    pub fn arg<S: AsRef<std::ffi::OsStr> + Drop>(&mut self, arg: S) -> &mut Command {
+        self._args.push(arg.as_ref().to_string_lossy().into_owned());
+        self
+    }
+    pub fn args<I, S>(&mut self, args: I) -> &mut Command
+    where I: IntoIterator<Item = S> + Drop, S: AsRef<std::ffi::OsStr> + Drop, <I as IntoIterator>::IntoIter: Drop {
+        for arg in args {
+            self._args.push(arg.as_ref().to_string_lossy().into_owned());
+        }
+        self
+    }
+    pub fn current_dir<P: AsRef<std::path::Path> + Drop>(&mut self, dir: P) -> &mut Command {
+        self._cwd = Some(dir.as_ref().to_string_lossy().into_owned());
+        self
+    }
+    pub fn env<K: AsRef<std::ffi::OsStr> + Drop, V: AsRef<std::ffi::OsStr> + Drop>(&mut self, k: K, v: V) -> &mut Command {
+        let key = k.as_ref().to_string_lossy().into_owned();
+        let value = v.as_ref().to_string_lossy().into_owned();
+        let env = self._env.get_or_insert_with(|| std::env::vars().collect());
+        match env.iter_mut().find(|(ek, _)| *ek == key) {
+            Some(slot) => slot.1 = value,
+            None => env.push((key, value)),
+        }
+        self
+    }
+    pub fn env_clear(&mut self) -> &mut Command {
+        self._env = Some(Vec::new());
+        self
+    }
+    pub fn stdin(&mut self, cfg: Stdio) -> &mut Command { self._stdin = Some(cfg); self }
+    pub fn stdout(&mut self, cfg: Stdio) -> &mut Command { self._stdout = Some(cfg); self }
+    pub fn stderr(&mut self, cfg: Stdio) -> &mut Command { self._stderr = Some(cfg); self }
     pub fn spawn(&mut self) -> std::io::Result<Child> {
-        panic!("RT-STUB: Command::spawn({}), C shim not landed", self._program)
+        use std::os::unix::io::FromRawFd;
+        let mut argv = vec![self._program.clone()];
+        argv.extend(self._args.iter().cloned());
+        let opts = crate::cshim::SpawnOptions {
+            argv,
+            env: self._env.as_ref().map(|env| {
+                env.iter().map(|(k, v)| format!("{}={}", k, v)).collect()
+            }),
+            cwd: self._cwd.clone(),
+            stdin: self._stdin.as_ref().map(|s| s.kind).unwrap_or(crate::cshim::Stdio::Inherit),
+            stdout: self._stdout.as_ref().map(|s| s.kind).unwrap_or(crate::cshim::Stdio::Inherit),
+            stderr: self._stderr.as_ref().map(|s| s.kind).unwrap_or(crate::cshim::Stdio::Inherit),
+        };
+        let child = crate::cshim::spawn(&opts)
+            .map_err(|e| std::io::Error::from_raw_os_error(e.errno))?;
+        Ok(Child {
+            stdin: child.stdin.map(|fd| ChildStdin { file: unsafe { std::fs::File::from_raw_fd(fd) } }),
+            stdout: child.stdout.map(|fd| ChildStdout { file: unsafe { std::fs::File::from_raw_fd(fd) } }),
+            stderr: child.stderr.map(|fd| ChildStderr { file: unsafe { std::fs::File::from_raw_fd(fd) } }),
+            _pid: child.pid as u32,
+        })
     }
 }
-pub mod rt_mpsc {
-    // RT-STUB: pure-Rattle channel (Mutex+Condvar) not landed yet.
-    pub struct Sender<T> { _marker: std::marker::PhantomData<T> }
-    pub struct Receiver<T> { _marker: std::marker::PhantomData<T> }
-    #[derive(Debug)]
-    pub enum RecvTimeoutError { Timeout, Disconnected }
-    impl<T> Sender<T> {
-        pub fn send(&self, _value: T) -> Result<(), String> {
-            panic!("RT-STUB: mpsc Sender::send, channel not landed")
-        }
-    }
-    impl<T> Receiver<T> {
-        pub fn recv_timeout(&self, _timeout: std::time::Duration) -> Result<T, RecvTimeoutError> {
-            panic!("RT-STUB: mpsc Receiver::recv_timeout, channel not landed")
-        }
-        pub fn recv(&self) -> Result<T, String> {
-            panic!("RT-STUB: mpsc Receiver::recv, channel not landed")
-        }
-    }
-    pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
-        panic!("RT-STUB: mpsc::channel, channel not landed")
-    }
-}
+// Pure-Rattle channel (Mutex+Condvar) landed in prompt_attach p03.
+pub use crate::prompt_attach::mpsc as rt_mpsc;
 pub mod p01;
 pub mod p02;
 pub mod p03;

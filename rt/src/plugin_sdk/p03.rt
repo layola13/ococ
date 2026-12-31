@@ -1,472 +1,491 @@
 // Ported from lib/plugin_sdk.ml (ococ 0.1.249)
 // part 03 of plugin_sdk
-
 use super::*;
-pub fn command_json(command: crate::plugin_sdk::TuiCommand) -> Option<RtTodo> {
-  crate::json::Json::Object
-    (vec!rt_append(rt_append([
-       ("key".to_string(), crate::json::Json::String(command.key)),
-       ("id".to_string(),
-         match command.id {
-         Some(id) => crate::json::Json::String(id),
-         None => crate::json::Json::Null ),
-         }
-       ("title".to_string(),
-         match command.title {
-         Some(title) => crate::json::Json::String(title),
-         None => crate::json::Json::Null ),
-         }
-       ("description".to_string(),
-         match command.description {
-         Some(description) => crate::json::Json::String(description),
-         None => crate::json::Json::Null ),
-         }
-     ], (match command.slash_name {
-       Some(slash) => vec![ ("slash".to_string(), crate::json::Json::String(slash)) ],
-       None => Vec::new())),
-    }, rt_append(rt_append((if command.slash_arguments {
-         vec![ ("arguments".to_string(), crate::json::Json::Bool(true)) ]
-       } else { Vec::new())), (match command.prompt_prefix {
-       Some(prefix) => vec![ ("promptPrefix".to_string(), crate::json::Json::String(prefix)) ],
-       None => Vec::new())),
-    }, match) command.context_menu {
-    Some(title) => vec![ ("contextMenu".to_string(), crate::json::Json::String(title)) ],
-    None => Vec::new())
-
+use crate::json::Json;
+pub fn command_json(command: &TuiCommand) -> Json {
+    let mut fields = vec![
+        ("key".to_string(), Json::String(command.key.clone())),
+        ("id".to_string(), command.id.clone().map(Json::String).unwrap_or(Json::Null)),
+        ("title".to_string(), command.title.clone().map(Json::String).unwrap_or(Json::Null)),
+        ("description".to_string(), command.description.clone().map(Json::String).unwrap_or(Json::Null)),
+    ];
+    if let Some(slash) = &command.slash_name {
+        fields.push(("slash".to_string(), Json::String(slash.clone())));
+    }
+    if command.slash_arguments {
+        fields.push(("arguments".to_string(), Json::Bool(true)));
+    }
+    if let Some(prefix) = &command.prompt_prefix {
+        fields.push(("promptPrefix".to_string(), Json::String(prefix.clone())));
+    }
+    if let Some(title) = &command.context_menu {
+        fields.push(("contextMenu".to_string(), Json::String(title.clone())));
+    }
+    Json::Object(fields)
+}
 // Host reqId correlation: echo the request's reqId on its
 // result so the host can drop a late reply to a timed-out
 // request instead of accepting it as the next request's
-// same-type_ result.
-}}
-
-
+// same-type result.
+pub fn req_id_fields(json: &Json) -> Vec<(String, Json)> {
+    match rt_json_find("reqId".to_string(), json) {
+        Some(value) => vec![("reqId".to_string(), value)],
+        None => Vec::new(),
+    }
 }
-pub fn req_id_fields(json: crate::json::Json) -> (RtTodo, RtTodo) {
-  match json {
-  crate::json::Json::Object(fields) => (
-      match rt_list_assoc_opt("reqId".to_string(), fields) {
-      Some(value) => vec![ ("reqId".to_string(), value) ],
-      None => Vec::new(),
-      },
-  _ => Vec::new(),
-}}
-
-
-pub fn serve_tui(plugin: crate::plugin_sdk::TuiPlugin) -> Result<RtTodo, RtTodo> {
-  emit
-    (crate::json::Json::Object(vec![
-         ("type_".to_string(), crate::json::Json::String("ready".to_string())),
-         ("id".to_string(), crate::json::Json::String(plugin.id)),
-         ("commands".to_string(),
-           crate::json::Json::Array
-             (rt_list_map(command_json((current_commands( plugin)))) ),
-         ("bindings".to_string(), crate::json::Json::Array(Vec::new())),
-         ("modes".to_string(), crate::json::Json::Array(Vec::new())),
-         ("toasts".to_string(),
-           crate::json::Json::Array
-             (rt_list_map
-                (|message|
-                  crate::json::Json::Object(vec![ ("message".to_string(), crate::json::Json::String(message)) ]))
-                plugin.toasts) ),
-         ("slots".to_string(), crate::json::Json::Array((rt_list_map((|s| crate::json::Json::String(s)), plugin.slots)))),
-         ("slotTexts".to_string(),
-           crate::json::Json::Array
-             (rt_list_map
-                (|(placement, path, text)|
-                  crate::json::Json::Object(vec![
-                      ("placement".to_string(), crate::json::Json::String(placement)),
-                      ("path".to_string(), crate::json::Json::String(path)),
-                      ("text".to_string(), crate::json::Json::String(text)),
-                    ]))
-                (current_slot_texts( plugin))) ),
-         ("pages".to_string(), crate::json::Json::Array(Vec::new())),
-       ]));
-  let mut slot_texts_json = ||
-    crate::json::Json::Array
-      (rt_list_map
-         (|(placement, path, text)|
-           crate::json::Json::Object(vec![
-               ("placement".to_string(), crate::json::Json::String(placement)),
-               ("path".to_string(), crate::json::Json::String(path)),
-               ("text".to_string(), crate::json::Json::String(text)),
-             ]))
-         (current_slot_texts( plugin)))
-  ;
-  let mut commands_json = ||
-    crate::json::Json::Array((rt_list_map(command_json((current_commands( plugin)))))
-  ;
-  start_reader ();
-  let mut loop_ = ||
-    // Drop stale dialog answers (queued ui.dialog.show
-// answered after the panel moved on): seq-matched
-// dialog_await never consumes another dialog's answer,
-// so without pruning they accumulate in [pending()]
-// forever and every take_matching scans past them.
-// Only seq < latest emitted: the latest may still be
-// awaited by the running command.
-    with_inbox_lock (|| *PENDING.lock().unwrap() = rt_list_filter
-            (|json|
-              !(string_field("type_".to_string(), json) == Some("dialog_result".to_string())
-                &&
-                match rt_json_find("seq".to_string(), &json) {
-                Some(crate::json::Json::Number(n)) => (
-                    match int_of_string_opt( n) {
-                    Some(seq) => seq < dialog_seq(None => true,
-                    },
-                _ => true)),
-                }
-            pending());
-    match
-      take_matching (|json|
-          match string_field("type_".to_string(), json) {
-          Some("dialog_result".to_string()) => false,
-          Some(_) => true,
-          None => false,
-          }
-    /*RT-TODO with*/
-    None => ()
-    Some(json) => (
-            match string_field("type_".to_string(), json) {
-            Some("dispatch".to_string()) =>
-                // Only a request raised by this command may ride
-// its dispatch_result; drop any stale one left by
-// setup/slot rendering.
-                *OPEN_SESSION_REQUEST.lock().unwrap() = None;
-                let id =
-                  rt_option_value(string_field("id".to_string(), json), "".to_string());
-                let input = string_field("input".to_string(), json) ;
-                dispatch_session_id: 
-                  rt_option_value(string_field("sessionID".to_string(), json), "".to_string());
-                let command =
-                  rt_list_find_opt
-                    (|c, :, tui_command|
-                      c.key == id || c.id == Some( id) || c.slash_name == Some(id))
-                    plugin.commands
-                ;
-                (match command {
-                 None =>
-                     emit
-                       (crate::json::Json::Object
-                          (vec!rt_append(rt_append([
-                            ("type_".to_string(), crate::json::Json::String("dispatch_result".to_string())),
-                            ("error".to_string(),
-                              crate::json::Json::String((rt_str_concat("Unknown command: ".to_string(), id))) ),
-                            ("toasts".to_string(), crate::json::Json::Array(Vec::new())),
-                            ("slotTexts".to_string(), slot_texts_json ()),
-                            ("commands".to_string(), commands_json ()),
-                          ], (match open_session_request() {
-                             Some(id) =>
-                                 *OPEN_SESSION_REQUEST.lock().unwrap() = None;
-                                 vec![ ("openSession".to_string(), crate::json::Json::String(id)) ],
-                             None => Vec::new())),
-                          }, req_id_fields( json)))),
-                 Some(command) => (
-                     match
-                       {let beating = true ;
-                        let _thread =
-                          rt_thread_create
-                            (|| while beating { 
-                                rt_thread_delay(30.0);
-                                if beating {
-                                  match rt_try(|| { emit
-                                      (crate::json::Json::Object(vec![
-                                           ("type_".to_string(),
-                                             crate::json::Json::String
-                                               "heartbeat" ),
-                                         ])) }) { Ok(__v) => __v, Err(_) => { () } }})
-                            ()
-                        ;
-                        let result =
-                          match rt_try(|| { command.run input }) { Ok(__v) => __v, Err(_) => { Err
-                              (rt_str_concat("plugin command failed: ".to_string(), rt_printexc_to_string(exn))) } };
-                        beating = false;
-                        result}
-                     /*RT-TODO with*/
-                     Ok(toasts) =>
-                         emit
-                           (crate::json::Json::Object
-                              (vec!rt_append([
-                                ("type_".to_string(), crate::json::Json::String("dispatch_result".to_string())),
-                                ("toasts".to_string(),
-                                  crate::json::Json::Array
-                                    (rt_list_map
-                                       (|message|
-                                         crate::json::Json::Object(vec![
-                                             ("message".to_string(),
-                                               crate::json::Json::String(message) ),
-                                           ]))
-                                       toasts) ),
-                                ("slotTexts".to_string(), slot_texts_json ()),
-                            ("commands".to_string(), commands_json ()),
-                              ], (match match rt_try(|| { command.run_theme input }) { Ok(__v) => __v, Err(_) => { None } } {
-                                 Some(theme) => vec![ ("theme".to_string(), theme) ],
-                                 None => Vec::new())),
-                              }
-                              + /*append*/ (match match rt_try(|| { command.run_layout input }) { Ok(__v) => __v, Err(_) => { None } } {
-                               Some(layout) => vec![ ("layout".to_string(), layout) ],
-                               None => Vec::new(),
-                              }
-                              + /*append*/                               (match match rt_try(|| { command.run_mode input }) { Ok(__v) => __v, Err(_) => { None } } {
-                               Some(mode) => vec![ ("mode".to_string(), crate::json::Json::String(mode)) ],
-                               None => Vec::new(),
-                              }
-                              + /*append*/                               (match match rt_try(|| { command.run_permission input }) { Ok(__v) => __v, Err(_) => { None } } {
-                               Some(permission) =>
-                                   vec![ ("permission".to_string(), crate::json::Json::String(permission)) ],
-                               None => Vec::new(),
-                              }
-                              + /*append*/                               (match match rt_try(|| { command.run_model input }) { Ok(__v) => __v, Err(_) => { None } } {
-                               Some(model) =>
-                                   vec![ ("model".to_string(), crate::json::Json::String(model)) ],
-                               None => Vec::new(),
-                              }
-                              + /*append*/                               (match
-                                 match rt_try(|| { command.run_compaction_model input }) { Ok(__v) => __v, Err(_) => { None } }
-                               /*RT-TODO with*/
-                               Some(model) =>
-                                   vec![ ("compactionModel".to_string(), crate::json::Json::String(model)) ]
-                               None => Vec::new())
-                              + /*append*/                               (match
-                                 match rt_try(|| { command.run_call_limit input }) { Ok(__v) => __v, Err(_) => { None } }
-                               /*RT-TODO with*/
-                               Some(limit) =>
-                                   vec![ ("callLimit".to_string(), crate::json::Json::String(limit)) ]
-                               None => Vec::new())
-                              + /*append*/                               (match
-                                 match rt_try(|| { command.run_rotate_upstream input }) { Ok(__v) => __v, Err(_) => { None } }
-                               /*RT-TODO with*/
-                               Some(rotate) =>
-                                   vec![ ("rotateUpstream".to_string(), crate::json::Json::String(rotate)) ]
-                               None => Vec::new())
-                              + /*append*/                               (match
-                                 match rt_try(|| { command.run_priten_auto input }) { Ok(__v) => __v, Err(_) => { None } }
-                               /*RT-TODO with*/
-                               Some(request) =>
-                                   vec![ ("pritenAuto".to_string(), crate::json::Json::String(request)) ]
-                               None => Vec::new())
-                              + /*append*/                               (match open_session_request() {
-                               Some(id) =>
-                                   *OPEN_SESSION_REQUEST.lock().unwrap() = None;
-                                   vec![ ("openSession".to_string(), crate::json::Json::String(id)) ],
-                               None => Vec::new(),
-                              }
-                              + /*append*/ req_id_fields( json)))
-                     Err(message) =>
-                         emit
-                           (crate::json::Json::Object
-                              (vec![
-                                ("type_".to_string(), crate::json::Json::String("dispatch_result".to_string())),
-                                ("error".to_string(), crate::json::Json::String(message)),
-                                ("toasts".to_string(), crate::json::Json::Array(Vec::new())),
-                                ("slotTexts".to_string(), slot_texts_json ()),
-                            ("commands".to_string(), commands_json ()),
-                              ]
-                              + /*append*/ (match open_session_request() {
-                                 Some(id) =>
-                                     *OPEN_SESSION_REQUEST.lock().unwrap() = None;
-                                     vec![ ("openSession".to_string(), crate::json::Json::String(id)) ],
-                                 None => Vec::new(),
-                              }
-                              + /*append*/ req_id_fields( json)))));
-                }
-                loop_ (),
-            Some("slot_render".to_string()) =>
-                (match json {
-                 crate::json::Json::Object(fields) => (
-                     match rt_list_assoc_opt("input".to_string(), fields) {
-                     Some(crate::json::Json::Object(input)) =>
-                         dispatch_session_id: 
-                           rt_option_value
-                             (string_field( "sessionID"
-                                (crate::json::Json::Object(input))))
-                             , dispatch_session_id(),
-                     _ => ()),
-                     }
-                 _ => ());
-                }
-                emit
-                  (crate::json::Json::Object
-                     (vec![
-                        ("type_".to_string(), crate::json::Json::String("slot_render_result".to_string())),
-                        ("slotTexts".to_string(), slot_texts_json ()),
-                        ("commands".to_string(), commands_json ()),
-                      ]
-                     + /*append*/ req_id_fields( json)));
-                // slot rendering cannot switch sessions
-                *OPEN_SESSION_REQUEST.lock().unwrap() = None;
-                loop_ (),
-            Some("cleanup".to_string()) =>
-                // a raising cleanup must still answer: the host
-// deactivate waits on cleanup_result, then on
-// waitpid -- no reply wedged toggle-off
-                match rt_try(|| { plugin.on_cleanup () }) { Ok(__v) => __v, Err(_) => { () } };
-                emit
-                  (crate::json::Json::Object
-                     (vec![ ("type_".to_string(), crate::json::Json::String("cleanup_result".to_string())) ]
-                     + /*append*/ req_id_fields( json))),
-            _ => loop_ ()),
+fn slot_texts_json(plugin: &TuiPlugin) -> Json {
+    Json::Array(
+        current_slot_texts(plugin)
+            .into_iter()
+            .map(|(placement, path, text)| {
+                Json::Object(vec![
+                    ("placement".to_string(), Json::String(placement)),
+                    ("path".to_string(), Json::String(path)),
+                    ("text".to_string(), Json::String(text)),
+                ])
+            })
+            .collect(),
+    )
+}
+fn commands_json(plugin: &TuiPlugin) -> Json {
+    Json::Array(current_commands(plugin).iter().map(command_json).collect())
+}
+fn take_open_session() -> Vec<(String, Json)> {
+    match OPEN_SESSION_REQUEST.lock().take() {
+        Some(id) => vec![("openSession".to_string(), Json::String(id))],
+        None => Vec::new(),
+    }
+}
+pub fn serve_tui(plugin: TuiPlugin) {
+    emit(Json::Object(vec![
+        ("type".to_string(), Json::String("ready".to_string())),
+        ("id".to_string(), Json::String(plugin.id.clone())),
+        ("commands".to_string(), commands_json(&plugin)),
+        ("bindings".to_string(), Json::Array(Vec::new())),
+        ("modes".to_string(), Json::Array(Vec::new())),
+        (
+            "toasts".to_string(),
+            Json::Array(
+                plugin
+                    .toasts
+                    .iter()
+                    .map(|message| {
+                        Json::Object(vec![(
+                            "message".to_string(),
+                            Json::String(message.clone()),
+                        )])
+                    })
+                    .collect(),
+            ),
+        ),
+        (
+            "slots".to_string(),
+            Json::Array(plugin.slots.iter().cloned().map(Json::String).collect()),
+        ),
+        ("slotTexts".to_string(), slot_texts_json(&plugin)),
+        ("pages".to_string(), Json::Array(Vec::new())),
+    ]));
+    start_reader();
+    loop {
+        // Drop stale dialog answers (queued ui.dialog.show
+        // answered after the panel moved on): seq-matched
+        // dialog_await never consumes another dialog's answer,
+        // so without pruning they accumulate in [pending]
+        // forever and every take_matching scans past them.
+        // Only seq < latest emitted: the latest may still be
+        // awaited by the running command.
+        {
+            let latest = *DIALOG_SEQ.lock();
+            PENDING.lock().retain(|json| {
+                !(string_field("type".to_string(), json)
+                    == Some("dialog_result".to_string())
+                    && match rt_json_find("seq".to_string(), json) {
+                        Some(Json::Number(n)) => {
+                            int_of_string_opt(n).map(|seq| seq < latest).unwrap_or(true)
+                        }
+                        _ => true,
+                    })
+            });
+        }
+        let json = match take_matching(|json| {
+            match string_field("type".to_string(), json).as_deref() {
+                Some("dialog_result") => false,
+                Some(_) => true,
+                None => false,
             }
-  ;
-  loop_ ()
-
+        }) {
+            None => break,
+            Some(json) => json,
+        };
+        match string_field("type".to_string(), &json).as_deref() {
+            Some("dispatch") => {
+                // Only a request raised by this command may ride
+                // its dispatch_result; drop any stale one left by
+                // setup/slot rendering.
+                *OPEN_SESSION_REQUEST.lock() = None;
+                let id = string_field("id".to_string(), &json).unwrap_or_default();
+                let input = string_field("input".to_string(), &json);
+                *DISPATCH_SESSION_ID.lock() =
+                    string_field("sessionID".to_string(), &json).unwrap_or_default();
+                let commands = current_commands(&plugin);
+                let command = commands.iter().find(|c| {
+                    c.key == id
+                        || c.id.as_deref() == Some(id.as_str())
+                        || c.slash_name.as_deref() == Some(id.as_str())
+                });
+                match command {
+                    None => {
+                        let mut fields = vec![
+                            (
+                                "type".to_string(),
+                                Json::String("dispatch_result".to_string()),
+                            ),
+                            (
+                                "error".to_string(),
+                                Json::String(format!("Unknown command: {}", id)),
+                            ),
+                            ("toasts".to_string(), Json::Array(Vec::new())),
+                            ("slotTexts".to_string(), slot_texts_json(&plugin)),
+                            ("commands".to_string(), commands_json(&plugin)),
+                        ];
+                        fields.extend(take_open_session());
+                        fields.extend(req_id_fields(&json));
+                        emit(Json::Object(fields));
+                    }
+                    Some(command) => {
+                        let beating =
+                            std::sync::Arc::new(std::sync::Mutex::new(true));
+                        {
+                            let beating = beating.clone();
+                            std::thread::spawn(move || {
+                                while *beating.lock() {
+                                    rt_thread_delay(30.0);
+                                    if *beating.lock() {
+                                        let _ = std::panic::catch_unwind(|| {
+                                            emit(Json::Object(vec![(
+                                                "type".to_string(),
+                                                Json::String("heartbeat".to_string()),
+                                            )]))
+                                        });
+                                    }
+                                }
+                            });
+                        }
+                        let result = std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| (command.run)(input.clone())),
+                        )
+                        .unwrap_or_else(|_| {
+                            Err("plugin command failed: OCaml exception".to_string())
+                        });
+                        *beating.lock() = false;
+                        match result {
+                            Ok(toasts) => {
+                                let mut fields = vec![
+                                    (
+                                        "type".to_string(),
+                                        Json::String("dispatch_result".to_string()),
+                                    ),
+                                    (
+                                        "toasts".to_string(),
+                                        Json::Array(
+                                            toasts
+                                                .into_iter()
+                                                .map(|message| {
+                                                    Json::Object(vec![(
+                                                        "message".to_string(),
+                                                        Json::String(message),
+                                                    )])
+                                                })
+                                                .collect(),
+                                        ),
+                                    ),
+                                    ("slotTexts".to_string(), slot_texts_json(&plugin)),
+                                    ("commands".to_string(), commands_json(&plugin)),
+                                ];
+                                let opt_json = |f: &dyn Fn(Option<String>) -> Option<Json>| {
+                                    std::panic::catch_unwind(
+                                        std::panic::AssertUnwindSafe(|| f(input.clone())),
+                                    )
+                                    .unwrap_or(None)
+                                };
+                                let opt_string =
+                                    |f: &dyn Fn(Option<String>) -> Option<String>| {
+                                        std::panic::catch_unwind(
+                                            std::panic::AssertUnwindSafe(|| {
+                                                f(input.clone())
+                                            }),
+                                        )
+                                        .unwrap_or(None)
+                                    };
+                                if let Some(theme) = opt_json(&*command.run_theme) {
+                                    fields.push(("theme".to_string(), theme));
+                                }
+                                if let Some(layout) = opt_json(&*command.run_layout) {
+                                    fields.push(("layout".to_string(), layout));
+                                }
+                                let mut push_opt = |name: &str, value: Option<String>| {
+                                    if let Some(value) = value {
+                                        fields.push((name.to_string(), Json::String(value)));
+                                    }
+                                };
+                                push_opt("mode", opt_string(&*command.run_mode));
+                                push_opt("permission", opt_string(&*command.run_permission));
+                                push_opt("model", opt_string(&*command.run_model));
+                                push_opt("compactionModel", opt_string(&*command.run_compaction_model));
+                                push_opt("callLimit", opt_string(&*command.run_call_limit));
+                                push_opt("rotateUpstream", opt_string(&*command.run_rotate_upstream));
+                                push_opt("pritenAuto", opt_string(&*command.run_priten_auto));
+                                fields.extend(take_open_session());
+                                fields.extend(req_id_fields(&json));
+                                emit(Json::Object(fields));
+                            }
+                            Err(message) => {
+                                let mut fields = vec![
+                                    (
+                                        "type".to_string(),
+                                        Json::String("dispatch_result".to_string()),
+                                    ),
+                                    ("error".to_string(), Json::String(message)),
+                                    ("toasts".to_string(), Json::Array(Vec::new())),
+                                    ("slotTexts".to_string(), slot_texts_json(&plugin)),
+                                    ("commands".to_string(), commands_json(&plugin)),
+                                ];
+                                fields.extend(take_open_session());
+                                fields.extend(req_id_fields(&json));
+                                emit(Json::Object(fields));
+                            }
+                        }
+                    }
+                }
+            }
+            Some("slot_render") => {
+                if let Some(input) = rt_json_find("input".to_string(), &json) {
+                    if let Some(session_id) = string_field("sessionID".to_string(), &input)
+                    {
+                        *DISPATCH_SESSION_ID.lock() = session_id;
+                    }
+                }
+                let mut fields = vec![
+                    (
+                        "type".to_string(),
+                        Json::String("slot_render_result".to_string()),
+                    ),
+                    ("slotTexts".to_string(), slot_texts_json(&plugin)),
+                    ("commands".to_string(), commands_json(&plugin)),
+                ];
+                fields.extend(req_id_fields(&json));
+                emit(Json::Object(fields));
+                // slot rendering cannot switch sessions
+                *OPEN_SESSION_REQUEST.lock() = None;
+            }
+            Some("cleanup") => {
+                // a raising cleanup must still answer: the host
+                // deactivate waits on cleanup_result, then on
+                // waitpid -- no reply wedged toggle-off
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    (plugin.on_cleanup)(())
+                }));
+                let mut fields = vec![(
+                    "type".to_string(),
+                    Json::String("cleanup_result".to_string()),
+                )];
+                fields.extend(req_id_fields(&json));
+                emit(Json::Object(fields));
+                break;
+            }
+            _ => {}
+        }
+    }
+}
 // ---------- plugin frontend renderer ----------
 // A plugin may ship its own frontend renderer executable
 // (conventionally [frontend] beside its [tui] part). The host
 // spawns it when the plugin's mode is entered and speaks NDJSON:
-// renderer -> {"type_":"hello","name":...,"exitSlashes":[...],
-// "keys":[...]} once, then host -> {"type_":"frame", ...state
-// snapshot...} / {"type_":"key","key":...} and renderer ->
+// renderer -> {"type":"hello","name":...,"exitSlashes":[...],
+// "keys":[...]} once, then host -> {"type":"frame", ...state
+// snapshot...} / {"type":"key","key":...} and renderer ->
 // frame_result / key_result. The renderer owns ALL layout:
 // header, transcript cells, composer, footer/status, working
 // animation, its keymap state (expand/collapse panels etc.).
 // The host owns the session engine, input editing and the tty,
 // and only paints the lines the renderer returns. This is a
 // real plugin TUI, not a host-rendered descriptor/theme.
+pub fn frontend_renderer_path() -> String {
+    // Win32 packages ship [frontend.exe] beside [tui.exe];
+    // Windows only launches executables with their extension
+    rt_filename_concat(
+        rt_filename_dirname(std::env::current_exe()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()),
+        if rt_sys_os_type() == "Win32" { "frontend.exe" } else { "frontend" },
+    )
 }
-
-
+pub fn frontend_layout_json() -> Json {
+    Json::Object(vec![(
+        "frontendRenderer".to_string(),
+        Json::String(frontend_renderer_path()),
+    )])
 }
-pub fn frontend_renderer_path() -> bool {
-  // Win32 packages ship [frontend.exe] beside [tui.exe];
-// Windows only launches executables with their extension
-  rt_filename_concat
-    (rt_filename_dirname(crate::sys::executable_name)
-    (if rt_sys_os_type() == "Win32" { "frontend.exe" } else { "frontend")
-}
-
-
-}
-pub fn frontend_layout_json() -> crate::json::Json {
-  crate::json::Json::Object(vec![ ("frontendRenderer".to_string(), crate::json::Json::String((frontend_renderer_path ()))) ])
-
 // text helpers for renderer authors: display width (CJK wide =
 // 2, combining/ANSI ignored), wrap, pad, truncate
-}
-
-
-pub fn fe_strip_ansi(text: String) -> bool {
-  let mut buf = rt_buffer_create((rt_string_length(text))) ;
-  let i = 0 ;
-  while i < rt_string_length(text) { 
-    if text.as_bytes()[(i) as usize] == '\027' && i + 1 < rt_string_length(text)
-       && text.as_bytes()[(i + 1) as usize] == b'['
-    { {
-      i:  i + 2,
-      while i < rt_string_length(text)
-            && !(text.as_bytes()[(i) as usize] >= b'@' && text.as_bytes()[(i) as usize] <= b'~')
-      {  i += 1 };
-      if i < rt_string_length(text) { i += 1
+pub fn fe_strip_ansi(text: String) -> String {
+    let bytes = text.as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'[' {
+            i += 2;
+            while i < bytes.len() && !(bytes[i] >= b'@' && bytes[i] <= b'~') {
+                i += 1;
+            }
+            if i < bytes.len() {
+                i += 1;
+            }
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
     }
-    } else { { rt_buffer_add_char(&mut buf, text.as_bytes()[(i) as usize]); i += 1 }
-  };
-  rt_buffer_contents(&buf)
+    String::from_utf8_lossy(&out).into_owned()
 }
-
-
-}}
-pub fn fe_codepoints(text: String) -> bool {
-  let mut go = |i, acc|
-    if i >= rt_string_length(text) { rt_list_rev(acc)
+pub fn fe_codepoints(text: String) -> Vec<(i64, String)> {
+    let bytes = text.as_bytes();
+    let mut acc = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let c = bytes[i] as i64;
+        let len = if c < 0x80 {
+            1
+        } else if c < 0xE0 {
+            2
+        } else if c < 0xF0 {
+            3
+        } else {
+            4
+        };
+        let len = len.min(bytes.len() - i);
+        let at = |offset: usize| -> i64 {
+            if i + offset < bytes.len() {
+                bytes[i + offset] as i64 & 0x3F
+            } else {
+                0
+            }
+        };
+        let cp = if len == 1 {
+            c
+        } else if len == 2 {
+            ((c & 0x1F) << 6) | at(1)
+        } else if len == 3 {
+            ((c & 0x0F) << 12) | (at(1) << 6) | at(2)
+        } else {
+            ((c & 0x07) << 18) | (at(1) << 12) | (at(2) << 6) | at(3)
+        };
+        acc.push((cp, text[i..i + len].to_string()));
+        i += len;
+    }
+    acc
+}
+pub fn fe_cp_width(cp: i64) -> i64 {
+    if cp < 0x20 || (cp >= 0x7F && cp < 0xA0) {
+        0
+    } else if (cp >= 0x1100 && cp <= 0x115F)
+        || (cp >= 0x2E80 && cp <= 0xA4CF)
+        || (cp >= 0xAC00 && cp <= 0xD7A3)
+        || (cp >= 0xF900 && cp <= 0xFAFF)
+        || (cp >= 0xFE30 && cp <= 0xFE6F)
+        || (cp >= 0xFF00 && cp <= 0xFF60)
+        || (cp >= 0x20000 && cp <= 0x3FFFD)
+    {
+        2
     } else {
-      let c = rt_char_code(text.as_bytes()[(i) as usize]) ;
-      let len =
-        if c < 0x80 { 1 } else { if c < 0xE0 { 2
-        } else { if c < 0xF0 { 3 } else { 4
-      ;
-      let len = min( len (rt_string_length(text) - i)) ;
-      let cp =
-        if len == 1 { c
-        } else { if len == 2 { ((c & 0x1F) << 6) | (rt_char_code(text.as_bytes()[(i+1) as usize]) & 0x3F)
-        } else { if len == 3 { ((c & 0x0F) << 12) | ((rt_char_code(text.as_bytes()[(i+1) as usize]) & 0x3F) << 6) | (rt_char_code(text.as_bytes()[(i+2) as usize]) & 0x3F)
-        } else { ((c & 0x07) << 18) | ((rt_char_code(text.as_bytes()[(i+1) as usize]) & 0x3F) << 12) | ((rt_char_code(text.as_bytes()[(i+2) as usize]) & 0x3F) << 6) | (rt_char_code(text.as_bytes()[(i+3) as usize]) & 0x3F)
-      ;
-      go (i + len) (rt_cons((cp, rt_string_sub(text, i, len)), acc))
-  ;
-  go( 0, Vec::new())
+        1
+    }
 }
-
-
-}}}}}}}
-pub fn fe_cp_width(cp: i64) -> bool {
-  if cp < 0x20 || (cp >= 0x7F && cp < 0xA0) { 0
-  } else { if (cp >= 0x1100 && cp <= 0x115F) || (cp >= 0x2E80 && cp <= 0xA4CF)
-          || (cp >= 0xAC00 && cp <= 0xD7A3) || (cp >= 0xF900 && cp <= 0xFAFF)
-          || (cp >= 0xFE30 && cp <= 0xFE6F) || (cp >= 0xFF00 && cp <= 0xFF60)
-          || (cp >= 0x20000 && cp <= 0x3FFFD)
-  { 2
-  } else { 1
+pub fn fe_width(text: String) -> i64 {
+    fe_codepoints(fe_strip_ansi(text))
+        .iter()
+        .map(|(cp, _)| fe_cp_width(*cp))
+        .sum()
 }
-
-
-}}
-pub fn fe_width(text: String) -> RtTodo {
-  rt_list_fold_left((|(acc, cp, _)| acc + fe_cp_width( cp)), 0, fe_codepoints(fe_strip_ansi( text)))
+pub fn fe_pad(width: i64, text: String) -> String {
+    let w = fe_width(text.clone());
+    if w >= width {
+        text
+    } else {
+        format!("{}{}", text, rt_string_make(width - w, b' '))
+    }
 }
-
-
-pub fn fe_pad(width: String, text: String) -> bool {
-  let w = fe_width( text) ;
-  if w >= width FeQuestion { text } else { rt_str_concat(text, rt_string_make((width - w), b' '))
+pub fn fe_truncate(width: i64, text: String) -> String {
+    if fe_width(text.clone()) <= width {
+        text
+    } else {
+        let mut buf = String::new();
+        let mut used = 0i64;
+        for (cp, ch) in fe_codepoints(fe_strip_ansi(text)) {
+            let cw = fe_cp_width(cp);
+            if used + cw <= (width - 1).max(0) {
+                buf.push_str(&ch);
+                used += cw;
+            }
+        }
+        format!("{}…", buf)
+    }
 }
-
-
+pub fn fe_wrap(width: i64, text: String) -> Vec<String> {
+    // word wrap one logical line; long words hard-split
+    if width <= 0 {
+        return vec![text];
+    }
+    if text == "" {
+        return vec!["".to_string()];
+    }
+    let words = rt_string_split_on_char(b' ', text);
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in words {
+        if fe_width(word.clone()) > width {
+            if cur != "" {
+                lines.push(std::mem::take(&mut cur));
+            }
+            let mut chunk = String::new();
+            let mut used = 0i64;
+            for (cp, ch) in fe_codepoints(word) {
+                let cw = fe_cp_width(cp);
+                if used + cw > width && chunk != "" {
+                    lines.push(std::mem::take(&mut chunk));
+                    used = 0;
+                }
+                chunk.push_str(&ch);
+                used += cw;
+            }
+            cur = chunk;
+        } else if cur == "" {
+            cur = word;
+        } else if fe_width(cur.clone()) + 1 + fe_width(word.clone()) <= width {
+            cur = format!("{} {}", cur, word);
+        } else {
+            lines.push(std::mem::take(&mut cur));
+            cur = word;
+        }
+    }
+    if cur != "" || lines.is_empty() {
+        lines.push(cur);
+    }
+    lines
 }
-pub fn fe_truncate(width: i64, text: String) -> bool {
-  if fe_width( text) <= width FeQuestion { text } else { {
-    let mut buf = rt_buffer_create((rt_string_length(text))) ;
-    let used = 0 ;
-    rt_list_iter
-      (|(cp, ch)|
-        let cw = fe_cp_width( cp) ;
-        if used + cw <= max( 0 (width - 1), { {
-          rt_buffer_add_string(&mut buf, ch); used:  used + cw
-        })
-      (fe_codepoints (fe_strip_ansi text));
-    rt_str_concat(rt_buffer_contents(&buf), "…".to_string())
-})}
-
-
-}}
-pub fn fe_wrap(width: i64, text: String) -> () {
-  // word wrap one logical line; long words hard-split
-  if width <= 0 { vec![ text ]
-  } else { if text == "" { vec![ "" ]
-  } else { {
-    let words = rt_string_split_on_char(b' ', text) ;
-    let lines = Vec::new(); let cur = "" ;
-    let mut push = || lines == rt_cons(cur, lines); cur:  "" ;
-    let mut add_word = |word|
-      if fe_width( word) > width { {
-        if cur != "" { push ();
-        let chunk = ""; let used = 0 ;
-        rt_list_iter
-          (|(cp, ch)|
-            let cw = fe_cp_width( cp) ;
-            if used + cw > width && chunk != "" { {
-              lines:  rt_cons(chunk, lines); chunk:  ""; used:  0
-            };
-            chunk:  rt_str_concat(chunk, ch); used:  used + cw)
-          (fe_codepoints( word));
-        cur:  chunk
-      }
-      } else { if cur == "" { cur = word
-      } else { if fe_width( cur) + 1 + fe_width( word) <= width {
-        cur:  rt_str_concat(rt_str_concat(cur, " ".to_string()), word)
-      } else { { push (); cur:  word }
-    ;
-    rt_list_iter(add_word, words);
-    if cur != "" || lines == Vec::new() { push ();
-    rt_list_rev(lines)
-}}
-
-
-}}}}}}}}
-pub fn fe_style(fg: RtTodo, bold: Option<bool>, dim: Option<bool>, text: String) -> bool {
-  let bold = rt_option_value(bold, false);
-  let dim = rt_option_value(dim, false);
-  if rt_sys_getenv_opt("NO_COLOR") != None FeQuestion { text } else {
-    rt_str_concat(rt_str_concat(rt_str_concat(rt_str_concat(rt_str_concat(rt_str_concat(rt_str_concat("\027[".to_string(), (if bold { "1;" } else { "")), (if dim { "2;" } else { "")), "38;2;".to_string()), fg), "m".to_string()), text), "\027[0m".to_string())
-
+pub fn fe_style(fg: String, bold: Option<bool>, dim: Option<bool>, text: String) -> String {
+    if rt_sys_getenv_opt("NO_COLOR").is_some() {
+        text
+    } else {
+        format!(
+            "\x1b[{}{}38;2;{}m{}\x1b[0m",
+            if bold.unwrap_or(false) { "1;" } else { "" },
+            if dim.unwrap_or(false) { "2;" } else { "" },
+            fg,
+            text
+        )
+    }
+}
 // A renderer may ask the host for one generic action with the
 // frame it just painted (currently "load-older-history": the
 // next frame snapshot then carries [olderEntries], the chunk of
@@ -474,14 +493,11 @@ pub fn fe_style(fg: RtTodo, bold: Option<bool>, dim: Option<bool>, text: String)
 // [hasOlderHistory] whether more remain; the snapshot always
 // carries [hasOlderHistory]). Set during [render]; cleared by
 // [serve_frontend] after emitting.
+pub static FE_FRAME_ACTION: std::sync::Mutex<Option<String>> =
+    std::sync::Mutex::new(None);
+pub fn set_fe_frame_action(action: Option<String>) {
+    *FE_FRAME_ACTION.lock() = action;
 }
-
-
-}}}
-pub static FE_FRAME_ACTION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-pub fn fe_frame_action() -> Option<String> { FE_FRAME_ACTION.lock().unwrap().clone() }
-
-
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub struct FrontendFrame {
     pub settled: Vec<String>,
@@ -490,193 +506,246 @@ pub struct FrontendFrame {
     pub cursor_row: i64,
     pub cursor_col: i64,
 }
-
-
-pub fn serve_frontend(name: String, exit_slashes: RtTodo, keys: RtTodo, render: RtTodo, on_key: RtTodo, blockers: Option<bool>, session_id: crate::json::Json, global_session: Option<bool>, title: crate::json::Json, on_context: RtTodo, on_command: RtTodo, on_tool: RtTodo, on_header: RtTodo, on_cleanup: RtTodo) -> Result<RtTodo, RtTodo> {
-  let blockers = rt_option_value(blockers, false);
-  let global_session = rt_option_value(global_session, false);
-  emit
-    (crate::json::Json::Object(vec![
-         ("type_".to_string(), crate::json::Json::String("hello".to_string())),
-         ("name".to_string(), crate::json::Json::String(name)),
-         ("exitSlashes".to_string(),
-           crate::json::Json::Array((rt_list_map((|s| crate::json::Json::String(s)), exit_slashes))) ),
-         ("keys".to_string(), crate::json::Json::Array((rt_list_map((|s| crate::json::Json::String(s)), keys)))),
-         ("blockers".to_string(), crate::json::Json::Bool(blockers)),
-         ("sessionId".to_string(),
-           match session_id {
-           Some(id) => crate::json::Json::String(id),
-           None => crate::json::Json::Null ),
-           }
-         ("globalSession".to_string(), crate::json::Json::Bool(global_session)),
-         ("title".to_string(),
-           match title {
-           Some(title) => crate::json::Json::String(title),
-           None => crate::json::Json::Null ),
-           }
-       ]));
-  let mut strings = |lines|
-    crate::json::Json::Array((rt_list_map((|s| crate::json::Json::String(s)), lines)))
-  ;
-  let mut loop_ = ||
-    match input_line( stdin) {
-    exception End_of_file => (),
-    }
-    line: > (
-        match crate::json::parse(line) {
-        Err(_) => loop_ (),
-        Ok(json) => (
-            match string_field("type_".to_string(), json) {
-            Some("frame".to_string()) =>
-                *FE_FRAME_ACTION.lock().unwrap() = None;
-                let frame = render json ;
-                let action = fe_frame_action() ;
-                *FE_FRAME_ACTION.lock().unwrap() = None;
-                emit
-                  (crate::json::Json::Object
-                     (vec![
-                       ("type_".to_string(), crate::json::Json::String("frame_result".to_string())),
-                       ("settled".to_string(), strings( frame.settled)),
-                       ("live".to_string(), strings( frame.live)),
-                       ("footer".to_string(), strings( frame.footer)),
-                       ("cursorRow".to_string(),
-                         crate::json::Json::Number((string_of_int( frame.cursor_row))) ),
-                       ("cursorCol".to_string(),
-                         crate::json::Json::Number((string_of_int( frame.cursor_col))) ),
-                      ]
-                      + /*append*/ (match action {
-                         Some(action) => vec![ ("action".to_string(), crate::json::Json::String(action)) ],
-                         None => Vec::new())));
-                      }
-                loop_ (),
-            Some("key".to_string()) =>
-                let key =
-                  rt_option_value(string_field("key".to_string(), json), "".to_string());
-                let action = on_key key json ;
-                emit
-                  (crate::json::Json::Object(vec![
-                       ("type_".to_string(), crate::json::Json::String("key_result".to_string())),
-                       ("action".to_string(), crate::json::Json::String(action)),
-                     ]));
-                loop_ (),
-            Some("context" | "command" | "tool" | "header" as kind) =>
-                let handler =
-                  match kind {
-                  "context" => on_context,
-                  "command" => on_command,
-                  "tool" => on_tool,
-                  _ => on_header,
-                  }
-                ;
-                let fields =
-                  match handler {
-                  Some(handler) => (
-                      match handler json {
-                      crate::json::Json::Object(fields) => fields,
-                      _ => Vec::new(),
-                      },
-                  None => (
-                      match kind {
-                      "command" =>
-                          vec![ ("action".to_string(),
-                              crate::json::Json::Object(vec![ ("kind".to_string(), crate::json::Json::String("prompt".to_string())) ]) ) ],
-                      "tool" =>
-                          vec![ ("error".to_string(), crate::json::Json::String("unknown tool".to_string())) ],
-                      _ => Vec::new(),
-                      },
-                  }
-                ;
-                emit
-                  (crate::json::Json::Object
-                     (rt_cons(("type_".to_string(), crate::json::Json::String((rt_str_concat(kind, "_result".to_string())))), fields)));
-                loop_ (),
-            Some("cleanup".to_string()) =>
-                rt_option_iter((|cleanup| cleanup ()), on_cleanup);
-                emit (crate::json::Json::Object(vec![ ("type_".to_string(), crate::json::Json::String("cleanup_result".to_string())) ])),
-            _ => loop_ ())),
+pub type FrontendHandler = Box<dyn Fn(Json) -> Json + Drop>;
+pub fn serve_frontend(
+    name: String,
+    exit_slashes: Vec<String>,
+    keys: Vec<String>,
+    render: Box<dyn Fn(Json) -> FrontendFrame + Drop>,
+    on_key: Box<dyn Fn(String, Json) -> String + Drop>,
+    blockers: Option<bool>,
+    session_id: Option<String>,
+    global_session: Option<bool>,
+    title: Option<String>,
+    on_context: Option<FrontendHandler>,
+    on_command: Option<FrontendHandler>,
+    on_tool: Option<FrontendHandler>,
+    on_header: Option<FrontendHandler>,
+    on_cleanup: Option<Box<dyn Fn(()) -> () + Drop>>,
+) {
+    emit(Json::Object(vec![
+        ("type".to_string(), Json::String("hello".to_string())),
+        ("name".to_string(), Json::String(name)),
+        (
+            "exitSlashes".to_string(),
+            Json::Array(exit_slashes.into_iter().map(Json::String).collect()),
+        ),
+        (
+            "keys".to_string(),
+            Json::Array(keys.into_iter().map(Json::String).collect()),
+        ),
+        ("blockers".to_string(), Json::Bool(blockers.unwrap_or(false))),
+        (
+            "sessionId".to_string(),
+            match session_id {
+                Some(id) => Json::String(id),
+                None => Json::Null,
             },
+        ),
+        (
+            "globalSession".to_string(),
+            Json::Bool(global_session.unwrap_or(false)),
+        ),
+        (
+            "title".to_string(),
+            match title {
+                Some(title) => Json::String(title),
+                None => Json::Null,
+            },
+        ),
+    ]));
+    let strings = |lines: Vec<String>| {
+        Json::Array(lines.into_iter().map(Json::String).collect())
+    };
+    loop {
+        let line = match rt_input_line() {
+            None => break,
+            Some(line) => line,
+        };
+        let json = match crate::json::parse(&line) {
+            Ok(json) => json,
+            Err(_) => continue,
+        };
+        match string_field("type".to_string(), &json).as_deref() {
+            Some("frame") => {
+                *FE_FRAME_ACTION.lock() = None;
+                let frame = render(json);
+                let action = FE_FRAME_ACTION.lock().take();
+                let mut fields = vec![
+                    ("type".to_string(), Json::String("frame_result".to_string())),
+                    ("settled".to_string(), strings(frame.settled)),
+                    ("live".to_string(), strings(frame.live)),
+                    ("footer".to_string(), strings(frame.footer)),
+                    (
+                        "cursorRow".to_string(),
+                        Json::Number(string_of_int(frame.cursor_row)),
+                    ),
+                    (
+                        "cursorCol".to_string(),
+                        Json::Number(string_of_int(frame.cursor_col)),
+                    ),
+                ];
+                if let Some(action) = action {
+                    fields.push(("action".to_string(), Json::String(action)));
+                }
+                emit(Json::Object(fields));
+            }
+            Some("key") => {
+                let key = string_field("key".to_string(), &json).unwrap_or_default();
+                let action = on_key(key, json);
+                emit(Json::Object(vec![
+                    ("type".to_string(), Json::String("key_result".to_string())),
+                    ("action".to_string(), Json::String(action)),
+                ]));
+            }
+            Some(kind @ ("context" | "command" | "tool" | "header")) => {
+                let handler = match kind {
+                    "context" => &on_context,
+                    "command" => &on_command,
+                    "tool" => &on_tool,
+                    _ => &on_header,
+                };
+                let fields = match handler {
+                    Some(handler) => match handler(json) {
+                        Json::Object(fields) => fields,
+                        _ => Vec::new(),
+                    },
+                    None => match kind {
+                        "command" => vec![(
+                            "action".to_string(),
+                            Json::Object(vec![(
+                                "kind".to_string(),
+                                Json::String("prompt".to_string()),
+                            )]),
+                        )],
+                        "tool" => vec![(
+                            "error".to_string(),
+                            Json::String("unknown tool".to_string()),
+                        )],
+                        _ => Vec::new(),
+                    },
+                };
+                let mut all = vec![(
+                    "type".to_string(),
+                    Json::String(format!("{}_result", kind)),
+                )];
+                all.extend(fields);
+                emit(Json::Object(all));
+            }
+            Some("cleanup") => {
+                if let Some(cleanup) = &on_cleanup {
+                    cleanup(());
+                }
+                emit(Json::Object(vec![(
+                    "type".to_string(),
+                    Json::String("cleanup_result".to_string()),
+                )]));
+                break;
+            }
+            _ => {}
         }
-  ;
-  loop_ ()
-
+    }
+}
 // variant for renderers that draw blocker footers themselves;
 // same capability hooks as [serve_frontend]
+pub fn serve_frontend_blockers(
+    name: String,
+    exit_slashes: Vec<String>,
+    keys: Vec<String>,
+    render: Box<dyn Fn(Json) -> FrontendFrame + Drop>,
+    on_key: Box<dyn Fn(String, Json) -> String + Drop>,
+    session_id: Option<String>,
+    global_session: Option<bool>,
+    title: Option<String>,
+    on_context: Option<FrontendHandler>,
+    on_command: Option<FrontendHandler>,
+    on_tool: Option<FrontendHandler>,
+    on_header: Option<FrontendHandler>,
+    on_cleanup: Option<Box<dyn Fn(()) -> () + Drop>>,
+) {
+    serve_frontend(
+        name,
+        exit_slashes,
+        keys,
+        render,
+        on_key,
+        Some(true),
+        session_id,
+        global_session,
+        title,
+        on_context,
+        on_command,
+        on_tool,
+        on_header,
+        on_cleanup,
+    )
 }
-
-
-pub fn serve_frontend_blockers(name: String, exit_slashes: RtTodo, keys: RtTodo, render: RtTodo, on_key: RtTodo, session_id: String, global_session: bool, title: String, on_context: RtTodo, on_command: RtTodo, on_tool: RtTodo, on_header: RtTodo, on_cleanup: Box<dyn Fn(RtTodo) -> RtTodo + Drop>) -> () {
-  serve_frontend( name, exit_slashes, keys, render, on_key) , true
-    ?session_id ?global_session ?title ?on_context ?on_command ?on_tool
-    ?on_header ?on_cleanup ()
-
 // frame-request field accessors for renderer authors
+pub fn fe_int(name: String, json: &Json) -> i64 {
+    match rt_json_find(name, json) {
+        Some(Json::Number(n)) => int_of_string_opt(n).unwrap_or(0),
+        _ => 0,
+    }
 }
-
-
-pub fn fe_int(name: String, json: crate::json::Json) -> Option<RtTodo> {
-  match rt_json_find(name, &json) {
-  Some(crate::json::Json::Number(n)) => rt_option_value(int_of_string_opt( n)), 0,
-  _ => 0,
-}}
-
-
-pub fn fe_bool(name: String, json: crate::json::Json) -> bool {
- rt_json_find(name, &json) == Some(crate::json::Json::Bool(true))
+pub fn fe_bool(name: String, json: &Json) -> bool {
+    rt_json_find(name, json) == Some(Json::Bool(true))
 }
-
-
-pub fn fe_string(name: String, json: crate::json::Json) -> RtTodo {
-  rt_option_value(string_field( name, json), "".to_string())}
-
-
-pub fn fe_entries(name: String, json: crate::json::Json) -> Option<RtTodo> {
-  match rt_json_find(name, &json) {
-  Some(crate::json::Json::Array(items)) =>
-      rt_list_filter_map
-        (match arg0 {
-          entry @ crate::json::Json::Object(_) =>
-              Some(fe_string("kind".to_string(), entry), fe_string("text".to_string(), entry)),
-          _ => None,
-        }
-        items,
-  _ => Vec::new()
-
+pub fn fe_string(name: String, json: &Json) -> String {
+    string_field(name, json).unwrap_or_default()
+}
+pub fn fe_entries(name: String, json: &Json) -> Vec<(String, String)> {
+    match rt_json_find(name, json) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|entry| match entry {
+                Json::Object(_) => Some((
+                    fe_string("kind".to_string(), entry),
+                    fe_string("text".to_string(), entry),
+                )),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
 // entries with structured detail (tool input JSON)
-}}
-
-
-pub fn fe_entries_detail(name: String, json: crate::json::Json) -> Option<RtTodo> {
-  match rt_json_find(name, &json) {
-  Some(crate::json::Json::Array(items)) =>
-      rt_list_filter_map
-        (match arg0 {
-          entry @ crate::json::Json::Object(_) =>
-              Some
-                ( fe_string("kind".to_string(), entry),
-                  fe_string("text".to_string(), entry),
-                  fe_string("detail".to_string(), entry) ),
-          _ => None,
-        }
-        items,
-  _ => Vec::new(),
-}}
-
-
-pub fn fe_strings(name: String, json: crate::json::Json) -> Option<RtTodo> {
-  match rt_json_find(name, &json) {
-  Some(crate::json::Json::Array(items)) =>
-      rt_list_filter_map((match /*RT-TODO function*/ crate::json::Json::String(s) -> Some s | _ => None, items),
-  _ => Vec::new()
-
+pub fn fe_entries_detail(name: String, json: &Json) -> Vec<(String, String, String)> {
+    match rt_json_find(name, json) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|entry| match entry {
+                Json::Object(_) => Some((
+                    fe_string("kind".to_string(), entry),
+                    fe_string("text".to_string(), entry),
+                    fe_string("detail".to_string(), entry),
+                )),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+pub fn fe_strings(name: String, json: &Json) -> Vec<String> {
+    match rt_json_find(name, json) {
+        Some(Json::Array(items)) => items
+            .into_iter()
+            .filter_map(|item| match item {
+                Json::String(s) => Some(s),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
 // ---------- plugin layout frame renderer ----------
 // A plugin may own a layout surface inside the host TUI (e.g. a
 // split view): the host spawns its [frontend] executable and
 // speaks NDJSON -- hello {"name":...,"kind":"layout"}, then
-// host -> {"type_":"layout", ...snapshot...} (terminal size,
+// host -> {"type":"layout", ...snapshot...} (terminal size,
 // direction/ratio/scroll, the live pane's already-rendered
 // lines at the size the plugin last requested, the other
 // pane's raw tail lines/title/status) and renderer ->
-// {"type_":"layout_result","lines":[...full frame...],
+// {"type":"layout_result","lines":[...full frame...],
 // "mainWidth":n,"mainHeight":n,"otherRect":[x,y,w,h]}.
 // Geometry, separators, pane headers, wrapping and tail
 // slicing are the plugin's; the host is a generic frame
@@ -684,245 +753,235 @@ pub fn fe_strings(name: String, json: crate::json::Json) -> Option<RtTodo> {
 // paints the returned lines, and routes clicks/keys through
 // the generic layout-request hook. A first request carries
 // no main lines; the plugin answers the geometry it wants.
-}}
-
-
-pub fn serve_layout(name: String, render: RtTodo) -> Result<RtTodo, RtTodo> {
-  emit
-    (crate::json::Json::Object(vec![
-         ("type_".to_string(), crate::json::Json::String("hello".to_string())),
-         ("name".to_string(), crate::json::Json::String(name)),
-         ("kind".to_string(), crate::json::Json::String("layout".to_string())),
-         ("exitSlashes".to_string(), crate::json::Json::Array(Vec::new())),
-         ("keys".to_string(), crate::json::Json::Array(Vec::new())),
-       ]));
-  let mut loop_ = ||
-    match input_line( stdin) {
-    exception End_of_file => (),
-    }
-    line: > (
-        match crate::json::parse(line) {
-        Err(_) => loop_ (),
-        Ok(json) => (
-            match string_field("type_".to_string(), json) {
-            Some("layout".to_string()) =>
-                let fields =
-                  match render json {
-                  crate::json::Json::Object(fields) => fields,
-                  _ => Vec::new(),
-                  }
-                ;
-                emit
-                  (crate::json::Json::Object
-                     (rt_cons(("type_".to_string(), crate::json::Json::String("layout_result".to_string())), fields)));
-                loop_ (),
-            Some("cleanup".to_string()) =>
-                emit (crate::json::Json::Object(vec![ ("type_".to_string(), crate::json::Json::String("cleanup_result".to_string())) ])),
-            _ => loop_ ())),
-            },
+pub fn serve_layout(
+    name: String,
+    render: Box<dyn Fn(Json) -> Json + Drop>,
+) {
+    emit(Json::Object(vec![
+        ("type".to_string(), Json::String("hello".to_string())),
+        ("name".to_string(), Json::String(name)),
+        ("kind".to_string(), Json::String("layout".to_string())),
+        ("exitSlashes".to_string(), Json::Array(Vec::new())),
+        ("keys".to_string(), Json::Array(Vec::new())),
+    ]));
+    loop {
+        let line = match rt_input_line() {
+            None => break,
+            Some(line) => line,
+        };
+        let json = match crate::json::parse(&line) {
+            Ok(json) => json,
+            Err(_) => continue,
+        };
+        match string_field("type".to_string(), &json).as_deref() {
+            Some("layout") => {
+                let fields = match render(json) {
+                    Json::Object(fields) => fields,
+                    _ => Vec::new(),
+                };
+                let mut all = vec![(
+                    "type".to_string(),
+                    Json::String("layout_result".to_string()),
+                )];
+                all.extend(fields);
+                emit(Json::Object(all));
+            }
+            Some("cleanup") => {
+                emit(Json::Object(vec![(
+                    "type".to_string(),
+                    Json::String("cleanup_result".to_string()),
+                )]));
+                break;
+            }
+            _ => {}
         }
-  ;
-  loop_ ()
-
+    }
+}
 // ---- plain-language errors for simplified frontends ----
 // Every system/provider/tool error is shown as what it is, why,
 // and what to do, with the raw error kept after it. Never a bare
 // "429". Idempotent: text the host already explained (leading ⚠)
 // passes through unchanged.
-}
-
-
 pub fn fe_contains(hay: String, needle: String) -> bool {
-  let n = rt_string_length(hay); let m = rt_string_length(needle) ;
-  if m == 0 { true
-  } else { if m > n { false
-  } else {
-    let mut go = |i|
-      if i + m > n { false
-      } else { if rt_string_sub(hay, i, m) == needle { true
-      } else { go (i + 1)
-    ;
-    go( 0)
+    needle == "" || hay.contains(&needle)
 }
-
-
-}}}}
-pub fn fe_retry_hint(raw: String) -> Option<RtTodo> {
-  let low = rt_string_lowercase_ascii(raw) ;
-  let mut grab = |marker|
-    let mut find = |i|
-      if i + rt_string_length(marker) > rt_string_length(low) { None
-      } else { if rt_string_sub(low, i, (rt_string_length(marker))) == marker {
-        Some(i + rt_string_length(marker))
-      } else { find (i + 1)
-    ;
-    match find( 0) {
-    None => None,
-    Some(start) =>
-        let rest =
-          rt_string_trim(rt_string_sub(raw, start, (rt_string_length(raw) - start)));
-        let rest =
-          if rt_string_length(rest) > 0 && rest.as_bytes()[(0) as usize] == b':' {
-            rt_string_trim((rt_string_sub(rest, 1, (rt_string_length(rest) - 1))))
-          } else { rest
-        ;
-        let stop =
-          let mut go = |i|
-            if i >= rt_string_length(rest) { i
-            } else {
-              match rest.as_bytes()[(i) as usize] {
-              b',' | b'}' | b'"' | b'\n' => i,
-              _ => go (i + 1),
-              }
-          ;
-          go( 0)
-        ;
-        let value = rt_string_trim((rt_string_sub(rest, 0, stop))) ;
-        if value == "" { None } else { Some(value),
+pub fn fe_retry_hint(raw: String) -> Option<String> {
+    let low = rt_string_lowercase_ascii(raw.clone());
+    let grab = |marker: &str| -> Option<String> {
+        let start = low.find(marker)? + marker.len();
+        let rest = rt_string_trim(raw[start..].to_string());
+        let rest = if rest.starts_with(':') {
+            rt_string_trim(rest[1..].to_string())
+        } else {
+            rest
+        };
+        let stop = rest
+            .find(|c| c == ',' || c == '}' || c == '"' || c == '\n')
+            .unwrap_or(rest.len());
+        let value = rt_string_trim(rest[..stop].to_string());
+        if value == "" {
+            None
+        } else {
+            Some(value)
+        }
+    };
+    if let Some(ms) = grab("retryafterms") {
+        return match int_of_string_opt(ms) {
+            Some(n) if n > 0 => {
+                let minutes = n / 60000;
+                if minutes >= 1 {
+                    Some(format!("约 {} 分钟后额度窗口重置", minutes))
+                } else {
+                    Some("额度窗口即将重置".to_string())
+                }
+            }
+            _ => None,
+        };
     }
-  ;
-  match grab( "retryafterms") {
-  Some(ms) => (
-      match int_of_string_opt( ms) {
-      Some(n) if n > 0 =>
-          let minutes = n / 60000 ;
-          if minutes >= 1 {
-            Some(format!("约 {{}} 分钟后额度窗口重置", minutes))
-          } else { Some("额度窗口即将重置".to_string()),
-      _ => None,
-      },
-  None => (
-      match grab( "retry-after") {
-      Some(v) => Some(rt_str_concat(rt_str_concat("服务端建议 ".to_string(), v), " 后重试".to_string())),
-      None => None,
-      },
-}}
-
-
-}}}}
-}} // RT-TODO: close unclosed brace(s) before next item
-pub fn fe_explain_error(raw: String) -> Option<RtTodo> {
-  let raw = rt_string_trim(raw) ;
-  if raw == "" { ""
-  } else { if fe_contains( raw, "怎么办：", { raw
-  }) else {
-    let low = rt_string_lowercase_ascii(raw) ;
-    let has = |s| fe_contains low s ;
-    let (what, why, fix) =
-      if
-        has( "freeusagelimit") || has( "free usage limit") || has( "free-limit")
-        || has( "free limit")
-      {
-        ("免费模型额度用完了（429）".to_string(),
-          "这个出口 IP 的 free 额度窗口耗尽，不是程序坏了",
-          match fe_retry_hint( raw) {
-          Some(hint) => rt_str_concat(hint, "；也可以先切换到其他模型继续".to_string()),
-          None => "等额度窗口重置，或切换到其他模型继续" ),
-          }
-      } else { if
-        has( "429") || has( "rate limit") || has( "rate_limit")
-        || has( "too many requests")
-      {
-        ("请求太频繁，被服务端限流了（429）".to_string(),
-          "短时间内请求过多，触发了 provider 的速率限制",
-          match fe_retry_hint( raw) {
-          Some(hint) => rt_str_concat(hint, "；或切换到其他模型".to_string()),
-          None => "稍等一会儿再发，或切换到其他模型" ),
-          }
-      } else { if
-        has( "401") || has( "unauthorized") || has( "invalid api key")
-        || has( "invalid_api_key") || has("authentication".to_string(), {
-        ("身份验证没通过（401）".to_string(),
-          "这个 provider 的 API key 无效、过期，或还没登录", "检查 key 是否正确，或换一个已登录的 provider/模型".to_string())
-      }) else { if has( "403") || has( "forbidden") || has("permission denied".to_string(), {
-        ("没有权限（403）".to_string(),
-          "当前账号/key 无权访问这个模型或资源", "换一个有权限的模型，或检查账号套餐".to_string())
-      }) else { if has( "404") || has( "not found") || has("model_not_found".to_string(), {
-        ("找不到请求的模型或资源（404）".to_string(),
-          "模型名可能写错，或该模型已下线", "用 /models 看可用模型，换一个再试".to_string())
-      }) else { if
-        has( "context")
-        && (has( "length") || has( "window") || has( "too long") || has( "exceed"))
-      {
-        ("上下文太长了".to_string(),
-          "对话历史超过了模型的上下文窗口", "用 /compact 压缩上下文，或 /new 重新开始".to_string())
-      } else { if
-        has( "econnrefused") || has( "connection refused") || has( "err_proxy")
-        || has("proxy".to_string(), {
-        ("连不上代理或服务端".to_string(),
-          "代理没开、地址端口不对，或服务端拒绝连接", "检查 ALL_PROXY/https_proxy 设置和代理是否在运行；不用代理就清掉这两个变量".to_string())
-      }) else { if
-        has( "etimedout") || has( "timed out") || has( "timeout") || has("deadline".to_string(), {
-        ("请求超时".to_string(),
-          "网络太慢或服务端长时间没响应", "重试一次；反复超时就检查网络/代理，或切换模型".to_string())
-      }) else { if
-        has( "enotfound") || has( "dns") || has( "name resolution")
-        || has("could not resolve".to_string(), {
-        ("域名解析失败".to_string(),
-          "DNS 查不到服务端地址，通常是网络或代理问题", "检查网络连接和 DNS；走代理的话确认代理能解析域名（socks5h）".to_string())
-      }) else { if
-        has( "econnreset") || has( "connection reset") || has( "broken pipe")
-        || has("socket hang up".to_string(), {
-        ("连接中途断了".to_string(),
-          "服务端或中间网络把连接关了，回复没传完", "直接重试；反复出现检查代理/网络稳定性".to_string())
-      }) else { if has( "tls") || has( "certificate") || has( "ssl") || has("handshake".to_string(), {
-        ("TLS 安全连接失败".to_string(),
-          "证书校验或握手出问题，可能是代理拦截或系统时间不对", "检查系统时间；走代理时确认代理支持 CONNECT 隧道".to_string())
-      }) else { if
-        has( "500") || has( "502") || has( "503") || has( "504")
-        || has( "internal server error") || has( "bad gateway")
-        || has( "service unavailable") || has("overloaded".to_string(), {
-        ("服务端自己出故障了（5xx）".to_string(),
-          "provider 服务器错误或过载，不是本地问题", "等一会儿重试，或切换到其他模型".to_string())
-      }) else { if has( "no such file") || has("enoent".to_string(), {
-        ("文件或目录不存在".to_string(),
-          "路径写错，或文件已被移动/删除", "确认路径是否写对".to_string())
-      }) else { if
-        has( "permission") && (has( "denied") || has( "eacces") || has( "eperm"))
-      {
-        ("本地权限不足".to_string(),
-          "当前用户无权读写这个文件/目录", "换一个有权限的目录，或检查文件权限".to_string())
-      } else { if
-        has( "quota") || has( "insufficient") || has( "billing") || has("credit".to_string(), {
-        ("额度/余额不足".to_string(),
-          "这个 provider 的配额或余额用完了", "充值/等配额重置，或切换到其他模型".to_string())
-      }) else { if has("sqrequest".to_string(), {
-        ("请求通道（sqrequest）出问题".to_string(),
-          "独立请求程序没找到或退出了", "确认 sqrequest 和主程序放在同一目录，或设置 OPENCODE_SQREQUEST 指向它".to_string())
-      }) else {
-        ("出错了".to_string(),
-          "暂时没归到已知类别，原始错误在下面", "可以重试一次；反复出现把原始错误发给开发者看".to_string())
-    ;
-    format!("⚠ {{}}。{{}}。怎么办：{{}}。\n（原始错误：{{}}）", what, why, fix)
-      raw
-
+    grab("retry-after").map(|v| format!("服务端建议 {} 后重试", v))
+}
+pub fn fe_explain_error(raw: String) -> String {
+    let raw = rt_string_trim(raw);
+    if raw == "" {
+        return "".to_string();
+    }
+    if fe_contains(raw.clone(), "怎么办：".to_string()) {
+        return raw;
+    }
+    let low = rt_string_lowercase_ascii(raw.clone());
+    let has = |s: &str| low.contains(s);
+    let (what, why, fix): (&str, &str, String) =
+        if has("freeusagelimit") || has("free usage limit") || has("free-limit") || has("free limit") {
+            (
+                "免费模型额度用完了（429）",
+                "这个出口 IP 的 free 额度窗口耗尽，不是程序坏了",
+                match fe_retry_hint(raw.clone()) {
+                    Some(hint) => format!("{}；也可以先切换到其他模型继续", hint),
+                    None => "等额度窗口重置，或切换到其他模型继续".to_string(),
+                },
+            )
+        } else if has("429") || has("rate limit") || has("rate_limit") || has("too many requests") {
+            (
+                "请求太频繁，被服务端限流了（429）",
+                "短时间内请求过多，触发了 provider 的速率限制",
+                match fe_retry_hint(raw.clone()) {
+                    Some(hint) => format!("{}；或切换到其他模型", hint),
+                    None => "稍等一会儿再发，或切换到其他模型".to_string(),
+                },
+            )
+        } else if has("401") || has("unauthorized") || has("invalid api key") || has("invalid_api_key") || has("authentication") {
+            (
+                "身份验证没通过（401）",
+                "这个 provider 的 API key 无效、过期，或还没登录",
+                "检查 key 是否正确，或换一个已登录的 provider/模型".to_string(),
+            )
+        } else if has("403") || has("forbidden") || has("permission denied") {
+            (
+                "没有权限（403）",
+                "当前账号/key 无权访问这个模型或资源",
+                "换一个有权限的模型，或检查账号套餐".to_string(),
+            )
+        } else if has("404") || has("not found") || has("model_not_found") {
+            (
+                "找不到请求的模型或资源（404）",
+                "模型名可能写错，或该模型已下线",
+                "用 /models 看可用模型，换一个再试".to_string(),
+            )
+        } else if has("context") && (has("length") || has("window") || has("too long") || has("exceed")) {
+            (
+                "上下文太长了",
+                "对话历史超过了模型的上下文窗口",
+                "用 /compact 压缩上下文，或 /new 重新开始".to_string(),
+            )
+        } else if has("econnrefused") || has("connection refused") || has("err_proxy") || has("proxy") {
+            (
+                "连不上代理或服务端",
+                "代理没开、地址端口不对，或服务端拒绝连接",
+                "检查 ALL_PROXY/https_proxy 设置和代理是否在运行；不用代理就清掉这两个变量".to_string(),
+            )
+        } else if has("etimedout") || has("timed out") || has("timeout") || has("deadline") {
+            (
+                "请求超时",
+                "网络太慢或服务端长时间没响应",
+                "重试一次；反复超时就检查网络/代理，或切换模型".to_string(),
+            )
+        } else if has("enotfound") || has("dns") || has("name resolution") || has("could not resolve") {
+            (
+                "域名解析失败",
+                "DNS 查不到服务端地址，通常是网络或代理问题",
+                "检查网络连接和 DNS；走代理的话确认代理能解析域名（socks5h）".to_string(),
+            )
+        } else if has("econnreset") || has("connection reset") || has("broken pipe") || has("socket hang up") {
+            (
+                "连接中途断了",
+                "服务端或中间网络把连接关了，回复没传完",
+                "直接重试；反复出现检查代理/网络稳定性".to_string(),
+            )
+        } else if has("tls") || has("certificate") || has("ssl") || has("handshake") {
+            (
+                "TLS 安全连接失败",
+                "证书校验或握手出问题，可能是代理拦截或系统时间不对",
+                "检查系统时间；走代理时确认代理支持 CONNECT 隧道".to_string(),
+            )
+        } else if has("500") || has("502") || has("503") || has("504") || has("internal server error") || has("bad gateway") || has("service unavailable") || has("overloaded") {
+            (
+                "服务端自己出故障了（5xx）",
+                "provider 服务器错误或过载，不是本地问题",
+                "等一会儿重试，或切换到其他模型".to_string(),
+            )
+        } else if has("no such file") || has("enoent") {
+            (
+                "文件或目录不存在",
+                "路径写错，或文件已被移动/删除",
+                "确认路径是否写对".to_string(),
+            )
+        } else if has("permission") && (has("denied") || has("eacces") || has("eperm")) {
+            (
+                "本地权限不足",
+                "当前用户无权读写这个文件/目录",
+                "换一个有权限的目录，或检查文件权限".to_string(),
+            )
+        } else if has("quota") || has("insufficient") || has("billing") || has("credit") {
+            (
+                "额度/余额不足",
+                "这个 provider 的配额或余额用完了",
+                "充值/等配额重置，或切换到其他模型".to_string(),
+            )
+        } else if has("sqrequest") {
+            (
+                "请求通道（sqrequest）出问题",
+                "独立请求程序没找到或退出了",
+                "确认 sqrequest 和主程序放在同一目录，或设置 OPENCODE_SQREQUEST 指向它".to_string(),
+            )
+        } else {
+            (
+                "出错了",
+                "暂时没归到已知类别，原始错误在下面",
+                "可以重试一次；反复出现把原始错误发给开发者看".to_string(),
+            )
+        };
+    format!("⚠ {}。{}。怎么办：{}。\n（原始错误：{}）", what, why, fix, raw)
+}
 // Heuristic for notice/status text: only error-looking notices get
 // the plain-language treatment; ordinary notices pass through.
-}
-
-
-}}}}}}}}}}}}}}}}}}
-pub fn fe_looks_like_error(text: String) -> RtTodo {
-  let low = rt_string_lowercase_ascii(text) ;
-  rt_list_exists((fe_contains( low)))
+pub fn fe_looks_like_error(text: String) -> bool {
+    let low = rt_string_lowercase_ascii(text);
     [
-      "429", "401", "403", "404", "500", "502", "503", "504", "error",
-      "failed", "failure", "exception", "timeout", "timed out", "refused",
-      "denied", "invalid", "unauthorized", "forbidden", "not found",
-      "econn", "enotfound", "enoent", "eacces", "quota", "overloaded",
-      "⚠", "失败", "出错", "错误", "超时", "限流", "额度",
+        "429", "401", "403", "404", "500", "502", "503", "504", "error",
+        "failed", "failure", "exception", "timeout", "timed out", "refused",
+        "denied", "invalid", "unauthorized", "forbidden", "not found",
+        "econn", "enotfound", "enoent", "eacces", "quota", "overloaded",
+        "⚠", "失败", "出错", "错误", "超时", "限流", "额度",
     ]
-
+    .iter()
+    .any(|needle| low.contains(needle))
+}
 // ---- generic snapshot extras: question / goal / agents / approval ----
 // The host sends these in every frame (null/[] when absent); older
 // hosts omit them and the parsers return None/[].
-}
-
-
 #[derive(Clone, Drop, Debug, PartialEq)]
 pub struct FeOption {
     pub label: String,
     pub description: String,
     pub checked: bool,
 }
-

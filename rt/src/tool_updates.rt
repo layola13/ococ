@@ -2,10 +2,9 @@
 /* Port of opencode packages/ai/src/tool-updates.ts (read as text
    only): tool entries, foldTools, flattenTools, withdrawnTools.
    planToolUpdates / foldToolUpdates / mapToolUpdates live in
-   Ai_loop, which owns the request/message records they rewrite. */ pub type RtAny = String;
+   Ai_loop, which owns the request/message records they rewrite. */
 
 pub fn vec_concat<T: Drop>(mut a : Vec<T>, b : Vec<T>) -> Vec<T> { a.extend(b); a }
-// RT-TODO: placeholder type
 // --- OCaml stdlib helpers (body-layer pass) ---
 fn cons <T : Drop >(head : T, mut tail : Vec <T >) -> Vec <T > {
 tail.insert(0, head);

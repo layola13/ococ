@@ -351,8 +351,8 @@ pub struct Resolved {
     pub require_assistant_content: bool,
     pub body_overlay: Option<Json>,
     pub timeouts: crate::provider_transport::Timeouts,
-    pub bedrock_auth: Option<crate::provider_bedrock::AuthPlan>,
-    pub vertex_auth: Option<crate::provider_bedrock::vertex::AuthPlan>,
+    pub bedrock_auth: Option<crate::provider_bedrock::Auth_plan>,
+    pub vertex_auth: Option<crate::provider_bedrock::vertex::Auth_plan>,
 }
 
 // Which Responses routes speak the OpenAI protocol

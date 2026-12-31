@@ -254,7 +254,7 @@ pub enum Event {
    sentinels such as [DONE] stay strings. includeRaw emits the raw
    frame before the events parsed from it. */
 pub fn raw_of_payload(payload: String) -> Event {
-    match crate::stream::json::parse_opt(payload.clone()) {
+    match crate::stream::json::parse_opt(&payload) {
         Some(json) => Event::Raw(json),
         None => Event::Raw(crate::message::Json::String(payload)),
     }
@@ -560,7 +560,7 @@ pub fn json_text(value: crate::message::Json) -> String {
             crate::message::Json::Object(fields) => crate::json::Json::Object(fields.into_iter().map(|(k, v)| (k, convert(v))).collect()),
         }
     }
-    crate::json::to_string(convert(value))
+    crate::json::to_string(&convert(value))
 }
 
 /* A new provider step after a terminal finish starts a fresh
@@ -808,9 +808,13 @@ pub fn fold(events: Vec<Event>) -> State {
    it into one turn result. Unknown event types are tolerated and
    ignored, matching the original forward-compatibility rule. */
 pub fn of_sse(include_done: Option<bool>, body: String) -> std::result::Result<Result, String> {
-    let payloads = crate::stream::parse_all(include_done, body);
+    // stream::parse_all(include_done, events, terminal, body);
+    // OCaml ?include_done defaults false, framing failure settles
+    // as this fn's String error channel via parse_all_result.
+    let payloads = crate::stream::parse_all_result(
+        include_done.unwrap_or(false), None, None, &body)?;
     let events = payloads.into_iter().filter_map(|payload| {
-        match crate::stream::json::parse_opt(payload) {
+        match crate::stream::json::parse_opt(&payload) {
             Some(json) => decode(&json),
             None => None,
         }
