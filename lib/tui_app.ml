@@ -15902,6 +15902,31 @@ let tick ?now state =
   in
   let state = close_find_if_prompt_replaced state in
   let state =
+    (* Steer injected feedback: a pending steer that landed in
+       history was promoted at a step boundary (the model sees
+       it in the step now starting). Drop the pending entry so
+       settle does not re-drive it, and say so once -- without
+       this the row silently changed border color and steer
+       read as queue (user 2026-12-31). Only while running: at
+       settle the dequeue path owns the entry. *)
+    if not (is_running state) then state
+    else
+      let injected, kept =
+        List.partition
+          (fun entry ->
+            entry.pending_delivery = Steer
+            && entry.pending_session_id
+               = Session.id (tui state).Tui.session
+            && pending_in_history state entry)
+          state.queued
+      in
+      if injected = [] then state
+      else
+        show_toast { state with queued = kept }
+          (Tui_screens.toast_make ~variant:Tui_screens.Toast_info
+             (I18n.tr "Steer injected"))
+  in
+  let state =
     (* routes/session fold effect, in place: a compaction that
        was streaming open completes and folds under the reader
        without a reload. Its divider is what is left of a place
@@ -16836,19 +16861,33 @@ let rec drive_impl ~shared_state ?(on_render = fun _ -> ()) ?ask
     let session_id = Session.id drive_session in
     match drive_claim session_id with
     | None when Session_claim.foreign_active session_id ->
-        (* Another terminal is driving this session. Queue the
-           prompt (durable inbox admission, as the original
-           queues against its shared server) and wait for
-           ownership to free, then reload the history the owner
-           appended and drive the queued prompt here. Driving
-           concurrently would persist a divergent history under
-           colliding seqs and lose turns. *)
+        (* Another terminal is driving this session. Admit the
+           prompt as a steer into the durable inbox (the
+           original admits against its shared server and the
+           runner promotes it at the next step boundary); the
+           owner reloads durable inbox rows before promoting,
+           so it lands mid-turn. Only if the owner settles
+           without promoting it (final step already past the
+           last boundary) does this terminal drive it after
+           ownership frees. Driving concurrently would persist
+           a divergent history under colliding seqs. *)
+        let pending_id = ref None in
         with_state_lock (fun () ->
-            if Session.id (tui !state).Tui.session = session_id then
+            if Session.id (tui !state).Tui.session = session_id then begin
+              let queued_state = queue_submitted !state prompt in
+              pending_id :=
+                queued_state.queued
+                |> List.filter (fun entry ->
+                       entry.pending_session_id = session_id
+                       && entry.pending_text = prompt)
+                |> List.rev
+                |> (function
+                     | entry :: _ -> Some entry.pending_id
+                     | [] -> None);
               state :=
                 show_toast
                   {
-                    (queue_submitted !state prompt) with
+                    queued_state with
                     live =
                       {
                         !state.live with
@@ -16859,14 +16898,36 @@ let rec drive_impl ~shared_state ?(on_render = fun _ -> ()) ?ask
                   (Tui_screens.toast_make
                      ~variant:Tui_screens.Toast_info ~duration_ms:8000
                      "Session is running in another terminal — \
-                      prompt queued. Press esc twice to interrupt \
-                      it."));
+                      steer admitted, injects at its next step. \
+                      Press esc twice to interrupt it.")
+            end);
         ignore
           (Thread.create
              (fun () ->
-               while Session_claim.foreign_active session_id do
-                 Thread.delay 0.5
+               let injected = ref false in
+               let check_injected () =
+                 match !pending_id with
+                 | None -> false
+                 | Some id -> (
+                     match
+                       try !reload_session_hook session_id
+                       with _ -> None
+                     with
+                     | Some session ->
+                         Session.history session
+                         |> List.exists (fun message ->
+                                Message.id message = id)
+                     | None -> false)
+               in
+               while
+                 (not !injected)
+                 && Session_claim.foreign_active session_id
+               do
+                 Thread.delay 0.5;
+                 if check_injected () then injected := true
                done;
+               if not !injected then
+                 injected := check_injected ();
                let session =
                  match
                    try !reload_session_hook session_id with _ -> None
@@ -16875,7 +16936,7 @@ let rec drive_impl ~shared_state ?(on_render = fun _ -> ()) ?ask
                  | None -> drive_session
                in
                with_state_lock (fun () ->
-                   state :=
+                   let cleared =
                      {
                        !state with
                        queued =
@@ -16885,11 +16946,20 @@ let rec drive_impl ~shared_state ?(on_render = fun _ -> ()) ?ask
                                (entry.pending_session_id = session_id
                                && entry.pending_text = prompt))
                            !state.queued;
-                     });
-               ignore
-                 (run ~session
-                    ~live:(Tui_live.begin_turn live0 prompt)
-                    prompt))
+                     }
+                   in
+                   state :=
+                     if !injected then
+                       show_toast cleared
+                         (Tui_screens.toast_make
+                            ~variant:Tui_screens.Toast_info
+                            (I18n.tr "Steer injected"))
+                     else cleared);
+               if not !injected then
+                 ignore
+                   (run ~session
+                      ~live:(Tui_live.begin_turn live0 prompt)
+                      prompt))
              ());
         Ok ()
     | None ->
@@ -22001,7 +22071,19 @@ let steer_pending_lines ?color ~width state =
     Tui.pad width ""
     :: List.concat_map
          (fun (_, entry) ->
-         Tui_message.message_lines
+         (* Explicit steer state (user 2026-12-31: steer read as
+            queue): the original marks pending only by border
+            color, which says nothing about when it lands. Label
+            the wait; promotion at the step boundary replaces
+            this row with the history row and tick toasts
+            "Steer injected". Queue keeps its own dock. *)
+         let theme = (tui state).Tui.theme in
+         let label =
+           "  \u{21aa} " ^ I18n.tr "Steer waiting for next step"
+         in
+         Tui.pad width
+           (styled ?color state ~fg:theme.Tui_theme.text_muted label)
+         :: Tui_message.message_lines
            ~color:(Option.value color ~default:(tui state).Tui.color_enabled)
            ~theme:(tui state).Tui.theme
            ~agent_colors:(tui state).Tui.agent_colors

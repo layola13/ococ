@@ -98,4 +98,72 @@ let () =
   let state, next, _ = Mini_live.finish_turn state in
   assert_ (next = None) "no second drive after steer";
   assert_ (state.Mini_live.pending = []) "pending empty";
+
+  (* Cross-process steer (user 2026-12-31: steer felt like
+     queue): two terminal processes share one durable inbox.
+     The owner loaded its inbox at attach; a steer admitted by
+     the second terminal afterwards must promote at the
+     owner's next step boundary, not wait for the turn to end
+     and re-drive. Seq allocation must not collide across
+     processes (INSERT OR IGNORE would drop the admission). *)
+  let dir =
+    Filename.concat (Filename.get_temp_dir_name ())
+      ("steerfix-" ^ string_of_int (Unix.getpid ()))
+  in
+  (try Unix.mkdir dir 0o755 with _ -> ());
+  let db_path = Filename.concat dir "opencode.db" in
+  let open_db () =
+    match Sqlite_store.open_store db_path with
+    | Ok db -> db
+    | Error e -> failwith (Sqlite_store.error_to_string e)
+  in
+  let owner = Session_deep.make_state () in
+  Session_deep.attach_db owner (open_db ());
+  let second = Session_deep.make_state () in
+  Session_deep.attach_db second (open_db ());
+  let session = Session.create_new ~title:"Steerfix3" () in
+  let sid = Session.id session in
+  (* session_inbox FK: the session row must exist durably, as
+     it does before any real turn *)
+  let setup_db = open_db () in
+  ignore
+    (Sqlite_store.exec setup_db
+       "INSERT OR IGNORE INTO project (id, worktree, sandboxes, \
+        time_created, time_updated) VALUES ('proj_steer', '/tmp', \
+        '[]', 0, 0);");
+  (match
+     Sqlite_store.save_session setup_db
+       ~location:
+         {
+           Sqlite_store.project_id = "proj_steer";
+           directory = dir;
+           workspace_id = None;
+           path = None;
+           slug = "steerfix";
+           version = "2.6.6";
+         }
+       session
+   with
+  | Ok _ -> ()
+  | Error e -> failwith (Sqlite_store.error_to_string e));
+  (* both processes admit: seqs must differ durably *)
+  ignore
+    (Session_deep.admit owner ~session_id:sid ~id:"msg_owner1"
+       ~kind:"user"
+       ~payload:(Json.Object [ ("text", Json.String "owner note") ])
+       ~delivery:"queue" ~admitted_after:0);
+  ignore
+    (Session_deep.admit second ~session_id:sid ~id:"msg_steer_x"
+       ~kind:"user"
+       ~payload:(Json.Object [ ("text", Json.String "cross steer") ])
+       ~delivery:"steer" ~admitted_after:0);
+  (* owner boundary: cross-process steer promotes, queue parks *)
+  let promoted = Session_deep.promote_inbox owner session in
+  assert_ (promoted = 1) "cross-process steer promoted at boundary";
+  assert_ (List.mem "cross steer" (texts session))
+    "cross steer in owner history";
+  assert_ (not (List.mem "owner note" (texts session)))
+    "queue still parked";
+  assert_ (Session_deep.has_pending_input owner sid)
+    "queue still pending after steer";
   print_endline "test_steerfix ok"

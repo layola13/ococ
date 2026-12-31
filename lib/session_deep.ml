@@ -622,7 +622,74 @@ let rec message_json_of_json = function
    steers only -- queued prompts stay parked; the idle boundary
    ([`Input]) also promotes one queued prompt when no steers
    are waiting. *)
+(* Cross-process inbox visibility (user 2026-12-31: steer felt
+   like queue): the original's execution lives in one shared
+   server, so a steer admitted from any terminal is in the one
+   inbox the runner promotes from. Here each terminal process
+   holds its own in-memory inbox loaded once at attach_db; a
+   steer admitted by a second terminal persisted to
+   session_inbox but the driving process never re-read it, so
+   promotion at step boundaries missed it and it only ran as a
+   fresh turn after the owner settled -- a fake steer. Reload
+   this session's durable rows before promoting: merge rows
+   admitted by other processes and take their delivery changes.
+   Memory-only rows (admitted before attach) stay. *)
+let reload_inbox_locked state session_id =
+  match !(state.db) with
+  | None -> ()
+  | Some db -> (
+      match
+        Sqlite_store.query db
+          [ "id"; "session_id"; "type"; "payload"; "delivery";
+            "enqueued_seq"; "time_created"; "wake_on_restart" ]
+          ("FROM session_inbox WHERE session_id = "
+          ^ Sqlite_store.sql_text session_id
+          ^ " ORDER BY enqueued_seq ASC")
+      with
+      | Error _ -> ()
+      | Ok rows ->
+          List.iter
+            (function
+              | [ Some id; Some sid; Some kind; Some payload;
+                  Some delivery; Some seq; Some created; wake ] ->
+                  let enqueued_seq =
+                    Option.value (int_of_string_opt seq) ~default:0
+                  in
+                  if enqueued_seq >= !(state.next_seq) then
+                    state.next_seq := enqueued_seq + 1;
+                  (match
+                     List.find_opt
+                       (fun (item : inbox_item) -> item.id = id)
+                       !(state.inbox)
+                   with
+                  | Some existing -> existing.delivery <- delivery
+                  | None ->
+                      state.inbox :=
+                        !(state.inbox)
+                        @ [
+                            {
+                              id;
+                              session_id = sid;
+                              kind;
+                              payload =
+                                (match Json.parse payload with
+                                | Ok json -> json
+                                | Error _ -> Json.Null);
+                              delivery;
+                              time_created =
+                                Option.value
+                                  (Int64.of_string_opt created)
+                                  ~default:0L;
+                              admitted_after = 0;
+                              enqueued_seq;
+                              wake_on_restart = wake = Some "1";
+                            };
+                          ])
+              | _ -> ())
+            rows)
+
 let promote_inbox_locked ?(reach = `Steer) state (session : Session.t) =
+  reload_inbox_locked state session.Session.id;
   let pending =
     inbox_list state session.Session.id
     |> List.filter (fun item ->
@@ -747,7 +814,25 @@ let admit_locked ?(wake_on_restart = false) state ~time_created ~session_id ~id 
   with
   | Some existing -> existing
   | None ->
-  let enqueued_seq = !(state.next_seq) in
+  (* enqueued_seq is unique per session in the durable table;
+     two terminal processes starting from the same next_seq
+     would collide and INSERT OR IGNORE would silently drop
+     the second admission (the steer never lands). Allocate
+     past the durable maximum for this session. *)
+  let durable_max =
+    match !(state.db) with
+    | None -> 0
+    | Some db -> (
+        match
+          Sqlite_store.query db [ "COALESCE(MAX(enqueued_seq), 0)" ]
+            ("FROM session_inbox WHERE session_id = "
+            ^ Sqlite_store.sql_text session_id)
+        with
+        | Ok ([ Some value ] :: _) ->
+            Option.value (int_of_string_opt value) ~default:0
+        | _ -> 0)
+  in
+  let enqueued_seq = max !(state.next_seq) (durable_max + 1) in
   state.next_seq := enqueued_seq + 1;
   let item =
     {
@@ -780,9 +865,11 @@ let promote_inbox ?reach state session =
 (* Execution drain: user/synthetic input still waiting for a
    boundary (steer or queue) after a turn settles. *)
 let has_pending_input state session_id =
-  inbox_list state session_id
-  |> List.exists (fun item ->
-         item.kind = "user" || item.kind = "synthetic")
+  with_inbox_lock state (fun () ->
+      reload_inbox_locked state session_id;
+      inbox_list state session_id
+      |> List.exists (fun item ->
+             item.kind = "user" || item.kind = "synthetic"))
 
 (* session.hook("prompt") subscribers (the Console watches
    streak reset), installed by the CLI wiring. *)
