@@ -2547,7 +2547,14 @@ let set_editor_selection state selection =
    its place and it shows nothing, while a terminal pane
    stays under the overlay *)
 let sidebar_floating_shown state =
-  state.sidebar_floating && not (is_home state)
+  (* a locked sidebar is docked, never a float: locking from the
+     floated overlay used to leave sidebar_floating set, so the
+     sidebar stayed an overlay over the full-width transcript
+     and lines clipped at its edge instead of reflowing to the
+     narrower content width (user 2026-12-31) *)
+  state.sidebar_floating
+  && not state.sidebar.Tui_sidebar.locked
+  && not (is_home state)
   && state.screens.plugin_panel = None
   && (match state.panel with Some (Diff, _) -> false | _ -> true)
   && not (Gc_policy.minimal_ui ())
@@ -24394,6 +24401,10 @@ let render_split ?color ~width ~height state pane =
                       base.sidebar with
                       visible = false;
                       open_ = false;
+                      (* locked would force the sidebar shown
+                         inside the pane (sidebar_shown), overlaying
+                         the pane transcript at pane width *)
+                      locked = false;
                     };
                   layout_sidebar = Some "hide";
                   live =
@@ -27574,6 +27585,8 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         ( show_toast
             {
               state with
+              sidebar_floating =
+                (if locked then false else state.sidebar_floating);
               sidebar =
                 {
                   state.sidebar with

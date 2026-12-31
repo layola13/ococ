@@ -276,4 +276,80 @@ let () =
     ((not state.Tui_app.sidebar_floating)
     && not (Tui_app.layout state).sidebar_overlay)
 
+
+(* --- lock from float: docks and reflows (user 2026-12-31:
+   locked sidebar stayed a floating overlay over the full-width
+   transcript, lines clipped at the sidebar edge) --- *)
+
+let () =
+  let session = Session.create_new ~title:"Reflow" () in
+  Session.add_user session "hello";
+  let long =
+    String.concat " "
+      (List.init 40 (fun i -> Printf.sprintf "word%02d" i))
+    ^ " TAILWORD"
+  in
+  ignore
+    (Session.add_message session
+       (Message.assistant_text ~agent:"build" ~model
+          ~tokens:
+            {
+              Message.input = 100000.;
+              output = 1000.;
+              reasoning = 0.;
+              cache_read = 0.;
+              cache_write = 0.;
+            }
+          long));
+  let tui =
+    Tui.create ~model:"m1" ~provider:"prov" ~directory:"/tmp/proj"
+      ~color_enabled:false ~context_limits:[ ("prov/m1", 200000) ]
+      session
+  in
+  let tabs =
+    Tui_sidebar.create_tabs ~color_enabled:false
+      [ Tui_sidebar.make_tab ~title:"Reflow" (Session.id session) ]
+      (Session.id session)
+  in
+  let state =
+    Tui_app.create ~width:200 ~height:40 ~tabs tui
+    |> fun state ->
+    Tui_app.set_settings_stored state (fun setting ->
+        match setting.Tui_dialogs.path with
+        | [ "session"; "sidebar" ] -> Some (Tui_dialogs.SString "hide")
+        | _ -> None)
+  in
+  let state, _ = click_indicator state in
+  check "floated overlay before lock"
+    (state.Tui_app.sidebar_floating
+    && (Tui_app.layout state).sidebar_overlay
+    && (Tui_app.layout state).sidebar_width = 0);
+  let lines = render state in
+  let lock_y =
+    let rec go y = function
+      | [] -> failwith "par461: lock row not rendered"
+      | line :: rest ->
+          if contains line "Lock sidebar" then y else go (y + 1) rest
+    in
+    go 0 lines
+  in
+  let state, _ = click state (200 - 42 + 5, lock_y) in
+  check "lock clears float" (not state.Tui_app.sidebar_floating);
+  check "locked sidebar docked, transcript reflows"
+    ((Tui_app.layout state).sidebar_width = 42
+    && not (Tui_app.layout state).sidebar_overlay
+    && (Tui_app.layout state).content_width = 200 - 42);
+  let lines = render state in
+  check "tail word visible after reflow"
+    (List.exists (fun line -> contains line "TAILWORD") lines);
+  check "no rendered line exceeds terminal width"
+    (List.for_all (fun line -> Tui.text_width line <= 200) lines);
+  (* unlock: stays docked while wide, no overlay return *)
+  let lock_y = 3 in
+  let state, _ = click state (200 - 42 + 5, lock_y) in
+  check "unlock keeps docked wide sidebar"
+    ((not state.Tui_app.sidebar.Tui_sidebar.locked)
+    && (Tui_app.layout state).sidebar_width = 42
+    && not (Tui_app.layout state).sidebar_overlay)
+
 let () = print_endline "par461 ok"
