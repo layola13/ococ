@@ -956,12 +956,21 @@ let import_into ?directory ?project_id store text =
                 | None -> (
                     match field "location" info with
                 | Some loc ->
+                    (* PublicSessionInfo location is
+                       Location.PublicRef (protocol/src/groups/
+                       session.ts, schema/src/location.ts), which
+                       omits workspaceID, so an imported
+                       info.location workspaceID is excess and
+                       never reaches the row; the other info
+                       nested Structs (fork/model/tokens/time/
+                       revert) are typed-picked or not carried
+                       by import, pinned by
+                       test_serve_session_import_info_nested_excess.
+                       Stored-row workspaceID preservation is
+                       untouched. *)
                     Option.map
                       (fun directory ->
-                        {
-                          Session.directory;
-                          workspaceID = string_field "workspaceID" loc;
-                        })
+                        { Session.directory; workspaceID = None })
                       (string_field "directory" loc)
                     | None -> None)
               in
