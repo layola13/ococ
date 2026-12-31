@@ -24095,6 +24095,121 @@ let overlay_reply_menu ?color ~width ~height:_ state lines =
                           (max 0 (width - left - menu_width))
                           ' '))
 
+
+(* Non-focused pane line cache: the other pane is a snapshot
+   view, so re-rendering its whole transcript on every main-pane
+   frame (typing echo, streaming delta, spinner tick) made split
+   frames cost two full renders. Reuse its lines until an input
+   that can change them moves: its history/live fold identity,
+   geometry/scroll, theme/settings/catalog/session lists, hover/
+   copy/permission/queue/draft/goal/plugin-slot state. While the
+   other session (or a subagent drive) runs, the 80ms spinner
+   bucket rides the key, so its animation and streaming tail
+   refresh at the split_refresh cadence, not per main frame. *)
+type split_other_key = {
+  sok_other_id : string;
+  sok_w : int;
+  sok_h : int;
+  sok_scroll : int;
+  sok_color : bool option;
+  sok_history : Message.t list;
+  sok_session : Session.t;
+  sok_live : Tui_live.state option;
+  sok_theme : Tui_theme.t;
+  sok_models : Tui_dialog.model_entry list;
+  sok_sessions : Tui_dialog.session_entry list;
+  sok_slots : (string * string * string) list;
+  sok_queued : pending_prompt list;
+  sok_drafts : (string * Tui_input.state) list;
+  sok_agent_colors : (string * string option) list;
+  sok_bucket : int;
+  sok_scalars : string;
+}
+
+let split_other_cache : (split_other_key * string list) option ref =
+  ref None
+
+let split_other_key_of ?color ~other_w ~other_h state pane session =
+  let tui = (tui state) in
+  let any_running =
+    pane.other_running
+    || List.exists
+         (fun (entry : Tui_dialog.session_entry) ->
+           drive_running entry.id)
+         state.sessions
+  in
+  {
+    sok_other_id = pane.other_id;
+    sok_w = other_w;
+    sok_h = other_h;
+    sok_scroll = pane.scroll;
+    sok_color = color;
+    sok_history = Session.history session;
+    sok_session = session;
+    sok_live = List.assoc_opt pane.other_id state.live_by_session;
+    sok_theme = tui.Tui.theme;
+    sok_models = state.models;
+    sok_sessions = state.sessions;
+    sok_slots = state.screens.plugin_slot_texts;
+    sok_queued = state.queued;
+    sok_drafts = state.tab_drafts;
+    sok_agent_colors = tui.Tui.agent_colors;
+    sok_bucket = (if any_running then pane.other_frame else 0);
+    sok_scalars =
+      String.concat "|"
+        [
+          string_of_bool pane.other_running;
+          Option.value pane.other_status ~default:"";
+          Option.value state.transcript_hovered ~default:"";
+          (match state.copy_icon_copied with
+           | Some (id, _) -> id
+           | None -> "");
+          Option.value state.permission_owner ~default:"";
+          Option.value state.form_owner ~default:"";
+          string_of_bool (state.form_prompt <> None);
+          string_of_bool state.find_open;
+          state.find_query;
+          Option.value state.find_found ~default:"";
+          (match state.goal_view with
+           | Some goal ->
+               Tui_screens.goal_footer_label goal.Tui_screens.goal_status
+           | None -> "");
+          I18n.locale ();
+          string_of_bool (animations_enabled state);
+          string_of_bool tui.Tui.thinking_show;
+          string_of_bool tui.Tui.tps_show;
+          tui.Tui.session_verbosity;
+          string_of_bool tui.Tui.session_grouping_auto;
+          string_of_bool tui.Tui.session_markdown_source;
+          string_of_bool tui.Tui.compaction_fold;
+          string_of_bool tui.Tui.new_designs;
+          string_of_bool tui.Tui.color_enabled;
+          tui.Tui.model;
+          tui.Tui.provider;
+          tui.Tui.model_label;
+          tui.Tui.provider_label;
+          Option.value tui.Tui.variant ~default:"";
+          tui.Tui.agent;
+          tui.Tui.directory;
+          string_of_bool !debug_fps_enabled;
+        ];
+  }
+
+let split_other_key_equal a b =
+  a.sok_other_id = b.sok_other_id && a.sok_w = b.sok_w
+  && a.sok_h = b.sok_h && a.sok_scroll = b.sok_scroll
+  && a.sok_color = b.sok_color && a.sok_history == b.sok_history
+  && a.sok_session == b.sok_session
+  && (match (a.sok_live, b.sok_live) with
+      | None, None -> true
+      | Some x, Some y -> x == y
+      | _ -> false)
+  && a.sok_theme == b.sok_theme && a.sok_models == b.sok_models
+  && a.sok_sessions == b.sok_sessions && a.sok_slots == b.sok_slots
+  && a.sok_queued == b.sok_queued && a.sok_drafts == b.sok_drafts
+  && a.sok_agent_colors == b.sok_agent_colors
+  && a.sok_bucket = b.sok_bucket && a.sok_scalars = b.sok_scalars
+
 (* Split frame composition is the plugin layout renderer's:
    send size/direction/ratio/scroll and BOTH panes' lines
    rendered by the same session renderer at the size the
@@ -24239,7 +24354,16 @@ let render_split ?color ~width ~height state pane =
                  live pane's, composer/footer stay put. *)
               let other_lines, other_rendered =
                 match pane.other_session with
-                | Some session when other_w > 0 && other_h > 1 ->
+                | Some session when other_w > 0 && other_h > 1 -> (
+                    let cache_key =
+                      split_other_key_of ?color ~other_w ~other_h state
+                        pane session
+                    in
+                    match !split_other_cache with
+                    | Some (cached_key, lines)
+                      when split_other_key_equal cached_key cache_key ->
+                        (lines, true)
+                    | _ ->
                     let other =
                       pane_state (switch_session state session)
                         other_w (other_h - 1)
@@ -24264,9 +24388,12 @@ let render_split ?color ~width ~height state pane =
                         move_transcript other (-pane.scroll)
                       else other
                     in
-                    ( render_lines_base ?color ~width:other_w
-                        ~height:(other_h - 1) other,
-                      true )
+                    let lines =
+                      render_lines_base ?color ~width:other_w
+                        ~height:(other_h - 1) other
+                    in
+                    split_other_cache := Some (cache_key, lines);
+                    (lines, true))
                 | _ -> (pane.other_lines, false)
               in
               debug_fps_enabled := fps_was;

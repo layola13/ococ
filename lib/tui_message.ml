@@ -599,10 +599,31 @@ let turn_tokens_per_second messages (message : Message.t) =
 (* One pass over history: id -> (duration, tokensPerSecond) for
    every assistant message, same SessionTurn semantics with
    incremental per-turn aggregates (long-session frame cost). *)
+(* Identity slots: split view renders two histories alternately
+   every frame, so a single slot missed on every pane and paid
+   the full shape fold below (utf16_length over every reasoning
+   text) twice a frame -- measured split frame 200ms vs 3.6ms
+   single on 300-turn panes (user 2026-12-31). A few slots keep
+   both panes (and tab neighbours) resident; the shape cache
+   below still covers reloaded equal histories. *)
+let turn_metrics_identity_cap =
+  Gc_policy.by_tier ~full:4 ~t128:4 ~t64:2 ~t32:2 ()
+
 let turn_metrics_cache :
-    (Message.t list * (string, int option * float option) Hashtbl.t) option
+    (Message.t list * (string, int option * float option) Hashtbl.t) list
     ref =
-  ref None
+  ref []
+
+let turn_metrics_remember messages map =
+  turn_metrics_cache :=
+    (messages, map)
+    :: (let rec take n = function
+          | [] -> []
+          | _ when n <= 0 -> []
+          | (cached, _) :: rest when cached == messages -> take n rest
+          | x :: rest -> x :: take (n - 1) rest
+        in
+        take (turn_metrics_identity_cap - 1) !turn_metrics_cache)
 
 let turn_metrics_map_uncached messages =
   let map = Hashtbl.create 64 in
@@ -736,9 +757,12 @@ let turn_metrics_cache_multi :
   ref []
 
 let turn_metrics_map messages =
-  match !turn_metrics_cache with
-  | Some (cached, map) when cached == messages -> map
-  | _ -> (
+  match
+    List.find_opt (fun (cached, _) -> cached == messages)
+      !turn_metrics_cache
+  with
+  | Some (_, map) -> map
+  | None -> (
       let shape =
         match messages with
         | [] -> "0"
@@ -794,11 +818,11 @@ let turn_metrics_map messages =
       in
       match List.assoc_opt shape !turn_metrics_cache_multi with
       | Some map ->
-          turn_metrics_cache := Some (messages, map);
+          turn_metrics_remember messages map;
           map
       | None ->
           let map = turn_metrics_map_uncached messages in
-          turn_metrics_cache := Some (messages, map);
+          turn_metrics_remember messages map;
           turn_metrics_cache_multi :=
             (shape, map)
             :: (let rec take n = function
@@ -13522,7 +13546,8 @@ let group_summary_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reaso
          else [ (span.span_key, first) ])
 
 (* Summary spans in history-body coordinates: span_offset is the
-   header row. Single-entry cache like timeline_anchors: the
+   header row. Few-entry cache like timeline_anchors (split view
+   alternates two histories per frame): the
    sticky header asks every frame while scrolled up, and heights
    depend only on the key below plus the catalog names and
    subagent costs beside it (color/theme/frame never change a
@@ -13530,9 +13555,9 @@ let group_summary_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reaso
 let group_summary_spans_cache :
     (Message.t list * string * (string * string * string) list
      * (string * float) list * summary_span list)
-    option
+    list
     ref =
-  ref None
+  ref []
 
 let group_summary_spans ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
@@ -13585,13 +13610,16 @@ let group_summary_spans ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reas
   in
   let model_names = Option.value model_names ~default:[] in
   let subagent_costs = Option.value subagent_costs ~default:[] in
-  match !group_summary_spans_cache with
-  | Some (cached_messages, cached_key, cached_names, cached_costs, spans)
-    when cached_messages == messages && cached_key = cache_key
-         && (cached_names == model_names || cached_names = model_names)
-         && cached_costs = subagent_costs ->
-      spans
-  | _ ->
+  match
+    List.find_opt
+      (fun (cached_messages, cached_key, cached_names, cached_costs, _) ->
+        cached_messages == messages && cached_key = cache_key
+        && (cached_names == model_names || cached_names = model_names)
+        && cached_costs = subagent_costs)
+      !group_summary_spans_cache
+  with
+  | Some (_, _, _, _, spans) -> spans
+  | None ->
       let ctx =
         make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
           ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
@@ -13617,13 +13645,19 @@ let group_summary_spans ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reas
           summaries
       in
       group_summary_spans_cache :=
-        Some (messages, cache_key, model_names, subagent_costs, spans);
+        (messages, cache_key, model_names, subagent_costs, spans)
+        :: (let rec take n = function
+              | [] -> []
+              | _ when n <= 0 -> []
+              | x :: rest -> x :: take (n - 1) rest
+            in
+            take 3 !group_summary_spans_cache);
       spans
 
 (* anchors.ts createTimelineAnchors().list(): mounted part/group
    anchors in history-body coordinates, sorted by row, height > 0
    only. The app saves/restores tab scroll by these targets. *)
-(* Single-entry anchor cache: save/restore/jump ask in bursts
+(* Few-entry anchor cache: save/restore/jump ask in bursts
    over one history; heights depend only on the key below plus
    the catalog names and subagent costs beside it
    (color/theme/frame never change a row count).
@@ -13632,9 +13666,9 @@ let group_summary_spans ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reas
 let timeline_anchors_cache :
     (Message.t list * string * (string * string * string) list
      * (string * float) list * timeline_anchor list)
-    option
+    list
     ref =
-  ref None
+  ref []
 
 let timeline_anchors ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
@@ -13689,13 +13723,16 @@ let timeline_anchors ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoni
   in
   let model_names = Option.value model_names ~default:[] in
   let subagent_costs = Option.value subagent_costs ~default:[] in
-  match !timeline_anchors_cache with
-  | Some (cached_messages, cached_key, cached_names, cached_costs, anchors)
-    when cached_messages == messages && cached_key = cache_key
-         && (cached_names == model_names || cached_names = model_names)
-         && cached_costs = subagent_costs ->
-      anchors
-  | _ ->
+  match
+    List.find_opt
+      (fun (cached_messages, cached_key, cached_names, cached_costs, _) ->
+        cached_messages == messages && cached_key = cache_key
+        && (cached_names == model_names || cached_names = model_names)
+        && cached_costs = subagent_costs)
+      !timeline_anchors_cache
+  with
+  | Some (_, _, _, _, anchors) -> anchors
+  | None ->
   let ctx =
     make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
       ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
@@ -13722,7 +13759,13 @@ let timeline_anchors ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoni
     |> List.sort (fun a b -> compare a.anchor_row b.anchor_row)
   in
   timeline_anchors_cache :=
-    Some (messages, cache_key, model_names, subagent_costs, anchors);
+    (messages, cache_key, model_names, subagent_costs, anchors)
+    :: (let rec take n = function
+          | [] -> []
+          | _ when n <= 0 -> []
+          | x :: rest -> x :: take (n - 1) rest
+        in
+        take 3 !timeline_anchors_cache);
   anchors
 
 (* Completed-message render cache: history messages are immutable
@@ -13843,14 +13886,23 @@ let message_cache_id = Message.id
 (* Projection structure cache: history lists are physically
    stable across frames (Session.history cache), so nodes/chunk
    assignment/signatures are built once per (messages, verbosity).
-   Disclosure state rides in the per-chunk cache params. *)
+   Disclosure state rides in the per-chunk cache params.
+   A few slots, not one: split view alternates two histories
+   every frame (2-3 chunk passes per pane), and a single slot
+   rebuilt entries/nodes/signatures for BOTH histories on every
+   pass -- 200ms split frames vs 3.6ms single on 300-turn panes
+   (user 2026-12-31). Slots hold node/signature arrays only;
+   the messages they reference are the sessions' own. *)
+let projection_cache_cap =
+  Gc_policy.by_tier ~full:4 ~t128:4 ~t64:2 ~t32:2 ()
+
 let projection_cache :
     (Message.t list * verbosity * turn_tokens_mode * string list
      * transcript_node list array * string array * bool array
      * Message.t list array)
-    option
+    list
     ref =
-  ref None
+  ref []
 
 let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
     ?(turn_tokens = Turn_tokens_off) ?expanded_reasoning
@@ -14359,22 +14411,25 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
            |> map_tail entry_signature |> String.concat ";")
   in
   let chunk_nodes, chunk_signatures, chunk_static, chunk_neighbours =
-    match !projection_cache with
-    | Some
-        ( cached_messages,
-          cached_verbosity,
-          cached_turn_tokens,
-          cached_pending_tools,
-          nodes,
-          signatures,
-          static,
-          neighbours )
-      when cached_messages == messages && cached_verbosity = verbosity
-           && cached_turn_tokens = turn_tokens
-           && cached_pending_tools = ctx.rc_pending_tools
-           && Array.length nodes = List.length messages ->
+    match
+      List.find_opt
+        (fun ( cached_messages,
+               cached_verbosity,
+               cached_turn_tokens,
+               cached_pending_tools,
+               nodes,
+               _,
+               _,
+               _ ) ->
+          cached_messages == messages && cached_verbosity = verbosity
+          && cached_turn_tokens = turn_tokens
+          && cached_pending_tools = ctx.rc_pending_tools
+          && Array.length nodes = List.length messages)
+        !projection_cache
+    with
+    | Some (_, _, _, _, nodes, signatures, static, neighbours) ->
         (nodes, signatures, static, neighbours)
-    | _ ->
+    | None ->
         let entries =
           entries_of_messages ~verbosity ~turn_tokens messages
         in
@@ -14453,15 +14508,23 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
             chunk_signatures
         in
         projection_cache :=
-          Some
-            ( messages,
-              verbosity,
-              turn_tokens,
-              ctx.rc_pending_tools,
-              chunk_nodes,
-              chunk_contexts,
-              chunk_static,
-              chunk_neighbours );
+          ( messages,
+            verbosity,
+            turn_tokens,
+            ctx.rc_pending_tools,
+            chunk_nodes,
+            chunk_contexts,
+            chunk_static,
+            chunk_neighbours )
+          :: (let rec take n = function
+                | [] -> []
+                | _ when n <= 0 -> []
+                | (cached, _, _, _, _, _, _, _) :: rest
+                  when cached == messages ->
+                    take n rest
+                | x :: rest -> x :: take (n - 1) rest
+              in
+              take (projection_cache_cap - 1) !projection_cache);
         (chunk_nodes, chunk_contexts, chunk_static, chunk_neighbours)
   in
   (* Hoisted out of the per-message loop: a render_chunk /

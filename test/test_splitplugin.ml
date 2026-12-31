@@ -52,7 +52,7 @@ let plugin_dir =
         (Printf.sprintf
           "cp %s %s %s/*.ml %s && cd %s && ocamlopt -thread -o %s \
            unix.cmxa threads.cmxa str.cmxa json.ml plugin_sdk.ml \
-           cxu_console.ml cxu_common.ml cxu_git_common.ml \
+           cxu_console.ml cxu_common.ml cxu_share_common.ml cxu_git_common.ml \
            explorer_common.ml cxu_theme_common.ml \
            cxu_lang_common.ml split_common.ml cxu_panels.ml %s"
           (Filename.quote (Filename.concat repo "lib/json.ml"))
