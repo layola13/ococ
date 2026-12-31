@@ -13349,11 +13349,38 @@ let pv_validate operation (request : Http_server.request) params =
              | Some _ -> pv_expected "string" [ pv_k "timeout" ]);
           ])
   | "experimental.artifacts.create" ->
+      (* Artifact.CreateInput in schema field order: title String,
+         files Record<String, String>, entry optional String,
+         provider optional ProviderID (Trim + isNonEmpty),
+         visibility optional local|private|public, sessionID
+         optional SessionID. optional() fields reject null. *)
       with_payload (fun p ->
-          [ pv_req_string p "title"; pv_req_object p "files" ])
+          [ pv_req_string p "title";
+            pv_record ~required:true p "files";
+            pv_opt_string p "entry";
+            (match Json.find "provider" p with
+             | None -> None
+             | Some (Json.String value)
+               when Http_server.trim value <> "" -> None
+             | Some (Json.String _) ->
+                 pv_expected "a value with a length of at least 1"
+                   [ pv_k "provider" ]
+             | Some _ ->
+                 pv_expected "Artifact.ProviderID" [ pv_k "provider" ]);
+            pv_opt_enum ~expected:"Artifact.Visibility"
+              [ "local"; "private"; "public" ] p "visibility";
+            pv_opt_string ~expected:"Session.ID" ~starts_with:"ses" p
+              "sessionID" ])
   | "experimental.artifacts.update" ->
+      (* Artifact.UpdateInput: title optional String, files
+         Record<String, String>, entry optional String,
+         sessionID optional SessionID. *)
       with_payload (fun p ->
-          [ pv_opt_string p "title"; pv_req_object p "files" ])
+          [ pv_opt_string p "title";
+            pv_record ~required:true p "files";
+            pv_opt_string p "entry";
+            pv_opt_string ~expected:"Session.ID" ~starts_with:"ses" p
+              "sessionID" ])
   | "experimental.machine.add" ->
       with_payload (fun p ->
           [ pv_req_string p "name"; pv_array ~required:true p "reach" ])
