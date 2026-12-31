@@ -309908,4 +309908,810 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1505 native=google={\"thoughtSignature\":\"rs1505\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1505\"} | Tool_call c1505 f {} native=google={\"thoughtSignature\":\"cs1505\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1506 Ai_core three-hundred-thirty-second
+     deep boundary remainder: rotation D1503
+     Ai_core three-hundred-thirty-first/D1504
+     Provider_openai three-hundred-thirty-first/D1505
+     Provider_gemini three-hundred-thirty-first, this
+     Ai_core three-hundred-thirty-second, next
+     D1507 Provider_openai three-hundred-thirty-second;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1503-D1505 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with three
+     hundred thirty-one prior faces still has
+     a full remainder (167/256 values differ
+     from D1503 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1503 with
+     1506/3012 values (gen1506 flips 190/190
+     gen575 pairs reverse b->a, opposite D1503
+     base direction, same base as D1500;
+     pair142 forward exception
+     per D1503 state,
+     illegal-backslash spelling normalized x1
+     value-preserving, no new
+     invalid escape,
+     tier missing measured forward-noexc
+     188, reverse-noexc 1 pair142,
+     forward+single best 187 pair0,
+     reverse+single best 0 pair142,
+     forward-adjusted-noexc 188,
+     forward-adjusted+single best 187 pair0,
+     unique zero tier rev+exc, see
+     gen1506.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1506 = Ai_core in
+   let module M1506 = Ai_core.Media in
+   let module C1506 = Ai_core.Cache_policy in
+   let js1506 = Json.to_string in
+   let parse1506 s1506 =
+     match Json.parse s1506 with Ok j1506 -> j1506 | Error _ -> failwith s1506
+   in
+   let b1506 = string_of_bool in
+   let mjs1506 =
+     let rec go1506 = function
+       | Message.Null -> "null"
+       | Message.Bool x1506 -> string_of_bool x1506
+       | Message.Int i1506 -> string_of_int i1506
+       | Message.Float f1506 -> string_of_float f1506
+       | Message.String s1506 -> "\"" ^ s1506 ^ "\""
+       | Message.Array xs1506 ->
+           "[" ^ String.concat "," (List.map go1506 xs1506) ^ "]"
+       | Message.Object fs1506 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1506, v1506) -> "\"" ^ k1506 ^ "\":" ^ go1506 v1506) fs1506)
+           ^ "}"
+     in
+     go1506
+   in
+   let fo1506 = function None -> "None" | Some f1506 -> string_of_float f1506 in
+   let hex1506 s1506 =
+     String.concat ""
+       (List.init (String.length s1506)
+          (fun i1506 -> Printf.sprintf "%02x" (Char.code s1506.[i1506])))
+   in
+   let collected1506 = ref [] in
+   let p1506 _label1506 v1506 = collected1506 := v1506 :: !collected1506 in
+  (
+  (* token *)
+  p1506 "sub zero neg" (fo1506 (A1506.subtract_tokens (Some (-1506.)) (Some 1506.)));
+  p1506 "sub inf neginf" (fo1506 (A1506.subtract_tokens (Some infinity) (Some infinity)));
+  p1506 "sub nan" (fo1506 (A1506.subtract_tokens (Some 1506.) (Some nan)));
+  p1506 "sub tiny" (fo1506 (A1506.subtract_tokens (Some 1506.5) (Some 3012.)));
+  p1506 "sum frac pair" (fo1506 (A1506.sum_tokens [Some 1.506; Some 0.431; Some (-1.)]));
+  p1506 "sum big" (fo1506 (A1506.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1506 "sum two none" (fo1506 (A1506.sum_tokens [None; Some 1506.; None]));
+  p1506 "sum cancel" (fo1506 (A1506.sum_tokens [Some (-1506.); Some 1506.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1506 "visible neg o" (string_of_float (A1506.visible_output_tokens (usage (Some 4518.) (Some 1506.))));
+  p1506 "visible r half" (string_of_float (A1506.visible_output_tokens (usage (Some 0.) (Some (-1506.)))));
+  p1506 "visible neg pos r" (string_of_float (A1506.visible_output_tokens (usage None (Some 1506.))));
+  p1506 "visible none r" (string_of_float (A1506.visible_output_tokens (usage (Some (-3012.)) (Some (-1506.)))));
+  (* tool result *)
+  p1506 "trv text type" (js1506 (A1506.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1506 "trv default type" (js1506 (A1506.tool_result_value (Json.Object [("a1506", Json.Bool true)])));
+  p1506 "trv empty type" (js1506 (A1506.tool_result_value ~result_type:"content" (Json.String "x1506")));
+  p1506 "trv caps error" (js1506 (A1506.tool_result_value ~result_type:"Error" (Json.Number "1506")));
+  List.iter (fun s -> p1506 ("is_trv2 "^s) (b1506 (A1506.is_tool_result_value (parse1506 s))))
+    [{|{"type":"error","value":1506}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1506"}|}; {|{"type":"content","value":[{"type":"file","id":"f1506"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1506}]}|};
+     {|{"type":1506,"value":"x"}|};
+     {|[]|}; {|"x1506"|}; {|{"value":1506}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1506 ("san2 "^l) (hex1506 (A1506.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1506\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1506 "sanjson str top" (js1506 (A1506.sanitize_json (Json.String "\xed\xa0\x80b1506")));
+  p1506 "sanjson key surrogate" (js1506 (A1506.sanitize_json (Json.Object [("\xed\xb0\x80k1506",Json.Number "3012")])));
+  p1506 "sanjson nested arr" (js1506 (A1506.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1506",Json.Array [Json.Object [("c1506",Json.String "1506\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1506 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1506.Allow.all land lnot A1506.Allow.atom) (A1506.Allow.atom land A1506.Allow.collection) (A1506.Allow.special lor A1506.Allow.bool) 1506 (A1506.Allow.neg_infinity lor A1506.Allow.infinity) (A1506.Allow.obj land A1506.Allow.arr) (A1506.Allow.str land A1506.Allow.bool) (A1506.Allow.num lor A1506.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1506 ("repair2 "^String.escaped s) (String.escaped (A1506.repair_json s)))
+    [{|{"j":[1506,],}|}; "{'k':3012}"; {|"\ud800\udc00"|}; {|"\u1506x"|}; "\"a\\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1506 (match allow with None -> A1506.parse_partial s | Some a -> A1506.parse_partial ~allow:a s)
+    with A1506.Partial_json m -> "Partial:"^m | A1506.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1506 ("pp2 "^String.escaped s) (pp s))
+    ["0b1506"; "[1506,3012}"; {|{"a":1506]|}; "\"x1506\"y"; "[1506;3012]"; "nul1506"; "tru1506"; "fals1506";
+     "[1506.]"; "-.1506"; "1506e-"; "1506."; "\"s1506"; "[1506,3012,]"; {|{a:1506}|};
+     "[1506e-999]"; "\n [ 1506 ] \n"];
+  p1506 "pp allow num str2" (pp ~allow:A1506.Allow.num "\"s1506\"");
+  p1506 "pp allow str num2" (pp ~allow:A1506.Allow.str "1506");
+  p1506 "pp allow arr obj2" (pp ~allow:A1506.Allow.arr "true");
+  p1506 "pp allow obj arr2" (pp ~allow:A1506.Allow.obj "[1506]");
+  p1506 "pp allow inf neg2" (pp ~allow:A1506.Allow.infinity "Infinity");
+  p1506 "pp allow neginf pos2" (pp ~allow:A1506.Allow.neg_infinity "-Infinity");
+  p1506 "pp allow zero arr2" (pp ~allow:0 "1506");
+  p1506 "pp allow atom arr2" (pp ~allow:A1506.Allow.atom "[1506]");
+  (* merge *)
+  p1506 "merge patch scalar over obj" (js1506 (A1506.merge_json (parse1506 {|{"a":{"b":1506,"c":3012}}|}) (parse1506 {|{"a":3012}|})));
+  p1506 "merge arr over arr" (js1506 (A1506.merge_json (parse1506 {|{"a":[1506,3012]}|}) (parse1506 {|{"a":[3012]}|})));
+  p1506 "merge empty obj patch" (js1506 (A1506.merge_json (parse1506 {|{"a":1506,"b":3012}|}) (parse1506 {|{"c":4518}|})));
+  p1506 "merge null base" (js1506 (A1506.merge_json (Json.Array [Json.Number "1506"]) (parse1506 {|{"a":1506}|})));
+  p1506 "merge deep keep sibling" (js1506 (A1506.merge_json (parse1506 {|{"a":{"b":{"d":1506},"c":3012}}|}) (parse1506 {|{"a":{"b":{"d":3012}}}|})));
+  p1506 "merge when in patch only" (js1506 (A1506.merge_json (parse1506 {|{"a":1506}|}) (parse1506 {|{"when":{"x":1506},"a":3012}|})));
+  p1506 "merge num base obj patch" (js1506 (A1506.merge_json (Json.Number "1506") (parse1506 {|{"a":1506}|})));
+  (* cost_matches *)
+  let cm w facts = match A1506.cost_matches (parse1506 w) facts with None -> "None" | Some v -> b1506 v in
+  p1506 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1506 "cm all both true" (cm {|{"all":[{"x":{"equals":1506}},{"y":{"equals":3012}}]}|} [("x",A1506.Fact_number 1506.);("y",A1506.Fact_number 3012.)]);
+  p1506 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1506}},{"y":{"equals":3012}}]}|} [("x",A1506.Fact_number 1506.)]);
+  p1506 "cm not missing" (cm {|{"not":{"x":{"equals":1506}}}|} []);
+  p1506 "cm not scalar" (cm {|{"not":1506}|} []);
+  p1506 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1506.Fact_number 1506.)]);
+  p1506 "cm equals num vs str" (cm {|{"x":{"equals":"s1506"}}|} [("x",A1506.Fact_number 1506.)]);
+  p1506 "cm in nums" (cm {|{"x":{"in":["a1506","b1506"]}}|} [("x",A1506.Fact_string "c1506")]);
+  p1506 "cm lt str bound" (cm {|{"x":{"lt":"3012"}}|} [("x",A1506.Fact_number 1506.)]);
+  p1506 "cm gte eq bound" (cm {|{"x":{"gte":3012}}|} [("x",A1506.Fact_number 3012.)]);
+  p1506 "cm lte over" (cm {|{"x":{"lte":1506}}|} [("x",A1506.Fact_number 3012.)]);
+  p1506 "cm unknown key cond" (cm {|{"x":{"between":1506}}|} [("x",A1506.Fact_number 3012.)]);
+  (* override/factor *)
+  p1506 "override overrides null" (js1506 (A1506.cost_override (parse1506 {|{"price":1506,"overrides":"x1506"}|}) []));
+  p1506 "override string item" (js1506 (A1506.cost_override (parse1506 {|{"price":1506,"overrides":[1506]}|}) []));
+  p1506 "override no when match" (js1506 (A1506.cost_override (parse1506 {|{"price":1506,"overrides":[{"price":3012},{"when":{},"price":4518}]}|}) []));
+  p1506 "override when missing fact" (js1506 (A1506.cost_override (parse1506 {|{"price":1506,"overrides":[{"when":{"x":{"equals":1506}},"price":3012},{"price":4518}]}|}) [("x",A1506.Fact_number 1506.)]));
+  let cf f path = string_of_float (A1506.cost_factor_at (parse1506 f) path) in
+  p1506 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1506 "cf deep num" (cf {|{"a":{"b":3012}}|} ["a";"b";"c"]);
+  p1506 "cf scalar mid path" (cf {|{"a":[1506]}|} ["a";"b"]);
+  p1506 "cf numeric string" (cf {|{"a":"1506.5x"}|} ["a"]);
+  p1506 "cf empty path obj" (cf {|{"a":1506}|} []);
+  p1506 "cf arr leaf" (cf {|{"a":[1506,3012]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1506.estimate_cost (parse1506 cost) u facts) in
+  let u = A1506.empty_cost_usage in
+  p1506 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 3012.; cache_read_input_tokens=Some 1506.} []);
+  p1506 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1506.)} []);
+  p1506 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 3012.; reasoning_tokens=Some 1506.} []);
+  p1506 "est websearch zero" (est {|{"webSearch":{"price":1506}}|} {u with web_searches=Some 0.} []);
+  p1506 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1506}]}|}
+    {u with input_tokens=Some 1506.} [("x",A1506.Fact_number 2.)]);
+  p1506 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1506}}}|} {u with media=[("audio","input",[("minutes",3012.)])]} []);
+  p1506 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 3012000.; input_tokens=Some 3012.} []);
+  p1506 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1506.Fact_string s->s|A1506.Fact_number n->string_of_float n|A1506.Fact_bool x->b1506 x))
+    (A1506.cost_facts ~usage:usg ~body:(parse1506 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1506 "facts tier string" (facts {|{"service_tier":"priority1506","speed":"slow1506"}|} Turn.empty_usage None);
+  p1506 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1506h"));
+  p1506 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 3012.; cacheReadInputTokens=Some 1506.} None);
+  p1506 "trim no slash" (String.escaped (A1506.trim_base_url "http://h1506/api"));
+  p1506 "trim empty" (String.escaped (A1506.trim_base_url ""));
+  p1506 "encode reserved" (A1506.encode_uri_component "a/b?c#d");
+  p1506 "encode tilde bang" (A1506.encode_uri_component "~1506._-");
+  p1506 "encode space pct" (A1506.encode_uri_component "x y%z1506");
+  List.iter (fun s -> p1506 ("valid2 "^s) (b1506 (A1506.valid_url s)))
+    ["https://h1506:443/x"; "ws://h/x1506"; "http://h/%zz"; "http://-h1506";
+     "https://h/p?1506"; "http://[::1]:1506"; "http://h:1506x"; "http://h..1506"];
+  p1506 "query append second" (A1506.apply_query "http://h/p?x=1506#frag" [("z",[""])]);
+  p1506 "query empty val" (A1506.apply_query "http://h/p" [("b",["v1506"])]);
+  p1506 "query dup keys list" (A1506.apply_query "http://h/p?a=0&a=1" [("a",["1506"]);("b",["3012"])]);
+  p1506 "query multi vals2" (A1506.apply_query "http://h/p" [("a",["1506";"3012"]);("b",[])]);
+  p1506 "render slash path" (match A1506.endpoint_render ~base_url:"http://h/api" ~path:"/v1506" () with Ok s->s|Error e->e);
+  p1506 "render query list" (match A1506.endpoint_render ~base_url:"http://h" ~path:"/v1506/" ~query:[("a",["1506";"3012"])] () with Ok s->s|Error e->e);
+  p1506 "render no base path" (match A1506.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1506.history_message = { role; content } in
+  let call id name ns pe = A1506.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1506.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1506.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1506.History_text t -> "text:"^t | A1506.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1506.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1506 r.result | A1506.History_file j -> "file:"^js1506 j) m.content)^"]") msgs) in
+  let txt v = parse1506 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1506 "norm call result same msg" (show (A1506.normalize_tool_history [msg "user" [A1506.History_text "first1506"]; msg "assistant" [call "c1506" "f1506" None false];
+    msg "tool" [res "c1506" "f1506" None false (txt "ok1506")]]));
+  p1506 "norm pe call only" (show (A1506.normalize_tool_history [msg "assistant" [call "1506" "h1506" None true]; msg "tool" [res "1506" "h1506" None true (txt "ok1506")]]));
+  p1506 "norm dup result" (show (A1506.normalize_tool_history [msg "assistant" [call "1506" "f" None false; call "3012" "g" None false];
+    msg "tool" [res "1506" "f" None false (txt "a1506"); res "3012" "g" None false (txt "dup1506")]]));
+  p1506 "norm system only" (show (A1506.normalize_tool_history [msg "developer" [A1506.History_text "dev1506"]]));
+  p1506 "norm file part" (show (A1506.normalize_tool_history [msg "user" [A1506.History_file (parse1506 {|{"uri":"u1506.pdf","mime":"application/pdf"}|})]]));
+  p1506 "norm ns mismatch" (show (A1506.normalize_tool_history [msg "assistant" [call "1506" "f" (Some "a1506") false];
+    msg "tool" [res "1506" "f" (Some "b1506") false (txt "x1506")]]));
+  p1506 "norm assistant mid" (show (A1506.normalize_tool_history [msg "user" [A1506.History_text "mid1506"]; msg "tool" [res "1506" "f" None false (txt "x1506")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1506.Fold_text t -> "T:"^t.text | A1506.Fold_reasoning r -> "R:"^r.text
+    | A1506.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1506.Fold_tool_result r -> "Res:"^r.id
+    | A1506.Fold_compaction c -> "Comp:"^c.provider) (A1506.fold_content st)) in
+  let fold evs = let st = A1506.fold_empty () in List.iter (fun e -> ignore (A1506.fold_reduce st e)) evs; st in
+  p1506 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1506";text="a1506";native=None};
+    Turn.Reasoning_delta{id="1506";text="r1506";native=None}; Turn.Text_delta{id="1506";text="b1506";native=None}]));
+  p1506 "fold complete stop" (match A1506.fold_complete (fold [Turn.Text_delta{id="1";text="yo1506";native=None};
+    Turn.Text_delta{id="2";text="more1506";native=None}]) with Some _ -> "some" | None -> "none");
+  p1506 "fold partial reasoning" (match A1506.partial_of_fold (fold [Turn.Text_delta{id="1506";text="part1506";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1506 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1506a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1506a";name="g1506";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1506.fold_tool_call) -> c.id) (A1506.fold_tool_calls st)));
+  p1506 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1506";native=None}]));
+  p1506 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1506";native=None}; Turn.Text_delta{id="1";text="b1506";native=None}]));
+  p1506 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1506";native=None}]));
+  (* secret/auth *)
+  let module Au1506 = A1506.Auth in
+  p1506 "secret placeholder2" (b1506 (A1506.Secret.is_placeholder (A1506.Secret.make "changeme1506")) ^ b1506 (A1506.Secret.is_placeholder (A1506.Secret.make "1506"))
+    ^ A1506.Secret.to_string (A1506.Secret.make "sk-real") ^ js1506 (A1506.Secret.to_json (A1506.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1506.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1506 "auth get header exact" (match Au1506.get_header [("X-A","1506");("x-a","3012")] "X-A" with Some v -> v | None -> "none");
+  p1506 "auth set replace dup" (hdrs (Au1506.set_header [("X-A","1506");("x-a","3012")] "X-C" "4518"));
+  p1506 "auth remove exact" (hdrs (Au1506.remove_header [("X-A","1506");("X-B","3012")] "X-A"));
+  p1506 "auth bearer value" (apply (Au1506.bearer " ") []);
+  p1506 "auth header empty name" (apply (Au1506.header "" "v1506") []);
+  p1506 "auth api_key env first" (apply (Au1506.from_authentication ~env:(fun n -> if n="K1" then Some "v1506" else None) (Au1506.api_key ["K1";"K2"]) None) []);
+  p1506 "auth api_key env none" (apply (Au1506.from_authentication ~env:(fun _ -> Some "env1506") (Au1506.api_key ["K1506"]) (Some None)) []);
+  p1506 "auth api_key explicit none" (apply (Au1506.from_authentication ~env:(fun _ -> Some "env1506") (Au1506.api_key ["K"]) (Some (Some ""))) []);
+  p1506 "auth custom error" (apply (Au1506.custom (fun _ -> Error (Au1506.missing ""))) [("a1506","b1506")]);
+  p1506 "auth and_then both ok" (apply (Au1506.and_then (Au1506.header "a" "1506") (Au1506.header "b" "3012")) []);
+  p1506 "auth or_else second" (apply (Au1506.or_else (Au1506.header "b" "1506") (Au1506.header "c" "3012")) []);
+  p1506 "auth to_ai_error named" (let (t,m) = Au1506.to_ai_error (Au1506.missing "") in t^":"^m);
+  p1506 "auth config env set" (apply (Au1506.credential_bearer (Au1506.config ~env:(fun _ -> None) "K1506")) []);
+  (* media *)
+  p1506 "kind forms4" (String.concat "," (List.map M1506.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1506 ("detect2 "^l) (match M1506.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1506","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1506 ("ext2 "^s) (match M1506.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1506 "filetype upper ext" (match M1506.file_media_type "junk1506" "photo1506.JPG" with Some t -> t | None -> "none");
+  p1506 "filetype dotfile" (match M1506.file_media_type "junk1506" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1506.media_type ^ "|" ^ (match a.M1506.source with M1506.Bytes r -> "bytes:"^hex1506 r.data | M1506.Base64 r -> "b64:"^r.data | M1506.Url r -> "url:"^r.url | M1506.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1506.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1506 ("dataurl4 "^s) (tryasset (fun () -> M1506.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1506"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1506"];
+  p1506 "parse data url b64" (match M1506.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1506 ("isb64d "^String.escaped s) (b1506 (M1506.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1506 ("decodeheadd "^String.escaped s) (hex1506 (M1506.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1506 "b64 encode3" (String.concat "," (List.map M1506.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1506"]));
+  p1506 "make string url" (tryasset (fun () -> M1506.make (M1506.String_input "https://h/x1506.png")));
+  p1506 "make bytes png" (tryasset (fun () -> M1506.make (M1506.Bytes_input "\x89PNG1506")));
+  p1506 "image data url" (tryasset (fun () -> M1506.image (M1506.String_input "https://h/x1506.gif")));
+  p1506 "inline bytes2" (match M1506.inline (M1506.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1506 "inline url" (match M1506.inline (M1506.url ~media_type:"image/png" "https://h/i1506.png") with Some _ -> "some" | None -> "none");
+  p1506 "is_image forms2" (String.concat "," (List.map (fun mt -> b1506 (M1506.is_image_asset (M1506.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1506 "source b64 json" (js1506 (M1506.source_to_json (M1506.Bytes {data="";media_type="image/png"})));
+  p1506 "source ref json" (js1506 (M1506.source_to_json (M1506.Url {url="https://h/y1506.png";media_type=None;expires_at=None})));
+  p1506 "source of json ref" (match M1506.source_of_json (parse1506 {|{"type":"ref","provider":"google","id":"f1506"}|}) with Some s -> js1506 (M1506.source_to_json s) | None -> "none");
+  p1506 "asset json plain" (js1506 (M1506.asset_to_json (M1506.url ~media_type:"image/png" "https://h/a1506.png")));
+  p1506 "local https ok" (match M1506.local_file_rejection (M1506.url "https://h/x1506.png") with Some m -> m | None -> "none");
+  p1506 "expires set" (fo1506 (M1506.expires_at (M1506.url "https://h/x")));
+  p1506 "from tool file https" (asset (M1506.from_tool_file ~uri:"https://h/t1506.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1506.No_explicit -> "none" | C1506.Explicit_all -> "all" | C1506.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1506 ("gateway4 "^s) (expl (C1506.gateway_cache s)))
+    ["anthropic/claude-1506"; "openai/gpt-1506"; "google/gemini-1506"; "mistral/x1506"; "groq/x1506"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1506.r_tools r.C1506.r_system
+    (match r.C1506.r_messages with None -> "none" | Some C1506.Latest_user_message -> "user" | Some C1506.Latest_assistant -> "asst" | Some (C1506.Tail n) -> "tail"^string_of_int n) in
+  p1506 "resolve object tail" (resolved (C1506.resolve (Some (C1506.Object {tools=Some true;system=Some true;messages=Some (Some (C1506.Tail 3));ttl=Some "5m"}))));
+  p1506 "resolve object none-msg" (resolved (C1506.resolve (Some (C1506.Object {tools=Some true;system=Some true;messages=Some (Some C1506.Latest_user_message);ttl=Some "1h"}))));
+  p1506 "resolve absent" (resolved (C1506.resolve (Some (C1506.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1506 "select no-explicit auto" (resolved (C1506.select_policy C1506.Explicit_all None));
+  p1506 "select targets auto2" (resolved (C1506.select_policy (C1506.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1506.part = { kind; cache } in
+  let hint ttl : C1506.hint = { ttl } in
+  let req tools system messages cache explicit : C1506.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1506:C1506.part) = p1506.kind^(match p1506.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1506.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1506.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1506.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1506.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1506.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1506.messages)^"]" in
+  let msgc role kinds : C1506.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1506 "cache auto tools sys" (showreq (C1506.apply (req [C1506.Namespace{name="ns1506";tools=[C1506.Tool{name="a1506";cache=None}]};C1506.Tool{name="b1506";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1506.Auto) C1506.Explicit_all)));
+  p1506 "cache manual tool hint2" (showreq (C1506.with_manual (req [C1506.Tool{name="t1506";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1506.Explicit_all)
+    {C1506.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1506 "cache manual mixed oob" (showreq (C1506.with_manual (req [] [] [] None C1506.Explicit_all)
+    {C1506.tool_hints=[(1506,hint None)];system_hints=[(-1,hint None)];message_hints=[((1506,0),hint None)]}));
+  p1506 "breakpoints cap0" (let bp = C1506.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1506.max_breakpoints);
+  p1506 "cache control hint5m" (let bp = C1506.new_breakpoints () in
+    match C1506.cache_control bp (Some (hint None)) with Some j -> mjs1506 j | None -> "none");
+  p1506 "cache control drain" (let bp = C1506.new_breakpoints ~cap:1 () in
+    let first = C1506.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1506.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1506 "places none policy" (b1506 (C1506.places_markers (req [] [] [] (Some C1506.Auto) C1506.Explicit_all)));
+  p1506 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1506 v) (C1506.openai_ttl_fields C1506.Explicit_all (Some (C1506.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1506 "manual of applied2" (let r = C1506.apply (req [C1506.Tool{name="t1506";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1506.Auto) C1506.Explicit_all) in
+    let m = C1506.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1506 "partial to json2" (js1506 (A1506.partial_to_json {A1506.text="hi1506"}));
+  p1506 "partial of json text" (match A1506.partial_of_json (parse1506 {|{"text":"","extra":1506}|}) with Some x -> x.text | None -> "none");
+  p1506 "partial of json scalar" (match A1506.partial_of_json (parse1506 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1506 "with partial set" (let e = {A1506.reason_tag="Y1506";message="m1506";partial=None} in
+    match (A1506.with_partial e (Some {A1506.text="new1506"})).partial with Some x -> x.text | None -> "none");
+  p1506 "with partial keep" (let e = {A1506.reason_tag="Y1506";message="m1506";partial=Some {A1506.text="old1506"}} in
+    match (A1506.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1506 = A1506.Extraction in
+  p1506 "ext consts2" (E1506.provider ^ "|" ^ E1506.route_name ^ "|" ^ string_of_int (List.length E1506.answer_types));
+  p1506 "ext endpoint plain" (E1506.endpoint_path "a/b/c1506" ^ "|" ^ E1506.endpoint_path "/");
+  p1506 "ext body plain" (js1506 (E1506.body ~model_id:"m1506" ~input:"input1506" ~fields:[("h1506", parse1506 {|{"type":"text"}|});("i1506", parse1506 {|{"type":"list"}|})] ()));
+  p1506 "ext validate bogus" (match E1506.validate_fields [("f1506", parse1506 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1506 "ext is answer3" (String.concat "," (List.map (fun t -> b1506 (E1506.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1506.decode_answer t (parse1506 s) with Ok j -> js1506 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1506 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1506"}|}); ("number",{|{"value":1506.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1506]}|});
+     ("estimate",{|{"value":1506}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1506.decode_response ~fields (parse1506 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1506 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1506 u.inputTokens^"/"^fo1506 u.outputTokens^"/"^fo1506 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1506 "ext resp two fields" (resp [("f",parse1506 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1506"}},"usage":{"inputTokens":1506,"outputTokens":3012,"totalTokens":4518}}}|});
+  p1506 "ext resp extra answer" (resp [("f",parse1506 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1506"}}}}|});
+  p1506 "ext resp empty env" (resp [("f",parse1506 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1506 = A1506.Compaction in
+  p1506 "comp part full" (match Cp1506.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1506");("id",Message.String "i1506");("encrypted",Message.String "enc1506")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1506 "comp part summary only2" (match Cp1506.part_of_json (Message.Object [("provider",Message.String "p1506")]) with
+    Some c -> c.provider | None -> "none");
+  p1506 "comp part null" (match Cp1506.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1506 "comp resp with usage" (match Cp1506.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 3012)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1506 (u <> None) | None -> "none");
+  p1506 "comp resp scalar" (match Cp1506.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1506 "comp can forms2" (String.concat "," (List.map (fun m -> b1506 (Cp1506.can_compact ?mechanism:m Cp1506.no_compact_api))
+    [Some "trigger"; Some "auto1506"; None]));
+  p1506 "comp unsupported trigger2" (match Cp1506.unsupported_compaction ~provider:"p1506" ~route:"r1506" ~mechanism:"trigger1506" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1506 "comp unsupported endpoint2" (match Cp1506.unsupported_compaction ~provider:"p1506" ~route:"r1506" ~mechanism:"auto1506" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1506 = A1506.Request_encoding in
+  p1506 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1506.of_string s with Some e -> Re1506.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1506"]));
+  p1506 "enc threshold2" (string_of_int (Re1506.fast_gzip_threshold mod 1506));
+  p1506 "enc headers gzip" (let (hs, body) = Re1506.headers ~encoding:Re1506.Gzip "hi1506" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1506 "enc compress small" (match Re1506.compress "x1506" (Some Re1506.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1506 "enc compress none enc" (match Re1506.compress "" (Some Re1506.None_encoding) with Some _ -> "some" | None -> "none");
+  p1506 "enc decompress plain" (match Re1506.decompress Re1506.Zstd "not-zstd1506" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1506 = A1506.Route_adapter in
+  let proto : (Json.t, string, int) R1506.protocol = { id="p3012";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1506.http ~name:"n1506" ~kind:"k1506" ~protocol:proto ~path:"/v1506/" in
+  let model = { R1506.id="m1506"; provider="prov1506"; api } in
+  let reqh = R1506.request ~model:{model with api=R1506.with_base_url api "http://h"} ~prompt:"yo1506" in
+  p1506 "route compile slash" (match R1506.compile reqh with Ok pr -> pr.url ^ " " ^ js1506 pr.body | Error e -> e.message);
+  p1506 "route terminal ok" (match R1506.require_terminal ~route:"r1506"
+      [Turn.Text_delta{id="1";text="only1506";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1506 "route terminal no finish" (match R1506.require_terminal ~route:"r1506"
+      [Turn.Text_delta{id="1";text="hi1506";native=None}; Turn.Text_delta{id="2";text="more1506";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1506 "route stream empty" (match R1506.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1506 "route generate finish2" (match R1506.generate ~send:(fun ~url:_ ~body:_ -> "x1506\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1506 = List.rev !collected1506 in
+   let slice1506 a1506 b1506 =
+     List.filteri (fun i1506 _ -> i1506 >= a1506 && i1506 < b1506) all1506
+   in
+   check "D1506 1 token sub sum"
+     (slice1506 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.937";
+        "0.";
+        "1506.";
+        "0.5" ])
+   ;
+   check "D1506 2 visible tool-result"
+     (slice1506 8 16 =
+      [
+        "3012.";
+        "1506.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1506\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1506\"}";
+        "{\"type\":\"Error\",\"value\":1506}" ])
+   ;
+   check "D1506 3 is-value sanitize"
+     (slice1506 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1506 4 sanitize json allow repair"
+     (slice1506 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1506 5 repair parse-partial"
+     (slice1506 32 40 =
+      [
+        "7931353036090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1506\"";
+        "{\"\239\191\189k1506\":3012}";
+        "{\"a\":[{\"b1506\":[{\"c1506\":\"1506\239\191\189\"}]}]}";
+        "12 0 496 1506 384 0 0 10";
+        "{\\\"j\\\":[1506,],}" ])
+   ;
+   check "D1506 6 parse-partial shapes"
+     (slice1506 40 48 =
+      [
+        "{'k':3012}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1506x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1506,3012]";
+        "{\"a\":1506}" ])
+   ;
+   check "D1506 7 parse-partial allow merge"
+     (slice1506 48 56 =
+      [
+        "\"x1506\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1506" ])
+   ;
+   check "D1506 8 merge cost-matches"
+     (slice1506 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1506\"";
+        "[1506,3012]";
+        "{}";
+        "[1506e-999]";
+        "[1506]";
+        "\"s1506\"";
+        "1506" ])
+   ;
+   check "D1506 9 cost-matches ops"
+     (slice1506 64 72 =
+      [
+        "true";
+        "[1506]";
+        "Infinity";
+        "-Infinity";
+        "1506";
+        "[1506]";
+        "{\"a\":3012}";
+        "{\"a\":[3012]}" ])
+   ;
+   check "D1506 10 override factor"
+     (slice1506 72 80 =
+      [
+        "{\"a\":1506,\"b\":3012,\"c\":4518}";
+        "{\"a\":1506}";
+        "{\"a\":{\"b\":{\"d\":3012},\"c\":3012}}";
+        "{\"a\":3012,\"when\":{\"x\":1506}}";
+        "{\"a\":1506}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1506 11 factor estimate"
+     (slice1506 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1506 12 estimate facts trim encode"
+     (slice1506 88 96 =
+      [
+        "false";
+        "{\"price\":1506,\"overrides\":\"x1506\"}";
+        "{\"price\":1506,\"overrides\":[1506]}";
+        "{\"price\":4518,\"overrides\":[{\"price\":3012},{\"when\":{},\"price\":4518}],\"when\":{}}";
+        "{\"price\":3012,\"overrides\":[{\"when\":{\"x\":{\"equals\":1506}},\"price\":3012},{\"price\":4518}],\"when\":{\"x\":{\"equals\":1506}}}";
+        "1.";
+        "3012.";
+        "1." ])
+   ;
+   check "D1506 13 encode valid-url"
+     (slice1506 96 104 =
+      [
+        "1.";
+        "1506.";
+        "1.";
+        "1506.";
+        "0.";
+        "3012.";
+        "0.";
+        "1506." ])
+   ;
+   check "D1506 14 valid-url query endpoint"
+     (slice1506 104 112 =
+      [
+        "0.";
+        "3012.";
+        "nan";
+        "serviceTier=priority1506,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1506h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=3012.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1506/api";
+        "" ])
+   ;
+   check "D1506 15 endpoint normalize"
+     (slice1506 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1506._-";
+        "x%20y%25z1506";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1506 16 normalize fold"
+     (slice1506 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1506#frag&z=";
+        "http://h/p?b=v1506";
+        "http://h/p?a=1506&b=3012";
+        "http://h/p?a=1506&a=3012";
+        "http://h/api/v1506" ])
+   ;
+   check "D1506 17 fold secret auth"
+     (slice1506 128 136 =
+      [
+        "http://h/v1506/?a=1506&a=3012";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1506] | assistant:[call:c1506/f1506] | tool:[res:c1506/f1506={\"type\":\"text\",\"value\":\"ok1506\"}]";
+        "assistant:[call:1506/h1506] | tool:[res:1506/h1506={\"type\":\"text\",\"value\":\"ok1506\"}]";
+        "assistant:[call:1506/f,call:3012/g] | tool:[res:1506/f={\"type\":\"text\",\"value\":\"a1506\"},res:3012/g={\"type\":\"text\",\"value\":\"dup1506\"}]";
+        "developer:[text:dev1506]";
+        "user:[file:{\"uri\":\"u1506.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1506/f] | tool:[res:1506/f={\"type\":\"text\",\"value\":\"x1506\"}]" ])
+   ;
+   check "D1506 18 auth headers api-key"
+     (slice1506 136 144 =
+      [
+        "user:[text:mid1506] | tool:[res:1506/f={\"type\":\"text\",\"value\":\"x1506\"}]";
+        "T:a1506b1506,R:r1506";
+        "none";
+        "Some:part1506";
+        "t1506a,t1506a";
+        "T:ghost1506";
+        "T:fin1506b1506";
+        "R:r1506" ])
+   ;
+   check "D1506 19 auth custom media kind"
+     (slice1506 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1506";
+        "X-A=1506,x-a=3012,x-c=4518";
+        "X-B=3012";
+        "Ok authorization=Bearer  ";
+        "Ok =v1506";
+        "Ok authorization=Bearer v1506";
+        "Ok " ])
+   ;
+   check "D1506 20 media detect extension"
+     (slice1506 152 160 =
+      [
+        "Ok authorization=Bearer env1506";
+        "Err :Missing auth credential: ";
+        "Ok a=1506,b=3012";
+        "Ok b=1506";
+        "Authentication:Missing auth credential: ";
+        "Err K1506:K1506 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1506 21 media data-url base64"
+     (slice1506 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1506 22 base64 make inline"
+     (slice1506 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1506";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1506 23 inline source asset"
+     (slice1506 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1506 24 asset gateway resolve"
+     (slice1506 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTUwNg==";
+        "application/octet-stream|url:https://h/x1506.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1506.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1506 25 resolve select cache"
+     (slice1506 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1506.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1506\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1506.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1506.png";
+        "all" ])
+   ;
+   check "D1506 26 cache manual breakpoints"
+     (slice1506 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1506 27 breakpoints places partial"
+     (slice1506 208 216 =
+      [
+        "true false none";
+        "tools[ns1506(1),b1506*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1506*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1506 28 partial extraction"
+     (slice1506 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1506\"}";
+        "";
+        "none";
+        "new1506";
+        "old1506";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1506 29 extraction decode response"
+     (slice1506 224 232 =
+      [
+        "/a/b/c1506|//";
+        "{\"model\":\"m1506\",\"state\":\"input1506\",\"fields\":{\"h1506\":{\"type\":\"text\"},\"i1506\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1506\"}";
+        "{\"value\":1506.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1506]}" ])
+   ;
+   check "D1506 30 compaction encoding"
+     (slice1506 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1506\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1506/i1506";
+        "none";
+        "none" ])
+   ;
+   check "D1506 31 encoding route"
+     (slice1506 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1506";
+        "Unknown compaction mechanism: auto1506";
+        "gzip,zstd,none,none";
+        "800";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1506 32 route terminal stream"
+     (slice1506 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1506/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
